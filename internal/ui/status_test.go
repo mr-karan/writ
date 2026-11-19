@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,9 +82,9 @@ func TestPlanDecision(t *testing.T) {
 		want, deny []string
 	}{
 		{"planning", server.PlanInfo{Status: "planning"},
-			[]string{"writ serve asks the approval rules of this plan once it is made.", "Approve todo not known yet"}, []string{noRule, "none needed"}},
+			[]string{"Writ asks the approval rules of this plan once it is made.", "Approve todo not known yet"}, []string{noRule, "none needed"}},
 		{"planning under a rule of every plan", server.PlanInfo{Status: "planning", Approvals: one},
-			[]string{"writ serve asks the approval rules of this plan once it is made.", "Approve todo not known yet"}, []string{needsOne, "0 of 1"}},
+			[]string{"Writ asks the approval rules of this plan once it is made.", "Approve todo not known yet"}, []string{needsOne, "0 of 1"}},
 		{"pending", server.PlanInfo{ID: id, Status: "pending", Approvals: one}, []string{needsOne, "Approve next 0 of 1"}, []string{"Run "}},
 		{"approved by no rule", server.PlanInfo{ID: id, Status: "approved"}, []string{noRule, "Approve done none needed"}, nil},
 		{"approved", server.PlanInfo{ID: id, Status: "approved", Approvals: given}, []string{needsOne, "Approve done 1 of 1"}, nil},
@@ -160,12 +161,161 @@ func decisionText(t *testing.T, page *bytes.Buffer) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// Every status a plan, a run, a drift check, or a policy decision can
-// have has a tone, so none renders as a plain grey stamp.
-func TestEveryStatusHasATone(t *testing.T) {
-	for _, s := range []string{"planning", "pending", "approved", "applying", "applied", "refused", "failed", "expired", "superseded", "clean", "drifted", "passed", "warned", "denied"} {
-		if tone(s) == "" {
-			t.Errorf("status %s has no tone", s)
+// Every status a plan, a run, a drift check, a policy decision, or the
+// server's health can have renders as a stamp of its tone, so none
+// renders as a plain grey stamp, and a status no table knows does.
+func TestStatusStamps(t *testing.T) {
+	a, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: a, now: time.Now}
+	if u.tmpl, err = parseTemplates(u); err != nil {
+		t.Fatal(err)
+	}
+	tones := map[string]string{
+		"planning": "run", "applying": "run",
+		"pending": "wait", "drifted": "wait", "warned": "wait",
+		"approved": "ok", "applied": "ok", "clean": "ok", "ok": "ok", "passed": "ok",
+		"refused": "bad", "failed": "bad", "failing": "bad", "denied": "bad",
+		"expired": "void", "superseded": "void",
+		"unheard-of": "",
+	}
+	for _, s := range server.PlanStatuses {
+		if _, ok := tones[s]; !ok {
+			t.Errorf("plan status %s is missing from the test", s)
 		}
 	}
+	for status, tone := range tones {
+		t.Run(status, func(t *testing.T) {
+			class := "stamp"
+			if tone != "" {
+				class += " stamp-" + tone
+			}
+			want := fmt.Sprintf(`<span class="%s status-%s"><span class="dot" aria-hidden="true"></span>%s</span>`, class, status, status)
+			var b bytes.Buffer
+			if err := u.tmpl.ExecuteTemplate(&b, "status", status); err != nil {
+				t.Fatal(err)
+			}
+			if b.String() != want {
+				t.Errorf("got  %s\nwant %s", b.String(), want)
+			}
+		})
+	}
+}
+
+// The plan page offers its reader the approval of a live plan of a
+// commit that someone else made, tells the author they cannot approve
+// their own, says a speculative plan takes no approval, and shows the
+// apply command while the plan is live.
+func TestPlanOffer(t *testing.T) {
+	a, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: a, now: time.Now}
+	if u.tmpl, err = parseTemplates(u); err != nil {
+		t.Fatal(err)
+	}
+	const approve, own, speculative, apply = "Approve this plan", "You made this plan, so you cannot approve it.", "A speculative plan, of files a client sent", "writ apply --remote"
+	me, other := "gitlab/user/2002", "gitlab/user/1001"
+	for _, tc := range []struct {
+		status, kind, author string
+		want                 []string
+	}{
+		{"pending", "commit", other, []string{approve, apply}},
+		{"approved", "commit", other, []string{approve, apply}},
+		{"pending", "commit", me, []string{own, apply}},
+		{"approved", "commit", me, []string{own, apply}},
+		{"pending", "speculative", other, []string{speculative, apply}},
+		{"applied", "speculative", other, []string{speculative}},
+		{"planning", "commit", other, nil},
+		{"applying", "commit", other, nil},
+		{"applied", "commit", other, nil},
+		{"refused", "commit", other, nil},
+		{"failed", "commit", other, nil},
+		{"expired", "commit", other, nil},
+		{"superseded", "commit", other, nil},
+	} {
+		t.Run(tc.status+" "+tc.kind+" "+tc.author, func(t *testing.T) {
+			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref1", Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, Origin: json.RawMessage(`{}`),
+				Author: server.Principal{Person: tc.author, Display: "alice"}, Source: server.PlanSourceInfo{Kind: tc.kind}}
+			var b bytes.Buffer
+			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: me}, Data: newPlanView(&p, "", 1)}); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range []string{approve, own, speculative, apply} {
+				if got, want := strings.Contains(b.String(), line), slices.Contains(tc.want, line); got != want {
+					t.Errorf("the page shows %q: %v, want %v", line, got, want)
+				}
+			}
+		})
+	}
+}
+
+// A note is a flex box, so its text sits in one child beside its icon:
+// text and a time loose in it would be set apart, as "Expired 19:34 UTC
+// . It can no longer be applied." was.
+func TestNoteHoldsItsTextInOneBox(t *testing.T) {
+	a, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: a, now: time.Now}
+	if u.tmpl, err = parseTemplates(u); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("a", 32)
+	for _, p := range []server.PlanInfo{
+		{ID: id, Status: "expired", ExpiresAt: "2026-11-18T19:34:00Z"},
+		{ID: id, Status: "superseded", SupersededWhy: "a newer plan of app was approved"},
+	} {
+		t.Run(p.Status, func(t *testing.T) {
+			p.Ref, p.Env, p.Stacks, p.Origin = "ref1", "prod", []server.PlanStack{{Stack: "app"}}, json.RawMessage(`{}`)
+			var b bytes.Buffer
+			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: "gitlab/user/2002"}, Data: newPlanView(&p, "", 1)}); err != nil {
+				t.Fatal(err)
+			}
+			root, err := html.Parse(&b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes := 0
+			var walk func(*html.Node)
+			walk = func(n *html.Node) {
+				if n.Type == html.ElementNode && slices.Contains(strings.Fields(attrOf(n, "class")), "note") {
+					notes++
+					var boxes []string
+					for c := n.FirstChild; c != nil; c = c.NextSibling {
+						switch {
+						case c.Type == html.TextNode && strings.TrimSpace(c.Data) != "":
+							boxes = append(boxes, fmt.Sprintf("%q", c.Data))
+						case c.Type == html.ElementNode && c.Data != "svg":
+							boxes = append(boxes, "<"+c.Data+">")
+						}
+					}
+					if len(boxes) > 1 {
+						t.Errorf("a note sets apart %s", strings.Join(boxes, ", "))
+					}
+				}
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					walk(c)
+				}
+			}
+			walk(root)
+			if notes == 0 {
+				t.Error("the page shows no note")
+			}
+		})
+	}
+}
+
+// attrOf is n's attribute key, "" when it has none.
+func attrOf(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
 }

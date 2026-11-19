@@ -4,12 +4,23 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Added
+
+- `GET /v1/audit` and `writ audit --remote` read the audit log: newest first, by plan (with its approvals, run, and state writes), run, `stack@env`, person, operation, and time, in pages. A token sees the rows of the stacks it may read, and the rows of no stack only with `admin` on every stack in every environment. A filter of a stack the token can't read returns an empty page, the cursor is encrypted, and an approval across environments leaves one row for each. A refused row's reason, which can quote what its request sent, is withheld, a state write's reason is shown without the state's hash, and no row shows a client address or a nonstandard method.
+
 ### Changed
 
 - The control UI is redesigned: a sidebar with stack counts, every page set in cards with labels in one column, and no lines that say what a button does. A stack's resources group by service, module, or none, with a strip of categories and counts, a filter on address, type, and ID that works with scripts off, and rows that open to show the full ID, ARN, and region. A plan keeps its approval, apply, and facts in one head card, with Action and Risk pickers over its changes. Access no longer shows your own grants; Who you are does.
+- A stack's resources read better on a real stack. A type's label writes its acronyms in capitals, such as `IAM role`, `LB listener`, and `ACL token`. Under a category or module heading a row shows the resource's name and key without its module and type, and the flat view and the opened row show the whole address. A long address breaks after `/`, `:`, `.`, or `[`. A row whose ID is its ARN shows the name the ARN ends with, and the opened row shows the ARN once. An opened row shows the provider without its registry host and the region from the index or the ARN. The module chip shows only off the root module.
+- The control UI names the product Writ, and says `writ serve` only for the command. Access, Settings, and Repositories no longer say they are read from the config file.
+- A plan that failed because its state has no secret set shows the explanation once, in the note with the adopt command. Its diagnostic is one short line. The plan's document is unchanged.
 
 ### Fixed
 
+- `writ serve --dev` took an approval of a kept speculative plan, which the control UI never offers. Every control plane now refuses it with HTTP 409 and class `state`, as it refuses a drift plan; a team's control plane answered 400 and class `usage` before.
+- A plan showed `(sensitive)` for the token settings of an auth method, such as `token_locality`, `max_token_ttl`, and `token_name_format` of `nomad_acl_auth_method`, because the mask hides every attribute whose name contains `token`. A name that ends in one `token` and a token setting, as [rule 3](docs/secrets.md#rule-3-names) lists, is no longer masked for its name. Its value is still masked where it is marked or holds a secret the mask learned.
+- The note of an expired plan set a space before its full stop.
+- The current stack in the sidebar, set in bold, wrapped its note onto a second line where the other stacks did not.
 - A provider error or resource address that quoted the AWS role credentials the credential endpoint served a run kept the secret access key and session token in the stored plan or apply, because the mask knew only the endpoint's token. Each run's mask now knows the secret of every set of credentials the endpoint assumed for the run, refreshes included, on plans, refused plans, applies, index refreshes, and adoptions on S3. Those credentials aren't sealed into a state's secret set.
 - A refused plan on S3 read and opened every secret set of the `stack@env` before the mask checked its 4 MiB limit. It now reads them one at a time, counts each secret once, and fails the plan when they pass the limit.
 - A plan of a stack on S3 that tofu refused, as for a permission the plan role lacks, kept only `tofu plan exited with code 1`. It now keeps each diagnostic's summary and place, swept by a mask that knows every secret set `writ serve` keeps for the stack, with each instance key quoted once or twice shown as `["(sensitive)"]`.

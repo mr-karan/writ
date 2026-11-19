@@ -84,7 +84,7 @@ func (u *UI) Mount() {
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u.log.Warn("cross-origin request refused", "method", r.Method, "path", r.URL.Path, "origin", r.Header.Get("Origin"), "sec_fetch_site", r.Header.Get("Sec-Fetch-Site"))
-		u.errorPage(w, r, nil, http.StatusForbidden, "refused", []server.Diagnostic{{Severity: "error", Class: "denied", Message: "writ serve refuses a form sent from another site"}}, nil)
+		u.errorPage(w, r, nil, http.StatusForbidden, "refused", []server.Diagnostic{{Severity: "error", Class: "denied", Message: "Writ refuses a form sent from another site"}}, nil)
 	}))
 	var table []server.UIRoute
 	for _, rt := range u.routes() {
@@ -293,7 +293,7 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, name str
 	var b bytes.Buffer
 	if err := u.tmpl.ExecuteTemplate(&b, name, p); err != nil {
 		u.log.Error("render a page", "template", name, "err", err)
-		http.Error(w, "writ serve failed to render this page", http.StatusInternalServerError)
+		http.Error(w, "Writ failed to render this page", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -399,7 +399,7 @@ func (f *fetch) main(target string, into any) bool {
 	}
 	if err := json.Unmarshal(body, into); err != nil {
 		f.u.log.Error("decode a document", "target", target, "err", err)
-		f.u.errorPage(f.w, f.r, f.sess, http.StatusInternalServerError, "internal error", []server.Diagnostic{{Severity: "error", Class: "internal", Message: "writ serve sent a document the control UI cannot read"}}, f.api)
+		f.u.errorPage(f.w, f.r, f.sess, http.StatusInternalServerError, "internal error", []server.Diagnostic{{Severity: "error", Class: "internal", Message: "Writ sent a document the control UI cannot read"}}, f.api)
 		return false
 	}
 	return true
@@ -415,20 +415,27 @@ func (f *fetch) also(target string, into any) bool {
 }
 
 func (f *fetch) refused(status int, body []byte) {
-	var doc struct {
-		Format      string              `json:"format"`
-		Diagnostics []server.Diagnostic `json:"diagnostics"`
-	}
-	_ = json.Unmarshal(body, &doc)
-	if len(doc.Diagnostics) == 0 {
-		doc.Format = ""
-		doc.Diagnostics = []server.Diagnostic{{Severity: "error", Class: "internal", Message: http.StatusText(status)}}
+	format, diags := refusalOf(body)
+	if len(diags) == 0 {
+		format = ""
+		diags = []server.Diagnostic{{Severity: "error", Class: "internal", Message: http.StatusText(status)}}
 	}
 	heading := map[int]string{403: "denied", 404: "not found", 400: "bad request", 409: "conflict", 429: "too many requests"}[status]
 	if heading == "" {
 		heading = "failed"
 	}
-	f.u.refusalPage(f.w, f.r, f.sess, status, heading, doc.Format, doc.Diagnostics, f.api)
+	f.u.refusalPage(f.w, f.r, f.sess, status, heading, format, diags, f.api)
+}
+
+// refusalOf is the format and diagnostics of writ serve's answer to a
+// refused request, none when the answer is not a refusal it can read.
+func refusalOf(body []byte) (format string, diags []server.Diagnostic) {
+	var doc struct {
+		Format      string              `json:"format"`
+		Diagnostics []server.Diagnostic `json:"diagnostics"`
+	}
+	_ = json.Unmarshal(body, &doc)
+	return doc.Format, doc.Diagnostics
 }
 
 // render renders the page with the requests it made in its footer.

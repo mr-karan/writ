@@ -65,7 +65,6 @@ func (u *UI) start(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f.render("start", &page{Title: "Getting started", Data: d})
 }
 
-// repos lists the repositories.
 func (u *UI) repos(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	var doc server.ReposDoc
@@ -85,7 +84,7 @@ func (u *UI) repo(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	for _, st := range doc.Stacks {
 		for i := range st.Providers {
-			st.Providers[i].Source = strings.TrimPrefix(st.Providers[i].Source, "registry.opentofu.org/")
+			st.Providers[i].Source = shortProvider(st.Providers[i].Source)
 		}
 	}
 	f.render("repo", &page{Title: name, Section: "repos", CLI: "writ repo show " + name, Data: doc, Crumbs: []crumb{{"Repositories", "/ui/repos"}, {name, ""}}})
@@ -124,13 +123,10 @@ func (u *UI) addRepo(w http.ResponseWriter, r *http.Request, s *server.Session) 
 		http.Redirect(w, r, "/ui/repos/"+req.Name, http.StatusSeeOther)
 		return
 	}
-	var refusal struct {
-		Diagnostics []server.Diagnostic `json:"diagnostics"`
-	}
-	_ = json.Unmarshal(resp, &refusal)
+	_, refusal := refusalOf(resp)
 	f := u.fetcher(w, r, s)
 	f.api = append(f.api, "POST /v1/repos")
-	f.renderStatus(status, "repo-new", &page{Title: "Add repository", Section: "repos", Data: newRepoData{Dev: u.srv.Dev(), Form: req, Refusal: refusal.Diagnostics}, Crumbs: repoNewCrumbs})
+	f.renderStatus(status, "repo-new", &page{Title: "Add repository", Section: "repos", Data: newRepoData{Dev: u.srv.Dev(), Form: req, Refusal: refusal}, Crumbs: repoNewCrumbs})
 }
 
 // plansIn lists the newest 200 plans of each environment in status, or in

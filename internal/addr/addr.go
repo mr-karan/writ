@@ -79,13 +79,6 @@ func (a Addr) Let() string {
 	return a.s
 }
 
-// Within reports whether a is p or lies under p on complete address steps:
-// files["a"] is within files, filesystem is not.
-func (a Addr) Within(p Addr) bool {
-	rest, ok := strings.CutPrefix(a.s, p.s)
-	return ok && (rest == "" || rest[0] == '.' || rest[0] == '[')
-}
-
 // IsIdent reports whether s matches [A-Za-z_][A-Za-z0-9_]*.
 func IsIdent(s string) bool {
 	if s == "" {
@@ -121,6 +114,7 @@ func ShellWord(s string) string {
 
 // Quote renders s as a Writ string literal. It escapes ", \, newline, and
 // tab, and escapes $ only before {, where it would start an interpolation.
+// It is not HCL: Parse reads it back, so it differs from tfcode.Quoted.
 func Quote(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)

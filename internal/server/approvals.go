@@ -75,11 +75,7 @@ func (s *Server) approveBody(w http.ResponseWriter, r *http.Request, required bo
 		return body, true
 	}
 	if err := s.readBody(r, &body); err != nil {
-		status := http.StatusBadRequest
-		if _, ok := err.(errTooLarge); ok {
-			status = http.StatusRequestEntityTooLarge
-		}
-		s.refuse(w, r, FormatApprove, diag.Usage, status, "%v", err)
+		s.refuseBody(w, r, FormatApprove, err)
 		return body, false
 	}
 	if body.Format != "" && body.Format != FormatApproveReq || required && body.Format == "" {
@@ -116,9 +112,10 @@ func (s *Server) dbFailed(w http.ResponseWriter, r *http.Request, format string,
 	s.refuse(w, r, format, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 }
 
-// approve records the caller's approval of plans, all or none. The caller
-// needs approve on each plan's stack@env, must be a person, and through a
-// CI token may approve only plans of the token's own pipeline.
+// approve records the caller's approval of plans, all or none. Each must
+// be a plan of a commit. The caller needs approve on each plan's
+// stack@env, must be a person, and through a CI token may approve only
+// plans of the token's own pipeline.
 func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans []control.Plan) {
 	req := reqOf(r)
 	pr := req.principal
@@ -128,6 +125,8 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans []control
 	var grants []int
 	for _, p := range plans {
 		e.Stacks = append(e.Stacks, p.Stack)
+		part := req.part(p.Env)
+		part.stacks = append(part.stacks, p.Stack)
 		ids = append(ids, p.ID)
 		d := s.cfg.Policy.Decide(pr.teams, authz.Approve, []string{p.Stack}, p.Env, nil)
 		if !d.Allowed {
@@ -135,8 +134,9 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans []control
 			return
 		}
 		grants = append(grants, oneBased(d.Grants)...)
-		if !s.rules().Approvable(p) {
-			s.refuse(w, r, FormatApprove, diag.Usage, http.StatusBadRequest, "plan %s is a speculative plan, of files a client sent, which a team's control plane never applies, so it takes no approval", p.ID)
+		part.grants = append(part.grants, oneBased(d.Grants)...)
+		if p.Source.Commit == "" {
+			s.refuse(w, r, FormatApprove, diag.State, http.StatusConflict, "plan %s is a speculative plan, of files a client sent, which writ serve never approves: push the commit and plan it", p.ID)
 			return
 		}
 		if pr.tok == nil {
@@ -181,7 +181,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans []control
 	e.Decision, e.Grants, e.At, e.Status = control.Allowed, grants, req.start, http.StatusOK
 	e.Elapsed = now.Sub(req.start)
 	approver := control.Approval{Person: pr.info.Person, Display: pr.info.Display, Issuer: pr.info.Issuer, Subject: pr.info.Subject, Via: pr.via(), ApprovedAt: now}
-	out, err := s.store.Approve(r.Context(), approver, ids, s.rules(), pr.use("approve"), *e)
+	out, err := s.store.Approve(r.Context(), approver, ids, s.rules(), pr.use("approve"), req.rows(*e)...)
 	var ae *control.ApprovalError
 	switch {
 	case errors.Is(err, control.ErrReplay):

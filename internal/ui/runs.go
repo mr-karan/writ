@@ -47,9 +47,9 @@ func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if d.Stack != "" {
 		p.Crumbs = []crumb{{"Runs", link("/ui/runs", "env", d.Env)}, {d.Stack, ""}}
 	}
-	caption := "Runs writ serve started in " + d.Env + ", newest first"
+	caption := "Runs in " + d.Env + ", newest first"
 	if d.Stack != "" {
-		caption = "Runs of " + d.Stack + " in " + d.Env + " that writ serve started, newest first"
+		caption = "Runs of " + d.Stack + " in " + d.Env + ", newest first"
 	}
 	if d.Applies, ok = f.applies(caption, d.Env, d.Stack); !ok {
 		return
@@ -70,7 +70,7 @@ func (u *UI) run(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if u.tofuRun(f, r.PathValue("run")) {
 		return
 	}
-	u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "writ serve started no run " + r.PathValue("run") + " of an OpenTofu plan"}}, f.api)
+	u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "Writ started no run " + r.PathValue("run") + " of an OpenTofu plan"}}, f.api)
 }
 
 // tofuRun renders the page of a run writ serve started of an OpenTofu
@@ -98,7 +98,7 @@ func (u *UI) tofuRun(f *fetch, id string) bool {
 	p := &page{Title: "Run " + short(id), Section: "runs", CLI: "writ runs --remote --env " + rr.Run.Env + " --stack " + rr.Run.Stack, Data: newTofuRun(rr, plan.Plan)}
 	p.Here.Env, p.Here.Stack = rr.Run.Env, rr.Run.Stack
 	p.Crumbs = []crumb{{rr.Run.Env, link("/ui/", "env", rr.Run.Env)}, {rr.Run.Stack, link("/ui/stack", "stack", rr.Run.Stack, "env", rr.Run.Env)}, {"Run " + short(id), ""}}
-	if rr.Run.Status == "applying" {
+	if rr.Run.Status == server.RunApplying {
 		p.Refresh = 5
 	}
 	f.render("tofu-run", p)

@@ -4,7 +4,7 @@
 
 Your jobs prove who they are with the OIDC token their platform issues, and the teams and grants in your config decide what each token can do. Your plan runs on the server with OpenTofu, writes nothing, and stays there. Its id is a hash of what OpenTofu planned.
 
-Every request you send to `writ serve` leaves a row in an audit log in the control database before you get its answer. That covers the API, the control UI, and the state backend. Only `GET /healthz`, `GET /v1/server`, and requests that the [address rate limit](api.md#rate-limits) refuses leave no row, as [Every answer waits for its audit row](api.md#every-answer-waits-for-its-audit-row) explains. For a team the control database is Postgres. Under [`writ serve --dev`](run.md#writ-serve---dev), which runs the same code for you alone, it's SQLite.
+Every request you send to `writ serve` leaves a row in an audit log in the control database before you get its answer. That covers the API, the control UI, and the state backend. Only `GET /healthz`, `GET /v1/server`, and requests that the [address rate limit](api.md#rate-limits) refuses leave no row, as [Every answer waits for its audit row](api.md#every-answer-waits-for-its-audit-row) explains. `GET /v1/audit` and `writ audit --remote` read the rows your grants let you see, as [Read the audit log](api.md#read-the-audit-log) explains. For a team the control database is Postgres. Under [`writ serve --dev`](run.md#writ-serve---dev), which runs the same code for you alone, it's SQLite.
 
 Read this page to understand what happens to your plan and what protects it. To set one up, see [Run a control plane](run.md) and the [server config](config.md). [Repositories](repos.md) and [Approvals](approvals.md) cover how a plan refers to a commit and how it's approved and applied. [Not built yet](status.md#not-built-yet) lists what's missing.
 
@@ -185,6 +185,8 @@ If a version doesn't have them, such as one written before `writ serve` kept the
 ### The Resources view
 
 On an OpenTofu stack's page, the Resources view shows you the rows of its state index from `GET /v1/index`. You see each resource's address, type, provider, and the attributes in the index's allow-list, and the state version or S3 serial the rows came from. You never see any other attribute of the state there.
+
+Grouped by service or by module, a row shows the resource's name and key, such as `app["arn:aws:iam::aws:policy/ReadOnlyAccess"]`, with its type in words under it. The flat view, and the row when you open it, show the whole address. When a resource's ID is its ARN, as for a load balancer, the row shows the name the ARN ends with, and the opened row shows the ARN once. The opened row also shows the provider without its registry host, such as `hashicorp/aws`, and the region from the index or the ARN. A row shows its module as a chip when the resource isn't in the root module.
 
 ## Stacks on S3
 

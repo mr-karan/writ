@@ -73,7 +73,8 @@ type Commit struct {
 	ReadAt time.Time
 	// Tree lists every regular file under the repository's path.
 	Tree []TreeEntry
-	// Files and Bytes count the estate's own files, which were fetched.
+	// Files and Bytes count the files of the repository's stacks, which
+	// were fetched.
 	Files int
 	Bytes int64
 	// Stacks and Diagnostics are the discovery result, as the server
@@ -263,11 +264,11 @@ func (s *Store) repos(ctx context.Context, q string, args ...any) ([]Repo, error
 	for rows.Next() {
 		r, err := scanRepo(rows)
 		if err != nil {
-			return nil, s.db.Error(err)
+			return nil, err
 		}
 		out = append(out, r)
 	}
-	return out, s.db.Error(rows.Err())
+	return out, rows.Err()
 }
 
 // RecordHead stores a commit read from a repository's default branch,
@@ -408,11 +409,11 @@ func (s *Store) eachBatch(ctx context.Context, ids []string, q string, row func(
 		for rows.Next() {
 			if err := row(rows); err != nil {
 				rows.Close()
-				return s.db.Error(err)
+				return err
 			}
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return s.db.Error(err)
+			return err
 		}
 	}
 	return nil

@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -65,91 +64,56 @@ func (d Dirs) BinaryPath(src schema.Source, version, platform string) string {
 
 // InstallOptions configures Install.
 type InstallOptions struct {
-	CurrentPlatform string // defaults to the running platform
-	Dirs            Dirs
-	Platforms       []string // lock platforms, defaults to the current platform
-	HTTP            *http.Client
-	Log             *slog.Logger
+	Dirs Dirs
+	HTTP *http.Client
+	Log  *slog.Logger
 	// Offline resolves every requirement from the cache alone, verified
-	// against writ.lock or the hashes recorded when it was extracted, and
-	// never contacts a registry. A version that is not cached is an error.
+	// against the hashes recorded when it was extracted, and never contacts
+	// a registry. A version that is not cached is an error.
 	Offline bool
 	// Launch is how the providers start to report their schemas.
 	Launch Launch
 }
 
-// Install pins the selected platforms and installs the current platform.
-// Foreign binaries are hashed from their archives and are never started.
+// Install installs each requirement for the current platform and returns
+// the lock of what it installed.
 //
-// A requirement pinned in lock whose cached binary matches the pinned hash
-// needs no network. Otherwise Install asks the registry for the release,
-// refuses an archive hash that differs from the pin (it never re-pins),
-// downloads and verifies the archive unless the cache already holds it, and
-// extracts the binary. A provider whose schema is not cached is started once
-// to fetch it. With Offline, a requirement that would need the registry is an
-// error instead. GPG verification of the SHA256SUMS signature is not in version
-// 0; see the open questions in docs/architecture.md.
-func Install(ctx context.Context, opts InstallOptions, lock *Lock, reqs []Requirement) (*Lock, error) {
-	if lock == nil {
-		lock = &Lock{}
-	}
-	in := installer{dirs: opts.Dirs, http: opts.HTTP, log: opts.Log, offline: opts.Offline, launch: opts.Launch}
+// Install asks the registry for the release, downloads and verifies the
+// archive unless the cache already holds it, and extracts the binary. A
+// provider whose schema is not cached is started once to fetch it. With
+// Offline, Install takes each requirement from the cache alone, and one that
+// is not cached is an error. GPG verification of the SHA256SUMS signature is
+// not in version 0; see the open questions in docs/architecture.md.
+func Install(ctx context.Context, opts InstallOptions, reqs []Requirement) (*Lock, error) {
+	in := installer{dirs: opts.Dirs, platform: CurrentPlatform(), http: opts.HTTP, log: opts.Log, offline: opts.Offline, launch: opts.Launch}
 	if in.http == nil {
 		in.http = &http.Client{Timeout: downloadTimeout}
 	}
 	if in.log == nil {
 		in.log = slog.New(slog.DiscardHandler)
 	}
-	current := opts.CurrentPlatform
-	if current == "" {
-		current = CurrentPlatform()
-	}
-	platforms := opts.Platforms
-	if platforms == nil {
-		platforms = []string{current}
-	}
-	if len(platforms) == 0 {
-		return nil, fmt.Errorf("platform list must not be empty")
-	}
-	platforms = slices.Clone(platforms)
-	slices.Sort(platforms)
-	platforms = slices.Compact(platforms)
-	for _, p := range platforms {
-		if err := validatePlatform(p); err != nil {
-			return nil, err
-		}
-	}
 	reqs = uniqueRequirements(reqs)
-	entries := make([]LockEntry, len(reqs)*len(platforms))
+	entries := make([]LockEntry, len(reqs))
 	errs := make([]error, len(entries))
 	sem := make(chan struct{}, installParallelism)
 	var wg sync.WaitGroup
-	for pi, platform := range platforms {
-		for ri, req := range reqs {
-			i := pi*len(reqs) + ri
-			worker := in
-			worker.platform = platform
-			wg.Go(func() {
-				select {
-				case sem <- struct{}{}:
-				case <-ctx.Done():
-					errs[i] = ctx.Err()
-					return
-				}
-				defer func() { <-sem }()
-				if platform == current {
-					entries[i], errs[i] = worker.install(ctx, lock, req)
-				} else {
-					entries[i], errs[i] = worker.pinArchive(ctx, lock, req)
-				}
-			})
-		}
+	for i, req := range reqs {
+		wg.Go(func() {
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				errs[i] = ctx.Err()
+				return
+			}
+			defer func() { <-sem }()
+			entries[i], errs[i] = in.install(ctx, req)
+		})
 	}
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	out := &Lock{entries: slices.Clone(lock.entries)}
+	out := &Lock{}
 	for _, e := range entries {
 		out = out.with(e)
 	}
@@ -178,31 +142,17 @@ type installer struct {
 	launch   Launch
 }
 
-func (in installer) install(ctx context.Context, lock *Lock, req Requirement) (LockEntry, error) {
+func (in installer) install(ctx context.Context, req Requirement) (LockEntry, error) {
 	if err := checkPathPart("version", req.Version); err != nil {
 		return LockEntry{}, fmt.Errorf("%s: %w", req.Source, err)
 	}
 	bin := in.dirs.BinaryPath(req.Source, req.Version, in.platform)
-	pinned, isPinned := lock.find(req.Source, req.Version, in.platform)
-	if isPinned {
-		if err := req.admit(in.platform, pinned.Archive); err != nil {
-			return LockEntry{}, err
-		}
-		if sum, err := binaryHash(bin, false, in.log); err == nil && sum == pinned.Binary {
-			in.log.Debug("provider already installed", "source", req.Source.String(), "version", req.Version)
-			return pinned, in.ensureSchema(ctx, req, pinned, bin)
-		}
-	}
 	if in.offline {
-		return in.fromCache(ctx, req, bin, isPinned)
+		return in.fromCache(ctx, req, bin)
 	}
 	rel, err := registry{http: in.http}.release(ctx, req.Source, req.Version, in.platform)
 	if err != nil {
 		return LockEntry{}, err
-	}
-	if isPinned && rel.archive != pinned.Archive {
-		return LockEntry{}, fmt.Errorf("%s %s %s: the registry's archive hash %x differs from %s (%x); writ never re-pins a version",
-			req.Source, req.Version, in.platform, rel.archive, LockFile, pinned.Archive)
 	}
 	if err := req.admit(in.platform, rel.archive); err != nil {
 		return LockEntry{}, err
@@ -213,24 +163,16 @@ func (in installer) install(ctx context.Context, lock *Lock, req Requirement) (L
 	} else if entry.Binary, err = in.download(ctx, req, rel, bin); err != nil {
 		return LockEntry{}, err
 	}
-	if isPinned && entry.Binary != pinned.Binary {
-		return LockEntry{}, fmt.Errorf("%s %s %s: the extracted binary's hash %x differs from %s (%x)",
-			req.Source, req.Version, in.platform, entry.Binary, LockFile, pinned.Binary)
-	}
 	return entry, in.ensureSchema(ctx, req, entry, bin)
 }
 
 // fromCache pins a requirement to the cached binary and the archive hash its
 // .sum file records, after checking the binary still has the hash recorded
-// there. install has already found that a pinned requirement's binary is
-// missing or differs from its pin.
-func (in installer) fromCache(ctx context.Context, req Requirement, bin string, isPinned bool) (LockEntry, error) {
+// there.
+func (in installer) fromCache(ctx context.Context, req Requirement, bin string) (LockEntry, error) {
 	what := fmt.Sprintf("%s %s %s", req.Source, req.Version, in.platform)
 	if _, err := os.Stat(bin); errors.Is(err, fs.ErrNotExist) {
 		return LockEntry{}, fmt.Errorf("%s is not in the provider cache at %s; install it online to download it", what, in.dirs.Cache)
-	}
-	if isPinned {
-		return LockEntry{}, fmt.Errorf("%s: the cached binary %s does not match its hash in %s; install it online to download it again", what, bin, LockFile)
 	}
 	archive, binary, err := cachedBinary(bin, in.log)
 	if err != nil {
@@ -401,18 +343,18 @@ func fetchSchema(ctx context.Context, bin string, launch Launch) (cs *cachedSche
 	defer func() { err = errors.Join(err, proc.shutdown(context.WithoutCancel(ctx))) }()
 	sctx, cancel := context.WithTimeout(ctx, quickTimeout)
 	defer cancel()
-	cs, wd, err := proc.client().getSchema(sctx)
+	s, err := proc.client().getSchema(sctx)
 	if err != nil {
 		return nil, proc.failed(fmt.Errorf("GetProviderSchema: %w", err))
 	}
-	diags := make([]Diag, len(wd))
-	for i, d := range wd {
+	diags := make([]Diag, len(s.diags))
+	for i, d := range s.diags {
 		diags[i] = Diag{Error: d.error, Summary: d.summary, Detail: d.detail, Path: wireBlock{}.path(d.path)}
 	}
 	if hasError(diags) {
 		return nil, &Error{Op: "GetProviderSchema", Diags: diags}
 	}
-	return cs, nil
+	return s.schema, nil
 }
 
 // checkPathPart rejects a version or platform that could step outside its
@@ -449,13 +391,4 @@ func archiveBinary(r io.ReaderAt, size int64, typ string) (io.ReadCloser, error)
 		return nil, err
 	}
 	return rc, nil
-}
-
-func validatePlatform(p string) error {
-	os, arch, ok := strings.Cut(p, "_")
-	if !ok || !slices.Contains([]string{"linux", "darwin", "windows", "freebsd", "openbsd", "netbsd", "dragonfly", "solaris", "illumos"}, os) ||
-		!slices.Contains([]string{"386", "amd64", "arm", "arm64", "ppc64", "ppc64le", "mips", "mipsle", "mips64", "mips64le", "s390x", "riscv64", "loong64"}, arch) {
-		return fmt.Errorf("invalid platform %q: want os_arch, such as linux_amd64 or darwin_arm64", p)
-	}
-	return nil
 }

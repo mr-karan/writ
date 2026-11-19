@@ -134,8 +134,6 @@ type Plan struct {
 	// was the same as an earlier request's, which has no id, it is that
 	// plan's id.
 	SupersededBy string
-	// Saved is the saved plan. Only Store.SavedPlan returns it.
-	Saved []byte
 	// Source is the commit the plan was made from. Its zero value is a
 	// plan of sources the client sent.
 	Source PlanSource
@@ -143,9 +141,6 @@ type Plan struct {
 	// made, and NeedRules the 1-based positions of those rules.
 	Need      int
 	NeedRules []int
-	// Lock is the writ.lock the plan was made with. Only Store.SavedPlan
-	// returns it.
-	Lock string
 	// SupersededWhy says why the plan was superseded, "" otherwise.
 	SupersededWhy string
 	// Tofu is set on a plan of an OpenTofu stack, nil on one of Writ's
@@ -338,8 +333,6 @@ type PlanResult struct {
 	// Need and NeedRules are what the approval rules ask of the plan.
 	Need      int
 	NeedRules []int
-	// Lock is the writ.lock the plan was made with.
-	Lock string
 	// Tofu is set on a plan of an OpenTofu stack.
 	Tofu *TofuPlan
 	// Policy is the decision of the plan point, nil when no policy judged
@@ -435,7 +428,7 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 				need = ?, need_rules = ?, lock = ?, tofu_state = ?, policy = ?
 			WHERE ref = ?`,
 		id, r.MadeAt.UnixMilli(), msOrNil(r.ExpiresAt), list(r.Risks), r.Changes, doc, r.Text, r.Saved, r.SourceDigest, r.SourceDigest,
-		r.Need, list(r.NeedRules), r.Lock, tofuState, rawOrNil(r.Policy), ref)
+		r.Need, list(r.NeedRules), "", tofuState, rawOrNil(r.Policy), ref)
 	if err != nil {
 		return err
 	}
@@ -576,12 +569,12 @@ func (s *Store) Plan(ctx context.Context, key string, now time.Time) (Plan, erro
 
 // SavedPlan returns the saved form of the plan with id, and the writ.lock
 // it was made with.
-func (s *Store) SavedPlan(ctx context.Context, id string) (saved []byte, lock string, err error) {
-	err = s.db.QueryRowContext(ctx, "SELECT saved, lock FROM plans WHERE id = ?", id).Scan(&saved, &lock)
+func (s *Store) SavedPlan(ctx context.Context, id string) (saved []byte, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT saved FROM plans WHERE id = ?", id).Scan(&saved)
 	if errors.Is(err, sqldb.ErrNoRows) {
-		return nil, "", ErrNotFound
+		return nil, ErrNotFound
 	}
-	return saved, lock, err
+	return saved, err
 }
 
 // PlanFilter narrows Plans. Empty fields match every plan.
@@ -704,7 +697,7 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, f PlanF
 			dest = append(dest, &row.Status, &row.Need, &row.Source.Commit, &risks, &row.Changes, &person)
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return nil, "", s.db.Error(err)
+			return nil, "", err
 		}
 		if p.Ref == row.Ref {
 			if readable {
@@ -729,7 +722,7 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, f PlanF
 		p = row
 	}
 	if err := rows.Err(); err != nil {
-		return nil, "", s.db.Error(err)
+		return nil, "", err
 	}
 	if !full && p.Ref != "" {
 		take()
@@ -758,7 +751,7 @@ func (s *Store) scanPlans(ctx context.Context, q string, args ...any) ([]Plan, e
 		plans = append(plans, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, s.db.Error(err)
+		return nil, err
 	}
 	return plans, nil
 }
@@ -828,9 +821,18 @@ type Entry struct {
 	Elapsed  time.Duration
 }
 
-// Audit writes one audit row.
-func (s *Store) Audit(ctx context.Context, e Entry) error {
-	return s.db.Write(ctx, func(tx *sqldb.Tx) error { return insertAudit(ctx, tx, e) })
+// Audit writes audit rows, all of them or none.
+func (s *Store) Audit(ctx context.Context, es ...Entry) error {
+	return s.db.Write(ctx, func(tx *sqldb.Tx) error { return insertAudits(ctx, tx, es) })
+}
+
+func insertAudits(ctx context.Context, tx *sqldb.Tx, es []Entry) error {
+	for _, e := range es {
+		if err := insertAudit(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
@@ -861,7 +863,7 @@ type Retention struct {
 	// Audit is the age past which audit rows are deleted.
 	Audit time.Duration
 	// Plans is the age past which plans that can no longer be applied
-	// (refused, failed, expired, void) are deleted, with their saved form.
+	// (refused, failed, expired, superseded) are deleted, with their saved form.
 	Plans time.Duration
 }
 

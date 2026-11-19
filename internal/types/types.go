@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/mr-karan/writ/internal/addr"
 )
 
 // Kind is the shape of a type, ignoring the secret taint.
@@ -103,10 +105,6 @@ type Field struct {
 	// Computed fields get a value from the provider when config leaves them
 	// null. ReadOnly implies Computed.
 	Computed bool
-	// Filled computed fields are ones the annotation layer knows the provider
-	// sets to a non-null value when config leaves them null. A provider may
-	// leave any other computed field null.
-	Filled bool
 }
 
 // Scalar constructors.
@@ -182,19 +180,6 @@ func sortedFields(fields []Field) []Field {
 
 // Secret returns t with the secret taint set.
 func Secret(t Type) Type { t.secret = true; return t }
-
-// HoldsInvalid reports whether t is or contains Invalid.
-func (t Type) HoldsInvalid() bool {
-	switch t.kind {
-	case Invalid:
-		return true
-	case List, Map:
-		return t.elem.HoldsInvalid()
-	case Record:
-		return slices.ContainsFunc(t.fields, func(f Field) bool { return f.Type.HoldsInvalid() })
-	}
-	return false
-}
 
 // Named returns t printed as name, for a type written through `type Name =
 // T`. It changes nothing but how t prints.
@@ -542,7 +527,7 @@ func (t Type) write(b *strings.Builder) {
 			if i > 0 {
 				b.WriteString(" | ")
 			}
-			b.WriteString(quote(m))
+			b.WriteString(addr.Quote(m))
 		}
 	case Ref:
 		b.WriteString(t.refKind.String())
@@ -590,33 +575,6 @@ func writeFields(b *strings.Builder, fields []Field) {
 		f.Type.write(b)
 	}
 	b.WriteString(" }")
-}
-
-// quote renders a Writ string literal. It matches addr.Quote; types imports
-// no other Writ package, so it keeps its own copy.
-func quote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; c {
-		case '"', '\\':
-			b.WriteByte('\\')
-			b.WriteByte(c)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '$':
-			if i+1 < len(s) && s[i+1] == '{' {
-				b.WriteByte('\\')
-			}
-			b.WriteByte('$')
-		default:
-			b.WriteByte(c)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }
 
 // String renders tls.PrivateKey.

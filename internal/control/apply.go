@@ -202,14 +202,14 @@ type Rules struct {
 	Counts func(person string) bool
 	// Need is the approvals the current rules ask of a plan.
 	Need func(Plan) int
-	// Speculative is set on a dev server, which approves and applies a
-	// speculative plan, of files a client sent. A team's control plane
-	// never applies one, so its status stays pending whatever its
-	// approvals.
+	// Speculative is set on a dev server, which applies a speculative
+	// plan, of files a client sent, that needs no approval; the server
+	// takes no approval of one. A team's control plane never applies one,
+	// so its status stays pending whatever its approvals.
 	Speculative bool
 }
 
-// Approvable reports whether p takes approvals and applies under the
+// Approvable reports whether p may reach approved and apply under the
 // rules: a plan of a commit always, a speculative plan only on a dev
 // server.
 func (r Rules) Approvable(p Plan) bool { return p.Source.Commit != "" || r.Speculative }
@@ -277,18 +277,21 @@ type ApprovalError struct {
 func (e *ApprovalError) Error() string { return e.Msg }
 
 // Approve records approver's approval of each plan in ids, in one
-// transaction, with the token's use and the audit row: all of them or
+// transaction, with the token's use and the audit rows: all of them or
 // none. rules count each plan's approvals. A plan whose tally is
 // already approved is skipped, so a second approver's request still
 // passes. Each plan's stored status moves to its tally's status. The
 // author of a plan cannot approve it.
-func (s *Store) Approve(ctx context.Context, approver Approval, ids []string, rules Rules, use TokenUse, e Entry) ([]Plan, error) {
-	if approver.Person == "" {
+func (s *Store) Approve(ctx context.Context, approver Approval, ids []string, rules Rules, use TokenUse, es ...Entry) ([]Plan, error) {
+	switch {
+	case approver.Person == "":
 		return nil, errors.New("an approval needs a person")
+	case len(es) == 0:
+		return nil, errors.New("an approval needs its audit row")
 	}
 	var out []Plan
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		if err := useToken(ctx, tx, use, e.At); err != nil {
+		if err := useToken(ctx, tx, use, es[0].At); err != nil {
 			return err
 		}
 		now := approver.ApprovedAt
@@ -334,7 +337,7 @@ func (s *Store) Approve(ctx context.Context, approver Approval, ids []string, ru
 			}
 			out = append(out, p)
 		}
-		return insertAudit(ctx, tx, e)
+		return insertAudits(ctx, tx, es)
 	})
 	return out, err
 }
@@ -386,7 +389,7 @@ func lockPlan(ctx context.Context, tx *sqldb.Tx, id string, now time.Time) (Plan
 // liveApprovals are the approvals of a plan that were not withdrawn,
 // oldest first.
 func liveApprovals(ctx context.Context, tx *sqldb.Tx, id string) ([]Approval, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, plan_id, person, display, issuer, subject, via, approved_at FROM approvals
+	rows, err := tx.QueryContext(ctx, `SELECT `+approvalColumns+` FROM approvals
 		WHERE plan_id = ? AND withdrawn_at IS NULL ORDER BY approved_at, id`, id)
 	if err != nil {
 		return nil, err
@@ -394,15 +397,24 @@ func liveApprovals(ctx context.Context, tx *sqldb.Tx, id string) ([]Approval, er
 	defer rows.Close()
 	var out []Approval
 	for rows.Next() {
-		var a Approval
-		var at int64
-		if err := rows.Scan(&a.ID, &a.PlanID, &a.Person, &a.Display, &a.Issuer, &a.Subject, &a.Via, &at); err != nil {
+		a, err := scanApproval(rows)
+		if err != nil {
 			return nil, err
 		}
-		a.ApprovedAt = fromMS(at)
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// approvalColumns are the columns scanApproval reads, in its order.
+const approvalColumns = "id, plan_id, person, display, issuer, subject, via, approved_at"
+
+func scanApproval(rows *sqldb.Rows) (Approval, error) {
+	var a Approval
+	var at int64
+	err := rows.Scan(&a.ID, &a.PlanID, &a.Person, &a.Display, &a.Issuer, &a.Subject, &a.Via, &at)
+	a.ApprovedAt = fromMS(at)
+	return a, err
 }
 
 // Approvals returns the approvals not withdrawn of each plan in ids, keyed
@@ -416,22 +428,20 @@ func (s *Store) Approvals(ctx context.Context, ids []string) (map[string][]Appro
 	for i, id := range ids {
 		args[i] = id
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, plan_id, person, display, issuer, subject, via, approved_at FROM approvals
+	rows, err := s.db.QueryContext(ctx, `SELECT `+approvalColumns+` FROM approvals
 		WHERE withdrawn_at IS NULL AND plan_id IN (?`+strings.Repeat(", ?", len(ids)-1)+`) ORDER BY approved_at, id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var a Approval
-		var at int64
-		if err := rows.Scan(&a.ID, &a.PlanID, &a.Person, &a.Display, &a.Issuer, &a.Subject, &a.Via, &at); err != nil {
-			return nil, s.db.Error(err)
+		a, err := scanApproval(rows)
+		if err != nil {
+			return nil, err
 		}
-		a.ApprovedAt = fromMS(at)
 		out[a.PlanID] = append(out[a.PlanID], a)
 	}
-	return out, s.db.Error(rows.Err())
+	return out, rows.Err()
 }
 
 // PlanEvent is one change of a plan's status.
@@ -455,12 +465,12 @@ func (s *Store) PlanEvents(ctx context.Context, ref string) ([]PlanEvent, error)
 		var ev PlanEvent
 		var at int64
 		if err := rows.Scan(&at, &ev.From, &ev.To, &ev.Person, &ev.Display, &ev.Run, &ev.Reason); err != nil {
-			return nil, s.db.Error(err)
+			return nil, err
 		}
 		ev.At = fromMS(at)
 		out = append(out, ev)
 	}
-	return out, s.db.Error(rows.Err())
+	return out, rows.Err()
 }
 
 // Pipeline names one CI pipeline: the issuer's URL, and the project and
@@ -483,7 +493,7 @@ func (s *Store) PipelinePlans(ctx context.Context, p Pipeline, now time.Time, li
 	if !p.ok() {
 		return nil, nil
 	}
-	return s.queryPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(ofPipeline)+`
+	return s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(ofPipeline)+`
 		AND status IN ('pending', 'approved') AND expires_at > ? ORDER BY requested_at, ref LIMIT ?`,
 		now.UnixMilli(), p.Issuer, p.ProjectID, p.Pipeline, now.UnixMilli(), limit)
 }
@@ -496,7 +506,7 @@ func (s *Store) PipelineHas(ctx context.Context, p Pipeline, id string) (bool, e
 	}
 	var n int
 	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM plans WHERE id = ? AND "+plansOfRequests(ofPipeline), id, p.Issuer, p.ProjectID, p.Pipeline).Scan(&n)
-	return n > 0, s.db.Error(err)
+	return n > 0, err
 }
 
 // mergedPage is how many candidate plans MergedPlan reads in one query.
@@ -520,7 +530,7 @@ func (s *Store) MergedPlan(ctx context.Context, repo, env, stack, digest string,
 	after := ""
 	args := []any{now.UnixMilli(), repo, env, stack, digest, now.UnixMilli()}
 	for {
-		plans, err := s.queryPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(`repo = ? AND env = ? AND stack = ? AND source_digest = ?
+		plans, err := s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(`repo = ? AND env = ? AND stack = ? AND source_digest = ?
 			AND source_commit <> ''`)+` AND status IN ('pending', 'approved') AND expires_at > ?`+after+`
 			ORDER BY made_at DESC, ref DESC LIMIT ?`, append(args, mergedPage)...)
 		if err != nil {
@@ -559,7 +569,7 @@ func (s *Store) MergedPlan(ctx context.Context, repo, env, stack, digest string,
 // LastApplied returns the newest plan of stack@env whose run applied it,
 // or ErrNotFound when none did.
 func (s *Store) LastApplied(ctx context.Context, env, stack string, now time.Time) (Plan, error) {
-	plans, err := s.queryPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE id = (SELECT plan_id FROM runs
+	plans, err := s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE id = (SELECT plan_id FROM runs
 		WHERE env = ? AND stack = ? AND status = 'applied' ORDER BY ended_at DESC LIMIT 1)`, now.UnixMilli(), env, stack)
 	if err != nil {
 		return Plan{}, err
@@ -568,23 +578,6 @@ func (s *Store) LastApplied(ctx context.Context, env, stack string, now time.Tim
 		return Plan{}, ErrNotFound
 	}
 	return plans[0], nil
-}
-
-func (s *Store) queryPlans(ctx context.Context, q string, args ...any) ([]Plan, error) {
-	rows, err := s.db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Plan
-	for rows.Next() {
-		p, err := scanPlan(rows)
-		if err != nil {
-			return nil, s.db.Error(err)
-		}
-		out = append(out, p)
-	}
-	return out, s.db.Error(rows.Err())
 }
 
 // Supersede moves the live plan with id to superseded, for a check outside
@@ -1209,7 +1202,7 @@ func (s *Store) Runs(ctx context.Context, env, stack string, limit int, keep fun
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, false, s.db.Error(err)
+		return nil, false, err
 	}
 	if len(runs) > limit {
 		return runs[:limit], true, nil
@@ -1240,7 +1233,7 @@ func (s *Store) FailedRuns(ctx context.Context, env string, since time.Time, lim
 			runs = append(runs, run)
 		}
 	}
-	return runs, total, s.db.Error(rows.Err())
+	return runs, total, rows.Err()
 }
 
 // PlanRuns returns the run of each plan of ids that has one, by plan id,
@@ -1266,7 +1259,7 @@ func (s *Store) PlanRuns(ctx context.Context, ids []string) (map[string]Run, err
 		}
 		out[run.PlanID] = run
 	}
-	return out, s.db.Error(rows.Err())
+	return out, rows.Err()
 }
 
 // withSources scans a run's columns and then the digest after them.
