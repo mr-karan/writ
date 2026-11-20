@@ -71,6 +71,7 @@ Common causes:
 - `plan ID is of env ENV, which this config no longer serves`
 - `the config pins the repositories with repos, so they are added there and reviewed with the config`
 - `more than N requests a second from PRINCIPAL`
+- `more than 10 webhook deliveries a second from ADDRESS`, `more than 5 webhook deliveries a second for repository NAME`, and `the body is over 1048576 bytes`: a [webhook](webhooks.md#what-writ-serve-answers) sent too fast or too much
 - `writ serve is running N applies; try again when one ends`
 - `the apply ran past limits.apply_timeout, DURATION: OpenTofu was interrupted, started no more changes, and wrote the state it reached; plan again`
 
@@ -92,6 +93,7 @@ Common causes:
 - `the session ended, ran out, or is not one writ login gave: sign in again with writ login URL`
 - `the sign-in is unknown, finished, or ran out: run writ login again`
 - `this token already applied; each CI token applies once`
+- `the delivery failed verification`: a [webhook delivery](webhooks.md#what-writ-serve-answers) didn't prove it holds the repository's secret. The audit row's `check` says why.
 
 What to do: run `writ login` again. A CI job sends a new `WRIT_ID_TOKEN` for each request that spends one: a plan, an approval, or an apply. [Token checks](api.md#token-checks) lists each check.
 
@@ -140,6 +142,8 @@ Common causes:
 
 - `plan ID is stale: plan ID of STACK@ENV is newer; plan again`
 - `plan ID expired at TIME: plan again`
+- `plan ID changes no resource; there is nothing to apply`, from `writ apply --remote ID`, and `plan ID changes no resource; there is nothing to approve or apply`, from `writ approve --remote ID`
+- `plan ID of STACK@ENV matches the sources at COMMIT and changes no resource, but run RUN applied to STACK@ENV after the plan was requested: plan again`
 - `another run is applying to STACK@ENV; try again when it ends`
 - `plan ID is a drift check of STACK@ENV, which writ serve never approves or applies: plan the stack to change it`
 - `plan ID is a speculative plan, of files a client sent, which writ serve never approves: push the commit and plan it`
@@ -147,7 +151,7 @@ Common causes:
 - `state version N of STACK@ENV is not its newest, version N: adopt the newest`
 - `an apply of STACK@ENV runs, which may write a newer state: adopt after it ends`
 
-What to do: plan again, or wait for the run that holds the `stack@env` and try again. [Why an approved plan can still be refused](approvals.md#why-an-approved-plan-can-still-be-refused) has each check.
+What to do: plan again, or wait for the run that holds the `stack@env` and try again. [Why an approved plan can still be refused](approvals.md#why-an-approved-plan-can-still-be-refused) has each check. A plan that changes no resource has nothing to apply: no command needs to run for it.
 
 ## `saved-plan`
 

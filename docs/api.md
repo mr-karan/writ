@@ -21,22 +21,24 @@
 | `GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, only the plans the token can read. `status` matches the status each plan shows, counted under the current config. `started_by` is `person` or `ci`; `drift` is refused with 400, since drift checks aren't plans and `GET /v1/drift` lists them. |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0`, by id or by ref. With `wait`, the request waits for a running plan to end, at most 120 seconds. |
 | `POST /v1/state/adopt` | `adopt`, for a person | `writ.state-adopt/v0`: seals a secret set with the newest state of an OpenTofu `stack@env` that has none, as [Adopt a state](adopt-state.md) says. The body is `writ.state-adopt-request/v0`. |
-| `GET /v1/config` | `read` on any `stack@env` | `writ.config/v0`: issuers, teams, grants, environment names, and lifetimes. `admin` also gets the limits and the retention. It has no path and no secret. |
+| `GET /v1/config` | `read` on any `stack@env` | `writ.config/v0`: issuers, teams, grants, environment names, notifiers with their delivery counts, and lifetimes. `admin` also gets the limits and the retention. It has no path and no secret. |
 | `GET /v1/policy` | `read` or `admin` on any `stack@env` | `writ.policy/v0`: the [policy sets](policy.md#read-the-policy-the-server-runs) and the text of their `.rego` files. It has no path. |
 | `POST /v1/repos` | `admin` on every stack in `*`, as [Repositories](add-repository.md#rules-for-adding-a-repository) says | 201 and `writ.repo/v0`: a [repository](#repository-routes) and the stacks found |
 | `GET /v1/repos`, `GET /v1/repos/{name}` | `read` on any `stack@env` | `writ.repos/v0` and `writ.repo/v0` |
+| `POST /v1/hooks/{forge}/{repo}` | none: the repository's webhook secret | `writ.hook/v0`: a Git host's [webhook delivery](#webhook-route), which queues a read of the repository's default branch |
 | `POST /v1/dev/ui-link` | the dev token | `writ.ui-link/v0`: a control UI sign-in link, under `writ serve --dev` only |
-| `GET /v1/drift?env=&stack=&limit=` | `read` | `writ.drift/v0`: each OpenTofu `stack@env` that [drift checks](serve.md#drift-checks) plan and the token can read, by env and stack, at most `limit`, 50 by default and 200 at most: its backend, the resource count and version of its state index, the S3 `outside_write` mark, whether a check runs now, and its newest check that ended. Stacks the token can't read are left out before the limit counts, and `more` says others were left out. |
+| `GET /v1/drift?env=&stack=&limit=` | `read` | `writ.drift/v0`: each OpenTofu `stack@env` that [drift checks](serve.md#drift-checks) plan and the token can read, by env and stack, at most `limit`, 50 by default and 200 at most: its backend, the resource count and version of its state index, the S3 `outside_write` mark, whether a check runs now, and its newest check that ended, with its `ref`. Stacks the token can't read are left out before the limit counts, and `more` says others were left out. With both `env` and `stack`, `checks` lists the checks `writ serve` keeps of that `stack@env`, newest first: each one's `ref`, `plan`, `status`, times, `commit`, and counts. |
+| `GET /v1/drift/{id}` | `read` on the check's `stack@env` | `writ.drift-check/v0`: one drift check, by its `ref` or the id of the plan it made: its `env`, `stack`, `backend`, `every`, and `check`, with its changes, or its `error` when it failed. `ok` is `false` for a failed check. 404 for a check `writ serve` no longer keeps. |
 | `GET /v1/index?env=&stack=` | `read` | `writ.state-index/v0`: the [state index](serve.md#the-state-index) of one OpenTofu `stack@env`. 404 when it has nothing for it. |
 | `GET /v1/overview` | any token | `writ.overview/v0`: what `writ serve` does in each environment where the token can read a stack, in one answer, for the control UI's sidebar and overview. It has only the stacks, plans, and runs that `GET /v1/drift`, `GET /v1/plans`, and `GET /v1/applies` would answer the same token, and the repositories' polls only for a token that `GET /v1/repos` answers. A token that may read nothing gets no environment. |
 | `POST /v1/plans/{id}/approvals`, `POST /v1/approvals`, `DELETE /v1/plans/{id}/approvals/mine` | `approve` | `writ.approve/v0`. See [Approval routes](#approval-routes). |
-| `POST /v1/runs` | `apply`, with the plan's risk classes | 202 and `writ.remote-run/v0` with status `applying` |
+| `POST /v1/runs` | `apply`, with the plan's risk classes | 202 and `writ.remote-run/v0` with status `applying`. An apply after a merge whose newest plan of the merged sources is `no-changes` starts no run: 200 and `writ.remote-run/v0` with `run` `null` and `plan` that plan's id. |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0`. With `wait`, the request waits for a run that applies to end, at most 120 seconds. |
 | `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`: the runs `writ serve` started, newest first, with each one's stack, plan, status, and times, only those of stacks the token can read. `more` says older runs were left out. Each run carries its plan's source digest in `sources`. |
 | `POST /v1/apply-requests/{key}/outcome` | a token, and for a `started` key, the run's principal or `admin` | `writ.apply-outcome/v0`: `started` with the run, or `none`. A key with no row gets a `none` row. See [When an answer is lost](apply.md#when-an-answer-is-lost). |
 | `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0`: a page of the audit log, newest first, only the rows the token may see. See [Read the audit log](#read-the-audit-log). |
 | `GET`, `POST`, `LOCK`, `UNLOCK /v1/tfstate/{stack}` (and `/v1/tfstate/{stack}/lock`) | a run's state token | OpenTofu `http` state backend protocol, reachable only by a running plan or apply's single-run token (`plan` tokens may only `GET`; `apply` tokens may `GET`, `POST`, `LOCK`, and `UNLOCK`). |
-| `GET`, `POST /ui/...` | browser session cookie | HTML pages and actions of the [control UI](sign-in.md#the-control-ui) (`/ui/`, `/ui/plans`, `/ui/plans/{id}`, `/ui/runs/{id}`, `/ui/stacks/{env}/{stack...}`, `/ui/login`, `/ui/callback`, `/ui/logout`, `/ui/dev-login`). |
+| `GET`, `POST /ui/...` | browser session cookie | HTML pages and actions of the [control UI](sign-in.md#the-control-ui) (`/ui/`, `/ui/plans`, `/ui/plans/{id}`, `/ui/runs/{id}`, `/ui/drift/{id}`, `/ui/audit`, `/ui/stacks/{env}/{stack...}`, `/ui/login`, `/ui/callback`, `/ui/logout`, `/ui/dev-login`). |
 
 ### Error classes
 
@@ -44,7 +46,7 @@
 | --- | --- | --- |
 | `auth` | 401 | No token, a token that failed a check, or a token that already created a plan, an approval, or a run |
 | `denied` | 403 | No grant allows it, the plan lacks its approvals, or its author approves it |
-| `state` | 404, 409 | The plan isn't live, it expired, or state changed after it was created, or `writ serve` knows no state to adopt |
+| `state` | 404, 409 | The plan isn't live, it changes no resource, it expired, or state changed after it was created, or `writ serve` knows no state to adopt |
 | `saved-plan` | 409 | No approved plan matches the sources, or the plan's branch moved to other sources |
 | `usage` | 400, 404, 405, 409, 413, 429 | A malformed request, an unknown id, a body over the limit, too many requests, or a request the config doesn't allow, such as adding a repository to a config that pins them |
 | `policy` | 403 | A [policy](policy.md) refused the apply |
@@ -168,9 +170,9 @@ Output of a real run, 2026-11-10, with the other headers cut.
 | Method and path | Grant | Body | Response |
 | --- | --- | --- | --- |
 | `POST /v1/plans/{id}/approvals` | `approve` on the plan's `stack@env` | none, `{}`, or `writ.approve-request/v0` | `writ.approve/v0` |
-| `POST /v1/approvals` | `approve` on each plan's `stack@env`, a CI token | `writ.approve-request/v0` with `pipeline: true` | `writ.approve/v0` |
+| `POST /v1/approvals` | `approve` on each plan's `stack@env`, a CI token | `writ.approve-request/v0` with `pipeline: true` | `writ.approve/v0`. It approves the pipeline's live plans and lists its `no-changes` plans as they are; a pipeline whose plans are all `no-changes` approves nothing and answers 200. |
 | `DELETE /v1/plans/{id}/approvals/mine` | `approve` | none | `writ.approve/v0` |
-| `POST /v1/runs` | `apply` with the plan's risk classes, and `override` for an override | `writ.run-request/v1` | 202 and `writ.remote-run/v0` |
+| `POST /v1/runs` | `apply` with the plan's risk classes, and `override` for an override | `writ.run-request/v1` | 202 and `writ.remote-run/v0`, or 200 with `run` `null` when an apply after a merge has nothing to apply |
 | `POST /v1/state/adopt` | `adopt` on the `stack@env`, a person | `writ.state-adopt-request/v0` | `writ.state-adopt/v0`. See [Adopt a state](adopt-state.md). |
 | `GET /v1/runs/{id}` | `read` | none | `writ.remote-run/v0`. With `?wait=DURATION`, up to 120 seconds, the request waits for a run that applies to end. |
 | `POST /v1/apply-requests/{key}/outcome` | a token. The run of a `started` key, to its principal and to `admin` only. | none | `writ.apply-outcome/v0`: `outcome` `started` with `run`, or `none`. See [When an answer is lost](apply.md#when-an-answer-is-lost). |
@@ -182,6 +184,8 @@ The body of `POST /v1/runs` sets a plan, or a `stack@env` to apply after a merge
 {"format": "writ.run-request/v1", "env": "prod", "stacks": ["network"], "merged": {}}
 ```
 
+A plan that changes no resource, `no-changes`, never applies. By its id, `POST /v1/runs` refuses it as `state`: `plan ID changes no resource; there is nothing to apply`. After a merge, the job on the default branch runs on every merge, so when the newest plan of the merged commit's sources is `no-changes`, the answer is 200, `ok: true`, `run: null`, `plan` the plan's id, and `text` that says there is nothing to apply. If a run applied to the `stack@env`, or its state moved, after that plan was requested, the plan no longer speaks for the state, and the answer is a `state` refusal that asks for a new plan.
+
 `POST /v1/runs` takes the request's key in the `Idempotency-Key` header. A refusal returns its route's document, `ok: false`, and one diagnostic, except a policy refusal, which carries a summary and one diagnostic for each policy result. The class and status say what kind of refusal it is, and the message gives the cause. The causes below are examples, not a complete list:
 
 | Class | Status | Means | For example |
@@ -189,7 +193,7 @@ The body of `POST /v1/runs` sets a plan, or a `stack@env` to apply after a merge
 | `auth` | 401 | the request isn't signed in | no token, a token that isn't valid, an expired session, a token used twice |
 | `denied` | 403 | the principal can't do this | a grant or an approval is missing; another principal's key; a CI job applying another pipeline's plan, its own override, or a commit, repository, or branch other than its own |
 | `policy` | 403 | a policy denies the apply | |
-| `state` | 409 | the plan can't be applied in its current state | the plan is a drift check, isn't live, or expired, state moved under it, its approvals changed while the policy was evaluated, another run applies to the `stack@env`, or the key is closed, with `key_closed: true` |
+| `state` | 409 | the plan can't be applied in its current state | the plan is a drift check, changes no resource, isn't live, or expired, state moved under it, its approvals changed while the policy was evaluated, another run applies to the `stack@env`, or the key is closed, with `key_closed: true` |
 | `saved-plan` | 409 | the plan's sources don't allow this apply | the sources don't match, the saved plan is missing or speculative, its commit can't be checked, or the merged commit's sources were applied already, so there is nothing to apply |
 | `usage` | 400, 404, 409, 413 | the request is wrong, and the caller can fix it | a malformed body or key; a plan, repository, or Git host object that doesn't exist or can't be seen; a key that expired or was used for another request; an override that isn't needed; a body past the size limit; an environment the config no longer serves |
 | `usage` | 429 | too many requests | past `limits.applies` or `limits.requests_per_second` |
@@ -216,6 +220,14 @@ The body of `POST /v1/repos` is `writ.repo-request/v0`. An unknown field, such a
 `writ.plan-request/v1` sets the commit to plan in `source`: `repo`, `ref`, and `commit`, and a CI job can send `{}`. A plan's `source` in `writ.remote-plan/v0` is `{"kind": "commit", "repo", "ref", "commit", "ref_check"}`; a plan kept from before writ serve planned only commits may say `{"kind": "speculative"}`. `ref` must be a full ref, such as `refs/heads/main`.
 
 No answer, log line, audit row, or page contains a Git host token. `TestRepoAdd` and `TestForgeTextNeverLeaks` search every answer, the log, the audit rows, and the repository's poll error for the token, and fail when they find it.
+
+## Webhook route
+
+`POST /v1/hooks/{forge}/{repo}` takes a GitLab project webhook's delivery for a pinned repository whose `repo` block has `webhook_secret_file`. `{forge}` is the `forge` block's name and `{repo}` the `repo` block's. It takes no token: the delivery proves itself with the secret, in `X-Gitlab-Token`, or with a `webhook-signature` under a `whsec_` signing token. [Get changes in seconds with a webhook](webhooks.md) sets one up.
+
+A delivery that passes its check and is a push event (`X-Gitlab-Event: Push Hook`) queues a read of the repository's default branch, which the poll runs at once, and returns 202 with `writ.hook/v0`, `queued: true`. The body is read, at most 1 MiB, but never parsed, stored, or logged, so no commit, branch, project, or URL in it reaches the read. A delivery whose `webhook-id`, or `Idempotency-Key`, was acted on already returns 200 with `duplicate: true`. Another event returns 200 with `queued: false`.
+
+Every other delivery returns 401 with class `auth` and the message `the delivery failed verification`, whatever the reason: no such repository, no webhook, no secret, or the wrong one. Its audit row's `check` says which. A body over 1 MiB returns 413. More than 10 deliveries a second from one client address, counted before anything else, or 5 for one repository, return 429 with `Retry-After: 1`. Each delivery writes an audit row of op `hook` and no environment.
 
 ## Token checks
 
@@ -297,7 +309,7 @@ A plan, an approval or its withdrawal, an apply, an adoption, a new repository, 
 | `run` | Of the run |
 | `env`, and `stack` with it | Of the environment, and of the stack there. A row that lists several stacks matches each of them. `env` must be one `writ serve` plans in, as on `GET /v1/plans`. |
 | `person` | Of the person, by the id `writ whoami` prints, such as `gitlab/user/1001` |
-| `op` | Of the operation: `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, or `state-unlock`. Any other value returns 400. |
+| `op` | Of the operation: `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, or `hook`. Any other value returns 400. |
 | `since`, `until` | At or after `since`, and before `until`, both RFC 3339 times |
 | `limit` | At most this many, from 1 to 200, 50 by default |
 | `cursor` | After the last row of the page whose `next` this is. A cursor works until `writ serve` restarts, and then returns 400: read the first page again. |
@@ -347,6 +359,8 @@ Output under `writ serve --dev` run as root of a user namespace with only loopba
 
 1. **Each client address**, `limits.requests_per_address`, 20 by default. Every request counts, before the route, the token, or the body is read. Past it, `writ serve` returns 429 with `Retry-After: 1` and the route's own document. The request writes no audit row, so a client that sends bad tokens fast can't fill the audit log. `writ serve` counts these requests and logs them at most once in 10 seconds, with the address of the last one, the count since the last line, and the count since the start. An IPv6 address counts by its /64, because one host often has a whole /64.
 2. **Each principal**, `limits.requests_per_second`, 10 by default, once the token is checked. A request past it gets 429 and has its audit row.
+
+A [webhook delivery](#webhook-route) counts against two more limits of its own: 10 a second from one client address, and 5 a second for one repository once it passes its check.
 
 Each limit keeps at most 10,000 buckets. A bucket idle for a second is full again, so `writ serve` drops those first. When every bucket was used in the last second, it drops one more to make room, and that key starts again with a full bucket.
 

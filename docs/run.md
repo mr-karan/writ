@@ -66,7 +66,7 @@ $ writ serve --config /etc/writ/serve --check
 $ writ serve --config /etc/writ/serve
 ```
 
-Here, `--check` parses the config and prints what each team can do. With a `tofu` block, it runs `tofu version`. With `provider_uids` it also runs `writ` as a provider's uid to check what that uid can read and reach, including the EC2 instance metadata addresses. It doesn't contact Postgres, your Git host, or the issuers.
+Here, `--check` parses the config and prints what each team can do. With a `tofu` block, it runs `tofu version`. With `provider_uids` it also runs `writ` as a provider's uid to check what that uid can read and reach, including the EC2 instance metadata addresses. With `notify` blocks, it reads each notifier's delivery counts from Postgres, and a database it can't reach doesn't fail it. It doesn't contact your Git host or the issuers, and it sends a notification only with `--notify-test`. See [Get notified](notifications.md#check-the-setup).
 
 Here's what it printed for the NixOS module's sample config. That run was as a user who can't switch users, so the isolation check only warns:
 
@@ -137,7 +137,7 @@ To check the module, run `just check-nixos`. This evaluates the flake's module o
 
 - **Back up the database** with `pg_dump` or the host's Postgres backups. That database has the state of every served stack and the audit log. Under `writ serve --dev`, the data directory has all of it: `control.db` and `keys/`.
 - **Back up each state key** offline and encrypted. If you lose it, every sealed secret in that environment's state is lost, and you can't check its saved plans.
-- **Know what's deleted.** Once an hour `writ serve` marks live plans past `plan_ttl` as `expired`, and deletes token ids past their token's expiry. It also deletes the `none` rows of apply request keys 25 hours after each key's time, when the key is refused. Writ keeps the greatest time of a key it deleted, so the key stays refused when the clock moves back. If you set `retention.plans`, it deletes refused, failed, expired, and superseded plans older than that, with their events, unless an approval or a run refers to them. If you set `retention.audit`, it deletes older audit rows. Without them, nothing else is deleted.
+- **Know what's deleted.** Once an hour `writ serve` marks live plans past `plan_ttl` as `expired`, and deletes token ids past their token's expiry. It also deletes the `none` rows of apply request keys 25 hours after each key's time, when the key is refused. Writ keeps the greatest time of a key it deleted, so the key stays refused when the clock moves back. If you set `retention.plans`, it deletes no-changes, refused, failed, expired, and superseded plans older than that, with their events, unless an approval or a run refers to them. If you set `retention.audit`, it deletes older audit rows. Without them, nothing else is deleted.
 - **Upgrade** by starting the new `writ`. At start, it migrates the schema in one transaction. A database migrated by a newer `writ` is refused.
 
 For step-by-step backup commands, retention setup, and single-node upgrade steps, see [Back up and upgrade](upgrades.md).

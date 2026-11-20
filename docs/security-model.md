@@ -34,13 +34,14 @@ Because an OpenTofu plan on an unmerged branch executes provider and module code
 - **Strict OIDC verification**: `internal/oidc` accepts only compact JWS tokens signed with `RS256` or `ES256`, requires `kid`, rejects embedded key headers (`jku`, `jwk`, `x5c`, etc.) and duplicate JSON keys, requires exact `iss` and single-element `aud` matching `writ serve`'s `url`, checks `exp`/`iat`/`nbf`, and records `jti` on writes to prevent replay.
 - **No identity provider text leaks**: `internal/oidc` never returns raw error strings from an identity provider or token. Failures are typed integer refusals (`oidc.Refusal`), enforced by `internal/archtest`, so a misbehaving proxy or IdP cannot reflect tokens or secrets into logs or API responses.
 - **Stable cross-issuer person IDs**: Issuers for the same Git host share a config-defined `identity` name (not a URL, preventing URL-spelling tricks). A person's CI job and CLI/UI session share one `IDENTITY/user/ID`, preventing self-approval across channels.
+- **Verified webhooks**: `POST /v1/hooks/{forge}/{repo}` takes no token. A delivery proves itself with the pinned repository's webhook secret, compared in constant time, or a GitLab signing token's signature with a 5-minute timestamp window. A delivery that fails gets 401 with the same words whatever the reason. One that passes only makes the poll read the default branch's head now, through the forge's read token: its body is never parsed, so no commit, branch, or URL in it is trusted, and it never plans or applies. See [Webhooks](webhooks.md#security-notes).
 - **Carrier separation**: Browser cookies are ignored on `/v1/` API routes, and CLI bearer tokens cannot open `/ui/` pages. All `/ui/` responses send a strict Content Security Policy (`default-src 'none'; script-src 'self'; ...`) and CSRF protection via `http.CrossOriginProtection`.
 
 ## Authorization and approval integrity
 
 - **Config-owned rules**: Teams, grants, approval rules, and Rego policies live only in `writ serve`'s config on the server. A merge request cannot edit CI YAML or repo files to weaken grants, skip approvals, or disable policies.
 - **No self-approval**: Whenever an approval rule applies, the plan's author can never approve it. `writ serve --check` refuses `approve` grants to CI teams that do not match a person claim, and refuses `override` or `adopt` grants to any CI team.
-- **Plan binding**: Approving a plan approves its SHA-256 plan ID (binding the masked plan, binary saved plan, commit SHA, stack, and environment). Applying a stale plan, a superseded plan, or a commit whose sources differ from the approved plan is refused.
+- **Plan binding**: Approving a plan approves its SHA-256 plan ID (binding the masked plan, binary saved plan, commit SHA, stack, and environment). Applying a stale plan, a superseded plan, or a commit whose sources differ from the approved plan is refused. The masked plan is rendered from the saved plan that Writ seals: Writ reads the saved plan when `tofu plan` exits, and `tofu show` and `tofu apply` read it from a sealed in-memory file that no process of the run can write.
 
 ## Run isolation
 
@@ -65,6 +66,11 @@ See [Run isolation and egress](run-isolation.md) for setup and verification.
 
 See [Secrets and the mask](secrets.md) for the differential verification suite (`just verify-mask`) and known mask limits.
 
+## Notifications
+
+- [Notifications](notifications.md) carry only Writ's own words, names, counts, and diagnostic classes: never a secret, a plan body, a diagnostic's text, or a policy's message. The URL and signing key stay in files that the isolation check holds out of a provider uid's reach, and no API, page, log line, or error shows them.
+- Delivery sends only to the configured `https://` URL, follows no redirect, and runs on bounded queues apart from plans and applies.
+
 ## Policy isolation
 
 - Rego policy sets run in a separate child process with no environment, closed inherited file descriptors, strict memory (`memory`, default 1 GiB) and wall-clock (`timeout`, default 10s) limits, and an explicit allow-list of pure Rego built-ins (no network, no filesystem, no clock/randomness, no `print`).
@@ -80,6 +86,7 @@ See [Secrets and the mask](secrets.md) for the differential verification suite (
 
 - **Per-address rate limit**: `limits.requests_per_address` (default 20 requests/second per client IP, or `/64` for IPv6) counted before the route, token, or body is read.
 - **Per-principal rate limit**: `limits.requests_per_second` (default 10 requests/second) per authenticated person or CI job.
+- **Webhook bounds**: 10 deliveries a second from one client address, counted first, 5 a second for one repository, a 1 MiB body, and the newest 4,096 delivery ids remembered to drop a resend.
 - **Sign-in queue bounds**: At most 10 pending `writ login` sign-ins per client IP and 1,000 across the server, expiring after 10 minutes.
 - **Run concurrency and deadlines**: Bounded by `limits.plans_per_principal` (default 4), `limits.plans` (default 8), `limits.applies` (default 4), `limits.plan_timeout` (default `30m`), `limits.apply_start_timeout` (default `10m`), and `limits.apply_timeout` (default `4h`).
 

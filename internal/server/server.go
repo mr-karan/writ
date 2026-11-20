@@ -33,6 +33,7 @@ import (
 	"github.com/mr-karan/writ/internal/awsrole"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/diag"
+	"github.com/mr-karan/writ/internal/notify"
 	"github.com/mr-karan/writ/internal/oidc"
 	"github.com/mr-karan/writ/internal/policy"
 	"github.com/mr-karan/writ/internal/tfstate"
@@ -67,6 +68,11 @@ type Options struct {
 	Now               func() time.Time
 	// WithTimeout creates a deadline context. Nil uses context.WithTimeoutCause.
 	WithTimeout func(context.Context, time.Duration, error) (context.Context, context.CancelFunc)
+	// NotifyQueueSize, NotifyTimeout, and NotifyBackoff override the
+	// notification dispatcher's defaults when set.
+	NotifyQueueSize int
+	NotifyTimeout   time.Duration
+	NotifyBackoff   []time.Duration
 }
 
 // Server serves the API.
@@ -109,6 +115,8 @@ type Server struct {
 	reap func(uid uint32) error
 	// forges are the config's forges with their clients, by name.
 	forges map[string]forgeClient
+	// hooks is what the webhook route keeps between deliveries.
+	hooks *hookState
 	// tfstate is the http state backend of the OpenTofu stacks, which
 	// keyMu guards the keys of.
 	tfstate *tfstate.Backend
@@ -158,6 +166,8 @@ type Server struct {
 	browserLogins map[[32]byte]*browserLogin
 	// policy judges the plans of OpenTofu stacks, nil for no policy.
 	policy *policy.Engine
+	// notifier delivers asynchronous notifications to configured targets.
+	notifier *notify.Dispatcher
 	// cursorKey seals the cursors of GET /v1/audit.
 	cursorKey cipher.AEAD
 }
@@ -185,6 +195,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
 		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
 		pending: map[string]struct{}{}, boot: newID(), settleEvery: settleEvery, settleFor: settleFor,
+		hooks: newHookState(opts.Now),
 	}
 	s.closeKey = s.store.CloseKey
 	var err error
@@ -238,6 +249,10 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		s.closeProviders()
 		return nil, err
 	}
+	if err := s.initNotifications(opts); err != nil {
+		s.closeProviders()
+		return nil, err
+	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.api = s.routes()
 	s.audited = s.audit(s.api)
@@ -245,9 +260,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		http.Error(w, d.Message, status)
 	}, false)
 	s.initEgress()
-	if s.cfg.PollEvery > 0 {
-		s.wg.Go(func() { s.poll(s.ctx) })
-	}
+	s.wg.Go(func() { s.poll(s.ctx) })
 	s.wg.Go(func() { s.sweepRuns(s.ctx) })
 	if s.tofuRunner != nil {
 		s.wg.Go(func() { s.refreshIndexes(s.ctx) })
@@ -262,6 +275,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 func (s *Server) Close() {
 	s.cancel()
 	s.wg.Wait()
+	s.notifier.Close()
 	s.closeProviders()
 }
 
@@ -535,8 +549,10 @@ func (s *Server) routeTable() []apiRoute {
 		{outcomeRoute, true, map[string]http.HandlerFunc{"POST": s.applyOutcome}},
 		{"/v1/repos", true, map[string]http.HandlerFunc{"GET": s.listRepos, "POST": s.createRepo}},
 		{"/v1/repos/{name}", true, map[string]http.HandlerFunc{"GET": s.getRepo}},
+		{"/v1/hooks/{forge}/{repo}", false, map[string]http.HandlerFunc{"POST": s.receiveHook}},
 		{"/v1/dev/ui-link", true, map[string]http.HandlerFunc{"POST": s.uiLink}},
 		{"/v1/drift", true, map[string]http.HandlerFunc{"GET": s.listDrift}},
+		{"/v1/drift/{id}", true, map[string]http.HandlerFunc{"GET": s.getDrift}},
 		{"/v1/index", true, map[string]http.HandlerFunc{"GET": s.stateIndex}},
 		{"/v1/overview", true, map[string]http.HandlerFunc{"GET": s.overview}},
 		{"/v1/audit", true, map[string]http.HandlerFunc{"GET": s.listAudit}},
@@ -821,6 +837,8 @@ func formatOf(route, method string) string {
 		return FormatConfig
 	case route == "/v1/drift":
 		return FormatDrift
+	case route == "/v1/drift/{id}":
+		return FormatDriftCheck
 	case route == "/v1/index":
 		return FormatStateIndex
 	case route == "/v1/overview":
@@ -837,6 +855,8 @@ func formatOf(route, method string) string {
 		return FormatRepos
 	case strings.HasPrefix(route, "/v1/repos"):
 		return FormatRepo
+	case strings.HasPrefix(route, "/v1/hooks/"):
+		return FormatHook
 	}
 	return FormatError
 }

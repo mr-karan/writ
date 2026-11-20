@@ -8,6 +8,7 @@ import (
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/egress"
+	"github.com/mr-karan/writ/internal/notify"
 	"github.com/mr-karan/writ/internal/oidc"
 )
 
@@ -60,6 +61,10 @@ type Config struct {
 	PinRepos bool
 	// PollEvery is how often each repository's default branch is polled.
 	PollEvery time.Duration
+	// PollEveryWithHook is how often the default branch of a repository
+	// with a webhook is polled, as a backstop for a delivery the forge
+	// never sent. It is never shorter than PollEvery.
+	PollEveryWithHook time.Duration
 	// Tofu is how writ serve runs OpenTofu for the stacks of .tf files.
 	// Nil refuses them.
 	Tofu *Tofu
@@ -77,6 +82,21 @@ type Config struct {
 	// ask under egress_mode report or enforce: a lock file's provider
 	// address starts with its registry, which the stack chooses.
 	ProviderRegistries []string
+	// Notifiers are the notification targets writ serve sends events to.
+	Notifiers []Notifier
+}
+
+// Notifier is one notification target writ serve sends events to. Its
+// webhook URL and optional HMAC signing secret stay in files.
+type Notifier struct {
+	Name       string
+	Kind       notify.Kind
+	URLFile    string
+	SecretFile string
+	Events     []notify.EventKind
+	Envs       []string
+	Stacks     []string
+	DriftMode  notify.DriftMode
 }
 
 // defaultProviderRegistries is provider_registries when the config sets
@@ -129,6 +149,10 @@ type RepoSpec struct {
 	Path string
 	// Prefix is put before each stack's directory to make its name.
 	Prefix string
+	// WebhookSecretFile, set only on a repository the config pins, holds
+	// the secret its forge's webhook deliveries prove themselves with.
+	// writ serve reads it for each delivery and never shows or logs it.
+	WebhookSecretFile string
 }
 
 // AWS is how writ serve assumes the environments' roles.
@@ -257,4 +281,5 @@ const (
 	DefaultApplyStartTimeout  = 10 * time.Minute
 	DefaultApplyTimeout       = 4 * time.Hour
 	DefaultPollEvery          = time.Minute
+	DefaultPollEveryWithHook  = 5 * time.Minute
 )
