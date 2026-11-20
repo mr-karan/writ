@@ -64,7 +64,7 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 
 	formats := map[string]string{
 		"plan": "writ.remote-plan/v0", "apply": "writ.remote-run/v0", "state": "writ.state-adopt/v0",
-		"runs": "writ.remote-runs/v0", "audit": "writ.audit/v0", "import-bulk": "writ.import-bulk/v0", "import-accept": "writ.import-accept/v0", "agent": "writ.agent-init/v0",
+		"plans": "writ.remote-plans/v0", "runs": "writ.remote-runs/v0", "audit": "writ.audit/v0", "import-bulk": "writ.import-bulk/v0", "import-accept": "writ.import-accept/v0", "agent": "writ.agent-init/v0",
 		"login": "writ.login/v0", "logout": "writ.logout/v0", "": "writ.error/v0",
 	}
 	type failure struct {
@@ -79,10 +79,11 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	add := func(name, format string, code int, class string, args ...string) {
 		tests = append(tests, failure{name: name, format: format, args: args, code: code, class: class})
 	}
-	for _, c := range []string{"plan", "apply", "state", "runs", "audit"} {
+	for _, c := range []string{"plan", "apply", "state", "plans", "runs", "audit"} {
 		add(c+": an unknown flag", c, 2, "usage", "--dir", good, c, "--remote", "--no-such-flag")
 		add(c+": no --remote", c, 2, "usage", "--dir", good, c)
 	}
+	add("plans: --started-by drift", "plans", 2, "usage", "--dir", good, "plans", "--remote", "--started-by", "drift")
 	add("audit: --stack without --env", "audit", 2, "usage", "--dir", good, "audit", "--remote", "--stack", "network")
 	add("audit: a time that is not RFC 3339", "audit", 2, "usage", "--dir", good, "audit", "--remote", "--since", "yesterday")
 	add("apply: two plan ids", "apply", 2, "usage", "--dir", good, "apply", "--remote", "a", "b")
@@ -143,7 +144,7 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 
 // nullable holds the keys whose value is an object that a failure
 // document may leave null. Every other null is a list that must be [].
-var nullable = map[string]bool{"plan": true, "document": true, "policy": true, "run": true, "session": true}
+var nullable = map[string]bool{"plan": true, "document": true, "policy": true, "network": true, "run": true, "session": true}
 
 // nullList returns the path of the first null in doc that nullable does
 // not name, or "".
