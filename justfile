@@ -49,6 +49,10 @@ proto:
 # key, which the state keeps in an address keyed by nonsensitive(). Each
 # then scans the control database and the data directory for the canary
 # the stacks take through a sensitive variable, and for both keys.
+# TestTofuGitHub runs a team's writ serve against a GitHub Enterprise
+# Server stand-in: a workflow job asks its Actions endpoint for an ID
+# token and plans by commit, a person approves and applies, and a signed
+# push webhook reads the new head.
 # TestTofuMCP drives writ mcp against writ serve --dev. TestTofuEgress
 # runs a team's writ serve under egress_mode enforce: a module from the
 # listed host comes through writ's egress proxy, one from an unlisted
@@ -58,7 +62,7 @@ proto:
 # then runs in user, network, mount, and pid namespaces with only
 # loopback. Needs unshare with subordinate uids, and ip.
 e2e:
-	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApproveApply|TestTofuMCP|TestTofuEgress)$' ./e2e
+	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApproveApply|TestTofuGitHub|TestTofuMCP|TestTofuEgress)$' ./e2e
 
 # The test of stacks on S3:
 # TestTofuS3 runs a team's writ serve on an OpenTofu stack whose state is
@@ -94,7 +98,7 @@ verify-mask stacks="6" fuzztime="30s":
 	nix shell --inputs-from . nixpkgs#opentofu -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^TestVerifyMask$' ./e2e -args -verify-mask.stacks={{stacks}}
 	go test -run '^$' -fuzz '^FuzzPlan$' -fuzztime {{fuzztime}} ./internal/mask
 
-# The policy parity test, docs/policy.md: one
+# The policy parity test, docs/write-a-policy.md: one
 # .rego file gives the same verdict in writ serve and under conftest.
 # conftest verify runs the tests of examples/policy. Then TestPolicyParity
 # plans three OpenTofu stacks through writ serve --dev, which judges them
@@ -255,7 +259,9 @@ update-nix-hash:
 # its unit, check that the unit's PATH has Nix's git, build the writ
 # package the module uses and the OpenTofu of the sample config's tofu
 # block, and check the sample config with that writ serve --check, which
-# must find OpenTofu 1.13.9 there and so plan stacks of .tf files.
+# must find OpenTofu 1.13.9 there and so plan stacks of .tf files, and,
+# under the sample's egress_mode, start a run in a network namespace of
+# its own, which the unit's RestrictNamespaces must allow.
 check-nixos:
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -275,10 +281,17 @@ check-nixos:
 	# writable.
 	grep -qxF "Delegate=true" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
 	! grep -qxF "ProtectControlGroups=true" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
+	# Each tofu process's view needs the user, mount, pid, and IPC
+	# namespaces, and egress_mode report or enforce the network one.
+	grep -qxF "RestrictNamespaces=user mnt pid ipc net" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
 	tofu="$(nix build --impure --no-link --print-out-paths --file deploy/nixos/check.nix tofu)"
 	"$writ/bin/writ" serve --config "$dir/serve" --check | tee "$dir/check"
 	if ! grep -qxF "tofu: $tofu/bin/tofu is OpenTofu 1.13.9: ok" "$dir/check"; then
 		echo "check-nixos: the sample config runs no OpenTofu 1.13.9, so writ serve would refuse every stack of .tf files" >&2
+		exit 1
+	fi
+	if ! grep -qxF "tofu: own network: ok" "$dir/check"; then
+		echo "check-nixos: under the sample config's egress_mode, --check started no run in a network namespace of its own" >&2
 		exit 1
 	fi
 

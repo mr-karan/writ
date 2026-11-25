@@ -1,7 +1,7 @@
 # NixOS module for writ serve, the Writ control plane, with its Postgres on
 # the same host. Import it, set package and configFile, and enable it.
 # The flake's nixosModules.writ-serve imports this file with package set
-# to the flake's writ. docs/serve.md explains each setting.
+# to the flake's writ. docs/config.md explains each setting.
 { config, lib, pkgs, ... }:
 
 let
@@ -178,8 +178,9 @@ in
         ProtectControlGroups = !isolated;
         RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" "AF_INET6" ];
         # The user, mount, pid, and IPC namespaces of each tofu process's
-        # private filesystem view.
-        RestrictNamespaces = "user mnt pid ipc";
+        # private filesystem view, and the network namespace each step
+        # starts in under egress_mode report or enforce.
+        RestrictNamespaces = "user mnt pid ipc net";
         LockPersonality = true;
         ReadWritePaths = [ "/var/lib/writ" ] ++ lib.optionals isolated [ "/var/lib/writ-tofu" ];
         UMask = "0077";
