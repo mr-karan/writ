@@ -83,7 +83,7 @@ type InstallOptions struct {
 // provider whose schema is not cached is started once to fetch it. With
 // Offline, Install takes each requirement from the cache alone, and one that
 // is not cached is an error. GPG verification of the SHA256SUMS signature is
-// not in version 0; see the open questions in docs/architecture.md.
+// not in version 0; see the open questions in docs/contributing/architecture.md.
 func Install(ctx context.Context, opts InstallOptions, reqs []Requirement) (*Lock, error) {
 	in := installer{dirs: opts.Dirs, platform: CurrentPlatform(), http: opts.HTTP, log: opts.Log, offline: opts.Offline, launch: opts.Launch}
 	if in.http == nil {

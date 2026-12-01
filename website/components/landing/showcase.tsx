@@ -37,10 +37,10 @@ export function Showcase() {
           <div className="split-visual stack-gap">
             <Term title={showcase.policy.regoTitle} small>
               <CodeBlock
-                code={landing.policyRego.split('\n\nwarn_file_permission')[0]}
+                code={landing.policyRego}
                 lang="rego"
                 wrap
-                label="Rego policy rule in examples/policy/tls.rego"
+                label="Rego policy rule"
               />
             </Term>
             <Term title={showcase.policy.denyTitle} small>
@@ -54,7 +54,6 @@ export function Showcase() {
         <div className="wrap">
           <div className="sec-center">
             <h2 id="h-drift">{showcase.drift.title}</h2>
-            <p className="sec-body">{showcase.drift.text}</p>
             <div className="link-row link-row-center">
               {showcase.drift.links.map((link) => (
                 <Link key={link.href} className="sec-link" href={link.href}>

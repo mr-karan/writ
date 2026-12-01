@@ -89,6 +89,9 @@ else the dev token:
   approve  --remote ID [--withdraw] [--json]
                                           approve a plan another person made, or take the approval back
   approve  --remote --pipeline [--json]   in a CI job: approve every pending plan of the job's pipeline
+  reject   --remote ID --reason TEXT [--json]
+                                          end a pending or approved plan so it is never approved or
+                                          applied; for its author or a person who may approve it
   apply    --remote ID [--override REASON] [--json]
                                           apply a plan writ serve keeps, with its approvals, or with an
                                           override's reason when you hold override
@@ -299,7 +302,7 @@ func (inv *invocation) run(args []string) int {
 	if g.server != "" && name != "login" && name != "logout" && name != "repo" && name != "ui" && name != "ci" && name != "mcp" {
 		f := fs.Lookup("remote")
 		if f == nil {
-			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, approve, show, runs, audit, whoami, repo, ci, ui, and mcp"})
+			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, approve, reject, show, runs, audit, whoami, repo, ci, ui, and mcp"})
 		}
 		_ = f.Value.Set("true")
 	}
@@ -466,6 +469,19 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 				o.ID = pos[0]
 			}
 			return app.Approve(ctx, o)
+		}, nil
+	case "reject":
+		j := asJSON()
+		rem := fs.Bool("remote", false, "reject on writ serve; reject has no local form")
+		reason := fs.String("reason", "", "why the plan should not apply, `10 to 500 characters`")
+		return func(ctx context.Context, app *cli.App, pos []string) error {
+			if !*rem {
+				return &cli.UsageError{Msg: "reject asks writ serve: writ reject --remote ID --reason TEXT"}
+			}
+			if len(pos) != 1 {
+				return &cli.UsageError{Msg: "reject takes one plan id"}
+			}
+			return app.Reject(ctx, cli.RejectOptions{JSON: *j, ID: pos[0], Reason: *reason})
 		}, nil
 	case "state":
 		j := asJSON()

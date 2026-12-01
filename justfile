@@ -81,7 +81,7 @@ e2e:
 e2e-tofu-s3:
 	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 nixpkgs#versitygw -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^TestTofuS3$' ./e2e
 
-# The differential test of the mask, docs/secrets.md.
+# The differential test of the mask, docs/server/secrets.md.
 # TestVerifyMask generates `stacks` OpenTofu stacks over random, local, and
 # tls that pass a sensitive variable through templates, encodings, nested
 # blocks, for_each, a module, outputs, and nonsensitive(), and plans and
@@ -98,7 +98,7 @@ verify-mask stacks="6" fuzztime="30s":
 	nix shell --inputs-from . nixpkgs#opentofu -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^TestVerifyMask$' ./e2e -args -verify-mask.stacks={{stacks}}
 	go test -run '^$' -fuzz '^FuzzPlan$' -fuzztime {{fuzztime}} ./internal/mask
 
-# The policy parity test, docs/write-a-policy.md: one
+# The policy parity test, docs/policies/write-a-policy.md: one
 # .rego file gives the same verdict in writ serve and under conftest.
 # conftest verify runs the tests of examples/policy. Then TestPolicyParity
 # plans three OpenTofu stacks through writ serve --dev, which judges them

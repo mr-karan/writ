@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-The product record for the website: the landing page and the docs site. `DESIGN.md` has the visual system. `docs/style.md` has the voice and the terms, and it wins over any other guide for prose on a docs page.
+The product record for the website: the landing page and the docs site. `DESIGN.md` has the visual system. `docs/contributing/style.md` has the voice and the terms, and it wins over any other guide for prose on a docs page.
 
 ## Platform
 
@@ -33,11 +33,11 @@ Cloud credentials and state keys stay on one server you run. For plans and appli
 
 What ships today: commit-based plans, plan-bound peer approvals, separate AWS STS plan/apply roles, secret masking across plans/logs/diagnostics/state index, OPA Rego policy at plan and apply, scheduled drift checks, Slack and signed webhook notifications, a synchronous database audit log, Linux run isolation with opt-in egress proxy, `writ import bulk`, and `writ mcp` for coding agents.
 
-Key limits stated clearly (full list in `docs/status.md`):
+Key limits stated clearly (full list in `docs/get-started/limits.md`):
 
 - OpenTofu 1.13.9 only; no Terraform.
 - Team `writ serve` requires Linux; single-node per Postgres database.
-- GitHub (fine-grained read token, from v0.1.9; no GitHub App yet) and GitLab are the built-in remote Git hosts; built-in STS role assumption targets AWS IAM roles.
+- GitHub (fine-grained read token; no GitHub App yet) and GitLab are the built-in remote Git hosts; built-in STS role assumption targets AWS IAM roles.
 - Egress control defaults to `off`; cgroup limits and seccomp apply where the host allows them (`writ serve --check` reports status).
 - End-to-end suites test against local stand-ins in isolated namespaces rather than live cloud accounts.
 

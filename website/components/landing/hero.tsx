@@ -16,7 +16,7 @@ export function Hero() {
         <h1 id="h-hero">{hero.title}</h1>
         <p className="hero-sub">{hero.subhead}</p>
         <div className="hero-actions">
-          <Link className="btn btn-primary" href="/docs/quick-start">
+          <Link className="btn btn-primary" href="/docs/get-started/quick-start">
             Quick start
           </Link>
           <div className="install-bar" aria-label="Install writ">

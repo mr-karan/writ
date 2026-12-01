@@ -76,7 +76,7 @@ func TestMerge(t *testing.T) {
 // The skill's reference is the docs page, byte for byte, so the skill an
 // agent loads says what the site says.
 func TestSkillCopiesTheDocs(t *testing.T) {
-	for name, doc := range map[string]string{"reference.md": "agent-reference.md"} {
+	for name, doc := range map[string]string{"reference.md": "agents/mcp-reference.md"} {
 		want, err := os.ReadFile(path.Join("..", "..", "docs", doc))
 		if err != nil {
 			t.Fatal(err)

@@ -58,13 +58,13 @@ func TestPolicyAllowlist(t *testing.T) {
 // TestPolicyBuiltinsDocumented keeps the allowlist and its documentation
 // equal.
 func TestPolicyBuiltinsDocumented(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/policy-reference.md")
+	doc, err := os.ReadFile("../../docs/policies/reference.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := strings.Index(string(doc), "## Built-ins")
 	if start < 0 {
-		t.Fatal("docs/policy-reference.md has no section Built-ins")
+		t.Fatal("docs/policies/reference.md has no section Built-ins")
 	}
 	section := string(doc)[start:]
 	if end := strings.Index(section[3:], "\n## "); end >= 0 {

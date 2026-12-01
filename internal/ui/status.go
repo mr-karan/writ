@@ -14,7 +14,7 @@ var tones = map[string]string{
 	server.PlanPending: "wait", server.DriftDrifted: "wait", "warned": "wait",
 	server.PlanApproved: "ok", server.PlanApplied: "ok", server.DriftClean: "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 	server.PlanRefused: "bad", server.PlanFailed: "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
-	server.PlanSuperseded: "void", server.PlanExpired: "void",
+	server.PlanSuperseded: "void", server.PlanExpired: "void", server.PlanRejected: "void",
 	server.PlanNoChanges: "none",
 }
 
@@ -81,6 +81,9 @@ func planSteps(p *server.PlanInfo) []step {
 			approve.State = "void"
 		}
 		apply.State, apply.Note = "void", p.Status
+	case server.PlanRejected:
+		approve.State, approve.Given, approve.Need, approve.Note = "failed", nil, nil, server.PlanRejected
+		apply.State = "void"
 	case server.PlanNoChanges:
 		approve.State, approve.Note = "void", "not needed"
 		apply.State, apply.Note = "void", "not needed"
@@ -97,6 +100,9 @@ type offer struct {
 	// Approve is set when the reader may approve the plan, and Own when
 	// the reader made it and so cannot.
 	Approve, Own bool
+	// Reject is set while the plan may be rejected: writ serve lets its
+	// author and anyone who may approve it.
+	Reject bool
 	// Speculative is set for a plan of files a client sent, which takes no
 	// approval.
 	Speculative bool
@@ -104,6 +110,7 @@ type offer struct {
 
 func offerOf(p *server.PlanInfo, s *server.Session) offer {
 	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative}
+	o.Reject = o.Live && p.ID != ""
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
 		o.Approve = !o.Own

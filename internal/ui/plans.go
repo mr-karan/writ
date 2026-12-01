@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/server"
@@ -164,6 +165,22 @@ func (u *UI) approve(w http.ResponseWriter, r *http.Request, s *server.Session) 
 	}
 	format, diags := refusalOf(resp)
 	u.refusalPage(w, r, s, status, "approval refused", format, diags, []string{"POST /v1/plans/" + id + "/approvals"})
+}
+
+// reject sends the signed-in person's rejection of a plan, with the
+// reason the form gives, to POST /v1/plans/{id}/reject, which decides who
+// may reject. Rejected, the browser goes back to the plan's page; refused,
+// the page says why.
+func (u *UI) reject(w http.ResponseWriter, r *http.Request, s *server.Session) {
+	id := r.PathValue("id")
+	body, _ := json.Marshal(server.RejectRequest{Format: server.FormatRejectReq, Reason: strings.TrimSpace(r.PostFormValue("reason"))})
+	status, resp := u.api(r, s, http.MethodPost, "/v1/plans/"+url.PathEscape(id)+"/reject", body)
+	if status == http.StatusOK {
+		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(id), http.StatusSeeOther)
+		return
+	}
+	format, diags := refusalOf(resp)
+	u.refusalPage(w, r, s, status, "rejection refused", format, diags, []string{"POST /v1/plans/" + id + "/reject"})
 }
 
 type approvalsData struct {

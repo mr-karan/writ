@@ -1,6 +1,6 @@
 package ui
 
-// These are the CLI's documents, as docs/json-output.md defines them, read
+// These are the CLI's documents, as docs/cli/json-output.md defines them, read
 // only for the fields the pages show. The API's own documents are the
 // server package's types.
 

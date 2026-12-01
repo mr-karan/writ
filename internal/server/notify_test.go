@@ -79,7 +79,7 @@ grant {
 notify "ops-slack" {
   kind     = "slack"
   url_file = "secrets/slack_url"
-  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed"]
+  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed", "rejected"]
   envs     = ["prod"]
   stacks   = ["payments/**"]
 }

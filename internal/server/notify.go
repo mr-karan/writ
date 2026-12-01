@@ -125,6 +125,13 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	s.emit(ev)
 }
 
+// notifyRejected emits rejected for a plan p rejected. The summary leaves
+// out the person's reason, which is free text; the plan's page shows it.
+func (s *Server) notifyRejected(p control.Plan, pr *principal) {
+	s.emit(notify.Event{Event: notify.EventRejected, Stack: p.Stack, Env: p.Env, Status: string(p.Status), StartedBy: actorOf(pr), Plan: p.ID, URL: s.planLink(p.ID),
+		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}})
+}
+
 // notifyRun emits applied or apply-failed for a run that ended.
 func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunResult, p *principal) {
 	ev := notify.Event{At: res.EndedAt, Stack: plan.Stack, Env: plan.Env, Status: string(res.Status), StartedBy: actorOf(p), Plan: plan.ID, Run: run.ID, URL: s.runLink(run.ID)}

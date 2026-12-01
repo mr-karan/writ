@@ -692,7 +692,7 @@ session_ttl = "8h"
 	}
 }
 
-// The config sample in docs/config.md parses with no error and no warning.
+// The config sample in docs/server/config.md parses with no error and no warning.
 func TestParseConfigTofu(t *testing.T) {
 	src := edited(t, "", "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"runs\"\n  git = \"git\"\n}\ndrift {\n  every = \"6h\"\n}")
 	src = strings.Replace(src, `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  provider_env = { TF_VAR_region = \"/run/writ/region\" }", 1)
@@ -756,13 +756,13 @@ func TestParseConfigEgress(t *testing.T) {
 }
 
 func TestDocsConfigSample(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/config.md")
+	doc, err := os.ReadFile("../../docs/server/config.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, rest, ok := strings.Cut(string(doc), "## Sample config\n")
 	if !ok {
-		t.Fatal("docs/config.md has no section Sample config")
+		t.Fatal("docs/server/config.md has no section Sample config")
 	}
 	_, rest, ok = strings.Cut(rest, "```hcl\n")
 	sample, _, closed := strings.Cut(rest, "```\n")

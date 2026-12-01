@@ -1,8 +1,8 @@
-# Writ reference for agents
+# MCP tool reference
 
-Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a committed `.terraform.lock.hcl`. Writ plans commits remotely, holds plans for human approval, and applies approved plans with server-side credentials no person or agent holds.
+Exact inputs, outputs, and refusal actions for `writ mcp` tools. `writ agent init` installs a copy of this reference as `reference.md` in your repository's skill directory; see [Agents and MCP](https://writ.mrkaran.dev/docs/agents/agents/) for setup, guarantees, and bounds.
 
-Use `writ mcp` tools when working in a Writ-managed repository. `writ agent init` installs a copy of this page as `reference.md`.
+Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a committed `.terraform.lock.hcl`. Writ plans commits remotely, holds plans for human approval, and applies approved plans with server-side credentials no person or agent has.
 
 ## The tools
 
@@ -25,7 +25,7 @@ No tool approves, applies, or writes state. Results cap at `64 KiB` and `50` dia
 
 ## A plan
 
-`plan` with `dir` plans the checked-out commit (working tree must be clean under the stack and its local modules, and the repo must be registered on the control plane). With `stack` and `commit`, it plans directly without reading local files.
+`plan` with `dir` plans the checked-out commit (working tree must be clean under the stack and its local modules, and the repository must be registered on the control plane). With `stack` and `commit`, it plans directly without reading local files.
 
 Example plan text:
 
@@ -44,7 +44,7 @@ Output of `writ serve --dev`, 2026-11-15.
 
 Key fields in `writ.remote-plan/v0`:
 
-- `plan.id` (final ID), `plan.ref` (while planning), `plan.status` (`planning`, `pending`, `approved`, `applying`, `applied`, `no-changes`, `refused`, `failed`, `superseded`, `expired`). `no-changes` means nothing to approve or apply.
+- `plan.id` (final ID), `plan.ref` (while planning), `plan.status` (`planning`, `pending`, `approved`, `applying`, `applied`, `no-changes`, `refused`, `failed`, `superseded`, `expired`, `rejected`). `no-changes` means nothing to approve or apply. `rejected` means a person ended the plan; `plan.rejection` names who and why.
 - `plan.started_by`: `person` or `ci` (with `plan.origin`).
 - `plan.approvals`: `need`, `approved_by`, `teams_that_may_approve`. The author's approval never counts.
 - `document`: masked OpenTofu plan (`format_version`, `terraform_version`, `resource_changes`, `resource_drift`, `output_changes`, `checks`; `variables` has names only). Sensitive values appear as `(sensitive)`.
@@ -73,7 +73,7 @@ Plan 3bfba7e24b278285e32b8063bee56f89 for dev (app), by root (dev), is refused.
 
 Output of a real run, 2026-11-16.
 
-In `writ.remote-plan/v0`, `policy` holds `outcome` (`pass`, `warn`, `deny`), `point`, and `results` (`set`, `level`, `rule`, `outcome`, `message`, all masked). Oversized truncated JSON responses still preserve `policy` (up to `32 KiB` plus `omitted_results`).
+In `writ.remote-plan/v0`, `policy` contains `outcome` (`pass`, `warn`, `deny`), `point`, and `results` (`set`, `level`, `rule`, `outcome`, `message`, all masked). Oversized truncated JSON responses still preserve `policy` (up to `32 KiB` plus `omitted_results`).
 
 When a deny message doesn't state the full condition, call `policy` with the set name to read the `.rego` source:
 
@@ -84,7 +84,7 @@ When a deny message doesn't state the full condition, call `policy` with the set
 ## Drift, runs, and the state index
 
 - `writ.drift/v0`: per `stack@env` `backend`, `resources`, `indexed_version`, `outside_write`, `check` (`started_by: "drift"`, `status`, `changes`), and schedule `every` (or `""`).
-- `writ.remote-runs/v0` / `writ.remote-run/v0`: apply runs (`id`, `plan`, `status`, `stack`, `actor`, `approved_by`, timestamps, and `document` `writ.tofu-apply/v0` with `summary` and masked `events`).
+- `writ.remote-runs/v0` and `writ.remote-run/v0`: apply runs (`id`, `plan`, `status`, `stack`, `actor`, `approved_by`, timestamps, and `document` `writ.tofu-apply/v0` with `summary` and masked `events`).
 - `writ.state-index/v0`: `resources` (`address`, `type`, `provider`, plus `id`, `arn`, `identifier`, `region`, `namespace`, `modify_index` when present; no secrets).
 
 ## Provider schemas
@@ -99,7 +99,7 @@ Attribute `type` uses cty JSON notation (`"string"`, `["map","string"]`). Nested
 
 ## Import
 
-`import_bulk` generates `imported.tf` and `imported.imports.json`. Commit both, plan the commit, and call `import_accept` with the plan ID. It passes only when every change is a no-op and the plan imports the exact selected objects at their exact addresses and import IDs. Plans with provider-only in-place updates are refused here and must be checked by a human with `writ import accept` on a saved plan file.
+`import_bulk` generates `imported.tf` and `imported.imports.json`. Commit both, plan the commit, and call `import_accept` with the plan ID. It passes only when every change is a no-op and the plan imports the exact selected objects at their exact addresses and import IDs. Plans with provider-only in-place updates are refused here and must be checked by a person with `writ import accept` on a saved plan file ([Import existing objects](https://writ.mrkaran.dev/docs/use/import/)).
 
 ## Refusals and what to do
 

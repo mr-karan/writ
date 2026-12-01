@@ -102,6 +102,7 @@ var auditPhrases = map[string][]string{
 	"GET /v1/plans/{id}":                    {"read", "{plan}"},
 	"POST /v1/plans/{id}/approvals":         {"approved", "{plan}"},
 	"DELETE /v1/plans/{id}/approvals/mine":  {"withdrew an approval of", "{plan}"},
+	"POST /v1/plans/{id}/reject":            {"rejected", "{plan}"},
 	"POST /v1/approvals":                    {"approved the plans of a pipeline"},
 	"GET /v1/runs/{id}":                     {"read", "{run}"},
 	"GET /v1/applies":                       {"listed runs"},
@@ -119,6 +120,7 @@ var auditPhrases = map[string][]string{
 	"GET /v1/overview":                      {"read the overview"},
 	"GET /v1/audit":                         {"read the audit log"},
 	"POST /ui/plans/{id}/approve":           {"approved", "{plan}"},
+	"POST /ui/plans/{id}/reject":            {"rejected", "{plan}"},
 	"POST /ui/repos/new":                    {"added a repository"},
 	"POST /ui/settings":                     {"changed their settings"},
 	"POST /ui/logout":                       {"signed out"},
@@ -221,6 +223,8 @@ func auditSentence(r server.AuditRow) auditLine {
 	switch {
 	case key == "POST /v1/state/adopt":
 		l.Parts = adopted(l)
+	case key == "POST /v1/plans/{id}/reject":
+		l.Parts = rejected(r)
 	case key == "POST /v1/runs" && r.Op == "override":
 		l.Parts = sentence(r, "started", "{run}", "of", "{plan}", "with an override")
 	case auditPhrases[key] != nil:
@@ -238,6 +242,28 @@ func auditSentence(r server.AuditRow) auditLine {
 		}
 	}
 	return l
+}
+
+// rejected says who rejected a plan, of which stack@env, and why: "alice
+// rejected plan 931d8c00 for prod (app): the subnet overlaps".
+func rejected(r server.AuditRow) []auditPart {
+	parts := sentence(r, "rejected", "{plan}")
+	if r.Env != "" {
+		where := "for " + r.Env
+		if len(r.Stacks) == 1 {
+			where += " (" + r.Stacks[0] + ")"
+		}
+		parts = append(parts, words(where))
+	}
+	if r.Reason == "" {
+		return parts
+	}
+	if last := &parts[len(parts)-1]; last.Kind == "" {
+		last.Text += ":"
+	} else {
+		parts = append(parts, words("for the reason:"))
+	}
+	return append(parts, words(r.Reason))
 }
 
 func finished(status string) auditPart {

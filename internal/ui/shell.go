@@ -26,17 +26,41 @@ func (f *fetch) activity(record bool) *server.OverviewDoc {
 	return &doc
 }
 
-// envsOf names the environments of doc, an overview that came, or the
-// dev environment on a dev control plane that holds none yet.
+// envsOf names the environments of doc, an overview that came, leaving
+// out the idle ones unless every one is idle, or the dev environment on a
+// dev control plane that holds none yet.
 func (f *fetch) envsOf(doc *server.OverviewDoc) []string {
 	var out []string
 	for _, e := range doc.Envs {
-		out = append(out, e.Name)
+		if !idle(e) {
+			out = append(out, e.Name)
+		}
+	}
+	if len(out) == 0 {
+		for _, e := range doc.Envs {
+			out = append(out, e.Name)
+		}
 	}
 	if len(out) == 0 && f.u.srv.Dev() {
 		out = []string{server.DevEnv}
 	}
 	return out
+}
+
+// withEnv adds env, the environment a page shows, to envs when its tab was
+// left out, so the page's own tab is always there.
+func withEnv(envs []string, env string) []string {
+	if env == "" || env == allEnvs || slices.Contains(envs, env) {
+		return envs
+	}
+	return append(envs, env)
+}
+
+// idle reports whether an environment has nothing to show: no stack with
+// state, no live plan, and no failed run. Its tab is left out; the All tab
+// and a link with ?env= still show it.
+func idle(e server.OverviewEnv) bool {
+	return e.Stacks == 0 && live(e.Plans) == 0 && !e.PlansMore && e.Failed == 0
 }
 
 // figure is a number the sidebar or the overview shows: exact, or a floor

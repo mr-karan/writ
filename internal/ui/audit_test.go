@@ -531,6 +531,11 @@ func TestAuditPageSentences(t *testing.T) {
 		{"SENRUNF0000000000000000007", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Run, e.Decision, e.Reason = "apply-finished", "apply", plan, run, control.NoDecision, "applied"
 		}), "run 7a11c0de of plan b0d1a40a finished: applied"},
+		{"SENREJT0000000000000000009", with(alice, func(e *control.Entry) {
+			e.Principal, e.Person = "bob", "gitlab/user/2002"
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans/{id}/reject", 200, "approve", approved, control.Allowed
+			e.Reason = "the subnet overlaps the VPN range"
+		}), "bob rejected plan 5be0c1d2 for prod (network): the subnet overlaps the VPN range"},
 		{"SENUNKN0000000000000000008", with(alice, func(e *control.Entry) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "request", "PUT", "/v1/unknown/{id}", 200, "admin", control.Allowed
 		}), "PUT /v1/unknown/… 200"},

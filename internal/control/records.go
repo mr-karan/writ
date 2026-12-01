@@ -143,6 +143,9 @@ type Plan struct {
 	NeedRules []int
 	// SupersededWhy says why the plan was superseded, "" otherwise.
 	SupersededWhy string
+	// Rejection is who rejected the plan and why, nil unless it is
+	// rejected.
+	Rejection *Rejection
 	// Tofu is set on a plan of an OpenTofu stack, nil on one of Writ's
 	// engine.
 	Tofu *TofuPlan
@@ -497,7 +500,7 @@ const planColumns = `ref, coalesce(id, ''),
 	env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
 	requested_at, made_at, expires_at, risks, changes, source_digest, config_id, coalesce(document, 'null'), coalesce(text, ''),
 	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, need, need_rules, superseded_why, tofu_state,
-	coalesce(policy, 'null'), coalesce(network, 'null')`
+	coalesce(policy, 'null'), coalesce(network, 'null'), rejected_person, rejected_display, rejected_why`
 
 // liveStatus is a plan's status as a reader sees it: a live plan past its
 // expiry reads as expired before Prune marks it. Its parameter is the time.
@@ -511,11 +514,16 @@ func scanPlan(r scanner) (Plan, error) {
 	var made, expires, tofuState sqldb.NullInt64
 	var requested int64
 	var author, teams, origin, risks, doc, needRules, policy, network string
+	var rej Rejection
 	err := r.Scan(&p.Ref, &p.ID, &p.Status, &p.Env, &p.Stack, &p.Author.Issuer, &p.Author.Subject, &p.Author.Person, &p.Author.Display,
 		&author, &teams, &origin, &requested, &made, &expires, &risks, &p.Changes, &p.SourceDigest, &p.ConfigID, &doc, &p.Text, &p.SupersededBy,
-		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.Need, &needRules, &p.SupersededWhy, &tofuState, &policy, &network)
+		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.Need, &needRules, &p.SupersededWhy, &tofuState, &policy, &network,
+		&rej.Person, &rej.Display, &rej.Reason)
 	if err != nil {
 		return Plan{}, err
+	}
+	if p.Status == Rejected {
+		p.Rejection = &rej
 	}
 	if tofuState.Valid {
 		p.Tofu = &TofuPlan{StateVersion: tofuState.Int64}
@@ -968,7 +976,8 @@ type Retention struct {
 	// Audit is the age past which audit rows are deleted.
 	Audit time.Duration
 	// Plans is the age past which plans that can no longer be applied
-	// (no-changes, refused, failed, expired, superseded) are deleted, with
+	// (no-changes, refused, failed, expired, superseded, rejected) are
+	// deleted, with
 	// their saved form.
 	Plans time.Duration
 }

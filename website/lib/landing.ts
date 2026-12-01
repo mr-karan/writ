@@ -4,7 +4,7 @@
 
 export const hero = {
   title: 'The self-hosted control plane for OpenTofu',
-  subhead: 'Policy-checked, approved applies from your own server. CI sends a commit and never touches cloud credentials.',
+  subhead: 'CI sends a commit with no cloud credentials. Writ plans, checks policy, waits for approval, and applies.',
   tabs: [
     {
       id: 'overview',
@@ -36,8 +36,7 @@ export const hero = {
 
 export const workflow = {
   title: 'Keep cloud keys off CI',
-  body: 'GitHub Actions sends a commit via OIDC. Writ plans, checks policy, and applies.',
-  link: { text: 'How it works', href: '/docs/plan-to-apply' },
+  link: { text: 'How it works', href: '/docs/concepts/how-writ-works' },
   stages: [
     { id: 'push', label: 'Pull request', zone: 'ci' },
     { id: 'plan', label: 'Plan', zone: 'server' },
@@ -53,12 +52,12 @@ export const workflow = {
 } as const;
 
 export const features = {
-  title: 'Built for isolation, policy, and audit',
+  title: 'What ships in one binary',
   items: [
     {
       id: 'keys',
       title: 'No CI cloud keys',
-      text: 'GitHub Actions uses OIDC; Writ assumes AWS roles.',
+      text: 'Separate plan and apply roles, or secret files for other providers.',
     },
     {
       id: 'policy',
@@ -78,12 +77,12 @@ export const features = {
     {
       id: 'sandbox',
       title: 'Sandboxed Linux runs',
-      text: 'Per-run UIDs, namespaces, cgroups, and egress proxy.',
+      text: 'Isolates runs from server keys and database, with an opt-in egress proxy.',
     },
     {
       id: 'mcp',
       title: 'MCP for agents',
-      text: 'Agents plan commits without cloud keys or apply.',
+      text: 'Plans commits and returns masked output, with no cloud keys.',
     },
   ],
 } as const;
@@ -91,23 +90,22 @@ export const features = {
 export const showcase = {
   review: {
     title: 'Secrets stay masked in every plan',
-    text: 'Approve one saved plan ID while sensitive values stay hidden.',
-    link: { text: 'Approvals', href: '/docs/approvals' },
+    text: 'Reviewers approve a plan by ID, and apply runs that exact plan.',
+    link: { text: 'Approvals', href: '/docs/use/plan-and-apply' },
     alt: 'A replaced resource in the Writ control UI whose keepers show {"secret":"(sensitive)"} before and after.',
   },
   policy: {
     title: 'Block unsafe plans with Rego',
-    text: 'Test rules with conftest; mandatory denials cannot be overridden.',
-    link: { text: 'Policy cookbook', href: '/docs/policy-cookbook' },
-    regoTitle: 'policy/baseline/tls.rego',
+    text: "Test rules with conftest; mandatory denials can't be overridden.",
+    link: { text: 'Policy cookbook', href: '/docs/policies/cookbook' },
+    regoTitle: 'examples/policy/tls.rego',
     denyTitle: 'writ plan --remote (exit 1)',
   },
   drift: {
     title: 'Catch drift and trace every change',
-    text: 'Scheduled checks flag outside edits; every change lands in the audit log.',
     links: [
-      { text: 'Drift checks', href: '/docs/drift-checks' },
-      { text: 'Security model', href: '/docs/security-model' },
+      { text: 'Drift checks', href: '/docs/use/drift' },
+      { text: 'Security model', href: '/docs/concepts/security-model' },
     ],
     alt: 'A stack drift table in the Writ control UI separating changes outside OpenTofu from code changes.',
   },
@@ -115,11 +113,11 @@ export const showcase = {
 
 export const tryIt = {
   title: 'Try locally or connect GitHub Actions',
-  text: 'Start one Go binary on loopback, or plan pull requests with OIDC.',
-  primaryCta: { text: 'Quick start', href: '/docs/quick-start' },
-  secondaryLink: { text: 'GitHub Actions guide', href: '/docs/set-up-github-actions' },
-  limit: 'Linux and OpenTofu 1.13.9. GitHub (read token) from v0.1.9; GitLab also works.',
-  limitLink: { text: 'Limits', href: '/docs/status' },
+  text: 'Start one Go binary on loopback with SQLite and no cloud account.',
+  primaryCta: { text: 'Quick start', href: '/docs/get-started/quick-start' },
+  secondaryLink: { text: 'GitHub Actions guide', href: '/docs/ci/github-actions' },
+  limit: 'Linux and OpenTofu 1.13.9 only. GitHub (read token) and GitLab.',
+  limitLink: { text: 'Limits', href: '/docs/get-started/limits' },
   tabs: {
     github: 'GitHub Actions',
     local: 'Local --dev',

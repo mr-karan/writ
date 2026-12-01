@@ -238,6 +238,9 @@ func (s *Server) planInfo(p control.Plan, approvals []control.Approval) *PlanInf
 	if p.Source.Commit != "" {
 		info.Source = PlanSourceInfo{Kind: SourceCommit, Repo: p.Source.Repo, Ref: p.Source.Ref, Commit: p.Source.Commit, RefCheck: string(p.Source.RefCheck)}
 	}
+	if rj := p.Rejection; rj != nil {
+		info.Rejection = &RejectionInfo{Person: rj.Person, Display: rj.Display, Reason: rj.Reason}
+	}
 	if p.Status.Live() {
 		info.TeamsThatMayApply = s.cfg.Policy.TeamsWith(authz.Apply, p.Stack, p.Env, p.Risks)
 		info.Approvals.TeamsThatMayApprove = s.cfg.Policy.TeamsWith(authz.Approve, p.Stack, p.Env, nil)

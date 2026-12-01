@@ -844,6 +844,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 		visit(t, x.c, "GET", x.base+path, nil)
 	}
 	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/approve", url.Values{})
+	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}})
 	visit(t, x.c, "POST", x.base+"/ui/repos/new", url.Values{"name": {"other"}, "forge": {"dir"}, "project": {"/nonexistent"}})
 	visit(t, x.c, "POST", x.base+"/ui/settings", url.Values{"theme": {"dark"}})
 	visit(t, x.c, "POST", x.base+"/ui/logout", url.Values{})

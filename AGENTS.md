@@ -1,11 +1,11 @@
 # Writ
 
-Writ is a control plane that runs OpenTofu for many applications and teams. Read `docs/architecture.md` for the package map and why it is shaped this way.
+Writ is a control plane that runs OpenTofu for many applications and teams. Read `docs/contributing/architecture.md` for the package map and why it is shaped this way.
 
 ## Layout
 
 - `cmd/writ` holds the CLI. It parses flags and calls into `internal/`. It holds no logic of its own.
-- `internal/` holds everything else. Read `docs/architecture.md` for the package map before you add a package.
+- `internal/` holds everything else. Read `docs/contributing/architecture.md` for the package map before you add a package.
 - `proto/tfplugin5.proto` and `proto/tfplugin6.proto` are the Terraform plugin protocols, versions 5.10 and 6.10, copied from OpenTofu under MPL-2.0. Do not edit them. Regenerate the Go code in `internal/tfplugin5` and `internal/tfplugin6` with `just proto`.
 
 ## Commands
@@ -22,4 +22,4 @@ Writ is a control plane that runs OpenTofu for many applications and teams. Read
 - Wire types (protobuf messages, cty values, SQL rows) stay inside the package that owns that boundary. Other packages see Writ's own types.
 - Pin every dependency to an exact version, and say why it was added in the commit body.
 - Authentication protocols use established libraries, never code written from the spec: OAuth device flow and PKCE through `golang.org/x/oauth2`, OIDC token verification through `github.com/coreos/go-oidc/v3`, WebAuthn through `github.com/go-webauthn/webauthn`, TOTP through `github.com/pquerna/otp`. Token generation and comparison use `crypto/rand` and `crypto/subtle`.
-- Documentation follows `docs/style.md`. Use the terms in `docs/glossary.md`, and show only output that a real run printed.
+- Documentation follows `docs/contributing/style.md`. Use the terms in `docs/concepts/glossary.md`, and show only output that a real run printed.

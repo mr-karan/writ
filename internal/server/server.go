@@ -563,6 +563,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/plans/{id}", true, map[string]http.HandlerFunc{"GET": s.getPlan}},
 		{"/v1/plans/{id}/approvals", true, map[string]http.HandlerFunc{"POST": s.approvePlan}},
 		{"/v1/plans/{id}/approvals/mine", true, map[string]http.HandlerFunc{"DELETE": s.withdraw}},
+		{"/v1/plans/{id}/reject", true, map[string]http.HandlerFunc{"POST": s.rejectPlan}},
 		{"/v1/approvals", true, map[string]http.HandlerFunc{"POST": s.approvePipeline}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},

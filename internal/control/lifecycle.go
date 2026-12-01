@@ -31,6 +31,9 @@ const (
 	// Superseded: state, or the ref the plan was made from, moved after
 	// the plan, so what it would change is no longer what it showed.
 	Superseded PlanStatus = "superseded"
+	// Rejected: a person who may approve the plan, or its author, ended
+	// it with a reason, so it is never approved or applied.
+	Rejected PlanStatus = "rejected"
 )
 
 // transitions are the legal moves of a plan's status, and the only ones:
@@ -46,12 +49,13 @@ const (
 //   - approved becomes pending again when an approval is withdrawn below
 //     what the rules need, or when an approval, withdrawal, or run finds
 //     that a change of config stopped one counting.
-//   - a live plan, pending or approved, expires or is superseded.
+//   - a live plan, pending or approved, expires, is superseded, or is
+//     rejected.
 //   - applying ends applied or failed.
 var transitions = map[PlanStatus][]PlanStatus{
 	Planning: {Pending, Approved, NoChanges, RefusedPlan, Failed, Superseded},
-	Pending:  {Approved, Applying, Expired, Superseded},
-	Approved: {Pending, Applying, Expired, Superseded},
+	Pending:  {Approved, Applying, Expired, Superseded, Rejected},
+	Approved: {Pending, Applying, Expired, Superseded, Rejected},
 	Applying: {Applied, Failed},
 }
 

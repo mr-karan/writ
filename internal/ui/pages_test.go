@@ -97,6 +97,11 @@ func TestNoScriptWalk(t *testing.T) {
 		t.Fatalf("approve: %d %s", p.status, text(p.doc))
 	}
 	run := f.apply(id)
+	if p := b.post("/ui/plans/"+id+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}}, "same-origin"); p.status != http.StatusConflict || !strings.Contains(text(p.doc), "only a pending or approved plan can be rejected") {
+		t.Fatalf("reject an applied plan: %d %s", p.status, text(p.doc))
+	} else {
+		checkPage(t, p, cookieValue)
+	}
 	f.driftCheck()
 	driftStacks, _, err := f.store.DriftStacks(context.Background(), "prod", "network", 1, func(string, string) bool { return true })
 	if err != nil || len(driftStacks) != 1 || driftStacks[0].Last == nil {
@@ -451,7 +456,7 @@ func TestCrossSitePost(t *testing.T) {
 		{"Sec-Fetch-Site same-site", "same-site", ""},
 		{"Origin of another host", "", "https://evil.example.com"},
 	} {
-		for _, path := range []string{"/ui/logout", "/ui/settings", "/ui/plans/" + strings.Repeat("0", 32) + "/approve"} {
+		for _, path := range []string{"/ui/logout", "/ui/settings", "/ui/plans/" + strings.Repeat("0", 32) + "/approve", "/ui/plans/" + strings.Repeat("0", 32) + "/reject"} {
 			req, _ := http.NewRequest("POST", f.url+path, strings.NewReader("theme=dark"))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if tt.site != "" {

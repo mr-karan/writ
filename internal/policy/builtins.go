@@ -7,7 +7,7 @@ import (
 )
 
 // allowed lists every built-in a policy may call, by family. A rule that
-// calls another fails to compile. docs/policy-reference.md, "Built-ins",
+// calls another fails to compile. docs/policies/reference.md, "Built-ins",
 // lists them for policy authors, and TestPolicyBuiltinsDocumented keeps the two lists equal.
 var allowed = []string{
 	// Operators, membership, and set arithmetic.

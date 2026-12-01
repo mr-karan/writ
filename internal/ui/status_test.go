@@ -180,7 +180,7 @@ func TestStatusStamps(t *testing.T) {
 		"pending": "wait", "drifted": "wait", "warned": "wait",
 		"approved": "ok", "applied": "ok", "clean": "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 		"refused": "bad", "failed": "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
-		"expired": "void", "superseded": "void",
+		"expired": "void", "superseded": "void", "rejected": "void",
 		"no-changes": "none",
 		"unheard-of": "",
 	}
@@ -239,6 +239,7 @@ func TestPlanOffer(t *testing.T) {
 		{"failed", "commit", other, nil},
 		{"expired", "commit", other, nil},
 		{"superseded", "commit", other, nil},
+		{"rejected", "commit", other, nil},
 		{"no-changes", "commit", other, nil},
 		{"no-changes", "commit", me, nil},
 	} {

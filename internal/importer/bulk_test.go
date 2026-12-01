@@ -775,7 +775,7 @@ func withAttr(v value.Value, k string, x value.Value) value.Value {
 // in an attribute that is not sensitive is not one. A value is refused
 // when it equals the password, or holds a password of eight bytes or more;
 // TestBulkRefusesAContainedSecret covers that. The comparison is
-// case-sensitive. docs/import-bulk.md says so.
+// case-sensitive. docs/use/import.md says so.
 func TestBulkSecretIsDefinedByType(t *testing.T) {
 	ss := schemas(t)
 	for _, tc := range []struct {

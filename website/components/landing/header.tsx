@@ -16,7 +16,7 @@ export function Header() {
         </nav>
         <div className="nav-right">
           <HeaderControls />
-          <Link className="btn btn-primary btn-sm" href="/docs/quick-start">
+          <Link className="btn btn-primary btn-sm" href="/docs/get-started/quick-start">
             Quick start
           </Link>
         </div>

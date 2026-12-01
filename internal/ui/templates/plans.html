@@ -49,6 +49,7 @@
 {{if $p.SupersededBy}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><strong>A newer plan exists.</strong> <a class="id" href="/ui/plans/{{$p.SupersededBy}}">{{short $p.SupersededBy}}</a></div></div>{{end}}
 {{if eq $p.Status "expired"}}<div class="note" role="note"><p>Expired {{template "time" $p.ExpiresAt}}. It can no longer be applied.</p></div>{{end}}
 {{if eq $p.Status "superseded"}}<p class="note">Superseded: {{$p.SupersededWhy}}. It can no longer be applied.</p>{{end}}
+{{with $p.Rejection}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><p><strong>Rejected by <span class="ref" data-record="{{planDoc $p}}" data-field="plan.rejection.display">{{.Display}}</span>:</strong> <span class="msg" data-record="{{planDoc $p}}" data-field="plan.rejection.reason">{{.Reason}}</span></p><p>It can no longer be approved or applied.</p></div></div>{{end}}
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
 
 <div class="card">
@@ -71,6 +72,12 @@
 <form method="post" action="/ui/plans/{{$p.ID}}/approve" class="cmd-line"><button type="submit" class="primary">Approve this plan</button> <span class="muted">as <span class="ref">{{$.Session.Display}}</span></span></form>
 {{else if $o.Own}}<p>You made this plan, so you cannot approve it.</p>
 {{else if $o.Speculative}}<p>A speculative plan, of files a client sent, never applies on a team's control plane, so it takes no approval.</p>{{end}}
+{{if $o.Reject}}<details class="reject"><summary class="button">Reject this plan</summary>
+<form method="post" action="/ui/plans/{{$p.ID}}/reject" class="reject-form">
+<label for="reject-reason">Why it should not apply</label>
+<textarea id="reject-reason" name="reason" required minlength="10" maxlength="500" rows="3"></textarea>
+<div class="cmd-line"><button type="submit">Reject</button> <span class="muted">as <span class="ref">{{$.Session.Display}}</span>. No one can approve or apply it after.</span></div>
+</form></details>{{end}}
 {{if $o.Live}}<p class="cmd-line"><span class="muted">Apply</span> <code class="cmd">writ apply --remote {{$p.ID}}</code> <span class="muted">or the apply job, after the merge</span></p>{{end}}
 </div>
 {{end}}

@@ -1,13 +1,13 @@
 # Releasing writ
 
-This directory builds a release of `writ` and publishes nothing. `.github/workflows/release.yml` publishes a release when a tag `v*` is pushed. [Install](../docs/install.md) is the user's side.
+This directory builds a release of `writ` and publishes nothing. `.github/workflows/release.yml` publishes a release when a tag `v*` is pushed. [Install](../docs/get-started/install.md) is the user's side.
 
 ## Still to do
 
 - **The image registry.** The release workflow pushes `ghcr.io/mr-karan/writ` with the workflow's `GITHUB_TOKEN`, which creates the package on the first push. A new package is private: make it public in its settings after the first release.
 - **A test on a Mac.** The darwin binaries are cross-built on Linux and have never run on a Mac. The arm64 binary carries the ad hoc signature that Go's linker adds, which Apple silicon requires, and the amd64 binary has none. They are not notarized, so a browser download gets the quarantine flag and macOS blocks it. A download by `curl` or `install.sh` gets no flag.
 
-The release key is in [`minisign.pub`](minisign.pub), key id `D2D9A37AF1098999`, and in [Install](../docs/install.md#check-a-download-by-hand). Its secret key and password are the repository's Actions secrets `WRIT_MINISIGN_KEY` and `WRIT_MINISIGN_PASSWORD`. The repository is under the Apache 2.0 license, in `LICENSE`; `release/build.sh` warns when that file is missing.
+The release key is in [`minisign.pub`](minisign.pub), key id `D2D9A37AF1098999`, and in [Install](../docs/get-started/install.md#check-a-download-by-hand). Its secret key and password are the repository's Actions secrets `WRIT_MINISIGN_KEY` and `WRIT_MINISIGN_PASSWORD`. The repository is under the Apache 2.0 license, in `LICENSE`; `release/build.sh` warns when that file is missing.
 
 ## What a build makes
 
@@ -47,7 +47,7 @@ Each image holds the release binary itself, copied into the Nix store unchanged.
 
 The choice was minisign or cosign keyless. minisign signs offline with a key file, the same way on a laptop and in CI, and a user needs only the `minisign` binary to check a release. Cosign keyless needs an OIDC token from CI, a certificate from Fulcio, and an entry in the Rekor log at signing time, so it cannot run on a laptop without a sign-in or without contacting Sigstore. Its gain is no long-lived key. The cost of minisign is that key: whoever holds a leaked key can sign a fake release, so the owner must then publish a new key and say which releases each key signed.
 
-`install.sh` carries the public key of the release it came from. That protects a download from a mirror or a changed asset. It does not protect against someone who can replace both `install.sh` and the files of a release. For that, check with the key in the repository, as [Install](../docs/install.md#check-a-download-by-hand) shows.
+`install.sh` carries the public key of the release it came from. That protects a download from a mirror or a changed asset. It does not protect against someone who can replace both `install.sh` and the files of a release. For that, check with the key in the repository, as [Install](../docs/get-started/install.md#check-a-download-by-hand) shows.
 
 ## Sign in CI
 
@@ -78,6 +78,6 @@ The tag starts `.github/workflows/release.yml`. Each job has only the permission
 
 `github-release` and `image` run after `build`, side by side. When one fails, rerun only that job from the workflow run's page: it takes `dist/` from the artifact again.
 
-Then check the release from a clean machine with `minisign` installed, with the one-line install of [Install](../docs/install.md#the-install-script).
+Then check the release from a clean machine with `minisign` installed, with the one-line install of [Install](../docs/get-started/install.md#the-install-script).
 
 The first release, v0.1.0, was tagged on 2026-11-17.

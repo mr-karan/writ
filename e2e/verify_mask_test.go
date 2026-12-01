@@ -37,7 +37,7 @@ var maskCanaries = [2]string{"vm-canary/4c1e+aa71-one", "vm-canary/93d0+5be2-two
 const maskPlanned = "vm-planned/6b0e+31c9-src"
 
 // TestVerifyMask is just verify-mask, the differential test of the mask
-// in docs/secrets.md. A generator writes OpenTofu
+// in docs/server/secrets.md. A generator writes OpenTofu
 // stacks over random, local, and tls that pass a sensitive variable
 // through direct references, string templates, encoding functions,
 // nested blocks, for_each, a module, outputs, and nonsensitive(). Each

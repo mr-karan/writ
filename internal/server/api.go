@@ -21,6 +21,7 @@ const (
 	FormatRepos       = "writ.repos/v0"
 	FormatApproveReq  = "writ.approve-request/v0"
 	FormatApprove     = "writ.approve/v0"
+	FormatRejectReq   = "writ.reject-request/v0"
 	FormatRunRequest  = "writ.run-request/v1"
 	FormatRemoteRun   = "writ.remote-run/v0"
 	FormatRemoteRuns  = "writ.remote-runs/v0"
@@ -213,6 +214,24 @@ type PlanInfo struct {
 	History []PlanEvent `json:"history,omitempty"`
 	// Run is the run that applied the plan, "" before one began.
 	Run string `json:"run,omitempty"`
+	// Rejection is who rejected the plan and why, absent unless its
+	// status is rejected.
+	Rejection *RejectionInfo `json:"rejection,omitempty"`
+}
+
+// RejectionInfo is who rejected a plan and why.
+type RejectionInfo struct {
+	Person  string `json:"person"`
+	Display string `json:"display"`
+	Reason  string `json:"reason"`
+}
+
+// RejectRequest is the body of POST /v1/plans/{id}/reject. Format may be
+// left out.
+type RejectRequest struct {
+	Format string `json:"format,omitempty"`
+	// Reason says why, in 10 to 500 characters.
+	Reason string `json:"reason"`
 }
 
 // PlanApprovals are a plan's approval rules and approvals.

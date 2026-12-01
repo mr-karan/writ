@@ -8,7 +8,7 @@ import (
 )
 
 // The JSON shapes of the diagnostics every document of the CLI carries,
-// documented in docs/json-output.md.
+// documented in docs/cli/json-output.md.
 
 type jsonDiag struct {
 	Severity string   `json:"severity"`

@@ -290,6 +290,9 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 		if p.SupersededWhy != "" {
 			fmt.Fprintf(w, "Superseded: %s.\n", escapeHuman(p.SupersededWhy, false))
 		}
+		if rj := p.Rejection; rj != nil {
+			fmt.Fprintf(w, "Rejected by %s: %s.\n", escapeHuman(rj.Display, false), escapeHuman(strings.TrimRight(rj.Reason, "."), false))
+		}
 		if p.Run != "" {
 			fmt.Fprintf(w, "Run %s applied it: writ show --remote %s\n", p.Run, p.Run)
 		}

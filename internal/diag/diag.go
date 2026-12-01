@@ -35,7 +35,7 @@ func (s Span) String() string {
 	return fmt.Sprintf("%s:%d:%d", s.File, s.Start.Line, s.Start.Col)
 }
 
-// Class groups diagnostics so agents can branch on them; docs/errors.md
+// Class groups diagnostics so agents can branch on them; docs/cli/errors.md
 // lists what each means. A plan or run kept by a build from before the
 // first release can carry a class that no longer exists, such as type or
 // goal, which is why Class is a string.

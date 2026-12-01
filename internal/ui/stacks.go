@@ -112,7 +112,7 @@ func (u *UI) stacks(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if !f.main("/v1/overview", a) {
 		return
 	}
-	d := stacksData{Env: q.Get("env"), Envs: f.envsOf(a), Find: strings.TrimSpace(q.Get("find"))}
+	d := stacksData{Env: q.Get("env"), Envs: withEnv(f.envsOf(a), q.Get("env")), Find: strings.TrimSpace(q.Get("find"))}
 	if d.Env != "" && !slices.Contains(d.Envs, d.Env) {
 		f.badRequest("Writ has no environment " + d.Env + " that you may read")
 		return

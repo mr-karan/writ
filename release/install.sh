@@ -118,7 +118,7 @@ if [ "$skip_signature" = 1 ]; then
 		echo "install.sh: WARNING: files or the connection can give you a different writ."
 	} >&2
 else
-	[ -n "$pubkey" ] || die "no release key to check the signature of SHA256SUMS with; use the install.sh of a release, or set WRIT_MINISIGN_PUBKEY to the key in docs/install.md; nothing installed"
+	[ -n "$pubkey" ] || die "no release key to check the signature of SHA256SUMS with; use the install.sh of a release, or set WRIT_MINISIGN_PUBKEY to the key in docs/get-started/install.md; nothing installed"
 	command -v minisign >/dev/null 2>&1 || die "minisign is not installed, so the signature of SHA256SUMS cannot be checked; nothing installed. Install minisign and run this again: brew install minisign (macOS), apt install minisign (Debian, Ubuntu), dnf install minisign (Fedora), nix profile install nixpkgs#minisign, or see https://jedisct1.github.io/minisign/"
 fi
 

@@ -6,13 +6,14 @@
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import { fileRoutes, nav, pages, type NavEntry, type Page, type Part } from '../content.manifest';
+import { fileRoutes, nav, pages, redirects, routeOf, type NavEntry, type Page, type Part } from '../content.manifest';
 import { repoUrl, site } from '../lib/site';
 
 const websiteDir = join(import.meta.dirname, '..');
 const repoDir = join(websiteDir, '..');
 const contentDir = join(websiteDir, 'content', 'docs');
 const rawDir = join(websiteDir, 'public', 'raw');
+const redirectDir = join(websiteDir, 'public', 'docs');
 
 interface Block {
   text: string;
@@ -205,20 +206,16 @@ function metaFor(entries: NavEntry[]): { root: object; folders: Map<string, obje
   return { root: { title: 'Docs', pages: list }, folders };
 }
 
-function route(slug: string): string {
-  const path = slug.replace(/(^|\/)index$/, '');
-  return path === '' ? '/docs' : `/docs/${path}`;
-}
-
 async function write(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, text);
 }
 
-// Both directories hold only what this script writes, so stale pages are
+// These directories hold only what this script writes, so stale pages are
 // cleared before each run.
 await rm(contentDir, { recursive: true, force: true });
 await rm(rawDir, { recursive: true, force: true });
+await rm(redirectDir, { recursive: true, force: true });
 
 const llms: string[] = [
   `# ${site.name}`,
@@ -236,7 +233,7 @@ for (const page of pages) {
   await write(join(contentDir, `${page.slug}.md`), frontMatter(page, files) + '\n' + body);
   const rawPath = `/raw/${page.slug.replace(/\/index$/, '')}.md`;
   await write(join(websiteDir, 'public', rawPath), `# ${page.title}\n\n${body}`);
-  llms.push(`- [${page.title}](${rawPath}): ${page.description} (page: ${route(page.slug)})`);
+  llms.push(`- [${page.title}](${rawPath}): ${page.description} (page: ${routeOf(page.slug)})`);
 }
 
 const meta = metaFor(nav);
@@ -245,6 +242,29 @@ for (const [folder, value] of meta.folders) {
   await write(join(contentDir, folder, 'meta.json'), JSON.stringify(value, null, 2) + '\n');
 }
 await write(join(websiteDir, 'public', 'llms.txt'), llms.join('\n') + '\n');
+
+// The site is a static export with no server to answer a redirect, so each
+// old URL is a small page that moves the reader on, keeping any #anchor.
+const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+for (const { from, to } of redirects) {
+  const target = pages.find((p) => p.slug === to);
+  if (!target) throw new Error(`content.manifest.ts, redirect "${from}": no page with slug "${to}"`);
+  if (pages.some((p) => p.slug === from)) throw new Error(`content.manifest.ts, redirect "${from}": a page has that slug`);
+  const href = `${routeOf(to)}/`;
+  const html = [
+    '<!doctype html>',
+    '<html lang="en">',
+    '<meta charset="utf-8">',
+    `<title>${escape(target.title)}</title>`,
+    `<link rel="canonical" href="${escape(href)}">`,
+    `<meta name="robots" content="noindex">`,
+    `<meta http-equiv="refresh" content="0; url=${escape(href)}">`,
+    `<script>location.replace(${JSON.stringify(href)} + location.hash)</script>`,
+    `<p>This page moved to <a href="${escape(href)}">${escape(target.title)}</a>.</p>`,
+    '</html>',
+  ].join('\n');
+  await write(join(redirectDir, from, 'index.html'), html + '\n');
+}
 
 // What the landing page shows of the docs. Every list and every terminal
 // output on it is cut from the same Markdown as the docs, so the page cannot
@@ -295,27 +315,29 @@ function cut(text: string, from: string, to: string, drop: RegExp): string {
 const landingPage: Page = { slug: 'landing', title: '', description: '', parts: [] };
 const landing = {
   limits: (await listAt('README.md', '- **OpenTofu only.**')).map((item) => leadAndFirst(rewriteLinks(landingPage, item, 'README.md'))),
-  build: await fenceWith('docs/quick-start.md', 'curl -fsSL '),
+  build: await fenceWith('docs/get-started/quick-start.md', 'curl -fsSL '),
   run: cut(
-    await fenceWith('docs/quick-start.md', '$ writ plan --remote'),
+    await fenceWith('docs/get-started/quick-start.md', '$ writ plan --remote'),
     '$ writ plan --remote',
     'State version',
     /^(commit plan of|Outputs that change|Plan [0-9a-f]{32} for|It is a commit plan|Run [A-Z0-9]{26} )/,
   ),
-  plan: await fenceWith('docs/quick-start.md', 'OpenTofu 1.13.9 plan of app@prod'),
-  denied: await fenceWith('docs/quick-start.md', '$ writ approve --remote'),
-  approved: await fenceWith('docs/quick-start.md', 'Approved plan '),
-  apply: await fenceWith('docs/quick-start.md', 'OpenTofu apply of app@prod'),
-  policyDeny: cut(await fenceWith('docs/write-a-policy.md', 'Policy: denied'), 'Policy: denied', '  deny:', /(?!)/),
-  policyFullPlan: await fenceWith('docs/write-a-policy.md', 'Policy: denied'),
-  policyRego: await fenceWith('docs/write-a-policy.md', 'deny_rsa contains msg if {'),
-  githubForge: await fenceWith('docs/add-repository.md', 'forge "github" {'),
+  plan: await fenceWith('docs/get-started/quick-start.md', 'OpenTofu 1.13.9 plan of app@prod'),
+  denied: await fenceWith('docs/get-started/quick-start.md', '$ writ approve --remote'),
+  approved: await fenceWith('docs/get-started/quick-start.md', 'Approved plan '),
+  apply: await fenceWith('docs/get-started/quick-start.md', 'OpenTofu apply of app@prod'),
+  policyDeny: cut(await fenceWith('docs/policies/write-a-policy.md', 'Policy: denied'), 'Policy: denied', '  deny:', /(?!)/),
+  policyFullPlan: await fenceWith('docs/policies/write-a-policy.md', 'Policy: denied'),
+  // The file the landing page names, from the examples policy set that the
+  // denied plan above ran with.
+  policyRego: (await readFile(join(repoDir, 'examples/policy/tls.rego'), 'utf8')).trimEnd(),
+  githubForge: await fenceWith('docs/server/repositories.md', 'forge "github" {'),
   githubPlanStep: [
     '# Generated by: writ ci github --repo web',
-    cut(await fenceWith('docs/set-up-github-actions.md', 'permissions:'), 'permissions:', '  id-token: write', /(?!)/),
+    cut(await fenceWith('docs/ci/github-actions.md', 'permissions:'), 'permissions:', '  id-token: write', /(?!)/),
     '',
     cut(
-      await fenceWith('docs/set-up-github-actions.md', '- name: Plan'),
+      await fenceWith('docs/ci/github-actions.md', '- name: Plan'),
       '      - name: Plan',
       '          writ plan --remote',
       /^\s+# /,
@@ -324,16 +346,16 @@ const landing = {
       .map((l) => l.replace(/^      /, '').replace('http://127.0.0.1:34789', 'https://writ.example.com'))
       .join('\n'),
   ].join('\n'),
-  mcpAdd: await fenceWith('docs/agents.md', '$ claude mcp add'),
-  audit: cut(await fenceWith('docs/api.md', '$ writ audit --remote'), '$ writ audit --remote', '2026-11-19T15:54:09Z  -           -', /(?!)/),
+  mcpAdd: await fenceWith('docs/agents/agents.md', '$ claude mcp add'),
+  audit: cut(await fenceWith('docs/use/audit-log.md', '$ writ audit --remote'), '$ writ audit --remote', '2026-11-19T15:54:09Z  -           -', /(?!)/),
   serverConfig: [
-    cut(await fenceWith('docs/quick-start.md', 'team "infra_reviewers"'), 'team "infra_reviewers"', '}', /(?!)/),
+    cut(await fenceWith('docs/ci/gitlab-ci.md', 'team "infra_reviewers"'), 'team "infra_reviewers"', '}', /(?!)/),
     '',
-    cut(await fenceWith('docs/quick-start.md', 'approval {'), 'approval {', '}', /(?!)/),
+    cut(await fenceWith('docs/ci/gitlab-ci.md', 'approval {'), 'approval {', '}', /(?!)/),
     '',
-    cut(await fenceWith('docs/aws-credentials.md', 'env "prod" {'), 'env "prod" {', '}', /(?!)/),
+    cut(await fenceWith('docs/server/aws-credentials.md', 'env "prod" {'), 'env "prod" {', '}', /(?!)/),
   ].join('\n'),
 };
 await write(join(websiteDir, 'content', 'landing.json'), JSON.stringify(landing, null, 2) + '\n');
 
-console.log(`gen-content: wrote ${pages.length} pages from ${sources.size} source files`);
+console.log(`gen-content: wrote ${pages.length} pages from ${sources.size} source files and ${redirects.length} redirects`);

@@ -78,7 +78,7 @@ func TestBulkRefusesAValueInsideASecret(t *testing.T) {
 // TestBulkSecretLengthsAreBytes imports a string beside a Secret param at
 // the edge of each length the check uses. The lengths count bytes, so four
 // two-byte characters reach the 8 that containment needs and three do not.
-// docs/import-bulk.md says so.
+// docs/use/import.md says so.
 func TestBulkSecretLengthsAreBytes(t *testing.T) {
 	ss := schemas(t)
 	for _, tc := range []struct {

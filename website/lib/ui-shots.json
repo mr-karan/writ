@@ -1,13 +1,13 @@
 {
-  "date": "2026-11-25",
-  "commit": "5b30a805",
+  "date": "2026-12-01",
+  "commit": "fe77dc08",
   "paths": {
     "overview": "/ui/",
-    "plan": "/ui/plans/d6e168755cc68d6355e3911a3b1329ed",
+    "plan": "/ui/plans/6bcd7076a9cbfc8c14350b2d1f81ce97",
     "resources": "/ui/stack?stack=platform&env=dev",
     "stack": "/ui/stack?stack=app&env=dev&view=drift",
     "runs": "/ui/runs",
-    "secret": "/ui/plans/d6e168755cc68d6355e3911a3b1329ed",
+    "secret": "/ui/plans/6bcd7076a9cbfc8c14350b2d1f81ce97",
     "drift": "/ui/stack?stack=app&env=dev&view=drift"
   },
   "sizes": {
@@ -21,11 +21,11 @@
     },
     "overview-1280-light": {
       "width": 1280,
-      "height": 1095
+      "height": 1322
     },
     "overview-1280-dark": {
       "width": 1280,
-      "height": 1095
+      "height": 1322
     },
     "plan-390-light": {
       "width": 390,

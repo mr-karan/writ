@@ -1,0 +1,322 @@
+# Server config
+
+Reference for every setting and block in a team's `writ serve` HCL config file. Every value must be a literal (no variables, functions, or `${...}`); secrets live in files on disk, and relative paths resolve from the config file's directory. See [Deploy and operate writ serve](deploy.md) to validate and run the server.
+
+## Sample config
+
+```hcl
+// /etc/writ/serve
+url           = "https://writ.example.com"
+listen        = "0.0.0.0:443"
+database      = "postgres://writ@/writ?host=/run/postgresql"
+data          = "/var/lib/writ"
+provider_uids = "61000-61063"
+plan_ttl      = "24h"
+session_ttl   = "12h"
+
+tls {
+  cert = "/var/lib/writ/tls/fullchain.pem"
+  key  = "/var/lib/writ/tls/key.pem"
+}
+
+aws {
+  region  = "eu-west-1"
+  session = "1h"
+}
+
+limits {
+  requests_per_second  = 10
+  requests_per_address = 20
+  plans_per_principal  = 4
+  plans                = 8
+  applies              = 4
+  body                 = "16MiB"
+  plan_timeout         = "30m"
+  apply_start_timeout  = "10m"
+  apply_timeout        = "4h"
+  run_memory           = "4GiB"
+  run_pids             = 1024
+  run_cpus             = 2
+  run_scratch          = "8GiB"
+}
+
+retention {
+  audit = "400d"
+  plans = "30d"
+}
+
+issuer "github" {
+  kind     = "github-actions"
+  identity = "github"
+  url      = "https://token.actions.githubusercontent.com"
+}
+
+issuer "sso" {
+  kind               = "people"
+  identity           = "sso"
+  url                = "https://idp.example.com"
+  client_id          = "8f1c0b7e4d2a"
+  client_secret_file = "/run/secrets/writ/oidc_client_secret"
+  groups             = "userinfo"
+}
+
+forge "github" {
+  kind            = "github"
+  read_token_file = "/run/secrets/writ/github_read"
+}
+
+repo {
+  name    = "infra"
+  forge   = "github"
+  project = "acme/infra"
+}
+
+team "infra_ci" {
+  issuer = "github"
+  match  = { repository_id = ["777001"] }
+}
+
+team "platform" {
+  issuer = "sso"
+  match  = { groups = ["acme/platform"] }
+}
+
+grant {
+  teams  = ["infra_ci"]
+  stacks = ["*"]
+  envs   = ["staging", "prod"]
+  can    = ["read", "plan"]
+  risks  = []
+}
+
+grant {
+  teams  = ["platform"]
+  stacks = ["*"]
+  envs   = ["staging", "prod"]
+  can    = ["read", "plan", "approve", "apply"]
+  risks  = ["create", "update", "replace", "delete"]
+}
+
+approval {
+  stacks = ["*"]
+  envs   = ["prod"]
+  risks  = ["create", "update", "replace", "delete", "data-loss"]
+  need   = 1
+}
+
+approval {
+  stacks = ["*"]
+  envs   = ["*"]
+  risks  = ["delete", "data-loss"]
+  need   = 1
+}
+
+env "staging" {
+  key        = "/var/lib/writ/keys/staging.key"
+  plan_role  = "arn:aws:iam::111111111111:role/writ-plan"
+  apply_role = "arn:aws:iam::111111111111:role/writ-apply"
+}
+
+env "prod" {
+  key          = "/var/lib/writ/keys/prod.key"
+  plan_role    = "arn:aws:iam::222222222222:role/writ-plan"
+  apply_role   = "arn:aws:iam::222222222222:role/writ-apply"
+  provider_env = { NOMAD_TOKEN = "/run/secrets/prod/nomad_token" }
+}
+```
+
+For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Set up GitLab CI](../ci/gitlab-ci.md).
+
+## Top-level settings and blocks
+
+| Key | Purpose, values, default, and limits |
+| --- | --- |
+| `url` | Public URL of `writ serve` and sole accepted token audience. Must be `https://`, or loopback `http://` behind a TLS proxy. Required. |
+| `listen` | Bind address. Must be loopback when `tls` is omitted. Required. |
+| `tls` | Optional block: `cert` and `key` PEM file paths. |
+| `database` | Postgres DSN. Passwords forbidden in URL; use peer auth, `?passfile=`, or `PGPASSFILE` ([Deploy and operate writ serve](deploy.md#1-configure-postgres)). Required. |
+| `data` | Working directory for server files. Default `"/var/lib/writ"`. |
+| `provider_uids` | Unused UID range `"FIRST-LAST"` (`1000 <= first <= last < 2^31`, at most `65,536` UIDs, at least `limits.plans` UIDs). Required when any `env` sets a role or `tofu` is configured ([Run isolation and egress](run-isolation.md)). |
+| `aws` | Block: `region`, optional `sts_endpoint`, optional `session` (`15m` to `12h`, default `1h`). Required when any `env` sets an AWS role ([AWS roles, credentials, and S3 state](aws-credentials.md)). |
+| `plan_ttl` | Positive duration a plan stays live before expiring. Default `"24h"`. |
+| `session_ttl` | Positive duration for human sessions with no refresh. Default `"12h"` ([Sign in and access](sign-in-and-access.md)). |
+| `ui` | Optional block: `enabled` (`true` or `false`). Defaults to `true` when a `people` issuer exists; `enabled = true` is refused without one. |
+| `limits` | Concurrency, size, timeout, and per-step run caps. See [limits](#limits). |
+| `trusted_proxies` | Optional CIDR list of reverse proxies permitted to supply `X-Forwarded-For` ([API: Rate limits](api.md#rate-limits)). |
+| `retention` | Optional block: positive durations `audit` and `plans` (kept forever when unset) ([Deploy and operate writ serve](deploy.md#3-configure-retention-optional)). |
+| `issuer "NAME"` | Trusted OIDC issuer. See [issuer](#issuer). |
+| `team "NAME"` | Claim-matching team rule. See [team, grant, and approval](#team-grant-and-approval). |
+| `grant` | Permission grant (numbered from 1). See [team, grant, and approval](#team-grant-and-approval). |
+| `approval` | Optional approval count rule. See [team, grant, and approval](#team-grant-and-approval). |
+| `env "NAME"` | Environment definition. See [env](#env). |
+| `forge "NAME"` | Optional Git host. See [forge and repo](#forge-and-repo). |
+| `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
+| `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
+| `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
+| `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
+| `drift` | Optional scheduled drift check block. See [tofu and drift](#tofu-and-drift). |
+| `egress_mode` | `"off"` (default), `"report"`, or `"enforce"` (requires `tofu`) ([Run isolation and egress](run-isolation.md#configure-egress-filtering)). |
+| `provider_registries` | Allowed provider registry hostnames during cache fills under `report`/`enforce`. Default `["registry.opentofu.org", "registry.terraform.io"]`. |
+| `notify "NAME"` | Optional Slack or webhook notifier. See [notify](#notify). |
+| `policy` | Optional Rego policy sets block. See [policy](#policy). |
+
+## limits
+
+All keys are optional; defaults match the sample config above. See [API: Rate limits](api.md#rate-limits), [API: Time limits](api.md#time-limits), and [Run isolation and egress](run-isolation.md#configure-per-step-resource-limits).
+
+| Key | Purpose | Default | Valid range |
+| --- | --- | --- | --- |
+| `requests_per_second` | Per-principal API request rate | `10` | `>= 1` |
+| `requests_per_address` | Per-client-address API request rate | `20` | `>= 1` |
+| `plans_per_principal` | Concurrent plans per principal | `4` | `>= 1` |
+| `plans` | Concurrent plans server-wide | `8` | `>= 1` (`>= 2` with `drift`) |
+| `applies` | Concurrent applies server-wide | `4` | `>= 1` |
+| `body` | Max HTTP request body after gzip decompression | `"16MiB"` | `1B` to `2GiB` |
+| `plan_timeout` | Max duration for commit fetch, UID wait, `init`, and `plan` | `"30m"` | Positive duration |
+| `apply_start_timeout` | Max wait before an apply's first change starts | `"10m"` | Positive duration |
+| `apply_timeout` | Max duration for `tofu apply` before `SIGINT` | `"4h"` | Positive duration |
+| `run_memory` | Per-step cgroup memory cap | `"4GiB"` | `128MiB` to `1024GiB` |
+| `run_pids` | Per-step cgroup process and thread cap | `1024` | `>= 64` |
+| `run_cpus` | Per-step cgroup CPU quota | `2` | `0.1` to `1024` |
+| `run_scratch` | Per-step polled scratch directory cap | `"8GiB"` | `64MiB` to `1024GiB` |
+
+## issuer
+
+See [Sign in and access](sign-in-and-access.md) for OAuth setup, `identity` sharing, and person IDs.
+
+| Key | Purpose | Values / Default |
+| --- | --- | --- |
+| `kind` | Issuer protocol kind | `"github-actions"`, `"gitlab-ci"`, or `"people"`. Required. |
+| `identity` | Lowercase provider name shared by issuers for the same Git host or IdP (never `"dev"`) | Required. |
+| `url` | OIDC issuer URL (`https://`, or loopback `http://` for tests) | Required. |
+| `ca_file` | PEM root CA bundle for `url` | Optional. |
+| `client_id` | OAuth application client ID | Required for `kind = "people"`. |
+| `client_secret_file` | File containing the OAuth client secret | Required for `kind = "people"`. |
+| `groups` | Where to read the `groups` claim for `people` issuers | `"id_token"` (default) or `"userinfo"`. |
+
+## team, grant, and approval
+
+See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `admin` scopes, and [Configure approval rules](approval-rules.md) for how `approval` rules combine.
+
+| Block | Key | Purpose and values |
+| --- | --- | --- |
+| `team "NAME"` | `issuer` | Name of a configured `issuer` block. Required. |
+| `team "NAME"` | `match` | Map of claim names to non-empty lists of allowed strings (`/*` one segment, `/**` any depth; numbers/booleans as JSON text). Required. |
+| `grant` | `teams` | Non-empty list of configured team names. |
+| `grant` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
+| `grant` | `envs` | Non-empty list of configured environment names or `["*"]`. |
+| `grant` | `can` | Non-empty list from `read`, `plan`, `approve`, `apply`, `override`, `adopt`, `admin`. |
+| `grant` | `risks` | Optional list from `create`, `update`, `replace`, `delete`, `data-loss` (checked for `apply`; default `[]`). |
+| `approval` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
+| `approval` | `envs` | Non-empty list of configured environment names or `["*"]`. |
+| `approval` | `risks` | Non-empty list from `create`, `update`, `replace`, `delete`, `data-loss`. |
+| `approval` | `need` | Required approvals (`1` to `10`; highest matching rule wins). |
+
+### Stack patterns
+
+Stack patterns split on `/`. Within a segment, `*`, `?`, and `[...]` match characters without crossing `/`. A standalone `**` segment matches zero or more segments (`data/**` matches `data`, `data/pg`, and `data/pg/replica`; `**` matches every stack). At most one `**` segment is allowed per pattern (`apps**` and `a/**/b/**` are refused).
+
+## env
+
+See [AWS roles, credentials, and S3 state](aws-credentials.md) and [Run isolation and egress](run-isolation.md#configure-egress-filtering).
+
+| Key | Purpose |
+| --- | --- |
+| `key` | Path to a 32-byte key file (raw 32 bytes or 64 hex chars) that [seals](../concepts/glossary.md) (encrypts with the environment's key) HTTP state, saved plans, and secret sets. Required. |
+| `plan_role` | Optional AWS IAM role ARN assumed for plans and drift checks. |
+| `apply_role` | Optional AWS IAM role ARN assumed for applies. |
+| `s3_endpoints` | Optional list of custom `https://` (or loopback `http://`) endpoint URLs allowed in `backend "s3"`. |
+| `provider_env` | Optional map of environment variable names to secret file paths (read and masked per run; refuses `AWS_*`, `TF_*` except `TF_VAR_*`, `PLUGIN_*`, `WRIT_*`, `HOME`, `TMPDIR`). |
+| `egress` | Optional list of allowed `HOST`, `*.DOMAIN` (subdomains only, >= 2 labels), or IP/IPv6 with optional `:PORT` (default `443`) under `egress_mode` `report`/`enforce`. |
+
+## forge and repo
+
+See [Add a repository](repositories.md) and [Set up webhooks](../ci/webhooks.md).
+
+| Block | Key | Purpose and values |
+| --- | --- | --- |
+| `forge "NAME"` | `kind` | `"github"` or `"gitlab"`. Required. |
+| `forge "NAME"` | `url` | Git host URL (`https://` or loopback `http://`). Defaults to `"https://github.com"` for `github`; required for `gitlab`. |
+| `forge "NAME"` | `read_token_file` | File containing the read-only Git host token (re-read per call). Required. |
+| `forge "NAME"` | `ca_file` | Optional PEM root CA bundle for `url`. |
+| `forge "NAME"` | `write_token_file` | Reserved for future write operations (emits a warning if set). |
+| `forge "NAME"` | `app_id`, `key_file` | Reserved for a future GitHub App (refused if set). |
+| `repo` | `name` | Unique repository name (`[a-z0-9][a-z0-9._-]*`). Required. |
+| `repo` | `forge` | Name of a configured `forge` block. Required. |
+| `repo` | `project` | `OWNER/REPO` (GitHub), `namespace/project` (GitLab), or numeric ID. Required. |
+| `repo` | `path` | Optional subdirectory limiting stack discovery. |
+| `repo` | `prefix` | Optional stack name prefix ending in `/`. |
+| `repo` | `webhook_secret_file` | Optional webhook secret file (GitHub HMAC secret, GitLab plain token, or GitLab 19.1+ `whsec_` signing token; re-read per delivery). |
+
+## tofu and drift
+
+See [Run isolation and egress](run-isolation.md) and [Drift checks](../use/drift.md).
+
+| Block | Key | Purpose and values |
+| --- | --- | --- |
+| `tofu` | `binary` | OpenTofu 1.13.9 path or name on `PATH`. Required (requires `provider_uids`). |
+| `tofu` | `plugin_cache` | Plugin cache directory outside `data`. Required. |
+| `tofu` | `scratch_dir` | Per-run scratch directory outside `data`. Required. |
+| `tofu` | `git` | Optional `git` path or name on `PATH` (must include `git-remote-http` and `git-remote-https`; needed for `git::https://` or `github.com/` modules). |
+| `drift` | `every` | Drift check interval (`>= 1m`). Requires `tofu` and `limits.plans >= 2`. |
+
+## notify
+
+See [Configure notifications](../ci/notifications.md) for payload formats, signing, retries, and delivery bounds.
+
+| Key | Purpose and values |
+| --- | --- |
+| `notify "NAME"` | Block label (`[a-z0-9_-]+`). |
+| `kind` | `"slack"` or `"webhook"`. Required. |
+| `url_file` | File containing an `https://` (or loopback `http://`) URL with no embedded credentials (read at startup). Required. |
+| `secret_file` | Optional HMAC-SHA256 signing key file (`kind = "webhook"` only; read at startup). |
+| `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`. |
+| `envs` | Optional environment names or `["*"]` (default: all). |
+| `stacks` | Optional [stack patterns](#stack-patterns) (default: all). |
+| `drift_mode` | Optional `"on-change"` (default) or `"every-check"` (valid only when `events` includes `drift`). |
+
+## policy
+
+Host-side Rego directories loaded at startup (never from stack commits). See [Policy reference](../policies/reference.md) and [Write and test policies](../policies/write-a-policy.md).
+
+| Key | Purpose | Default |
+| --- | --- | --- |
+| `timeout` | Max total duration per evaluation decision | `"10s"` |
+| `memory` | Max added address space for the policy worker (`>= 64MiB`) | `"1GiB"` |
+| `set "NAME"` | One or more policy sets (`[a-z0-9_-]+`) | |
+| `set.dir` | Directory of `.rego` files (relative to config file; excludes `*_test.rego`; max `1 MiB` per set) | |
+| `set.level` | `"mandatory"` (denies block) or `"advisory"` (denies warn) | `"mandatory"` |
+
+## writ serve --dev defaults
+
+| Area | Behavior |
+| --- | --- |
+| Store | SQLite `control.db` under `$XDG_DATA_HOME/writ/dev` (or `~/.local/share/writ/dev`). `--data DIR` moves it; `--database postgres://...` uses Postgres instead. |
+| Listen | `127.0.0.1:7340` by default. `--listen` accepts loopback addresses only; `:0` picks an ephemeral port. |
+| Identity | 32-byte random token created at startup, written with URL to `client.json` (`0600` in a `0700` dir). Full permissions: team `dev`, principal `dev/USER`. |
+| Environments | Any valid name (`[a-z][a-z0-9_-]{0,62}`) works on demand and gets `keys/ENV.key`. `--env` defaults to `dev`. |
+| Credentials | No AWS role assumption. Runs get `PATH=/usr/local/bin:/usr/bin:/bin` (prefixed with `tofu.git`'s dir if set), `AWS_EC2_METADATA_DISABLED=true`, the starting shell's `TF_VAR_*`, and a per-run `HOME`. |
+| Isolation | No `provider_uids`: OpenTofu runs as your user. On Linux, runs use the read-only filesystem view (no access to your other files) but share your network; elsewhere, OpenTofu has your user's filesystem access, and `--data` must keep `TMPDIR` short enough for macOS's 103-byte Unix socket paths. |
+| Single instance | Refuses to start if another dev server answers for the same data directory. Clean shutdown removes `client.json`. |
+| Control UI | `/ui/`, with a one-time 10-minute sign-in link printed at startup and by `writ ui`. |
+| Repositories | `writ repo add .` registers a local Git repository. With `--config FILE`, dev mode also accepts `forge`, `repo`, `poll_every`, `poll_every_with_hook`, `tofu`, and `policy` ([Add a repository](repositories.md)). |
+
+## What writ serve --check refuses and warns on
+
+`--check` fails with source file and line on:
+
+- Unknown or mistyped settings or blocks, duplicate names, or removed legacy keys (`provider`, `providers_dir`, `limits.files`, `env.secret_env`, `env.state`).
+- Undefined issuer, team, operation, risk class, or environment references; issuer missing `identity`.
+- Malformed `trusted_proxies` CIDRs or host bits set past prefix length.
+- Invalid `drift` (`every < 1m`, missing `tofu`, or `limits.plans < 2`), `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
+- Invalid `egress_mode`, `report`/`enforce` without `tofu` or with loopback `http://` `s3_endpoints`, invalid `egress` entries (single-label wildcards, loopback/link-local/metadata/multicast/unspecified/NAT64 IPs), or invalid `provider_registries` hostnames.
+- Invalid stack patterns; `approve` grant to a CI team matching no user claim; `override` or `adopt` grant to any CI team.
+
+`--check` warns on:
+
+- Missing `tls` block without `trusted_proxies`.
+- Team matching a repo path without numeric ID, or `apply`-capable CI team matching no ref, pipeline source, or environment.
+- Missing `provider_uids`; distinct issuer identities pointing to the same host.
+- `env.egress` or `provider_registries` set while `egress_mode = "off"`.
+- `notify` subscribing to `drift` with no `drift` block.
+- Unenforceable cgroup run limits or unavailable seccomp filter ([Run isolation and egress](run-isolation.md#configure-per-step-resource-limits)).

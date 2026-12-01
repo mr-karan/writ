@@ -59,6 +59,7 @@ const (
 	EventApplied        EventKind = "applied"
 	EventOutsideWrite   EventKind = "outside-write"
 	EventApprovalNeeded EventKind = "approval-needed"
+	EventRejected       EventKind = "rejected"
 	EventTest           EventKind = "test"
 )
 
@@ -70,6 +71,7 @@ var Events = []EventKind{
 	EventApplied,
 	EventOutsideWrite,
 	EventApprovalNeeded,
+	EventRejected,
 }
 
 // ParseEvent parses a configurable event kind.

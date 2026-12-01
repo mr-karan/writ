@@ -313,3 +313,81 @@ func (p *principal) claim(name string) string {
 	v, _ := p.tok.Claims.String(name)
 	return v
 }
+
+// rejectPlan is POST /v1/plans/{id}/reject: a person who may approve the
+// plan, or its author, ends it with a reason, so it is never approved or
+// applied. A CI job's token rejects only a plan of its own pipeline, and
+// once.
+func (s *Server) rejectPlan(w http.ResponseWriter, r *http.Request) {
+	var body RejectRequest
+	if err := s.readBody(r, &body); err != nil {
+		s.refuseBody(w, r, FormatRemotePlan, err)
+		return
+	}
+	switch {
+	case body.Format != "" && body.Format != FormatRejectReq:
+		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusBadRequest, "the body's format is %q, not %s", trunc(body.Format), FormatRejectReq)
+		return
+	case len(body.Reason) < control.MinOverride || len(body.Reason) > control.MaxReason:
+		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusBadRequest, "a rejection's reason needs %d to %d characters, such as what is wrong with the plan", control.MinOverride, control.MaxReason)
+		return
+	}
+	p, ok := s.planByID(w, r, FormatRemotePlan, r.PathValue("id"))
+	if !ok {
+		return
+	}
+	req := reqOf(r)
+	pr := req.principal
+	e := &req.entry
+	e.Op, e.Env, e.Stacks = string(authz.Approve), p.Env, []string{p.Stack}
+	if pr.info.Person == "" {
+		s.refuse(w, r, FormatRemotePlan, diag.Denied, http.StatusForbidden, "a rejection is a person's, and %s names no person", pr.info.Display)
+		return
+	}
+	if !s.cfg.Dev && !s.knownIdentity(pr.info.Person) {
+		s.refuse(w, r, FormatRemotePlan, diag.Denied, http.StatusForbidden, "%s is person %s, of no identity the config defines: sign in again", pr.info.Display, trunc(pr.info.Person))
+		return
+	}
+	author := p.Author.Person == pr.info.Person
+	d := s.cfg.Policy.Decide(pr.teams, authz.Approve, []string{p.Stack}, p.Env, nil)
+	if !d.Allowed && !author {
+		s.refuse(w, r, FormatRemotePlan, diag.Denied, http.StatusForbidden, "%s may not reject plan %s: only its author or a person who may approve it may: %s", pr.info.Display, p.ID, d.Reason)
+		return
+	}
+	if pr.tok != nil {
+		owns, err := s.ownsPlan(r.Context(), pr, p)
+		if err != nil {
+			s.dbFailed(w, r, FormatRemotePlan, err)
+			return
+		}
+		if !owns {
+			s.refuse(w, r, FormatRemotePlan, diag.Denied, http.StatusForbidden, "a CI job rejects only the plans of its own pipeline, and plan %s is not of it", p.ID)
+			return
+		}
+	}
+	now := s.now()
+	e.Decision, e.Grants, e.At, e.Status, e.Reason = control.Allowed, oneBased(d.Grants), req.start, http.StatusOK, body.Reason
+	e.Elapsed = now.Sub(req.start)
+	got, err := s.store.Reject(r.Context(), p.ID, control.Rejection{Person: pr.info.Person, Display: pr.info.Display, Reason: body.Reason}, now, pr.use("reject"), *e)
+	var re *control.RejectError
+	switch {
+	case errors.Is(err, control.ErrReplay):
+		s.authFail(w, r, FormatRemotePlan, "replay", "this token already rejected; each CI token rejects once")
+		return
+	case errors.As(err, &re):
+		s.refuse(w, r, FormatRemotePlan, diag.State, http.StatusConflict, "%s", re.Msg)
+		return
+	case err != nil:
+		s.dbFailed(w, r, FormatRemotePlan, err)
+		return
+	}
+	req.audited = true
+	s.log.Info("rejected", "request", req.id, "plan", got.ID, "person", pr.info.Person, "via", pr.via(), "author", author)
+	s.notifyRejected(got, pr)
+	doc, err := s.planDoc(r.Context(), got)
+	if err != nil {
+		s.dbFailed(w, r, FormatRemotePlan, err)
+		return
+	}
+	s.reply(w, http.StatusOK, doc)
+}

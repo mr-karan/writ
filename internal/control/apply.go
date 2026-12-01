@@ -37,8 +37,13 @@ func move(ctx context.Context, tx *sqldb.Tx, ref string, from, to PlanStatus, ev
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return cmpErr(err, &TransitionError{Plan: ref, To: to})
 	}
-	if to == Superseded {
+	switch to {
+	case Superseded:
 		if _, err := tx.ExecContext(ctx, "UPDATE plans SET superseded_why = ? WHERE ref = ?", ev.Reason, ref); err != nil {
+			return err
+		}
+	case Rejected:
+		if _, err := tx.ExecContext(ctx, "UPDATE plans SET rejected_person = ?, rejected_display = ?, rejected_why = ? WHERE ref = ?", ev.Person, ev.Display, ev.Reason, ref); err != nil {
 			return err
 		}
 	}
@@ -133,7 +138,7 @@ func (s *Store) expire(ctx context.Context, now time.Time) (int64, error) {
 // deletePlans deletes the plans that can never be applied, requested
 // before cutoff, that no run or approval names, with their events.
 func (s *Store) deletePlans(ctx context.Context, cutoff time.Time) (int64, error) {
-	const gone = `status IN ('no-changes', 'refused', 'failed', 'expired', 'superseded') AND requested_at < ?
+	const gone = `status IN ('no-changes', 'refused', 'failed', 'expired', 'superseded', 'rejected') AND requested_at < ?
 		AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.plan_id = plans.id)
 		AND NOT EXISTS (SELECT 1 FROM approvals WHERE approvals.plan_id = plans.id)`
 	var n int64
@@ -352,7 +357,10 @@ func (s *Store) Withdraw(ctx context.Context, id, person, display string, rules 
 		if p, err = lockPlan(ctx, tx, id, now); err != nil {
 			return err
 		}
-		if !p.Status.Live() {
+		switch {
+		case p.Status == Rejected:
+			return &ApprovalError{Plan: id, Status: p.Status, Msg: rejectedReason(p)}
+		case !p.Status.Live():
 			return &ApprovalError{Plan: id, Status: p.Status, Msg: fmt.Sprintf("plan %s is %s: an approval can be withdrawn only until the plan starts applying", id, p.Status)}
 		}
 		res, err := tx.ExecContext(ctx, "UPDATE approvals SET withdrawn_at = ? WHERE plan_id = ? AND person = ? AND withdrawn_at IS NULL", now.UnixMilli(), id, person)
@@ -374,6 +382,76 @@ func (s *Store) Withdraw(ctx context.Context, id, person, display string, rules 
 		return insertAudit(ctx, tx, e)
 	})
 	return p, err
+}
+
+// Rejection is who rejected a plan and why.
+type Rejection struct {
+	Person, Display string
+	Reason          string
+}
+
+// MaxReason is the longest reason a rejection takes. MinOverride is the
+// shortest.
+const MaxReason = 500
+
+// RejectError is a rejection the store refuses: the plan is not pending
+// or approved.
+type RejectError struct {
+	Plan   string
+	Status PlanStatus
+	Msg    string
+}
+
+func (e *RejectError) Error() string { return e.Msg }
+
+// Reject ends the plan with id as rejected by person, for reason, in one
+// transaction with the token's use and the audit rows: a rejected plan is
+// never approved or applied. Only a pending or approved plan is rejected;
+// one that started applying is not. The caller decides who may reject.
+func (s *Store) Reject(ctx context.Context, id string, by Rejection, now time.Time, use TokenUse, es ...Entry) (Plan, error) {
+	switch {
+	case by.Person == "":
+		return Plan{}, errors.New("a rejection needs a person")
+	case len(by.Reason) < MinOverride || len(by.Reason) > MaxReason:
+		return Plan{}, fmt.Errorf("a rejection's reason needs %d to %d characters", MinOverride, MaxReason)
+	case len(es) == 0:
+		return Plan{}, errors.New("a rejection needs its audit row")
+	}
+	var p Plan
+	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := useToken(ctx, tx, use, es[0].At); err != nil {
+			return err
+		}
+		var err error
+		if p, err = lockPlan(ctx, tx, id, now); err != nil {
+			return err
+		}
+		switch {
+		case p.Status == Rejected:
+			return &RejectError{Plan: id, Status: p.Status, Msg: rejectedReason(p)}
+		case !p.Status.Live():
+			return &RejectError{Plan: id, Status: p.Status, Msg: fmt.Sprintf("plan %s is %s, and only a pending or approved plan can be rejected", id, p.Status)}
+		}
+		if err := move(ctx, tx, p.Ref, p.Status, Rejected, event{At: now, Person: by.Person, Display: by.Display, Reason: by.Reason}); err != nil {
+			return err
+		}
+		p.Status, p.Rejection = Rejected, &by
+		return insertAudits(ctx, tx, es)
+	})
+	if err != nil {
+		return Plan{}, err
+	}
+	return p, nil
+}
+
+// rejectedReason is the refusal of an approval, a withdrawal, an apply,
+// or a rejection of the rejected plan p.
+func rejectedReason(p Plan) string {
+	var by, why string
+	if p.Rejection != nil {
+		by, why = p.Rejection.Display, p.Rejection.Reason
+	}
+	return fmt.Sprintf("plan %s was rejected by %s: %s: plan again", p.ID, by, why)
 }
 
 // lockPlan reads the plan with id for a change, and locks its row on
@@ -980,6 +1058,8 @@ func stateVersionMoved(ctx context.Context, q rowQuerier, p Plan) (string, error
 // superseded.
 func liveCheck(p Plan) (why, newer string) {
 	switch {
+	case p.Status == Rejected:
+		return rejectedReason(p), ""
 	case p.Status == Superseded:
 		return fmt.Sprintf("plan %s is superseded: %s; plan again", p.ID, p.SupersededWhy), ""
 	case p.Status == NoChanges:

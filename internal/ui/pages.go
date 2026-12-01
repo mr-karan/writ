@@ -18,7 +18,14 @@ func (f *fetch) envNames() ([]string, bool) {
 	if a == nil {
 		return nil, false
 	}
-	return f.envsOf(a), true
+	var out []string
+	for _, e := range a.Envs {
+		out = append(out, e.Name)
+	}
+	if len(out) == 0 && f.u.srv.Dev() {
+		out = []string{server.DevEnv}
+	}
+	return out, true
 }
 
 // allEnvs is the ?env= of a list page's All tab, which lists every
@@ -97,7 +104,7 @@ func (f *fetch) listEnv(env string, busy func(server.OverviewEnv) []int, tab fun
 		}
 		return listEnvs{Env: env}, true
 	}
-	l := listEnvs{Env: env, Envs: f.envsOf(a)}
+	l := listEnvs{Env: env, Envs: withEnv(f.envsOf(a), env)}
 	if tab != nil {
 		l.Counts = map[string]figure{}
 		for _, e := range a.Envs {

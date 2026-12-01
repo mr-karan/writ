@@ -15,6 +15,7 @@ const (
 	PlanFailed     = string(control.Failed)
 	PlanExpired    = string(control.Expired)
 	PlanSuperseded = string(control.Superseded)
+	PlanRejected   = string(control.Rejected)
 
 	RunApplying = string(control.RunApplying)
 	RunApplied  = string(control.RunApplied)
@@ -39,7 +40,7 @@ const (
 var PlanStartedBy = []string{StartedByPerson, StartedByCI}
 
 // PlanStatuses are the statuses of a plan in the order of its lifecycle.
-var PlanStatuses = []string{PlanPlanning, PlanPending, PlanApproved, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded}
+var PlanStatuses = []string{PlanPlanning, PlanPending, PlanApproved, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
 
 // PlanLive reports whether a plan of status may still be approved and
 // applied.

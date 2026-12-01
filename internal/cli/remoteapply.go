@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -79,6 +80,49 @@ func (a *App) Approve(ctx context.Context, o ApproveOptions) (err error) {
 		fmt.Fprintf(out, "%s plan %s for %s (%s): %d of %d approvals%s, %s.\n", verb, p.ID, p.Env, escapeHuman(p.Stack, false), len(p.ApprovedBy), p.Need,
 			withWho(by), p.Status)
 	}
+	return nil
+}
+
+// RejectOptions are the flags of `writ reject --remote`.
+type RejectOptions struct {
+	JSON   bool
+	ID     string
+	Reason string
+}
+
+// Reject ends a plan writ serve keeps, with a reason, so it is never
+// approved or applied.
+func (a *App) Reject(ctx context.Context, o RejectOptions) (err error) {
+	defer escapeError(&err, o.JSON)
+	if n := len(o.Reason); n < control.MinOverride || n > control.MaxReason {
+		return usagef("reject takes --reason, of %d to %d characters: why the plan should not apply", control.MinOverride, control.MaxReason)
+	}
+	r, err := a.remote(ctx)
+	if err != nil {
+		return err
+	}
+	body, _ := json.Marshal(server.RejectRequest{Format: server.FormatRejectReq, Reason: o.Reason})
+	status, resp, err := r.call(ctx, http.MethodPost, "/v1/plans/"+url.PathEscape(o.ID)+"/reject", body, remoteTimeout)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return a.remoteFailed(o.JSON, resp)
+	}
+	var doc server.RemotePlan
+	if err := json.Unmarshal(resp, &doc); err != nil || doc.Format != server.FormatRemotePlan || doc.Plan == nil {
+		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatRemotePlan)
+	}
+	if o.JSON {
+		_, err := a.opts.Stdout.Write(resp)
+		return err
+	}
+	p := doc.Plan
+	var stacks []string
+	for _, st := range p.Stacks {
+		stacks = append(stacks, st.Stack)
+	}
+	fmt.Fprintf(a.humanOutput(), "Rejected plan %s for %s (%s): %s.\n", p.ID, p.Env, escapeHuman(strings.Join(stacks, ", "), false), escapeHuman(strings.TrimRight(o.Reason, "."), false))
 	return nil
 }
 

@@ -1,11 +1,11 @@
 # Contributing to Writ
 
-Thank you for looking at Writ. This page says how to build it, how to test a change, and how to send one. The [`justfile`](justfile) has every command in full, and [Architecture](docs/architecture.md) has the package map.
+Thank you for looking at Writ. This page says how to build it, how to test a change, and how to send one. The [`justfile`](justfile) has every command in full, and [Architecture](docs/contributing/architecture.md) has the package map.
 
 ## Before you start
 
 - For a bug, open an issue with the steps that show it. A small fix can come straight as a pull request.
-- For a new feature or a change of behavior, open an issue first, so we can agree on the shape before you write code. [Supported platforms and limits](docs/status.md) and its [Not built yet](docs/status.md#not-built-yet) section list what is known to be missing.
+- For a new feature or a change of behavior, open an issue first, so we can agree on the shape before you write code. [Supported platforms and limits](docs/get-started/limits.md) and its [Not built yet](docs/get-started/limits.md#not-built-yet) section list what is known to be missing.
 - For a security problem, do not open an issue. Follow [SECURITY.md](SECURITY.md).
 
 ## Set up
@@ -47,7 +47,7 @@ Writ has no hosted CI yet, so `just ci` is the CI. Run `just --list` or read [`j
 
 ## Rules for docs
 
-Docs follow [Writing style](docs/style.md) and use the terms in the [Glossary](docs/glossary.md). Show only output that a real run printed, and say when it was printed. The website is built from `docs/` and `README.md`, and `just website` fails when a page it cuts no longer matches its source.
+Docs follow [Writing style](docs/contributing/style.md) and use the terms in the [Glossary](docs/concepts/glossary.md). Show only output that a real run printed, and say when it was printed. The website is built from `docs/` and `README.md`, and `just website` fails when a page it cuts no longer matches its source.
 
 ## Send a change
 

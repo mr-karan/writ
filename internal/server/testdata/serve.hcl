@@ -1,4 +1,4 @@
-# A whole writ serve config, as docs/config.md shows it.
+# A whole writ serve config, as docs/server/config.md shows it.
 url           = "https://writ.example.com"
 listen        = "0.0.0.0:443"
 database      = "postgres://writ@/writ?host=/run/postgresql"

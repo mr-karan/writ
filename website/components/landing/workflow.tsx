@@ -59,7 +59,6 @@ export function Workflow() {
       <div className="wrap">
         <div className="sec-center">
           <h2 id="h-how">{workflow.title}</h2>
-          <p className="sec-body">{workflow.body}</p>
           <Link className="sec-link" href={workflow.link.href}>
             {workflow.link.text} <span aria-hidden="true">→</span>
           </Link>

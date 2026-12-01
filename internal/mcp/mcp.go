@@ -95,7 +95,7 @@ type GetPlanInput struct {
 type ListPlansInput struct {
 	Env       string `json:"env,omitempty" jsonschema:"the environment whose plans to list; required by a team's control plane, default dev on writ serve --dev"`
 	Stack     string `json:"stack,omitempty" jsonschema:"list only this stack's plans"`
-	Status    string `json:"status,omitempty" jsonschema:"list only plans in this status: planning, pending, approved, applying, applied, refused, failed, superseded, or expired"`
+	Status    string `json:"status,omitempty" jsonschema:"list only plans in this status: planning, pending, approved, applying, applied, refused, failed, superseded, expired, or rejected"`
 	StartedBy string `json:"started_by,omitempty" jsonschema:"list only plans started by person or ci; drift is refused because drift checks are listed by the drift tool"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"list the newest this many plans, 1 to 200; default 50"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"the next cursor from an earlier list_plans call, to read older plans"`
