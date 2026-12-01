@@ -59,6 +59,13 @@ module "cert" {
 // edits applied to the config.
 func tofuS3Fixture(t *testing.T, runner *fakeTofu, edits ...func(string) string) *fixture {
 	t.Helper()
+	f, _ := tofuS3FixtureSTS(t, runner, edits...)
+	return f
+}
+
+// tofuS3FixtureSTS is tofuS3Fixture that also returns its STS stand-in.
+func tofuS3FixtureSTS(t *testing.T, runner *fakeTofu, edits ...func(string) string) (*fixture, *ststest.Server) {
+	t.Helper()
 	dir := t.TempDir()
 	for k, v := range map[string]string{
 		"AWS_ACCESS_KEY_ID": "AKIACONTROLPLANE0001", "AWS_SECRET_ACCESS_KEY": "control-plane-secret", "AWS_SESSION_TOKEN": "", "AWS_PROFILE": "",
@@ -72,7 +79,7 @@ func tofuS3Fixture(t *testing.T, runner *fakeTofu, edits ...func(string) string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return tofuApplyFixtureEdit(t, runner, func(text string) string {
+	f := tofuApplyFixtureEdit(t, runner, func(text string) string {
 		text = strings.Replace(text, "key = \"prod.key\"\n", fmt.Sprintf("key = \"prod.key\"\n  plan_role = %q\n  apply_role = %q\n  s3_endpoints = [%q]\n",
 			"arn:aws:iam::222222222222:role/writ-plan", "arn:aws:iam::222222222222:role/writ-apply", s3Endpoint), 1)
 		text += fmt.Sprintf("aws {\n  region = \"us-east-1\"\n  sts_endpoint = %q\n}\n", st.URL)
@@ -81,6 +88,7 @@ func tofuS3Fixture(t *testing.T, runner *fakeTofu, edits ...func(string) string)
 		}
 		return text
 	}, func(o *server.Options) { o.Assumer = assumer })
+	return f, st
 }
 
 // savedPlan is a saved plan whose state is serial serial of lineage, as

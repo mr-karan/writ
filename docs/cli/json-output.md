@@ -74,7 +74,7 @@ A `writ import` command line that fails before the command reports prints `writ.
 
 ## `writ plans --remote --json` (`writ.remote-plans/v0`)
 
-Returns `GET /v1/plans` (`plans` with `started_by` `person` or `ci`, plus `next` cursor).
+Returns `GET /v1/plans` (`plans` with `started_by` `person` or `ci`, plus `next` cursor). With `policy_set`, each plan also has `policy_outcome`: `deny` or `warn`, the worst result that set gave the plan at the plan point.
 
 ## `writ runs --remote --json` (`writ.remote-runs/v0`)
 

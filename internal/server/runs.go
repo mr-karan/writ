@@ -159,7 +159,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		RunID: runID, PlanID: plan.ID, Via: pr.via(), Override: body.Override, Rules: rules, NamedBy: named, MergedCommit: merged.commit, Now: now,
 		Actor: control.Principal{Issuer: pr.info.Issuer, Subject: pr.info.Subject, Person: pr.info.Person, Display: pr.info.Display, Detail: pr.detail()},
 		Use:   pr.use("apply"), Audit: *e,
-		RoleSession: s.roleSessionOf(plan.Env, runID, pr),
+		RoleSession: s.roleSessionOf(plan.Env, plan.Stack, runID, pr),
 		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: judged,
 	})
 	work := func() { s.work(run, plan, env, pr) }
@@ -554,10 +554,10 @@ func (s *Server) releaseApply() {
 }
 
 // roleSessionOf is the role session name a run's providers get, "" when
-// the environment names no apply role.
-func (s *Server) roleSessionOf(env, run string, p *principal) string {
+// the stack in the environment has no apply role.
+func (s *Server) roleSessionOf(env, stack, run string, p *principal) string {
 	e, ok := s.cfg.Envs[env]
-	if !ok || e.role(applyRole) == "" {
+	if !ok || e.roleFor(stack, applyRole) == "" {
 		return ""
 	}
 	return awsrole.SessionName(p.sessionName(), run)

@@ -241,7 +241,7 @@ func (s *Server) refreshIndex(ctx context.Context, st control.StaleIndex) error 
 	// The run has no role: tofu gets none of the environment's secrets,
 	// and the mask still learns them, as a state holds one where nothing
 	// marks it, as an address keyed by nonsensitive(var.NAME) does.
-	tr, err := s.startRun(ctx, runSpec{id: "index-" + newID(), env: st.Env, commit: plan.Source.Commit, ts: ts, dir: dir})
+	tr, err := s.startRun(ctx, runSpec{id: "index-" + newID(), env: st.Env, stack: st.Stack, kind: kindIndex, commit: plan.Source.Commit, ts: ts, dir: dir})
 	if err != nil {
 		return err
 	}

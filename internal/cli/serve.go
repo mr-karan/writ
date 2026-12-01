@@ -153,6 +153,12 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 	} else {
 		fmt.Fprintln(w, "tofu: no tofu block, so stacks of .tf files are refused")
 	}
+	fmt.Fprintf(w, "listen: %s\n", cfg.Listen)
+	if cfg.DriftEvery > 0 {
+		fmt.Fprintf(w, "drift: each stack@env is checked every %s\n", strings.TrimSuffix(strings.TrimSuffix(cfg.DriftEvery.String(), "0s"), "0m"))
+	} else {
+		fmt.Fprintln(w, "drift: off")
+	}
 	switch cfg.EgressMode {
 	case egress.Report:
 		fmt.Fprintln(w, "egress: report; each OpenTofu run reaches the network only through writ's egress proxy, which lets an unlisted destination through and records it")
@@ -189,6 +195,9 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 			sts = "the regional endpoint"
 		}
 		fmt.Fprintf(w, "aws: sts in %s at %s, sessions of %s\n", a.Region, sts, strings.TrimSuffix(strings.TrimSuffix(a.Session.String(), "0s"), "0m"))
+		if a.SessionTags {
+			fmt.Fprintln(w, "aws: session tags writ:stack, writ:env, writ:run-kind, and writ:plan on each session; each role's trust policy must allow sts:TagSession, which writ serve cannot check")
+		}
 	}
 	for _, name := range sortedKeys(cfg.Envs) {
 		e := cfg.Envs[name]
@@ -197,6 +206,15 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		}
 		if e.ApplyRole != "" {
 			fmt.Fprintf(w, "role: %s apply %s\n", name, e.ApplyRole)
+		}
+		for _, sr := range e.StackRoles {
+			stacks := strings.Join(sr.Stacks, ",")
+			if sr.PlanRole != "" {
+				fmt.Fprintf(w, "role: %s stacks %s plan %s\n", name, stacks, sr.PlanRole)
+			}
+			if sr.ApplyRole != "" {
+				fmt.Fprintf(w, "role: %s stacks %s apply %s\n", name, stacks, sr.ApplyRole)
+			}
 		}
 	}
 	if p := cfg.Policies; p != nil {
@@ -208,11 +226,17 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		}
 		fmt.Fprintf(w, "policy: each decision has %s and %d MiB, at the plan point and again at the apply point\n", p.Timeout, p.Memory>>20)
 	}
-	if len(cfg.Policy.Approvals) == 0 {
-		fmt.Fprintln(w, "approvals: no rule, so no plan needs an approval")
-	}
 	for i, a := range cfg.Policy.Approvals {
 		fmt.Fprintf(w, "approvals: rule %d: %s in %s with %s needs %d\n", i+1, strings.Join(a.Stacks, ","), strings.Join(a.Envs, ","), strings.Join(a.Risks, " "), a.Need)
+	}
+	var uncovered []string
+	for _, name := range sortedKeys(cfg.Envs) {
+		if cfg.Policy.Uncovered(name) {
+			uncovered = append(uncovered, name)
+		}
+	}
+	if len(uncovered) > 0 {
+		fmt.Fprintf(w, "approvals: in env %s, a plan with changes that no rule matches needs %s from someone other than its author; earlier versions needed none, and an approval rule with need = 0 keeps that\n", strings.Join(uncovered, ", "), plural(cfg.Policy.Unmatched, "approval"))
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "TEAM\tENV\tSTACKS\tCAN\tRISKS")

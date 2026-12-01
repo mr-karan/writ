@@ -4,7 +4,8 @@
 // CloudTrail shows them. Providers fetch the credentials from a loopback
 // endpoint that speaks the AWS SDKs' container credentials protocol, with
 // a token for each run, so the endpoint can assume the role again before
-// the credentials expire and refuse the token once the run ends.
+// the credentials expire and refuse the token once the run ends. A session
+// may carry session tags, which IAM policies read as aws:PrincipalTag.
 package awsrole
 
 import (
@@ -14,10 +15,12 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/aws-sdk-go-v2/service/sts/types"
 	"github.com/aws/smithy-go"
 )
 
@@ -31,6 +34,64 @@ type Session struct {
 	// on every session chained from this one.
 	SourceIdentity string
 	Duration       time.Duration
+	// Tags are the session's tags, none when empty. None is transitive,
+	// so a session chained from this one carries none of them. STS
+	// refuses tags unless the role's trust policy allows sts:TagSession.
+	Tags []Tag
+}
+
+// Tag is a session tag. An IAM policy reads its value as
+// aws:PrincipalTag/KEY.
+type Tag struct{ Key, Value string }
+
+// Bounds STS sets on session tags.
+const (
+	MaxTags     = 50
+	maxTagKey   = 128
+	maxTagValue = 256
+)
+
+// tagText matches a tag key or value of only the characters STS allows.
+var tagText = regexp.MustCompile(`^[\p{L}\p{Z}\p{N}_.:/=+\-@]*$`)
+
+// CheckTags checks tags against the rules of STS: at most 50, each key of
+// 1 to 128 characters that does not start with aws: and is not another's
+// in other case, each value of at most 256 characters, and both of only
+// letters, digits, spaces, and _ . : / = + - @. It changes nothing: a tag
+// that breaks a rule is an error, which names it. STS also bounds the
+// packed size of the tags with the session's policies, which only STS
+// measures, and refuses a request past it with PackedPolicyTooLarge.
+func CheckTags(tags []Tag) error {
+	if len(tags) > MaxTags {
+		return fmt.Errorf("%d session tags, and STS takes at most %d", len(tags), MaxTags)
+	}
+	seen := map[string]string{}
+	for _, t := range tags {
+		var why string
+		switch {
+		case !utf8.ValidString(t.Key) || !utf8.ValidString(t.Value):
+			why = "is not UTF-8"
+		case t.Key == "":
+			why = "has an empty key"
+		case utf8.RuneCountInString(t.Key) > maxTagKey:
+			why = fmt.Sprintf("has a key of %d characters, and STS takes at most %d", utf8.RuneCountInString(t.Key), maxTagKey)
+		case strings.HasPrefix(strings.ToLower(t.Key), "aws:"):
+			why = "has a key that starts with aws:, which AWS keeps for itself"
+		case !tagText.MatchString(t.Key):
+			why = "has a key with a character STS refuses; a key holds only letters, digits, spaces, and _ . : / = + - @"
+		case utf8.RuneCountInString(t.Value) > maxTagValue:
+			why = fmt.Sprintf("has a value of %d characters, and STS takes at most %d", utf8.RuneCountInString(t.Value), maxTagValue)
+		case !tagText.MatchString(t.Value):
+			why = "has a value with a character STS refuses; a value holds only letters, digits, spaces, and _ . : / = + - @"
+		case seen[strings.ToLower(t.Key)] != "":
+			why = fmt.Sprintf("has the key of tag %s, as STS compares keys, in any case", seen[strings.ToLower(t.Key)])
+		}
+		if why != "" {
+			return fmt.Errorf("session tag %q = %q %s", t.Key, t.Value, why)
+		}
+		seen[strings.ToLower(t.Key)] = t.Key
+	}
+	return nil
 }
 
 // AssumedSession is a role session the control plane assumed. From is
@@ -154,8 +215,12 @@ func (e *DeniedError) Error() string {
 
 func (e *DeniedError) Unwrap() error { return e.Err }
 
-// Assume calls sts:AssumeRole with s.
+// Assume calls sts:AssumeRole with s. Tags that CheckTags refuses are
+// an error before any request.
 func (c *STS) Assume(ctx context.Context, s Session) (Credentials, error) {
+	if err := CheckTags(s.Tags); err != nil {
+		return Credentials{}, err
+	}
 	in := &sts.AssumeRoleInput{
 		RoleArn:         aws.String(s.Role),
 		RoleSessionName: aws.String(s.Name),
@@ -163,6 +228,9 @@ func (c *STS) Assume(ctx context.Context, s Session) (Credentials, error) {
 	}
 	if s.SourceIdentity != "" {
 		in.SourceIdentity = aws.String(s.SourceIdentity)
+	}
+	for _, t := range s.Tags {
+		in.Tags = append(in.Tags, types.Tag{Key: aws.String(t.Key), Value: aws.String(t.Value)})
 	}
 	out, err := c.client.AssumeRole(ctx, in)
 	if err != nil {

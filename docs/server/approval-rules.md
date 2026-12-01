@@ -39,12 +39,37 @@ For approving plans, self-approval rules, withdrawing approvals, and overrides, 
 
 ## How rules combine
 
-- Writ takes the highest `need` (`1` to `10`) among all matching rules.
+- Writ takes the highest `need` (`0` to `10`) among all matching rules, even when it's `0`.
+- A plan with changes that no rule matches needs 1 approval from someone other than its author. With no `approval` blocks, every plan with changes needs 1.
 - A plan with no risk classes needs no approval. A plan that changes nothing ends `no-changes` ([How Writ works](../concepts/how-writ-works.md)).
-- With no `approval` blocks, no plan needs approval.
 - `stacks` uses [stack patterns](config.md#stack-patterns) (`*` matches within one path segment; `**` matches any number of segments, so `data/**` matches `data` and everything under it). `envs` lists configured environment names or `["*"]`.
 - `risks` lists one or more risk classes: `create`, `update`, `replace`, `delete`, `data-loss`. See [How Writ works](../concepts/how-writ-works.md) for how OpenTofu actions map to risk classes.
 - Writ records the required count at plan time, re-evaluates current rules at apply time, and takes the larger. Stricter rules apply immediately to existing plans.
+
+## Let a stack apply without approval
+
+A rule with `need = 0` lets the plans it matches apply with no approval, for example a sandbox environment:
+
+```hcl
+approval {
+  stacks = ["**"]
+  envs   = ["sandbox"]
+  risks  = ["create", "update", "replace", "delete", "data-loss"]
+  need   = 0
+}
+```
+
+A stricter rule that matches the same plan still wins. With `envs = ["*"]`, this rule lets every plan that no stricter rule matches apply with no approval.
+
+`writ serve --check` lists each environment where a plan with changes can match no rule, because no rule for every stack (`**`) covers all of `create`, `update`, `replace`, and `delete` there:
+
+```
+approvals: rule 1: * in prod with create update replace delete data-loss needs 1
+approvals: rule 2: * in * with delete data-loss needs 1
+approvals: in env prod, staging, a plan with changes that no rule matches needs 1 approval from someone other than its author; earlier versions needed none, and an approval rule with need = 0 keeps that
+```
+
+Output of `writ serve --check` on the [sample config](config.md#sample-config), 2026-12-01. In `prod`, a stack under a slash, such as `data/pg`, matches no rule, since `*` matches one path segment.
 
 ## Grants for approvers and CI
 

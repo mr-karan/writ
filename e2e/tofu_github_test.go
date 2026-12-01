@@ -164,6 +164,7 @@ database      = %[3]q
 data          = %[4]q
 provider_uids = "61000-61063"
 poll_every    = "1h"
+egress_mode   = "off"
 
 limits {
   requests_per_second  = 100
@@ -174,6 +175,10 @@ tofu {
   binary       = %[5]q
   plugin_cache = %[6]q
   scratch_dir  = %[7]q
+}
+
+drift {
+  every = "off"
 }
 
 issuer "github" {

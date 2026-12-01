@@ -1,6 +1,6 @@
 # MCP tool reference
 
-Exact inputs, outputs, and refusal actions for `writ mcp` tools. `writ agent init` installs a copy of this reference as `reference.md` in your repository's skill directory; see [Agents and MCP](https://writ.mrkaran.dev/docs/agents/agents/) for setup, guarantees, and bounds.
+Exact inputs, outputs, and refusal actions for `writ mcp` tools. `writ agent init` installs a copy of this reference as `reference.md` in your repository's skill directory; see [Use Writ with a coding agent](https://writ.mrkaran.dev/docs/agents/agents/) for setup, guarantees, and bounds.
 
 Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a committed `.terraform.lock.hcl`. Writ plans commits remotely, holds plans for human approval, and applies approved plans with server-side credentials no person or agent has.
 

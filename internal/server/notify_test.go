@@ -153,15 +153,15 @@ notify "pager" {
 		})
 	}
 
-	t.Run("drift without a drift block", func(t *testing.T) {
-		_, diags := server.ParseConfig("/etc/writ/serve", []byte(strings.Replace(base, "drift {\n  every = \"6h\"\n}\n", "", 1)+`
+	t.Run("drift off", func(t *testing.T) {
+		_, diags := server.ParseConfig("/etc/writ/serve", []byte(strings.Replace(base, "every = \"6h\"", "every = \"off\"", 1)+`
 notify "ops" {
   kind     = "slack"
   url_file = "u"
   events   = ["drift"]
 }
 `))
-		if diags.HasErrors() || !strings.Contains(diagText(diags), "notify ops subscribes to drift, and this config has no drift block") {
+		if diags.HasErrors() || !strings.Contains(diagText(diags), "notify ops subscribes to drift, and this config makes no drift checks") {
 			t.Errorf("diags = %v", diags)
 		}
 	})

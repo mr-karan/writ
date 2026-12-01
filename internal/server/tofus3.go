@@ -103,7 +103,10 @@ func (s *Server) s3Role(env, stack string, role roleKind) error {
 	if s.cfg.Dev {
 		return tofuRefused("stack %s keeps its state in S3, and writ serve --dev runs no stack on S3: it has no roles to read the state with", stack)
 	}
-	if s.cfg.Envs[env].role(role) == "" {
+	if s.cfg.Envs[env].roleFor(stack, role) == "" {
+		if _, ok := s.cfg.Envs[env].stackRoles(stack); ok {
+			return tofuRefused("stack %s keeps its state in S3, and the stack_roles block of env %s that matches it has no %s_role to reach it with: set one", stack, env, role)
+		}
 		return tofuRefused("stack %s keeps its state in S3, and env %s has no %s_role to reach it with: set one", stack, env, role)
 	}
 	return nil
@@ -235,7 +238,7 @@ func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) error {
 	if err := s.s3Role(st.Env, st.Stack, planRole); err != nil {
 		return err
 	}
-	tr, err := s.startRun(ctx, runSpec{id: "index-" + newID(), env: st.Env, commit: plan.Source.Commit, ts: ts, dir: dir, role: planRole, p: indexPrincipal, stateCreds: true})
+	tr, err := s.startRun(ctx, runSpec{id: "index-" + newID(), env: st.Env, stack: st.Stack, kind: kindIndex, commit: plan.Source.Commit, ts: ts, dir: dir, role: planRole, p: indexPrincipal, stateCreds: true})
 	if err != nil {
 		return err
 	}

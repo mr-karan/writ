@@ -46,7 +46,7 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 - **Single secret-masking boundary.** One mask strips secrets from every stored or served plan, run log, diagnostic, egress record, and state index row. [Secrets and the mask](docs/server/secrets.md)
 - **GitHub and GitLab integration.** Polls GitHub and GitLab with a read-only token, accepts signed push webhooks, and generates CI workflows with `writ ci github` and `writ ci gitlab`. [Set up GitHub Actions](docs/ci/github-actions.md), [Set up GitLab CI](docs/ci/gitlab-ci.md)
 - **State backends and drift checks.** Includes a sealed, versioned HTTP state backend in Postgres (SQLite under `--dev`) and supports existing `backend "s3"` buckets, scheduled drift checks, and Slack or HMAC-signed webhook notifications. [AWS roles and credentials](docs/server/aws-credentials.md), [Drift checks](docs/use/drift.md), [Notifications](docs/ci/notifications.md)
-- **Web UI, JSON CLI, bulk imports, and MCP.** Review and approve plans in `/ui/`, script every command with `--json`, generate `resource` and `import` blocks with `writ import bulk`, or expose read-only planning to coding agents through `writ mcp`. [Control UI](docs/use/control-ui.md), [Import existing objects](docs/use/import.md), [Agents and MCP](docs/agents/agents.md)
+- **Web UI, JSON CLI, bulk imports, and MCP.** Review and approve plans in `/ui/`, script every command with `--json`, generate `resource` and `import` blocks with `writ import bulk`, or expose read-only planning to coding agents through `writ mcp`. [Control UI](docs/use/control-ui.md), [Import existing objects](docs/use/import.md), [Use Writ with a coding agent](docs/agents/agents.md)
 
 ## Install
 
@@ -75,7 +75,7 @@ Read the docs at [writ.mrkaran.dev/docs](https://writ.mrkaran.dev/docs) or brows
 - **Concepts:** [How Writ works](docs/concepts/how-writ-works.md), [Security model](docs/concepts/security-model.md), [Glossary](docs/concepts/glossary.md)
 - **CLI:** [Use the CLI](docs/cli/using-the-cli.md), [Commands](docs/cli/commands.md), [JSON output](docs/cli/json-output.md), [Errors](docs/cli/errors.md)
 - **Use Writ:** [Plan and apply](docs/use/plan-and-apply.md), [Control UI](docs/use/control-ui.md), [Drift checks](docs/use/drift.md), [Audit log](docs/use/audit-log.md)
-- **Policies and agents:** [Write and test policies](docs/policies/write-a-policy.md), [Agents and MCP](docs/agents/agents.md)
+- **Policies and agents:** [Write and test policies](docs/policies/write-a-policy.md), [Use Writ with a coding agent](docs/agents/agents.md)
 - **CI and server:** [GitHub Actions](docs/ci/github-actions.md), [GitLab CI](docs/ci/gitlab-ci.md), [Deploy a server](docs/server/deploy.md), [Sign-in and access](docs/server/sign-in-and-access.md), [Server config](docs/server/config.md), [API](docs/server/api.md)
 
 ## Contributing

@@ -99,7 +99,11 @@ func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planIn
 		}
 	}
 	started := s.now()
-	run, err := s.startRun(ctx, runSpec{id: ref, env: env, commit: in.source.Commit, ts: ts, dir: in.dir, role: planRole, p: p, stateCreds: onS3,
+	kind := kindPlan
+	if p == driftPrincipal {
+		kind = kindDrift
+	}
+	run, err := s.startRun(ctx, runSpec{id: ref, env: env, stack: stack, kind: kind, commit: in.source.Commit, ts: ts, dir: in.dir, role: planRole, p: p, stateCreds: onS3,
 		what: fmt.Sprintf("stack %s is an OpenTofu stack", stack)})
 	if err != nil {
 		return res, err

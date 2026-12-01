@@ -316,6 +316,8 @@ func printApprovals(w io.Writer, p *server.PlanInfo) {
 		fmt.Fprintf(w, "It has %d of %d approvals (%s). Apply it with: writ apply --remote %s\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "), p.ID)
 	case len(by) > 0:
 		fmt.Fprintf(w, "It has %d of %d approvals (%s). Approve it with: writ approve --remote %s\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "), p.ID)
+	case len(ap.Rules) == 0:
+		fmt.Fprintf(w, "No approval rule matches it, so it needs %s from someone other than its author. Approve it with: writ approve --remote %s\n", plural(ap.Need, "approval"), p.ID)
 	default:
 		fmt.Fprintf(w, "It needs %s from someone other than its author (rule %s). Approve it with: writ approve --remote %s\n", plural(ap.Need, "approval"), joinInts(ap.Rules), p.ID)
 	}

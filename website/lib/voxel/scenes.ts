@@ -49,7 +49,7 @@ interface Island {
 }
 
 /** An island of moss over bone that steps down to a sand shore. Returns the height of the ground at a place. */
-function island(w: World, o: Island): (x: number, y: number) => number {
+export function island(w: World, o: Island): (x: number, y: number) => number {
   const rough = noise(o.seed);
   const patch = noise(o.seed + 7);
   const top = (x: number, y: number) => {
@@ -79,7 +79,7 @@ interface Sea {
 }
 
 /** The sea: flat cubes of indigo round a place, whole near it and breaking into floes far out. */
-function sea(w: World, o: Sea): void {
+export function sea(w: World, o: Sea): void {
   const swell = noise(o.seed);
   const floe = noise(o.seed + 3);
   for (let x = o.cx - o.far; x <= o.cx + o.far; x++)
@@ -109,7 +109,7 @@ interface Keep {
  * court, shows through the gate and the tower's windows, and burns on the
  * tower's top. Returns the height of the tower's top.
  */
-function keep(w: World, k: Keep): number {
+export function keep(w: World, k: Keep): number {
   const { cx, cy, half } = k;
   const g = k.ground;
   const stone = (z: number) => vox('b', z % 3 === 0 ? 4 : 5);
@@ -180,7 +180,7 @@ function keep(w: World, k: Keep): number {
 }
 
 /** A cloud: a flat heap of pale cubes, two deep in the middle. */
-function cloud(w: World, cx: number, cy: number, z: number, r: number, seed: number): void {
+export function cloud(w: World, cx: number, cy: number, z: number, r: number, seed: number): void {
   const puff = noise(seed);
   for (let x = cx - r - 4; x <= cx + r + 4; x++)
     for (let y = cy - r - 4; y <= cy + r + 4; y++) {
@@ -194,7 +194,7 @@ function cloud(w: World, cx: number, cy: number, z: number, r: number, seed: num
 }
 
 /** An outpost: a hut of indigo with a mast. It holds no ochre. */
-function outpost(w: World, x: number, y: number, ground: number): void {
+export function outpost(w: World, x: number, y: number, ground: number): void {
   w.box(x - 1, y - 1, ground + 1, x + 1, y + 1, ground + 2, vox('i', 3));
   w.set(x, y, ground + 3, vox('i', 4));
   w.set(x, y, ground + 4, vox('i', 4));

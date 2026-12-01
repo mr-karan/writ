@@ -33,7 +33,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 - [Adopt existing state](use/adopt-state.md): seal a secret set for state that Writ didn't write.
 - [Import existing objects](use/import.md): generate `resource` and `import` blocks with `writ import bulk` and verify plans with `writ import accept`.
 
-## Agents and MCP
+## Coding agents
 
 - [Use Writ with a coding agent](agents/agents.md): set up a repository with `writ agent init` and run the read-only `writ mcp` server.
 - [MCP reference](agents/mcp-reference.md): tool names, parameters, outputs, and limits for `writ mcp`.

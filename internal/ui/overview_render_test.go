@@ -46,26 +46,28 @@ var guards = map[string]func(c sayCtx) bool{
 	"no-repo":   func(c sayCtx) bool { return c.w.repos == 0 },
 	"no-poll":   func(c sayCtx) bool { return c.w.repos > 0 && c.w.polled == 0 },
 
-	"no-others":     func(c sayCtx) bool { return c.zero("others") },
-	"no-mine":       func(c sayCtx) bool { return c.zero("mine") },
-	"no-plan":       func(c sayCtx) bool { return c.zero("plans") },
-	"no-run":        func(c sayCtx) bool { return c.zero("runs") },
-	"no-stack-plan": func(c sayCtx) bool { return c.zero("plans") },
-	"no-state":      func(c sayCtx) bool { return c.zero("state") },
-	"unindexed":     func(c sayCtx) bool { return c.fact("state") && c.zero("indexed") },
-	"no-resource":   func(c sayCtx) bool { return c.fact("indexed") && c.zero("resources") },
-	"unchecked":     func(c sayCtx) bool { return c.zero("checked") },
-	"no-secret":     func(c sayCtx) bool { return c.fact("unsealed") },
-	"no-found":      func(c sayCtx) bool { return c.zero("found") },
-	"no-team":       func(c sayCtx) bool { return c.zero("teams") },
-	"no-grant":      func(c sayCtx) bool { return c.zero("grants") },
-	"no-plan-yet":   func(c sayCtx) bool { return c.zero("plans") },
-	"no-audit":      func(c sayCtx) bool { return c.zero("audit") },
+	"no-others":      func(c sayCtx) bool { return c.zero("others") },
+	"no-mine":        func(c sayCtx) bool { return c.zero("mine") },
+	"no-plan":        func(c sayCtx) bool { return c.zero("plans") },
+	"no-run":         func(c sayCtx) bool { return c.zero("runs") },
+	"no-stack-plan":  func(c sayCtx) bool { return c.zero("plans") },
+	"no-state":       func(c sayCtx) bool { return c.zero("state") },
+	"unindexed":      func(c sayCtx) bool { return c.fact("state") && c.zero("indexed") },
+	"no-resource":    func(c sayCtx) bool { return c.fact("indexed") && c.zero("resources") },
+	"unchecked":      func(c sayCtx) bool { return c.zero("checked") },
+	"no-secret":      func(c sayCtx) bool { return c.fact("unsealed") },
+	"no-found":       func(c sayCtx) bool { return c.zero("found") },
+	"no-team":        func(c sayCtx) bool { return c.zero("teams") },
+	"no-grant":       func(c sayCtx) bool { return c.zero("grants") },
+	"no-plan-yet":    func(c sayCtx) bool { return c.zero("plans") },
+	"no-audit":       func(c sayCtx) bool { return c.zero("audit") },
+	"no-policy":      func(c sayCtx) bool { return c.zero("policies") },
+	"no-policy-plan": func(c sayCtx) bool { return c.zero("policy-plans") },
 }
 
 // noneTemplates are the templates of the pages of noneScope and the parts
 // they call.
-var noneTemplates = []string{"overview", "stacks", "approvals", "plans", "runs", "stack", "repos", "repo", "access", "audit", "whoami", "settings", "start"}
+var noneTemplates = []string{"overview", "stacks", "approvals", "plans", "runs", "stack", "repos", "repo", "access", "policies", "audit", "whoami", "settings", "start"}
 
 // TestPagesSayNoneOnlyThroughNone holds the pages of noneScope and the
 // sidebar to saying a thing is absent only through template func none,

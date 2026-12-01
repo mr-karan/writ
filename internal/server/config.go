@@ -74,7 +74,8 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	if f, ok := need("url"); ok {
 		cfg.URL = d.serverURL(f.value)
 	}
-	if f, ok := need("listen"); ok {
+	cfg.Listen = DefaultListen
+	if f, ok := top["listen"]; ok {
 		cfg.Listen = d.str(f.value, "listen")
 		if _, _, err := net.SplitHostPort(cfg.Listen); err != nil {
 			d.errorf(f.value, "listen must be host:port, such as \"0.0.0.0:443\"")
@@ -151,13 +152,14 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	if f, ok := top["trusted_proxies"]; ok {
 		cfg.TrustedProxies = d.prefixes(f.value, "trusted_proxies")
 	}
+	cfg.Retention.Plans = DefaultPlanRetention
 	if f, ok := top["retention"]; ok {
 		r := d.attrs(f.block(), "retention", "audit", "plans")
 		if a, ok := r["audit"]; ok {
-			cfg.Retention.Audit = d.duration(a.value, "retention.audit")
+			cfg.Retention.Audit = d.keep(a.value, "retention.audit")
 		}
 		if p, ok := r["plans"]; ok {
-			cfg.Retention.Plans = d.duration(p.value, "retention.plans")
+			cfg.Retention.Plans = d.keep(p.value, "retention.plans")
 		}
 	}
 	d.issuers(b, many["issuer"], cfg)
@@ -171,6 +173,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		d.errorf(b, "the config needs a grant { ... } block")
 	}
 	d.grants(many["grant"], cfg)
+	cfg.Policy.Unmatched = DefaultUnmatchedNeed
 	d.approvals(many["approval"], cfg)
 	if f, ok := top["aws"]; ok {
 		cfg.AWS = d.aws(f.block())
@@ -201,26 +204,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 			}
 		}
 	}
-	if f, ok := top["drift"]; ok {
-		r := d.attrs(f.block(), "drift", "every")
-		e, ok := r["every"]
-		switch {
-		case !ok:
-			d.errorf(f.key, "drift needs every, how often each stack is checked, such as \"6h\"")
-		case isEmptyString(e.value):
-			d.errorf(e.value, "drift.every is empty: set how often each stack is checked, such as \"6h\", or remove the drift block for no drift checks")
-		default:
-			if cfg.DriftEvery = d.duration(e.value, "drift.every"); cfg.DriftEvery != 0 && cfg.DriftEvery < minDriftEvery {
-				d.errorf(e.value, "drift.every must be at least 1m: each check reads every resource of a stack through its providers")
-			}
-		}
-		if _, ok := top["tofu"]; !ok {
-			d.errorf(f.key, "drift checks plan OpenTofu stacks, and this config has no tofu block to run OpenTofu with")
-		}
-		if cfg.Limits.Plans < 2 {
-			d.errorf(f.key, "drift checks need limits.plans of at least 2, and it is %d: a drift check never takes the last free plan slot, which stays for people's plans", cfg.Limits.Plans)
-		}
-	}
+	d.drift(top, cfg)
 	d.egress(top, cfg)
 	d.roles(b, top, cfg)
 	d.checkPeopleOps(many["grant"], cfg)
@@ -309,8 +293,9 @@ func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) 
 		if !nameRE.MatchString(name) {
 			d.errorf(key, "environment name %q must be lowercase letters, digits, _ and -", name)
 		}
-		r, _ := d.body(blk.Body, "env "+name, shape{
+		r, many := d.body(blk.Body, "env "+name, shape{
 			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "egress"},
+			lists: []string{"stack_roles"},
 			removed: map[string]string{
 				"secret_env": "it gave values to secret_env() of the Writ language; give a provider a secret with provider_env",
 				"state":      "a stack's backend block says where its state is",
@@ -334,6 +319,7 @@ func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) 
 			return arn
 		}
 		env.PlanRole, env.ApplyRole = role("plan_role"), role("apply_role")
+		d.stackRoles(&env, many["stack_roles"])
 		if x, ok := r["s3_endpoints"]; ok {
 			for _, e := range d.strs(x.value, "s3_endpoints") {
 				if !endpointURL(e) {
@@ -371,11 +357,15 @@ func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) 
 // may start with it.
 var registryRE = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
 
-// egress reads egress_mode, off by default, which only a config that runs
+// egress reads egress_mode, report by default in a config that runs
+// OpenTofu and off in one that does not, which only a config that runs
 // OpenTofu may turn on, and provider_registries, and checks that each
 // env's runs can reach their state from their own network namespace.
 func (d *decoder) egress(top map[string]field, cfg *Config) {
 	cfg.EgressMode = egress.Off
+	if _, ok := top["tofu"]; ok {
+		cfg.EgressMode = egress.Report
+	}
 	cfg.ProviderRegistries = defaultProviderRegistries
 	if r, ok := top["provider_registries"]; ok {
 		cfg.ProviderRegistries = d.strs(r.value, "provider_registries")
@@ -400,15 +390,57 @@ func (d *decoder) egress(top map[string]field, cfg *Config) {
 		}
 		return
 	}
-	if _, ok := top["tofu"]; !ok {
-		d.errorf(f.value, "egress_mode applies to the OpenTofu runs, and the config has no tofu block")
+	// at is egress_mode, or the tofu block that made report the default.
+	at, fix := any(nil), "list an https endpoint the env's egress allows"
+	if ok {
+		at = f.value
+		if _, ok := top["tofu"]; !ok {
+			d.errorf(f.value, "egress_mode applies to the OpenTofu runs, and the config has no tofu block")
+		}
+	} else {
+		at, fix = top["tofu"].key, "list an https endpoint, or set egress_mode = \"off\""
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Envs)) {
 		for _, e := range cfg.Envs[name].S3Endpoints {
 			if u, err := url.Parse(e); err == nil && u.Scheme == "http" {
-				d.errorf(f.value, "env %s: s3_endpoints lists %s, a loopback address, which a run cannot reach from its own network namespace under egress_mode %s; list an https endpoint the env's egress allows", name, e, cfg.EgressMode)
+				d.errorf(at, "env %s: s3_endpoints lists %s, a loopback address, which a run cannot reach from its own network namespace under egress_mode %s; %s", name, e, cfg.EgressMode, fix)
 			}
 		}
+	}
+}
+
+// drift reads the drift block. With none, drift checks run every
+// DefaultDriftEvery in a config with a tofu block and limits.plans of at
+// least 2, and not at all in any other. every = "off" turns them off.
+func (d *decoder) drift(top map[string]field, cfg *Config) {
+	_, tofu := top["tofu"]
+	f, ok := top["drift"]
+	if !ok {
+		if tofu && cfg.Limits.Plans >= 2 {
+			cfg.DriftEvery = DefaultDriftEvery
+		}
+		return
+	}
+	r := d.attrs(f.block(), "drift", "every")
+	e, ok := r["every"]
+	switch {
+	case !ok:
+		d.errorf(f.key, "drift needs every, how often each stack is checked, such as \"6h\", or \"off\" for no drift checks")
+		return
+	case isEmptyString(e.value):
+		d.errorf(e.value, "drift.every is empty: set how often each stack is checked, such as \"6h\", or \"off\" for no drift checks")
+		return
+	case isString(e.value, "off"):
+		return
+	}
+	if cfg.DriftEvery = d.duration(e.value, "drift.every"); cfg.DriftEvery != 0 && cfg.DriftEvery < minDriftEvery {
+		d.errorf(e.value, "drift.every must be at least 1m: each check reads every resource of a stack through its providers")
+	}
+	if !tofu {
+		d.errorf(f.key, "drift checks plan OpenTofu stacks, and this config has no tofu block to run OpenTofu with")
+	}
+	if cfg.Limits.Plans < 2 {
+		d.errorf(f.key, "drift checks need limits.plans of at least 2, and it is %d: a drift check never takes the last free plan slot, which stays for people's plans; set every = \"off\" for no drift checks", cfg.Limits.Plans)
 	}
 }
 
@@ -438,10 +470,11 @@ func endpointURL(s string) bool {
 	return err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && (u.Scheme == "https" || u.Scheme == "http" && (loopback(u.Host) || loopback(u.Host+":80")))
 }
 
-// aws reads the aws block: region, sts_endpoint, and session.
+// aws reads the aws block: region, sts_endpoint, session, and
+// session_tags.
 func (d *decoder) aws(e *hclsyntax.Block) *AWS {
 	a := &AWS{Session: DefaultSession}
-	r := d.attrs(e, "aws", "region", "sts_endpoint", "session")
+	r := d.attrs(e, "aws", "region", "sts_endpoint", "session", "session_tags")
 	if f, ok := r["region"]; ok {
 		a.Region = d.str(f.value, "aws.region")
 		if !regionRE.MatchString(a.Region) {
@@ -460,6 +493,15 @@ func (d *decoder) aws(e *hclsyntax.Block) *AWS {
 		a.Session = d.duration(f.value, "aws.session")
 		if a.Session != 0 && (a.Session < awsrole.MinDuration || a.Session > awsrole.MaxDuration) {
 			d.errorf(f.value, "aws.session must be from 15m to 12h, got %s", a.Session)
+		}
+	}
+	if f, ok := r["session_tags"]; ok {
+		switch d.literal(f.value) {
+		case "true":
+			a.SessionTags = true
+		case "false":
+		default:
+			d.errorf(f.value, "aws.session_tags must be true or false")
 		}
 	}
 	return a
@@ -564,7 +606,7 @@ func (d *decoder) uidRange(e hclsyntax.Node) *UIDRange {
 func (d *decoder) roles(e hclsyntax.Node, top map[string]field, cfg *Config) {
 	var withRole []string
 	for _, env := range cfg.Envs {
-		if env.PlanRole != "" || env.ApplyRole != "" {
+		if env.hasRole() {
 			withRole = append(withRole, env.Name)
 		}
 	}
@@ -629,7 +671,7 @@ func (d *decoder) lint(cfg *Config) {
 	if cfg.DriftEvery == 0 {
 		for _, n := range cfg.Notifiers {
 			if slices.Contains(n.Events, notify.EventDrift) {
-				d.warnf(span, "notify %s subscribes to drift, and this config has no drift block", n.Name)
+				d.warnf(span, "notify %s subscribes to drift, and this config makes no drift checks", n.Name)
 			}
 		}
 	}

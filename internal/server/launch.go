@@ -49,7 +49,7 @@ func (s *Server) initProviders(opts Options) error {
 	}
 	roles := false
 	for _, e := range s.cfg.Envs {
-		roles = roles || e.role(planRole) != "" || e.role(applyRole) != ""
+		roles = roles || e.hasRole()
 	}
 	if !roles {
 		return nil
@@ -87,18 +87,23 @@ func (e *classedError) Unwrap() error { return e.err }
 // runSpec is how one OpenTofu run of writ serve starts.
 type runSpec struct {
 	// id names the run: its work directory and its role session.
-	id  string
-	env string
+	id    string
+	env   string
+	stack string
+	// kind is what the run does, and planID the plan an apply applies,
+	// as the role session's tags say.
+	kind   runKind
+	planID string
 	// ts holds the files of commit the run gets, and dir is the stack's
 	// directory among them.
 	commit string
 	ts     repo.TofuStack
 	dir    string
-	// role is the environment's role whose credentials tofu gets, with
-	// the environment's provider_env. A run with no role gets neither:
-	// it reads a state it is handed, and its mask still learns the
-	// provider_env values, which a state can hold where nothing marks
-	// them.
+	// role is the kind of role, of the stack in the environment, whose
+	// credentials tofu gets, with the environment's provider_env. A run
+	// with no role gets neither: it reads a state it is handed, and its
+	// mask still learns the provider_env values, which a state can hold
+	// where nothing marks them.
 	role roleKind
 	p    *principal
 	// stateCreds marks a stack on S3, whose backend tofu reaches with the
@@ -160,15 +165,26 @@ func (s *Server) startRun(ctx context.Context, spec runSpec) (_ *tofuRun, err er
 		// uids. Its runs get the shell's TF_VAR_ variables, which set the
 		// stack's variables.
 		r.env = append(slices.Clone(r.env), vars...)
+	case spec.stack == "":
+		// A stack's role depends on the stack, so a run that names none
+		// gets none, not the env's.
+		return nil, fmt.Errorf("run %s asks for the %s role of env %s and names no stack", spec.id, spec.role, spec.env)
 	default:
 		r.creds = vars
-		if arn := s.cfg.Envs[spec.env].role(spec.role); arn != "" {
-			sess, err := s.broker.Start(ctx, awsrole.Session{
+		if arn := s.cfg.Envs[spec.env].roleFor(spec.stack, spec.role); arn != "" {
+			as := awsrole.Session{
 				Role:           arn,
 				Name:           awsrole.SessionName(spec.p.sessionName(), spec.id),
 				SourceIdentity: awsrole.SourceIdentity(spec.p.sourceIdentity()),
 				Duration:       s.cfg.AWS.Session,
-			})
+			}
+			if s.cfg.AWS.SessionTags {
+				as.Tags = spec.tags()
+				if err := awsrole.CheckTags(as.Tags); err != nil {
+					return nil, tofuRefused("aws.session_tags is on, and the %s role session of stack %s in env %s cannot carry its tags: %v; Writ neither drops nor changes a tag, so rename the stack or turn session_tags off", spec.role, spec.stack, spec.env, err)
+				}
+			}
+			sess, err := s.broker.Start(ctx, as)
 			if err != nil {
 				return nil, &classedError{diag.Denied, fmt.Errorf("the %s role of env %s: %w", spec.role, spec.env, err)}
 			}
@@ -318,6 +334,29 @@ func values(vars []string) []string {
 	return out
 }
 
+// runKind is what a run of OpenTofu does, as its writ:run-kind session
+// tag says.
+type runKind string
+
+const (
+	kindPlan  runKind = "plan"
+	kindApply runKind = "apply"
+	kindDrift runKind = "drift"
+	kindIndex runKind = "index"
+	kindAdopt runKind = "adopt"
+)
+
+// tags are the session tags of the run's role session: its stack, env,
+// and kind, and the plan an apply applies. None is transitive: a role a
+// provider assumes from the session gets none.
+func (spec runSpec) tags() []awsrole.Tag {
+	tags := []awsrole.Tag{{Key: "writ:stack", Value: spec.stack}, {Key: "writ:env", Value: spec.env}, {Key: "writ:run-kind", Value: string(spec.kind)}}
+	if spec.planID != "" {
+		tags = append(tags, awsrole.Tag{Key: "writ:plan", Value: spec.planID})
+	}
+	return tags
+}
+
 // roleKind is which of an environment's roles a run's providers get.
 type roleKind string
 
@@ -325,11 +364,3 @@ const (
 	planRole  roleKind = "plan"
 	applyRole roleKind = "apply"
 )
-
-// role is the ARN of e's role of kind, "" when e names none.
-func (e Env) role(kind roleKind) string {
-	if kind == applyRole {
-		return e.ApplyRole
-	}
-	return e.PlanRole
-}

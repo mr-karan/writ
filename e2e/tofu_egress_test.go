@@ -146,6 +146,10 @@ tofu {
   scratch_dir  = %[7]q
 }
 
+drift {
+  every = "off"
+}
+
 issuer "gitlab" {
   kind     = "gitlab-ci"
   identity = "gitlab"

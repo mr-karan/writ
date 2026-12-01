@@ -22,7 +22,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
 | `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` (`planning`) |
-| `GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` evaluated under current config; `started_by` is `person` or `ci`) |
+| `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` evaluated under current config; `started_by` is `person` or `ci`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
 | `GET /v1/config` | `read` on any stack | `writ.config/v0` (adds `limits` and `retention` for `admin`; no paths or secrets) |

@@ -27,6 +27,7 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
+	"github.com/mr-karan/writ/internal/policy"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/sqldb"
 	"github.com/mr-karan/writ/internal/ui"
@@ -787,7 +788,13 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 			t.Fatalf("the recorded plans do not hold %s, so this test would prove nothing", c)
 		}
 	}
-	x := newTofuUI(t)
+	examples, err := policy.LoadDir("../../examples/policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := newTofuUI(t, func(c *server.Config) {
+		c.Policies = &server.Policies{Timeout: time.Minute, Memory: policy.DefaultMemory, Sets: []server.PolicySet{{Name: "examples", Level: policy.Advisory, Files: examples}}}
+	})
 	p := x.plan(second)
 	run := x.apply(p.Plan.ID)
 	p3 := x.plan(third)
@@ -816,7 +823,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	for _, path := range []string{
 		"/ui/plans/" + p.Plan.ID + "?risk=replace", "/ui/plans/" + p3.Plan.ID,
 		"/ui/runs/" + run.Run.ID, "/ui/runs/" + failed.Run.ID, "/ui/runs", "/ui/stacks", "/ui/stacks?find=app", "/ui/runs?env=dev&stack=app", "/ui/plans?env=dev",
-		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/approvals", "/ui/access", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
+		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/approvals", "/ui/access", "/ui/policies", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
 		"/ui/repos/new", "/ui/settings",
 	} {
 		x.page(path)
@@ -838,7 +845,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/ui/plans/" + p.Plan.ID + "?as=json", "/ui/runs/" + run.Run.ID + "?as=json", "/ui/runs/" + failed.Run.ID + "?as=json",
-		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/?as=json", "/ui/no-such-page", "/",
+		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/policies?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/?as=json", "/ui/no-such-page", "/",
 		"/ui/login/start?issuer=sso", "/ui/callback?state=s&code=c",
 	} {
 		visit(t, x.c, "GET", x.base+path, nil)

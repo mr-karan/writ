@@ -292,3 +292,65 @@ func TestNeed(t *testing.T) {
 		})
 	}
 }
+
+// A plan with changes that no rule matches needs Unmatched; the rules that
+// match decide, the largest Need winning, even when it is 0.
+func TestNeedUnmatched(t *testing.T) {
+	sandbox := authz.ApprovalRule{Stacks: []string{"sandbox/**"}, Envs: []string{"*"}, Risks: authz.Risks, Need: 0}
+	prodDB := authz.ApprovalRule{Stacks: []string{"sandbox/db"}, Envs: []string{"prod"}, Risks: []string{"delete"}, Need: 2}
+	for _, tc := range []struct {
+		name      string
+		rules     []authz.ApprovalRule
+		unmatched int
+		stack     string
+		env       string
+		risks     []string
+		changes   int
+		need      int
+		matched   []int
+	}{
+		{"no rule, default 1", nil, 1, "network", "prod", []string{"create"}, 1, 1, nil},
+		{"no rule, dev's 0", nil, 0, "network", "prod", []string{"create"}, 1, 0, nil},
+		{"no rule, no changes", nil, 1, "network", "prod", nil, 0, 0, nil},
+		{"a rule of need 0 matches", []authz.ApprovalRule{sandbox}, 1, "sandbox/web", "dev", []string{"update"}, 1, 0, []int{0}},
+		{"need 0 elsewhere", []authz.ApprovalRule{sandbox}, 1, "network", "dev", []string{"update"}, 1, 1, nil},
+		{"need 0 and need 2 match", []authz.ApprovalRule{sandbox, prodDB}, 1, "sandbox/db", "prod", []string{"delete"}, 1, 2, []int{0, 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &authz.Policy{Approvals: tc.rules, Unmatched: tc.unmatched}
+			need, rules := p.Need(tc.stack, tc.env, tc.risks, tc.changes)
+			if need != tc.need || !slices.Equal(rules, tc.matched) {
+				t.Fatalf("Need = %d %v, want %d %v", need, rules, tc.need, tc.matched)
+			}
+		})
+	}
+}
+
+// An env is uncovered unless rules for every stack cover every risk class
+// a change has.
+func TestUncovered(t *testing.T) {
+	all := authz.ApprovalRule{Stacks: []string{"**"}, Envs: []string{"prod"}, Risks: authz.Risks, Need: 1}
+	deletes := authz.ApprovalRule{Stacks: []string{"**"}, Envs: []string{"*"}, Risks: []string{"delete", "data-loss"}, Need: 1}
+	rest := authz.ApprovalRule{Stacks: []string{"**"}, Envs: []string{"dev"}, Risks: []string{"create", "update", "replace"}, Need: 0}
+	oneStack := authz.ApprovalRule{Stacks: []string{"*"}, Envs: []string{"*"}, Risks: authz.Risks, Need: 1}
+	for _, tc := range []struct {
+		name  string
+		rules []authz.ApprovalRule
+		env   string
+		want  bool
+	}{
+		{"no rule", nil, "prod", true},
+		{"every risk in prod", []authz.ApprovalRule{all}, "prod", false},
+		{"prod's rule in dev", []authz.ApprovalRule{all}, "dev", true},
+		{"only deletes", []authz.ApprovalRule{deletes}, "dev", true},
+		{"deletes and the rest at need 0", []authz.ApprovalRule{deletes, rest}, "dev", false},
+		{"one part of stacks", []authz.ApprovalRule{oneStack}, "dev", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &authz.Policy{Approvals: tc.rules}
+			if got := p.Uncovered(tc.env); got != tc.want {
+				t.Fatalf("Uncovered(%s) = %v, want %v", tc.env, got, tc.want)
+			}
+		})
+	}
+}

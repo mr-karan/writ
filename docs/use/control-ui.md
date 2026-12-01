@@ -12,7 +12,7 @@ To turn off `/ui/` on a team server, set `ui { enabled = false }` in [Server con
 
 ## Navigation and pages
 
-The sidebar links to nine sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Approvals**, **Repositories**, **Access**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), **Approvals** (plans waiting), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button.
+The sidebar links to ten sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Approvals**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), **Approvals** (plans waiting), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button.
 
 Every page footer shows when the page loaded (and its auto-reload interval when active), an expandable **API** section listing the matching `/v1` routes and CLI command, and a **JSON** (`?as=json`) link to the raw document.
 
@@ -27,6 +27,7 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Drift check | `/ui/drift/{ref}` | One drift check's timing, commit, outside vs code changes, or failure details |
 | Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll and webhook status, discovered stacks, and the Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
+| Policies | `/ui/policies` | Each policy set with its level, its `.rego` files, and the plans it recently denied or warned on |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
 | Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary, and notifier delivery counts |
 | Getting started | `/ui/start` | Setup checklist from control plane connection through first approved apply |
@@ -67,6 +68,18 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 **Runs** (`/ui/runs`) lists apply runs newest first with an **All** tab across every readable environment (which adds an `Env` column) plus one tab per environment. When opened without `?env=`, it opens on the busiest environment (active applies, then recent failures, then live plans). Each row shows status, run ID, stack, plan ID, actor (with an `override` chip when approvals were skipped), start time, and duration.
 
 A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, approvers, override reason if any, start and end times, state version, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
+
+### Policies
+
+**Policies** (`/ui/policies`) is read-only. It shows the [policy sets](../policies/reference.md) `writ serve` loaded from the `policy` block of its config at startup. To change a set, edit its files and redeploy `writ serve`. Anyone with `read` or `admin` on any `stack@env` can open it, as for `GET /v1/policy`.
+
+Each set shows:
+
+- **Level:** `mandatory` (denies block the plan) or `advisory` (denies warn).
+- **Recent denies and warnings:** the newest 20 plans the set denied or warned on at the plan point, across every environment, counting only plans you can read. Each row links to its plan page and shows the outcome (`deny` or `warn`), `stack@env`, the plan's status, and when it was requested. The list comes from `GET /v1/plans?policy_set=NAME`.
+- **Files:** each `.rego` file with line numbers and syntax coloring. A file longer than 35 lines shows its first 30 and folds the rest.
+
+With no policy set configured, the page says so and links to [Write a policy](../policies/write-a-policy.md).
 
 ### Audit
 

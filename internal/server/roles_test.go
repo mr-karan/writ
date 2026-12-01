@@ -102,6 +102,11 @@ func TestPlanRole(t *testing.T) {
 			t.Errorf("AssumeRole %s = %q, want %q", k, form.Get(k), v)
 		}
 	}
+	for k := range form {
+		if strings.HasPrefix(k, "Tags.") || strings.HasPrefix(k, "TransitiveTagKeys.") {
+			t.Errorf("AssumeRole has %s, and aws.session_tags is off", k)
+		}
+	}
 	if reqs[0].AccessKeyID != "AKIACONTROLPLANE0001" {
 		t.Errorf("AssumeRole was signed by %s, not the control plane's key", reqs[0].AccessKeyID)
 	}

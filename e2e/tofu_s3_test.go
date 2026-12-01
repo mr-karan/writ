@@ -339,6 +339,7 @@ database      = %[3]q
 data          = %[4]q
 provider_uids = "61000-61063"
 poll_every    = "1s"
+egress_mode   = "off"
 
 limits {
   requests_per_second  = 100

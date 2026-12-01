@@ -146,6 +146,10 @@ type Policy struct {
 	Teams     []Team
 	Grants    []Grant
 	Approvals []ApprovalRule
+	// Unmatched is how many approvals a plan with changes needs when no
+	// approval rule matches it: 1 in a team's config, 0 under writ serve
+	// --dev, which serves one person.
+	Unmatched int
 }
 
 // ApprovalRule says how many approvals a plan needs: Need, when the plan
@@ -159,8 +163,9 @@ type ApprovalRule struct {
 }
 
 // Need returns how many approvals a plan of stack in env with risks needs:
-// the largest Need among the rules that match, with the indexes into
-// Approvals of those rules. A plan with no changes needs none.
+// the largest Need among the rules that match, which may be 0, with the
+// indexes into Approvals of those rules. A plan that no rule matches needs
+// Unmatched. A plan with no changes needs none.
 func (p *Policy) Need(stack, env string, risks []string, changes int) (int, []int) {
 	if changes == 0 {
 		return 0, nil
@@ -176,7 +181,31 @@ func (p *Policy) Need(stack, env string, risks []string, changes int) (int, []in
 		rules = append(rules, i)
 		need = max(need, r.Need)
 	}
+	if len(rules) == 0 {
+		return p.Unmatched, nil
+	}
 	return need, rules
+}
+
+// changeRisks are the risk classes of which every plan with changes has at
+// least one: data-loss comes with a delete or a replace.
+var changeRisks = []string{RiskCreate, RiskUpdate, RiskReplace, RiskDelete}
+
+// Uncovered reports whether a plan with changes in env may match no approval
+// rule, and so need Unmatched: no set of rules for every stack ("**") in
+// env covers every risk class a change has. It looks only at rules for
+// every stack, so it may report true for an env whose rules name each of
+// its stacks.
+func (p *Policy) Uncovered(env string) bool {
+	covered := map[string]bool{}
+	for _, r := range p.Approvals {
+		if envMatches(r.Envs, env) && slices.Contains(r.Stacks, "**") {
+			for _, x := range r.Risks {
+				covered[x] = true
+			}
+		}
+	}
+	return slices.ContainsFunc(changeRisks, func(x string) bool { return !covered[x] })
 }
 
 // TeamsWith returns the teams that some grant gives op on stack@env, in

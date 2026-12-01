@@ -206,10 +206,9 @@ func TestParseConfigErrors(t *testing.T) {
 		{"a watch block", key, env("watch {}"), "env prod has no field watch"},
 		{"a notify block with no name", "", `notify { url_file = "/u" }`, "notify takes one label, its name"},
 		{"an approval rule with no need", "", approval(`risks = ["create"]`), "needs need"},
-		{"an approval rule that needs none", "", approval("risks = [\"create\"]\n  need = 0"), "need must be a whole number from 1 to 10"},
-		{"an approval rule that needs too many", "", approval("risks = [\"create\"]\n  need = 11"), "need must be a whole number from 1 to 10"},
-		{"an approval rule that needs a fraction", "", approval("risks = [\"create\"]\n  need = 1.5"), "need must be a whole number from 1 to 10"},
-		{"an approval rule that needs a bool", "", approval("risks = [\"create\"]\n  need = true"), "need must be a whole number from 1 to 10"},
+		{"an approval rule that needs too many", "", approval("risks = [\"create\"]\n  need = 11"), "need must be a whole number from 0 to 10"},
+		{"an approval rule that needs a fraction", "", approval("risks = [\"create\"]\n  need = 1.5"), "need must be a whole number from 0 to 10"},
+		{"an approval rule that needs a bool", "", approval("risks = [\"create\"]\n  need = true"), "need must be a whole number from 0 to 10"},
 		{"an approval rule of an unknown risk", "", approval("risks = [\"destroy\"]\n  need = 1"), "risk class \"destroy\""},
 		{"an approval rule of an unknown env", "", "approval {\n  stacks = [\"*\"]\n  envs = [\"qa\"]\n  risks = [\"create\"]\n  need = 1\n}", "names env qa"},
 		{"an approval rule with a bad glob", "", "approval {\n  stacks = [\"[\"]\n  envs = [\"prod\"]\n  risks = [\"create\"]\n  need = 1\n}", "is not a glob"},
@@ -244,6 +243,9 @@ func TestParseConfigErrors(t *testing.T) {
 		{"drift every empty", "", tofuBlock + "drift { every = \"\" }", "drift.every is empty: set how often each stack is checked"},
 		{"drift every zero", "", tofuBlock + "drift { every = \"0s\" }", "drift.every must be a duration"},
 		{"drift with one plan slot", "", tofuBlock + "limits { plans = 1 }\ndrift { every = \"6h\" }", "drift checks need limits.plans of at least 2, and it is 1"},
+		{"drift every a word", "", tofuBlock + "drift { every = \"never\" }", "drift.every must be a duration"},
+		{"retention plans empty", "", `retention { plans = "" }`, `retention.plans is empty: set a duration such as "90d", or "forever"`},
+		{"retention audit zero", "", `retention { audit = "0s" }`, "retention.audit must be a duration"},
 		{"provider_env of another TF_ name", key, env(`provider_env = { TF_CLI_ARGS = "/k" }`), "is a plugin setting"},
 		{"a forge of another kind", "", "forge \"corp\" {\n  kind = \"gitea\"\n  url = \"https://git.example.com\"\n  read_token_file = \"t\"\n}", `forge corp: kind "gitea" is not gitlab`},
 	}
@@ -712,17 +714,29 @@ func TestParseConfigTofu(t *testing.T) {
 	}
 }
 
-// egress_mode is off unless the config sets it, and an env's egress list
-// is kept as written and parsed.
+// egress_mode is report with a tofu block and off without one unless the
+// config sets it, and an env's egress list is kept as written and parsed.
 func TestParseConfigEgress(t *testing.T) {
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
-	cfg, diags := ParseConfig("/etc/writ/serve", []byte(edited(t, "", tofuBlock)))
-	if diags.HasErrors() || cfg.EgressMode != egress.Off {
-		t.Fatalf("egress_mode %q by default, %v; want off", cfg.EgressMode, diags)
+	for _, tc := range []struct {
+		name, text string
+		want       egress.Mode
+	}{
+		{"no tofu block", "", egress.Off},
+		{"a tofu block", tofuBlock, egress.Report},
+		{"a tofu block and off", tofuBlock + "egress_mode = \"off\"", egress.Off},
+		{"a tofu block and enforce", tofuBlock + "egress_mode = \"enforce\"", egress.Enforce},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, diags := ParseConfig("/etc/writ/serve", []byte(edited(t, "", tc.text)))
+			if diags.HasErrors() || cfg.EgressMode != tc.want {
+				t.Fatalf("egress_mode %q, %v; want %q", cfg.EgressMode, diags, tc.want)
+			}
+		})
 	}
 	src := edited(t, "", tofuBlock+"egress_mode = \"enforce\"")
 	src = strings.Replace(src, `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  egress = [\"*.amazonaws.com\", \"nomad.example.internal:80\"]", 1)
-	cfg, diags = ParseConfig("/etc/writ/serve", []byte(src))
+	cfg, diags := ParseConfig("/etc/writ/serve", []byte(src))
 	if diags.HasErrors() || len(diags) > 1 {
 		t.Fatal(diags)
 	}
@@ -742,8 +756,18 @@ func TestParseConfigEgress(t *testing.T) {
 		t.Fatalf("provider_registries %q, %v", cfg.ProviderRegistries, diags)
 	}
 
+	// A loopback s3 endpoint, which a run in its own network namespace
+	// cannot reach, is refused under the default report, and works off.
+	loop := strings.Replace(edited(t, "", tofuBlock), `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  s3_endpoints = [\"http://127.0.0.1:7070\"]", 1)
+	if _, diags := ParseConfig("/etc/writ/serve", []byte(loop)); !strings.Contains(diagText(diags), `env prod: s3_endpoints lists http://127.0.0.1:7070, a loopback address, which a run cannot reach from its own network namespace under egress_mode report; list an https endpoint, or set egress_mode = "off"`) {
+		t.Errorf("a loopback s3 endpoint under the default report: %v", diags)
+	}
+	if _, diags := ParseConfig("/etc/writ/serve", []byte(loop+"egress_mode = \"off\"\n")); diags.HasErrors() {
+		t.Errorf("a loopback s3 endpoint under egress_mode off: %v", diags)
+	}
+
 	// A list with egress_mode off has no effect, which --check says.
-	src = strings.Replace(edited(t, "", tofuBlock), `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  egress = [\"*.amazonaws.com\"]", 1)
+	src = strings.Replace(edited(t, "", tofuBlock+"egress_mode = \"off\""), `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  egress = [\"*.amazonaws.com\"]", 1)
 	_, diags = ParseConfig("/etc/writ/serve", []byte(src+"\nprovider_registries = [\"registry.example.com\"]\n"))
 	for _, want := range []string{
 		"env prod sets egress, and egress_mode is off, so its runs keep the host's network",
@@ -772,5 +796,54 @@ func TestDocsConfigSample(t *testing.T) {
 	_, diags := ParseConfig("/etc/writ/serve", []byte(sample))
 	if len(diags) != 0 {
 		t.Fatal(diags)
+	}
+}
+
+// Each default that a setting overrides, and the settings that turn
+// drift checks, plan retention, and the approval of a plan no rule
+// matches off.
+func TestParseConfigDefaults(t *testing.T) {
+	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
+	const day = 24 * time.Hour
+	noListen := strings.Replace(minimal, "listen = \"127.0.0.1:8080\"\n", "", 1)
+	for _, tc := range []struct {
+		name      string
+		src       string
+		listen    string
+		plans     time.Duration
+		audit     time.Duration
+		drift     time.Duration
+		unmatched int
+	}{
+		{"defaults", noListen, "127.0.0.1:7340", 90 * day, 0, 0, 1},
+		{"listen", minimal, "127.0.0.1:8080", 90 * day, 0, 0, 1},
+		{"retention", minimal + "retention {\n  plans = \"30d\"\n  audit = \"400d\"\n}\n", "127.0.0.1:8080", 30 * day, 400 * day, 0, 1},
+		{"plans kept forever", minimal + "retention {\n  plans = \"forever\"\n  audit = \"forever\"\n}\n", "127.0.0.1:8080", 0, 0, 0, 1},
+		{"drift with tofu", minimal + tofuBlock, "127.0.0.1:8080", 90 * day, 0, day, 1},
+		{"drift with one plan slot", minimal + tofuBlock + "limits { plans = 1 }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
+		{"drift every 6h", minimal + tofuBlock + "drift { every = \"6h\" }\n", "127.0.0.1:8080", 90 * day, 0, 6 * time.Hour, 1},
+		{"drift off", minimal + tofuBlock + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
+		{"drift off without tofu", minimal + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, diags := ParseConfig("/etc/writ/serve", []byte(tc.src))
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			if cfg.Listen != tc.listen || cfg.Retention.Plans != tc.plans || cfg.Retention.Audit != tc.audit || cfg.DriftEvery != tc.drift || cfg.Policy.Unmatched != tc.unmatched {
+				t.Fatalf("listen %s, retention %+v, drift %s, unmatched %d", cfg.Listen, cfg.Retention, cfg.DriftEvery, cfg.Policy.Unmatched)
+			}
+		})
+	}
+	// A rule of need = 0 parses, and a plan it matches needs none.
+	cfg, diags := ParseConfig("/etc/writ/serve", []byte(minimal+"approval {\n  stacks = [\"**\"]\n  envs = [\"*\"]\n  risks = [\"create\", \"update\", \"replace\", \"delete\", \"data-loss\"]\n  need = 0\n}\n"))
+	if diags.HasErrors() {
+		t.Fatal(diags)
+	}
+	if need, rules := cfg.Policy.Need("network", "prod", []string{"create"}, 1); need != 0 || !slices.Equal(rules, []int{0}) {
+		t.Fatalf("need of a plan a need = 0 rule matches: %d %v", need, rules)
+	}
+	if need, _ := DevConfig(DevOptions{}).Policy.Need("network", "dev", []string{"create"}, 1); need != 0 {
+		t.Fatalf("writ serve --dev: a plan no rule matches needs %d", need)
 	}
 }

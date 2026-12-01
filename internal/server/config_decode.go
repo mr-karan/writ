@@ -227,6 +227,12 @@ func isEmptyString(e hclsyntax.Node) bool {
 	return ok && s == ""
 }
 
+// isString reports whether e is the plain string want.
+func isString(e hclsyntax.Node, want string) bool {
+	s, ok := literalString(e)
+	return ok && s == want
+}
+
 func (d *decoder) str(e hclsyntax.Node, what string) string {
 	s, ok := literalString(e)
 	if !ok {
@@ -284,6 +290,19 @@ func (d *decoder) duration(e hclsyntax.Node, what string) time.Duration {
 		return 0
 	}
 	return v
+}
+
+// keep reads a retention setting: a duration, or "forever", which keeps
+// the rows forever and reads as 0.
+func (d *decoder) keep(e hclsyntax.Node, what string) time.Duration {
+	switch {
+	case isString(e, "forever"):
+		return 0
+	case isEmptyString(e):
+		d.errorf(e, "%s is empty: set a duration such as \"90d\", or \"forever\"", what)
+		return 0
+	}
+	return d.duration(e, what)
 }
 
 func (d *decoder) size(e hclsyntax.Node, what string) int64 {

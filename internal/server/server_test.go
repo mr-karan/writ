@@ -125,6 +125,10 @@ env "prod" {
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
+	// The fixture's config has few approval rules, and its tests apply
+	// plans that no rule matches, so a plan that no rule matches needs
+	// none here. A setup that sets Unmatched back tests the default.
+	cfg.Policy.Unmatched = 0
 	v, err := server.NewVerifier(context.Background(), cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)

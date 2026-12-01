@@ -133,7 +133,7 @@ Policy: denied, so this plan cannot be approved or applied.
 
 Output of a real run, 2026-11-15.
 
-A mandatory deny stores the masked document and decision with `status = "refused"` and discards the saved plan. Neither `writ approve --remote` nor `writ apply --remote --override` can apply it. Once you raise `rsa_bits` to `4096` and plan again, only the warning remains and the plan becomes `pending` (or `approved` if no approval rule matches).
+A mandatory deny stores the masked document and decision with `status = "refused"` and discards the saved plan. Neither `writ approve --remote` nor `writ apply --remote --override` can apply it. Once you raise `rsa_bits` to `4096` and plan again, only the warning remains and the plan becomes `pending` (or `approved` if it needs no approval).
 
 ## Start from the examples
 

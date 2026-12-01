@@ -192,6 +192,7 @@ listen        = "127.0.0.1:%[2]d"
 database      = %[3]q
 data          = %[4]q
 provider_uids = "61000-61063"
+egress_mode   = "off"
 
 limits {
   requests_per_second  = 100
@@ -202,6 +203,10 @@ tofu {
   binary       = %[5]q
   plugin_cache = %[6]q
   scratch_dir  = %[7]q
+}
+
+drift {
+  every = "off"
 }
 
 issuer "gitlab" {
@@ -676,14 +681,11 @@ resource "terraform_data" "keyed" {
 		t.Fatal(err)
 	}
 	stop()
-	cfgFile, err := os.OpenFile(cfg, os.O_APPEND|os.O_WRONLY, 0)
+	text, err := os.ReadFile(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cfgFile.WriteString("\ndrift {\n  every = \"1h\"\n}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfgFile.Close(); err != nil {
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(text), `every = "off"`, `every = "1h"`, 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	serveAgain(t, s, cfg)

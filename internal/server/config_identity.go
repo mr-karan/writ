@@ -179,7 +179,7 @@ func (d *decoder) grants(bs []*hclsyntax.Block, cfg *Config) {
 }
 
 // approvals reads the approval rules: each names stacks, envs, risk
-// classes, and how many approvals a plan they match needs.
+// classes, and how many approvals a plan they match needs, which may be 0.
 func (d *decoder) approvals(bs []*hclsyntax.Block, cfg *Config) {
 	for i, ae := range bs {
 		r := d.attrs(ae, fmt.Sprintf("approval rule %d", i+1), "stacks", "envs", "risks", "need")
@@ -215,8 +215,8 @@ func (d *decoder) approvals(bs []*hclsyntax.Block, cfg *Config) {
 		}
 		if f, ok := r["need"]; ok {
 			n, isInt := d.wholeNumber(f.value)
-			if !isInt || n < 1 || n > maxNeed {
-				d.errorf(f.value, "approval rule %d: need must be a whole number from 1 to %d", i+1, maxNeed)
+			if !isInt || n < 0 || n > maxNeed {
+				d.errorf(f.value, "approval rule %d: need must be a whole number from 0 to %d", i+1, maxNeed)
 			} else {
 				rule.Need = int(n)
 			}

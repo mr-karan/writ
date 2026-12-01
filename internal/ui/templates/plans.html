@@ -56,7 +56,7 @@
 <section class="decision" aria-labelledby="h-approvals">
 <h2 id="h-approvals" class="sr-only">Approvals</h2>
 {{template "steps" .Steps}}
-<p>{{if eq $p.Status "planning"}}Writ asks the approval rules of this plan once it is made.{{else if not .RulesAsked}}This plan takes no approval.{{else if eq $p.Approvals.Need 0}}No approval rule matches this plan.{{else}}It needs {{template "counted" (of (exact $p.Approvals.Need) "approval" "approvals")}} from someone other than its author{{with $p.Approvals.Rules}} (rule {{range $i, $r := .}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}){{end}}.{{end}}</p>
+<p>{{if eq $p.Status "planning"}}Writ asks the approval rules of this plan once it is made.{{else if not .RulesAsked}}This plan takes no approval.{{else if and (eq $p.Approvals.Need 0) $p.Approvals.Rules}}It needs no approval (rule {{range $i, $r := $p.Approvals.Rules}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}).{{else if eq $p.Approvals.Need 0}}No approval rule matches this plan.{{else if not $p.Approvals.Rules}}No approval rule matches this plan, so it needs {{template "counted" (of (exact $p.Approvals.Need) "approval" "approvals")}} from someone other than its author.{{else}}It needs {{template "counted" (of (exact $p.Approvals.Need) "approval" "approvals")}} from someone other than its author{{with $p.Approvals.Rules}} (rule {{range $i, $r := .}}{{if $i}}, {{end}}<code>{{$r}}</code>{{end}}){{end}}.{{end}}</p>
 {{if $p.Approvals.ApprovedBy}}<ul class="approvers">
 {{- range $p.Approvals.ApprovedBy}}
 <li>{{template "icon" "check"}}<span class="sr-only">Approved by </span><span class="ref" data-record="{{planDoc $p}}" data-field="plan.approvals.approved_by[].display">{{.Display}}</span> {{template "when" .At}} <span class="muted">{{.Via}}</span></li>

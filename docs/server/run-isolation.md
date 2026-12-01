@@ -10,7 +10,7 @@ Isolate every `tofu` step on a team's `writ serve` from its OS user, keys, datab
 - `nftables` (or an equivalent firewall) on hosts with a cloud metadata service.
 - For Writ's seccomp filter: Linux 4.14+ on amd64 or arm64. Elsewhere runs proceed without it, and `writ serve --check` and the startup log say so.
 - For per-step memory, PID, and CPU limits: cgroup v2, Linux 5.14+, and `writ serve` alone in a delegated cgroup (`Delegate=yes`).
-- For `egress_mode` `report` or `enforce`: a `tofu` block, a unit that allows network namespaces (`RestrictNamespaces` must include `net`), and no `http://` loopback URLs in `env.s3_endpoints`. `writ serve --check` fails if the unit refuses network namespaces.
+- For `egress_mode` `report` (the default with a `tofu` block) or `enforce`: a `tofu` block, a unit that allows network namespaces (`RestrictNamespaces` must include `net`), and no `http://` loopback URLs in `env.s3_endpoints`. `writ serve --check` fails if the unit refuses network namespaces.
 
 > **Warning:** runs fail closed. If Writ can't build a step's namespaces, filesystem view, or network namespace, the step fails with the reason and `tofu` doesn't run.
 
@@ -107,9 +107,11 @@ Excerpt of a real run, 2026-11-16. On EC2 with the `nftables` rule loaded, both 
 
 ## Configure egress filtering
 
-> **Warning:** under the default, `egress_mode = "off"`, runs and provider installs share the host's network. Commit code can reach anything the host reaches.
+With a `tofu` block, `egress_mode` defaults to `"report"`: each run gets its own network namespace, and the egress proxy lets every public and private destination through and records it. Loopback, link-local, and metadata addresses are refused, and provider installs reach only `provider_registries`.
 
-1. Set `egress_mode = "report"` and restart `writ serve` to observe real traffic before enforcing.
+> **Warning:** under `egress_mode = "off"`, runs and provider installs share the host's network. Commit code can reach anything the host reaches. Set it only for a stack that must reach a host loopback service, such as an `http://` loopback `s3_endpoints` entry.
+
+1. Leave `egress_mode` at `"report"` (or set it) and restart `writ serve` to observe real traffic before enforcing.
 2. Run normal plans, applies, and drift checks for a few days, and collect `unlisted` destinations from UI Network cards, API `network`, or `run egress` logs.
 3. Add narrow host and port entries to each `env.egress` and switch to `egress_mode = "enforce"`:
 
@@ -220,8 +222,8 @@ Under `egress_mode = "report"` or `"enforce"`, each step runs in a loopback-only
 
 | `egress_mode` | Listed destination | Unlisted destination | Loopback, link-local, metadata, multicast, unspecified, or NAT64 of one |
 | --- | --- | --- | --- |
-| `off` (default) | Direct host network | Direct host network | Reachable, except metadata blocked by `nftables` |
-| `report` | Allowed and recorded | Allowed and recorded as `unlisted` | Refused |
+| `off` | Direct host network | Direct host network | Reachable, except metadata blocked by `nftables` |
+| `report` (default with `tofu`) | Allowed and recorded | Allowed and recorded as `unlisted` | Refused |
 | `enforce` | Allowed and recorded | Refused before DNS lookup | Refused |
 
 ## Limits

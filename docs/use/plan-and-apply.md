@@ -56,7 +56,7 @@ Any person with `approve` on the plan's `stack@env`, except the plan's author.
 - **Deduplicated plans:** If two pipelines produce byte-identical saved plans for the same commit and state, Writ deduplicates them and links the plan to both pipelines.
 - **Personal plans:** A plan created from a personal session belongs to no pipeline, and no CI job can approve it.
 - **Whole pipelines:** `writ approve --remote --pipeline` approves every live plan of the pipeline atomically. If any plan fails validation, none is approved. Each CI token can approve once.
-- **Approval counts:** Configure how many approvals a plan needs with `approval` blocks in [Approval rules](../server/approval-rules.md). An approved plan can still be refused if it goes stale or if rules tighten; see [How Writ works](../concepts/how-writ-works.md).
+- **Approval counts:** Configure how many approvals a plan needs with `approval` blocks in [Approval rules](../server/approval-rules.md). On a team's `writ serve`, a plan with changes that no rule matches needs 1 approval. An approved plan can still be refused if it goes stale or if rules tighten; see [How Writ works](../concepts/how-writ-works.md).
 
 ## Reject a plan
 
@@ -102,7 +102,7 @@ Writ applies the newest approved plan whose stack sources match the merged commi
 
 ### Plan and apply in one command
 
-On `writ serve --dev`, `writ apply --remote --yes` plans the current commit and applies it at once if no approval rule matches. If approvals are required, it prints the plan and exits 1. With `--json`, stdout contains one document: the plan if nothing ran, or the run. A `no-changes` plan prints and exits 0 without a run. Interrupting while following leaves the run running and exits 1 with a failure document listing the run.
+On `writ serve --dev`, `writ apply --remote --yes` plans the current commit and applies it at once if it needs no approval. If approvals are required, it prints the plan and exits 1. With `--json`, stdout contains one document: the plan if nothing ran, or the run. A `no-changes` plan prints and exits 0 without a run. Interrupting while following leaves the run running and exits 1 with a failure document listing the run.
 
 ## When an answer is lost
 
@@ -130,7 +130,7 @@ writ apply --remote ID --override "bob on leave, rotate leaked key, OPS-112"
 
 | Problem | Fix |
 | --- | --- |
-| `403 denied: PRINCIPAL made plan ID and cannot approve it` | Under an approval rule, authors can't approve their own plans. Ask a teammate with `approve`. |
+| `403 denied: PRINCIPAL made plan ID and cannot approve it` | Authors can't approve their own plans. Ask a teammate with `approve`. |
 | `403 denied: ... needs 1 approval` on a merged apply | The matching plan lacks approvals. Approve it, then rerun the job. |
 | `409 state: plan ID changes no resource; there is nothing to approve or apply` | The plan is `no-changes`. Nothing needs approval or apply. |
 | `409 state: plan ID is stale` or `expired` | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan and approve again. |

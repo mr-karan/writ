@@ -74,7 +74,7 @@ writ apply --remote PLAN_ID
 Pressing Ctrl-C once detaches without stopping the apply on `writ serve`; inspect it later with `writ show --remote RUN_ID`. Common modes:
 
 - `writ apply --remote --merged --env ENV --stack NAME --repo REPO --commit SHA`: apply the approved plan matching a merged default-branch commit's sources.
-- `writ apply --remote --yes`: plan and apply in one step when no approval rule requires approval.
+- `writ apply --remote --yes`: plan and apply in one step when the plan needs no approval.
 - `writ apply --remote PLAN_ID --override "REASON"`: skip approval rules with a 10 to 500 character reason (requires `override`; never bypasses mandatory Rego policy).
 
 If a network error drops the reply, `writ apply --remote` prints a request key and `writ show --remote --request KEY`. Always check that key before retrying ([Plan and apply](../use/plan-and-apply.md)).

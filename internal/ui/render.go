@@ -383,6 +383,7 @@ var sections = []section{
 	{"approvals", "Approvals", "/ui/approvals"},
 	{"repos", "Repositories", "/ui/repos"},
 	{"access", "Access", "/ui/access"},
+	{"policies", "Policies", "/ui/policies"},
 	{"audit", "Audit", "/ui/audit"},
 	{"settings", "Settings", "/ui/settings"},
 }

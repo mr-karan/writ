@@ -7,7 +7,7 @@ Writ's one rule: **cloud credentials and state encryption keys stay on `writ ser
 | # | Layer | What it does | Detail |
 | --- | --- | --- | --- |
 | 1 | No cloud credentials in CI | CI jobs authenticate with single-use OIDC tokens (`WRIT_ID_TOKEN`), checked strictly (`RS256` or `ES256`, exact `iss`, single `aud`, `jti` replay). Identity provider errors map to fixed refusals, never the provider's text. AWS credentials and state keys never leave `writ serve`. | [API](../server/api.md) |
-| 2 | A short-lived STS session per run | Each run gets a loopback STS session for `plan_role` or `apply_role`, tagged with `SourceIdentity` for CloudTrail. | [AWS roles and credentials](../server/aws-credentials.md) |
+| 2 | A short-lived STS session per run | Each run gets a loopback STS session for `plan_role` or `apply_role`, 15 minutes long by default and renewed while the run lasts, with `SourceIdentity` for CloudTrail. `stack_roles` gives a stack its own roles, and `aws.session_tags` tags the session with its stack, env, run kind, and plan for ABAC policies. Credentials expire on their TTL; Writ doesn't revoke them one by one. | [AWS roles and credentials](../server/aws-credentials.md) |
 | 3 | Dedicated provider UIDs and a metadata firewall | Concurrent runs get distinct UIDs from `provider_uids`, with no supplementary groups, `no_new_privs`, and a non-dumpable server. `nftables` drops `169.254.169.254` and `fd00:ec2::254`, tested by `writ serve --check`. | [Run isolation and egress](../server/run-isolation.md) |
 | 4 | Linux user, mount, PID, and IPC namespaces | A read-only `pivot_root` `tmpfs` with empty capabilities and no `data`, keys, database files, shells, `ssh`, or `hg`. Commits are blob-verified, and symlinks, JSON, and `.terraform` are refused. | [Run isolation and egress](../server/run-isolation.md) |
 | 5 | One secret-masking boundary | One mask writes every run output (plans, diagnostics, logs, state index rows) using sensitive marks, a value sweep, secret-like names, and a key allow-list. Raw state JSON never leaves a run unmasked. | [Secrets and the mask](../server/secrets.md) |
@@ -34,8 +34,8 @@ Other boundaries:
 | Developer laptop | None (except local `writ import bulk`) | None | `writ login` bearer token (`cli` carrier, 12h default) |
 | Browser (Control UI) | None | None | `HttpOnly` `SameSite=Lax` `__Host-` cookie (`browser` carrier) |
 | CI job | None | None | Single-use OIDC JWT (`WRIT_ID_TOKEN`) |
-| `writ serve` (plan) | Env `plan_role` via STS | Reads sealed state | Host AWS identity + verified OIDC/session |
-| `writ serve` (apply) | Env `apply_role` via STS | Locks/writes sealed state, opens sealed plan | Approved plan ID + apply grant + policy pass |
+| `writ serve` (plan) | The stack's `plan_role` (env or `stack_roles`) via STS | Reads sealed state | Host AWS identity + verified OIDC/session |
+| `writ serve` (apply) | The stack's `apply_role` (env or `stack_roles`) via STS | Locks/writes sealed state, opens sealed plan | Approved plan ID + apply grant + policy pass |
 
 ## Rate limits and execution bounds
 
@@ -44,7 +44,7 @@ Per-IP, per-principal, webhook, concurrency, and timeout defaults live in [API](
 ## Known limits and assumptions
 
 - **Host root and the server operator are trusted.** Root, or access to `env.*.key` and Postgres, can decrypt states and assume the configured AWS roles.
-- **`plan_role` scope is your job.** Keep `plan_role` strictly read-only in AWS IAM.
+- **`plan_role` scope is your job.** Keep `plan_role` strictly read-only in AWS IAM. Writ chooses which role a run assumes; IAM decides what that role can do.
 - **S3 state isolation is IAM's job.** IAM policies, not Writ grants, isolate S3 keys across stacks within one env.
 - **Egress defaults to `off`.** Runs and the provider install then share the host's network, apart from the metadata rule for provider UIDs, so code a commit chose can reach anything the host reaches. `report` records but doesn't restrict. Under `enforce`, an allowed host can still carry data out: `*.amazonaws.com` allows any S3 bucket, and the proxy decides by host and port, not URL or content ([Run isolation and egress](../server/run-isolation.md)).
 - **Cgroup and scratch bounds are partial.** `run_memory`, `run_pids`, and `run_cpus` apply only when `writ serve` runs alone in a cgroup delegated to its user; otherwise it warns and runs steps without them. `run_scratch` is polled, not enforced by the kernel: it bounds a runaway or careless run, not one that hides what it uses on disk, and a filesystem quota is the hard bound. Disk I/O bandwidth isn't capped ([Run isolation and egress](../server/run-isolation.md)).

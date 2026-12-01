@@ -92,7 +92,7 @@ notify "ops" {
 		t.Fatalf("--check: %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"notify ops subscribes to drift, and this config has no drift block",
+		"notify ops subscribes to drift, and this config makes no drift checks",
 		"notify: delivery counts not read: ",
 		"notify: ops (webhook) hears applied drift in prod for payments/**, drift on-change; 0 delivered, 0 failed\n",
 	} {

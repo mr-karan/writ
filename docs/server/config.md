@@ -132,30 +132,30 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | Key | Purpose, values, default, and limits |
 | --- | --- |
 | `url` | Public URL of `writ serve` and sole accepted token audience. Must be `https://`, or loopback `http://` behind a TLS proxy. Required. |
-| `listen` | Bind address. Must be loopback when `tls` is omitted. Required. |
+| `listen` | Bind address. Must be loopback when `tls` is omitted. Default `"127.0.0.1:7340"`. |
 | `tls` | Optional block: `cert` and `key` PEM file paths. |
 | `database` | Postgres DSN. Passwords forbidden in URL; use peer auth, `?passfile=`, or `PGPASSFILE` ([Deploy and operate writ serve](deploy.md#1-configure-postgres)). Required. |
 | `data` | Working directory for server files. Default `"/var/lib/writ"`. |
 | `provider_uids` | Unused UID range `"FIRST-LAST"` (`1000 <= first <= last < 2^31`, at most `65,536` UIDs, at least `limits.plans` UIDs). Required when any `env` sets a role or `tofu` is configured ([Run isolation and egress](run-isolation.md)). |
-| `aws` | Block: `region`, optional `sts_endpoint`, optional `session` (`15m` to `12h`, default `1h`). Required when any `env` sets an AWS role ([AWS roles, credentials, and S3 state](aws-credentials.md)). |
+| `aws` | Block: `region`, optional `sts_endpoint`, optional `session` (`15m` to `12h`, default `15m`), optional `session_tags` (`true` or `false`, default `false`; `true` tags each role session with `writ:stack`, `writ:env`, `writ:run-kind`, and `writ:plan`, and needs `sts:TagSession` in each role's trust policy). Required when any `env` sets an AWS role ([AWS roles, credentials, and S3 state](aws-credentials.md)). |
 | `plan_ttl` | Positive duration a plan stays live before expiring. Default `"24h"`. |
 | `session_ttl` | Positive duration for human sessions with no refresh. Default `"12h"` ([Sign in and access](sign-in-and-access.md)). |
 | `ui` | Optional block: `enabled` (`true` or `false`). Defaults to `true` when a `people` issuer exists; `enabled = true` is refused without one. |
 | `limits` | Concurrency, size, timeout, and per-step run caps. See [limits](#limits). |
 | `trusted_proxies` | Optional CIDR list of reverse proxies permitted to supply `X-Forwarded-For` ([API: Rate limits](api.md#rate-limits)). |
-| `retention` | Optional block: positive durations `audit` and `plans` (kept forever when unset) ([Deploy and operate writ serve](deploy.md#3-configure-retention-optional)). |
+| `retention` | Optional block: `audit` and `plans`, each a positive duration or `"forever"`. `plans` defaults to `"90d"`; `audit` to `"forever"` ([Deploy and operate writ serve](deploy.md#3-configure-retention-optional)). |
 | `issuer "NAME"` | Trusted OIDC issuer. See [issuer](#issuer). |
 | `team "NAME"` | Claim-matching team rule. See [team, grant, and approval](#team-grant-and-approval). |
 | `grant` | Permission grant (numbered from 1). See [team, grant, and approval](#team-grant-and-approval). |
-| `approval` | Optional approval count rule. See [team, grant, and approval](#team-grant-and-approval). |
+| `approval` | Optional approval count rule. A plan with changes that no rule matches needs 1 approval. See [team, grant, and approval](#team-grant-and-approval). |
 | `env "NAME"` | Environment definition. See [env](#env). |
 | `forge "NAME"` | Optional Git host. See [forge and repo](#forge-and-repo). |
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
 | `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
 | `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
 | `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
-| `drift` | Optional scheduled drift check block. See [tofu and drift](#tofu-and-drift). |
-| `egress_mode` | `"off"` (default), `"report"`, or `"enforce"` (requires `tofu`) ([Run isolation and egress](run-isolation.md#configure-egress-filtering)). |
+| `drift` | Optional scheduled drift check block. Without one, drift checks run every `24h` when `tofu` is set and `limits.plans >= 2`. See [tofu and drift](#tofu-and-drift). |
+| `egress_mode` | `"off"`, `"report"`, or `"enforce"` (requires `tofu`). Default `"report"` with `tofu`, `"off"` without ([Run isolation and egress](run-isolation.md#configure-egress-filtering)). |
 | `provider_registries` | Allowed provider registry hostnames during cache fills under `report`/`enforce`. Default `["registry.opentofu.org", "registry.terraform.io"]`. |
 | `notify "NAME"` | Optional Slack or webhook notifier. See [notify](#notify). |
 | `policy` | Optional Rego policy sets block. See [policy](#policy). |
@@ -169,7 +169,7 @@ All keys are optional; defaults match the sample config above. See [API: Rate li
 | `requests_per_second` | Per-principal API request rate | `10` | `>= 1` |
 | `requests_per_address` | Per-client-address API request rate | `20` | `>= 1` |
 | `plans_per_principal` | Concurrent plans per principal | `4` | `>= 1` |
-| `plans` | Concurrent plans server-wide | `8` | `>= 1` (`>= 2` with `drift`) |
+| `plans` | Concurrent plans server-wide | `8` | `>= 1` (`>= 2` with a `drift` interval; below `2`, drift checks are off by default) |
 | `applies` | Concurrent applies server-wide | `4` | `>= 1` |
 | `body` | Max HTTP request body after gzip decompression | `"16MiB"` | `1B` to `2GiB` |
 | `plan_timeout` | Max duration for commit fetch, UID wait, `init`, and `plan` | `"30m"` | Positive duration |
@@ -210,7 +210,7 @@ See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `ad
 | `approval` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
 | `approval` | `envs` | Non-empty list of configured environment names or `["*"]`. |
 | `approval` | `risks` | Non-empty list from `create`, `update`, `replace`, `delete`, `data-loss`. |
-| `approval` | `need` | Required approvals (`1` to `10`; highest matching rule wins). |
+| `approval` | `need` | Required approvals (`0` to `10`). The highest matching rule wins, even at `0`; with no matching rule, a plan with changes needs `1`. |
 
 ### Stack patterns
 
@@ -223,8 +223,9 @@ See [AWS roles, credentials, and S3 state](aws-credentials.md) and [Run isolatio
 | Key | Purpose |
 | --- | --- |
 | `key` | Path to a 32-byte key file (raw 32 bytes or 64 hex chars) that [seals](../concepts/glossary.md) (encrypts with the environment's key) HTTP state, saved plans, and secret sets. Required. |
-| `plan_role` | Optional AWS IAM role ARN assumed for plans and drift checks. |
+| `plan_role` | Optional AWS IAM role ARN assumed for plans, drift checks, S3 index refreshes, and adoptions. |
 | `apply_role` | Optional AWS IAM role ARN assumed for applies. |
+| `stack_roles` | Optional repeated block: `stacks` (list of [stack patterns](#stack-patterns), required), `plan_role`, and `apply_role`. A stack takes the roles of the first block, in config order, that matches it, and the env's roles when none does. A block must set each role the env sets ([Per-stack roles](aws-credentials.md#per-stack-roles)). |
 | `s3_endpoints` | Optional list of custom `https://` (or loopback `http://`) endpoint URLs allowed in `backend "s3"`. |
 | `provider_env` | Optional map of environment variable names to secret file paths (read and masked per run; refuses `AWS_*`, `TF_*` except `TF_VAR_*`, `PLUGIN_*`, `WRIT_*`, `HOME`, `TMPDIR`). |
 | `egress` | Optional list of allowed `HOST`, `*.DOMAIN` (subdomains only, >= 2 labels), or IP/IPv6 with optional `:PORT` (default `443`) under `egress_mode` `report`/`enforce`. |
@@ -258,7 +259,7 @@ See [Run isolation and egress](run-isolation.md) and [Drift checks](../use/drift
 | `tofu` | `plugin_cache` | Plugin cache directory outside `data`. Required. |
 | `tofu` | `scratch_dir` | Per-run scratch directory outside `data`. Required. |
 | `tofu` | `git` | Optional `git` path or name on `PATH` (must include `git-remote-http` and `git-remote-https`; needed for `git::https://` or `github.com/` modules). |
-| `drift` | `every` | Drift check interval (`>= 1m`). Requires `tofu` and `limits.plans >= 2`. |
+| `drift` | `every` | Drift check interval (`>= 1m`), or `"off"` for no drift checks. An interval requires `tofu` and `limits.plans >= 2`. Default `"24h"` when the config sets `tofu` and `limits.plans >= 2`, otherwise off. |
 
 ## notify
 
@@ -308,9 +309,11 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 - Unknown or mistyped settings or blocks, duplicate names, or removed legacy keys (`provider`, `providers_dir`, `limits.files`, `env.secret_env`, `env.state`).
 - Undefined issuer, team, operation, risk class, or environment references; issuer missing `identity`.
 - Malformed `trusted_proxies` CIDRs or host bits set past prefix length.
-- Invalid `drift` (`every < 1m`, missing `tofu`, or `limits.plans < 2`), `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
-- Invalid `egress_mode`, `report`/`enforce` without `tofu` or with loopback `http://` `s3_endpoints`, invalid `egress` entries (single-label wildcards, loopback/link-local/metadata/multicast/unspecified/NAT64 IPs), or invalid `provider_registries` hostnames.
+- Invalid `drift` (`every < 1m`, or an interval with missing `tofu` or `limits.plans < 2`), empty `retention` values, `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
+- Invalid `egress_mode`, `report`/`enforce` without `tofu`, `report` (the default with `tofu`) or `enforce` with loopback `http://` `s3_endpoints`, invalid `egress` entries (single-label wildcards, loopback/link-local/metadata/multicast/unspecified/NAT64 IPs), or invalid `provider_registries` hostnames.
 - Invalid stack patterns; `approve` grant to a CI team matching no user claim; `override` or `adopt` grant to any CI team.
+- A `stack_roles` block without `stacks`, without a role, or missing a role its env sets; a `stack_roles` pattern that an earlier one covers (the same pattern, any pattern after `**`, or a stack name after a pattern that matches it).
+- `aws.session` outside `15m` to `12h`, or `aws.session_tags` that isn't `true` or `false`.
 
 `--check` warns on:
 
@@ -318,5 +321,5 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 - Team matching a repo path without numeric ID, or `apply`-capable CI team matching no ref, pipeline source, or environment.
 - Missing `provider_uids`; distinct issuer identities pointing to the same host.
 - `env.egress` or `provider_registries` set while `egress_mode = "off"`.
-- `notify` subscribing to `drift` with no `drift` block.
+- `notify` subscribing to `drift` while drift checks are off.
 - Unenforceable cgroup run limits or unavailable seccomp filter ([Run isolation and egress](run-isolation.md#configure-per-step-resource-limits)).

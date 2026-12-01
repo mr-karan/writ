@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Writ launch video</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <div id="world"></div>
+
+  <!-- 1. The problem. -->
+  <section id="s1">
+    <p class="big" id="l1a">CI jobs hold cloud keys.</p>
+    <p class="big" id="l1b">Applies skip review.</p>
+    <p class="big gild" id="l1c">Who changed what?</p>
+  </section>
+
+  <!-- 2. The name. -->
+  <section id="s2">
+    <div class="wordmark" id="l2a">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#232a5c"/><path d="M13.5 7.5h5v3.2h-5zM10.5 11.9h5v3.2h-5zM16.5 11.9h5v3.2h-5zM7.5 16.3h5v3.2h-5zM19.5 16.3h5v3.2h-5zM4.5 20.7h5v3.2h-5zM22.5 20.7h5v3.2h-5z" fill="#ecb233"/></svg>
+      <span>Writ</span>
+    </div>
+    <p class="big" id="l2b">Plan, approve, and apply OpenTofu on your own server.</p>
+  </section>
+
+  <!-- 3. The loop. -->
+  <section id="s3">
+    <div id="stepper">
+      <div class="zone ci"><span class="zone-name">CI</span>
+        <div class="step" data-step="commit"><i></i><b>Commit</b></div>
+      </div>
+      <div class="wire"><u></u></div>
+      <div class="zone serve"><span class="zone-name">Writ</span>
+        <div class="step" data-step="plan"><i></i><b>Plan</b></div>
+        <div class="step" data-step="policy"><i></i><b>Policy</b></div>
+        <div class="step" data-step="approve"><i></i><b>Approve</b></div>
+        <div class="step" data-step="apply"><i></i><b>Apply</b></div>
+        <div class="step" data-step="audit"><i></i><b>Audit</b></div>
+      </div>
+    </div>
+
+    <p class="cap" id="c3a">CI sends a commit. Writ plans it on your server.</p>
+    <p class="cap" id="c3b">Rego policy checks every plan.</p>
+    <p class="cap" id="c3c">The author can't approve their own plan.</p>
+    <p class="cap" id="c3r">Reject a plan, and Writ won't apply it.</p>
+    <p class="cap" id="c3d">Writ applies the approved plan.</p>
+    <p class="cap" id="c3e">Every step lands in the audit log.</p>
+
+    <!-- docs/quick-start.md, "Plan, approve, and apply": the merge request pipeline's plan. -->
+    <div class="slot" id="v3a">
+      <div class="term">
+        <div class="term-body">
+          <div class="ln">OpenTofu 1.13.9 plan of app@prod</div>
+          <div class="ln">&nbsp;</div>
+          <div class="ln">  <span class="add">+</span> random_pet.name (create)</div>
+          <div class="ln">  <span class="add">+</span> terraform_data.note (create)</div>
+          <div class="ln">  <span class="add">+</span> terraform_data.secret (create)</div>
+          <div class="ln">  <span class="add">+</span> module.cert.tls_private_key.key (create)</div>
+          <div class="ln">&nbsp;</div>
+          <div class="ln">Plan: 4 to add, 0 to change, 0 to destroy.</div>
+          <div class="ln">Outputs that change: pet.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slot" id="v3b">
+      <div class="window"><img id="i3b" src="shots/plan-refused.webp" alt=""></div>
+    </div>
+
+    <!-- docs/quick-start.md, the same section: alice is refused, bob approves. -->
+    <div class="slot" id="v3c">
+      <div class="term" id="t3c1">
+        <div class="term-bar">alice</div>
+        <div class="term-body">
+          <div class="ln cmd">writ approve --remote 927b69ec7af23641c68c3ce3cce370ec</div>
+          <div class="ln"><span class="bad">error:</span> denied: gitlab acme/infra #1849401 (alice) made plan 927b69ec7af23641c68c3ce3cce370ec and cannot approve it: it needs 1 approval from someone else</div>
+        </div>
+      </div>
+      <div class="term" id="t3c2">
+        <div class="term-bar">bob</div>
+        <div class="term-body">
+          <div class="ln cmd">writ approve --remote 927b69ec7af23641c68c3ce3cce370ec</div>
+          <div class="ln">Approved plan 927b69ec7af23641c68c3ce3cce370ec for prod (app): 1 of 1 approvals (gitlab acme/infra #1849401 (bob)), <span class="add">approved</span>.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- shots/reject.txt: bob rejects alice's plan, and Writ refuses her apply. capture-reject.sh ran it. -->
+    <div class="slot" id="v3r">
+      <div class="term" id="t3r1">
+        <div class="term-bar">bob</div>
+        <div class="term-body">
+          <div class="ln cmd">writ reject --remote 488c7d48ce32a2e95b43d85a1caf8998 --reason "needs three words, not two"</div>
+          <div class="ln">Rejected plan 488c7d48ce32a2e95b43d85a1caf8998 for dev (app): needs three words, not two.</div>
+        </div>
+      </div>
+      <div class="window" id="w3r"><img id="i3r" src="shots/plan-rejected.webp" alt=""></div>
+      <div class="term" id="t3r2">
+        <div class="term-bar">alice</div>
+        <div class="term-body">
+          <div class="ln cmd">writ apply --remote 488c7d48ce32a2e95b43d85a1caf8998</div>
+          <div class="ln"><span class="bad">error:</span> state: plan 488c7d48ce32a2e95b43d85a1caf8998 was rejected by bob (dev): needs three words, not two: plan again</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slot" id="v3d">
+      <div class="window"><img id="i3d" src="shots/plan-applied.webp" alt=""></div>
+    </div>
+
+    <div class="slot" id="v3e">
+      <div class="window"><img id="i3e" src="shots/audit.webp" alt=""></div>
+    </div>
+  </section>
+
+  <section id="s3f">
+    <p class="big" id="l3f">CI never holds a cloud key.</p>
+  </section>
+
+  <!-- 4. The tour: seven cards, each a line over what it is. -->
+  <section id="s4">
+    <!-- docs/approvals.md -->
+    <div class="card">
+      <p class="cap">Approval rules by risk</p>
+      <div class="tslot"><div class="term code">
+<pre class="term-body"><span class="kw">approval</span> {
+  stacks = [<span class="str">"*"</span>]
+  envs   = [<span class="str">"*"</span>]
+  risks  = [<span class="str">"delete"</span>, <span class="str">"data-loss"</span>]
+  need   = <span class="num">1</span>
+}</pre>
+      </div></div>
+    </div>
+
+    <div class="card">
+      <p class="cap">Scheduled drift checks</p>
+      <div class="tslot"><div class="window crop" style="height:668px"><img src="shots/stack-drift.webp" style="width:2099px;left:-439px;top:-248px" alt=""></div></div>
+    </div>
+
+    <div class="card">
+      <p class="cap">State writes outside Writ caught</p>
+      <div class="tslot"><div class="window crop" style="height:610px"><img src="shots/stack-outside.webp" style="width:2099px;left:-439px;top:-26px" alt=""></div></div>
+    </div>
+
+    <div class="card">
+      <p class="cap">Secrets masked</p>
+      <div class="tslot"><div class="window crop" style="height:680px"><img src="shots/plan-others.webp" style="width:2099px;left:-439px;top:-1186px" alt=""></div></div>
+    </div>
+
+    <!-- docs/run-isolation.md: two excerpts of what writ serve --check prints -->
+    <div class="card">
+      <p class="cap">Sandboxed runs, egress limits</p>
+      <div class="tslot">
+        <div class="term small"><div class="term-body">
+          <div>isolation: uid 61000 cannot read data, /var/lib/writ: <span class="add">ok</span></div>
+          <div>isolation: uid 61000 cannot read the state key of env prod, /var/lib/writ/keys/prod.key: <span class="add">ok</span></div>
+        </div></div>
+        <div class="term small"><div class="term-body">
+          <div>egress: env prod allows *.amazonaws.com, registry.opentofu.org, nomad.example.internal:80</div>
+          <div>egress: providers install only from registry.opentofu.org, registry.terraform.io</div>
+        </div></div>
+      </div>
+    </div>
+
+    <!-- docs/agents.md -->
+    <div class="card">
+      <p class="cap">MCP server for coding agents</p>
+      <div class="tslot"><div class="term mid"><div class="term-body">
+        <div><span class="dim">$</span> claude mcp add --scope project writ -- writ mcp</div>
+        <div>Added stdio MCP server writ with command: writ mcp to project config</div>
+      </div></div></div>
+    </div>
+
+    <!-- docs/set-up-github-actions.md: the head of what writ ci github prints -->
+    <div class="card">
+      <p class="cap">GitHub Actions and GitLab CI</p>
+      <div class="tslot"><div class="term code">
+<pre class="term-body"><span class="kw">name</span>: writ plan
+<span class="kw">on</span>:
+  <span class="kw">pull_request</span>:
+  <span class="kw">push</span>:
+    <span class="kw">branches</span>: [<span class="str">"main"</span>]
+<span class="kw">permissions</span>:
+  <span class="kw">contents</span>: read
+  <span class="kw">id-token</span>: write</pre>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- 5. The end card. -->
+  <section id="s5">
+    <div id="endcard">
+      <div class="wordmark" id="l5a">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#232a5c"/><path d="M13.5 7.5h5v3.2h-5zM10.5 11.9h5v3.2h-5zM16.5 11.9h5v3.2h-5zM7.5 16.3h5v3.2h-5zM19.5 16.3h5v3.2h-5zM4.5 20.7h5v3.2h-5zM22.5 20.7h5v3.2h-5z" fill="#ecb233"/></svg>
+        <span>Writ</span>
+      </div>
+      <p class="big" id="l5b">The self-hosted control plane for OpenTofu</p>
+      <p class="sub" id="l5c">One Go binary. Apache 2.0.</p>
+      <p class="links" id="l5d">writ.mrkaran.dev<br>github.com/mr-karan/writ</p>
+    </div>
+    <div class="term install" id="l5f"><span class="dim">$</span> curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh</div>
+  </section>
+</div>
+<script src="generated/world.js"></script>
+<script src="timeline.js"></script>
+</body>
+</html>

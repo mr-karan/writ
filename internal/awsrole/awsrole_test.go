@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -193,7 +194,7 @@ func TestBroker(t *testing.T) {
 	if !strings.HasPrefix(url, "http://127.0.0.1:") || len(token) < 40 || len(env) != 2 {
 		t.Fatalf("Env() = %v", run.Env())
 	}
-	if len(fa.calls) != 1 || fa.calls[0] != sess {
+	if len(fa.calls) != 1 || !reflect.DeepEqual(fa.calls[0], sess) {
 		t.Fatalf("Start assumed %v, want %v once", fa.calls, sess)
 	}
 
@@ -219,7 +220,7 @@ func TestBroker(t *testing.T) {
 		if _, doc := fetch(t, url, token); doc["AccessKeyId"] != "ASIA2" || doc["Expiration"] != "2026-11-10T13:46:00Z" {
 			t.Fatalf("14 minutes before expiry: %v, want new credentials", doc)
 		}
-		if len(fa.calls) != 2 || fa.calls[1] != sess {
+		if len(fa.calls) != 2 || !reflect.DeepEqual(fa.calls[1], sess) {
 			t.Fatalf("the refresh assumed %v", fa.calls)
 		}
 		if got := run.Secrets(); !slices.Equal(got, []string{"secret1", "token1", "secret2", "token2"}) {

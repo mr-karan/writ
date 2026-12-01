@@ -217,6 +217,9 @@ type PlanInfo struct {
 	// Rejection is who rejected the plan and why, absent unless its
 	// status is rejected.
 	Rejection *RejectionInfo `json:"rejection,omitempty"`
+	// PolicyOutcome is what the set GET /v1/plans?policy_set= names did
+	// to the plan at the plan point, deny or warn. Only that list fills it.
+	PolicyOutcome string `json:"policy_outcome,omitempty"`
 }
 
 // RejectionInfo is who rejected a plan and why.

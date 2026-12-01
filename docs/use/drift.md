@@ -9,9 +9,9 @@ Schedule drift checks to find cloud changes made outside OpenTofu and default-br
 - `limits.plans` set to `2` or higher (drift checks never take the last free plan slot).
 - For S3 stacks, an environment `plan_role` with read access to the state bucket and cloud resources.
 
-## 1. Add a `drift` block to server config
+## 1. Set how often drift checks run
 
-Add `drift` alongside `limits` in `/etc/writ/serve` (`every` must be at least `1m`, and `limits.plans` at least `2`):
+With a `tofu` block and `limits.plans` of `2` or higher, Writ checks each stack every `24h` with no `drift` block. Below `2`, drift checks are off. To check more or less often, add `drift` alongside `limits` in `/etc/writ/serve` (`every` must be at least `1m`):
 
 ```hcl
 limits {
@@ -25,13 +25,21 @@ drift {
 
 Each check refreshes every resource in the stack with `plan_role`. Size `every` for your cloud API budget: 200 resources every 6 hours is about 800 reads a day. For alerts, add a [`notify` block](../ci/notifications.md).
 
+To turn drift checks off, set `every = "off"`:
+
+```hcl
+drift {
+  every = "off"
+}
+```
+
 ## 2. Validate the config and restart `writ serve`
 
 ```sh
 writ serve --config /etc/writ/serve --check
 ```
 
-`--check` fails if `every` is missing or below `1m`, if no `tofu` block is configured, or if `limits.plans < 2`. Restart `writ serve` once it passes.
+`--check` prints how often drift checks run, or `drift: off`. It fails if `every` is missing or below `1m`, or if `every` sets an interval and no `tofu` block is configured or `limits.plans < 2`. Restart `writ serve` once it passes.
 
 ## 3. Read drift results
 
@@ -70,7 +78,7 @@ A clean check clears the drifted flag. Writ keeps the newest 20 checks per `stac
 
 ## When drift checks run
 
-With a `drift` block, Writ checks every OpenTofu `stack@env` that has HTTP state, a [state index](../concepts/glossary.md), or a known S3 read.
+While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP state, a [state index](../concepts/glossary.md), or a known S3 read.
 
 - Writ looks for due checks at startup and every quarter of `every` (at most every 30 seconds).
 - Writ also queues a check after an apply finishes, after it detects an outside S3 write, and after [`writ state adopt`](adopt-state.md).

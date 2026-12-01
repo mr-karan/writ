@@ -19,7 +19,7 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] <command> [flags] [args]
 | `writ reject --remote ID --reason TEXT` | End a pending or approved plan so it is never approved or applied; for its author or a person who may approve it. Prints `Rejected plan ID for ENV (STACK): REASON.`, or the `writ.remote-plan/v0` document with `--json` ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)). |
 | `writ apply --remote ID` | Apply an approved plan and follow it (`--override REASON` skips approval rules for a person with `override`). First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ apply --remote --merged --env ENV --stack NAME` | Apply the approved plan whose sources match the merged default-branch commit (CI token `sha`, or `--repo` + `--commit`). Exits 0 if a current `no-changes` plan matches. |
-| `writ apply --remote --yes` | Plan and immediately apply when no approval rule requires approval (exits 0 with no run on `no-changes`). |
+| `writ apply --remote --yes` | Plan and immediately apply when the plan needs no approval (exits 0 with no run on `no-changes`). |
 | `writ show --remote ID` | Print a stored plan (by ID or ref) or apply run (by ID). |
 | `writ show --remote --request KEY` | Query the outcome of an apply idempotency `KEY` and close it if no run started. |
 | `writ plans --remote` | List plans in `--env` newest first (`--stack`, `--status`, `--started-by`, `--limit`, `--cursor`). |
@@ -59,7 +59,7 @@ Running `plan`, `apply`, `plans`, `runs`, or `audit` without `--remote` exits 2 
 | `--max-objects N`, `--max-bytes N` | `import bulk` | Cap read objects (default `500`) and formatted output size (default `1 MiB`). |
 | `--print`, `--force` | `agent init` | Preview files without writing (`--print`) or overwrite modified skill files (`--force`). |
 | `--allow-providers` | `mcp` | Enable `import_bulk` and allow `schema` to download uncached providers. |
-| `--yes` | `apply --remote` | Plan and apply immediately if no approval rule matches. |
+| `--yes` | `apply --remote` | Plan and apply immediately if the plan needs no approval. |
 | `--merged` | `apply --remote` | Apply the approved plan matching the merged default-branch commit's sources. |
 | `--reason TEXT` | `reject --remote` | Why the plan should not apply, 10 to 500 characters (required). |
 | `--override REASON` | `apply --remote` | Skip approval rules with a 10 to 500 character reason (requires `override`; never bypasses mandatory policy). |

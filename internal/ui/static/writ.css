@@ -651,3 +651,17 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
+
+/* The Policies page: a set's level beside its name, and each file's Rego
+   with its line numbers, colored by token. */
+.level { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--fs-2); }
+pre.rego { margin: 0; padding: var(--space-3) var(--inset); overflow: auto; background: var(--card); font-size: var(--fs-1); line-height: 1.6; tab-size: 4; }
+pre.rego .ln { display: inline-block; min-width: 2.25rem; padding-right: var(--space-3); color: var(--muted-foreground); text-align: right; user-select: none; }
+.rg-k { color: var(--mov); font-weight: 600; }
+.rg-s { color: var(--add); }
+.rg-n { color: var(--chg); }
+.rg-c { color: var(--muted-foreground); font-style: italic; }
+.rego-more > summary { min-height: 2.25rem; font-size: var(--fs-2); font-weight: 500; color: var(--muted-foreground); }
+.rego-more[open] > summary { border-bottom: 0; }
+.policy-set .rows .chip { flex: none; min-width: 2.75rem; justify-content: center; }
+.policy-set .row-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }

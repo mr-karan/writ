@@ -150,7 +150,7 @@ Each `env.*.key` (32 random bytes) [seals](../concepts/glossary.md) (encrypts wi
 
 Every hour, `writ serve` marks plans past `plan_ttl` as `expired`, prunes expired CI token `jti`s, and prunes closed apply idempotency keys older than 25 hours.
 
-By default, completed plans and audit rows are kept forever. Add a `retention` block to prune older rows:
+By default, completed plans are kept for 90 days and audit rows forever. Add a `retention` block to change either:
 
 ```hcl
 retention {
@@ -159,7 +159,7 @@ retention {
 }
 ```
 
-`retention.plans` deletes `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` plans (and their events) older than the duration unless referenced by an approval or run. `retention.audit` deletes older audit rows.
+`retention.plans` deletes `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` plans (and their events) older than the duration unless referenced by an approval or run. `retention.audit` deletes older audit rows. Set either to `"forever"` to keep every row.
 
 ## Upgrade writ serve
 

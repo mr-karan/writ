@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -18,8 +19,9 @@ import (
 // Defaults of BrokerOptions.
 const (
 	// DefaultRefreshBefore is how long before credentials expire the
-	// broker assumes the role again. The AWS SDKs fetch again within a few
-	// minutes of expiry.
+	// broker assumes the role again, for a session of 22m30s and longer;
+	// a shorter session's is two thirds of it. The AWS SDK for Go fetches
+	// container credentials again 5 minutes before they expire.
 	DefaultRefreshBefore = 15 * time.Minute
 	assumeTimeout        = 30 * time.Second
 	// minLeft is the least life credentials may have when the broker
@@ -109,7 +111,11 @@ type Run struct {
 
 // Start assumes s's role at once, so a run whose role STS refuses fails
 // before any provider starts, and registers a fresh token for the run.
+// Tags that CheckTags refuses fail it before STS is asked.
 func (b *Broker) Start(ctx context.Context, s Session) (*Run, error) {
+	if err := CheckTags(s.Tags); err != nil {
+		return nil, err
+	}
 	creds, err := b.assume(ctx, s, "start")
 	if err != nil {
 		return nil, err
@@ -130,11 +136,24 @@ func (b *Broker) Start(ctx context.Context, s Session) (*Run, error) {
 		}
 		return c, err
 	}
-	r.creds = &Keeper{assume: refresh, refreshBefore: b.opts.RefreshBefore, now: b.opts.Now, creds: creds}
+	r.creds = &Keeper{assume: refresh, refreshBefore: b.refreshBefore(s.Duration), now: b.opts.Now, creds: creds}
 	b.mu.Lock()
 	b.runs[r.key] = r
 	b.mu.Unlock()
 	return r, nil
+}
+
+// refreshBefore is how long before the credentials of a session of d
+// expire the broker assumes the role again: RefreshBefore, cut to two
+// thirds of d. A session of 15 minutes is assumed again when it has 10
+// left, not at each fetch, and the credentials it serves still have more
+// than the 5 minutes before expiry at which the AWS SDK for Go fetches
+// again.
+func (b *Broker) refreshBefore(d time.Duration) time.Duration {
+	if d > 0 && d*2/3 < b.opts.RefreshBefore {
+		return d * 2 / 3
+	}
+	return b.opts.RefreshBefore
 }
 
 func (b *Broker) assume(ctx context.Context, s Session, why string) (Credentials, error) {
@@ -145,9 +164,22 @@ func (b *Broker) assume(ctx context.Context, s Session, why string) (Credentials
 		b.opts.Log.Error("assume role", "role", s.Role, "session", s.Name, "source_identity", s.SourceIdentity, "why", why, "err", err)
 		return Credentials{}, err
 	}
-	b.opts.Log.Info("assumed role", "role", s.Role, "session", s.Name, "source_identity", s.SourceIdentity, "why", why,
-		"access_key_id", c.AccessKeyID, "expires", c.Expires.UTC().Format(time.RFC3339))
+	attrs := []any{"role", s.Role, "session", s.Name, "source_identity", s.SourceIdentity, "why", why,
+		"access_key_id", c.AccessKeyID, "expires", c.Expires.UTC().Format(time.RFC3339)}
+	if len(s.Tags) > 0 {
+		attrs = append(attrs, "tags", logTags(s.Tags))
+	}
+	b.opts.Log.Info("assumed role", attrs...)
 	return c, nil
+}
+
+// logTags is tags as KEY=VALUE separated by commas, for the log.
+func logTags(tags []Tag) string {
+	parts := make([]string, len(tags))
+	for i, t := range tags {
+		parts[i] = t.Key + "=" + t.Value
+	}
+	return strings.Join(parts, ",")
 }
 
 // assumed tells Assumed of a session's new credentials.

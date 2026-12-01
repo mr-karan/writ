@@ -37,6 +37,10 @@ type Issued struct {
 	Expires                                    time.Time
 	Role, SessionName, SourceIdentity          string
 	Duration                                   time.Duration
+	// Tags are the session tags of the request, by key, nil for none.
+	Tags map[string]string
+	// TransitiveTagKeys are the keys the request marked transitive.
+	TransitiveTagKeys []string
 }
 
 // Server is a running stand-in.
@@ -48,6 +52,7 @@ type Server struct {
 	requests []Request
 	issued   map[string]Issued
 	deny     map[string]bool
+	noTags   map[string]bool
 	static   map[string][2]string
 	n        int
 	// lifetime, when set, replaces the requested duration of the
@@ -57,7 +62,7 @@ type Server struct {
 
 // New starts a server on a loopback address.
 func New() *Server {
-	s := &Server{issued: map[string]Issued{}, deny: map[string]bool{}, static: map[string][2]string{}}
+	s := &Server{issued: map[string]Issued{}, deny: map[string]bool{}, noTags: map[string]bool{}, static: map[string][2]string{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	s.URL = s.srv.URL
 	return s
@@ -71,6 +76,15 @@ func (s *Server) Deny(role string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.deny[role] = true
+}
+
+// DenyTags makes AssumeRole of role with session tags fail with
+// AccessDenied, as STS answers for a role whose trust policy does not
+// allow sts:TagSession.
+func (s *Server) DenyTags(role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.noTags[role] = true
 }
 
 // Static makes AssumeRole of role issue the access key id akid and the
@@ -133,8 +147,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 func (s *Server) assumeRole(w http.ResponseWriter, req Request) {
 	role, name := req.Form.Get("RoleArn"), req.Form.Get("RoleSessionName")
 	secs, _ := strconv.Atoi(req.Form.Get("DurationSeconds"))
+	tags, transitive := formTags(req.Form)
 	s.mu.Lock()
 	denied := s.deny[role]
+	tagsDenied := len(tags) > 0 && s.noTags[role]
 	life := time.Duration(secs) * time.Second
 	if s.lifetime > 0 {
 		life = s.lifetime
@@ -144,14 +160,19 @@ func (s *Server) assumeRole(w http.ResponseWriter, req Request) {
 		AccessKeyID: fmt.Sprintf("ASIATEST%012d", s.n), SecretAccessKey: rand.Text(), SessionToken: rand.Text(),
 		Expires: time.Now().Add(life).UTC().Truncate(time.Second), Role: role, SessionName: name,
 		SourceIdentity: req.Form.Get("SourceIdentity"), Duration: time.Duration(secs) * time.Second,
+		Tags: tags, TransitiveTagKeys: transitive,
 	}
 	if keys, ok := s.static[role]; ok {
 		i.AccessKeyID, i.SecretAccessKey, i.SessionToken = keys[0], keys[1], ""
 	}
-	if !denied {
+	if !denied && !tagsDenied {
 		s.issued[i.AccessKeyID] = i
 	}
 	s.mu.Unlock()
+	if tagsDenied {
+		writeError(w, http.StatusForbidden, "AccessDenied", "User: control-plane is not authorized to perform: sts:TagSession on resource: "+role)
+		return
+	}
 	if denied {
 		writeError(w, http.StatusForbidden, "AccessDenied", "User: control-plane is not authorized to perform: sts:AssumeRole on resource: "+role)
 		return
@@ -173,6 +194,31 @@ func (s *Server) assumeRole(w http.ResponseWriter, req Request) {
 		AssumedRoleID: "AROATEST:" + name, AccessKeyID: i.AccessKeyID, SecretAccessKey: i.SecretAccessKey,
 		SessionToken: i.SessionToken, Expiration: i.Expires.Format(time.RFC3339), RequestID: rand.Text(),
 	})
+}
+
+// formTags reads the Tags.member.N and TransitiveTagKeys.member.N fields
+// of a query-protocol request.
+func formTags(form url.Values) (map[string]string, []string) {
+	var tags map[string]string
+	for n := 1; ; n++ {
+		k, ok := form["Tags.member."+strconv.Itoa(n)+".Key"]
+		if !ok {
+			break
+		}
+		if tags == nil {
+			tags = map[string]string{}
+		}
+		tags[k[0]] = form.Get("Tags.member." + strconv.Itoa(n) + ".Value")
+	}
+	var transitive []string
+	for n := 1; ; n++ {
+		k, ok := form["TransitiveTagKeys.member."+strconv.Itoa(n)]
+		if !ok {
+			break
+		}
+		transitive = append(transitive, k[0])
+	}
+	return tags, transitive
 }
 
 func (s *Server) callerIdentity(w http.ResponseWriter, req Request) {

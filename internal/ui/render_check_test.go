@@ -71,7 +71,7 @@ func fields(n *html.Node) bool {
 func noneScope(path string) bool {
 	p, _, _ := strings.Cut(path, "?")
 	switch p {
-	case "/ui/", "/ui/stacks", "/ui/approvals", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
+	case "/ui/", "/ui/stacks", "/ui/approvals", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/policies", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
 		return true
 	}
 	return strings.HasPrefix(p, "/ui/repos/") && p != "/ui/repos/new"

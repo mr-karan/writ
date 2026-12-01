@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
+	"github.com/mr-karan/writ/internal/awsrole"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/egress"
 	"github.com/mr-karan/writ/internal/notify"
@@ -174,11 +175,16 @@ type AWS struct {
 	// Session is how long each set of credentials lasts. The endpoint
 	// assumes the role again before they expire.
 	Session time.Duration
+	// SessionTags tags each role session with the run's stack, env, kind,
+	// and plan. STS refuses tags unless each role's trust policy allows
+	// sts:TagSession, so it is off by default.
+	SessionTags bool
 }
 
-// DefaultSession is AWS's limit for a role session made from another role
-// session, as a control plane on EC2 makes.
-const DefaultSession = time.Hour
+// DefaultSession is the shortest session STS issues, so credentials a
+// run leaks stay valid for the least time. A run longer than a session
+// gets new credentials before the old expire.
+const DefaultSession = awsrole.MinDuration
 
 // UIDRange is a range of uids with no other user on the host. Each uid's
 // group has the same number.
@@ -274,6 +280,9 @@ type Env struct {
 	// ApplyRole is the role an apply's providers get credentials for. ""
 	// gives them none.
 	ApplyRole string
+	// StackRoles replace PlanRole and ApplyRole for the stacks they
+	// match; the first that matches a stack is its.
+	StackRoles []StackRoles
 	// S3Endpoints are the custom endpoints a stack's S3 backend may name,
 	// each an exact URL. A custom endpoint gets the requests the role
 	// signs, so a stack may name only one the config lists.
@@ -306,4 +315,15 @@ const (
 	DefaultRunScratch         = 8 << 30
 	DefaultPollEvery          = time.Minute
 	DefaultPollEveryWithHook  = 5 * time.Minute
+	// DefaultListen is listen when the config sets none, the address
+	// writ serve --dev listens on too.
+	DefaultListen = "127.0.0.1:7340"
+	// DefaultPlanRetention is retention.plans when the config sets none.
+	DefaultPlanRetention = 90 * 24 * time.Hour
+	// DefaultDriftEvery is drift.every when the config sets no drift
+	// block, has a tofu block, and has limits.plans of at least 2.
+	DefaultDriftEvery = 24 * time.Hour
+	// DefaultUnmatchedNeed is how many approvals a plan with changes
+	// needs when no approval rule matches it.
+	DefaultUnmatchedNeed = 1
 )

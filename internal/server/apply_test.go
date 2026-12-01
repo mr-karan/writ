@@ -950,6 +950,7 @@ grant {`, 1)
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
+	next.Policy.Unmatched = f.cfg.Policy.Unmatched
 	f.cfg = next
 	verifier, err := server.NewVerifier(context.Background(), f.cfg, nil, nil)
 	if err != nil {

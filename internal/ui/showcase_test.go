@@ -92,6 +92,7 @@ func showcaseSites(t *testing.T) []showSite {
 		{Name: "full", Base: full.base, Pages: pages, srv: full.srv},
 		{Name: "empty", Base: empty.base, srv: empty.srv, Pages: map[string]string{
 			"overview": "/ui/", "stacks": "/ui/stacks", "start": "/ui/start", "plans": "/ui/plans", "approvals": "/ui/approvals", "runs": "/ui/runs", "repos": "/ui/repos", "audit": "/ui/audit",
+			"policies": "/ui/policies",
 		}},
 	}
 	for _, s := range sites {
@@ -241,6 +242,10 @@ func newShowcase(t *testing.T) *showcase {
 		Teams: []string{server.DevTeam}, Envs: []string{showcaseEnv}, Stacks: []string{"app"}, Can: []authz.Op{authz.Read},
 	})
 	cfg.Policy.Approvals = []authz.ApprovalRule{{Stacks: []string{"**"}, Envs: []string{"*"}, Risks: authz.Risks, Need: 1}}
+	examples, err := policy.LoadDir("../../examples/policy")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfg.Policies = &server.Policies{Timeout: time.Minute, Memory: policy.DefaultMemory, Sets: []server.PolicySet{
 		{Name: "prod-forgets", Level: policy.Mandatory, Files: map[string]string{"forget.rego": `package main
 
@@ -252,6 +257,7 @@ deny contains sprintf("%s is forgotten in prod; remove it with a removed block r
 	rc.change.actions == ["forget"]
 }
 `}},
+		{Name: "examples", Level: policy.Advisory, Files: examples},
 	}}
 	st := &showTofu{t: t, rec: map[string]tofuRecording{}, release: make(chan struct{})}
 	served := *cfg
@@ -551,6 +557,7 @@ func (x *showcase) seed() map[string]string {
 		"repo":            "/ui/repos/demo",
 		"repo-new":        "/ui/repos/new",
 		"access":          "/ui/access",
+		"policies":        "/ui/policies",
 		"audit":           "/ui/audit",
 		"audit-filtered":  "/ui/audit?plan=" + ci,
 		"whoami":          "/ui/whoami",

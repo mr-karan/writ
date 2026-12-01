@@ -1,4 +1,4 @@
-# Agents and MCP
+# Use Writ with a coding agent
 
 Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspect masked output without cloud credentials, state access, or approval authority. For exact tool inputs, outputs, and refusal actions, see [MCP tool reference](mcp-reference.md).
 

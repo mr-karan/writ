@@ -243,7 +243,7 @@ func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
 	if err != nil {
 		return adopted{}, fmt.Errorf("the state key of env %s: %w", a.env, err)
 	}
-	spec := runSpec{id: "adopt-" + newID(), env: a.env, commit: rp.Head, ts: ts, dir: dir}
+	spec := runSpec{id: "adopt-" + newID(), env: a.env, stack: a.stack, kind: kindAdopt, commit: rp.Head, ts: ts, dir: dir}
 	out := adopted{repo: rp.Name, commit: rp.Head}
 	var state tofu.State
 	var m *mask.Mask

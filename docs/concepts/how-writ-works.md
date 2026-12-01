@@ -67,7 +67,7 @@ Every transition is recorded in `history` on `GET /v1/plans/{id}`.
 | --- | --- |
 | `planning` | `writ serve` is running `tofu plan`. |
 | `pending` | Saved, waiting for approvals. |
-| `approved` | Has all required approvals, or needs none. |
+| `approved` | Has all required approvals, or needs none: its matching [approval rules](../server/approval-rules.md) set `need = 0`, or it's on `writ serve --dev`. A plan with changes that no rule matches needs 1. |
 | `applying` | A run is applying the plan. |
 | `applied` | The run succeeded. |
 | `no-changes` | Nothing to change, approve, or apply. |

@@ -1,0 +1,39 @@
+{{define "policies"}}{{template "head" .}}
+{{with .Data}}
+<div class="page-head">
+<h1>Policies</h1>
+</div>
+<p class="meta">Sets load from the <code>policy</code> block of the server config when writ serve starts. To change one, edit its files and redeploy.</p>
+{{range $i, $s := .Sets}}
+<section class="card policy-set" aria-labelledby="h-set-{{$i}}">
+<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block the plan{{end}}</span></span></div>
+{{$found := figure (len $s.Plans) $s.More}}
+<div class="sub">Recent denies and warnings{{if $s.Plans}} <span class="count">{{template "n" $found}}</span>{{end}}</div>
+{{if $s.Failed}}
+<p class="empty">Writ could not read the plans of this set.</p>
+{{else if $s.Plans}}
+<ul class="rows">
+{{- range $s.Plans}}{{$p := .}}
+<li><a class="row" href="/ui/plans/{{planName .}}"><span class="chip{{if eq .PolicyOutcome "deny"}} chip-bad{{else}} chip-warn{{end}}">{{.PolicyOutcome}}</span> <span class="row-main"><span class="row-title">{{range $j, $st := .Stacks}}{{if $j}}, {{end}}{{$st.Stack}}{{end}}<span class="muted">@{{.Env}}</span></span> {{template "status" .Status}}</span> <span class="row-time"><span class="sr-only">requested </span>{{template "when" .RequestedAt}}</span></a></li>
+{{- end}}
+</ul>
+{{if $s.More}}<p class="card-foot">The newest {{template "n" (exact (len $s.Plans))}} plans.</p>{{end}}
+{{else}}
+<p class="empty">{{none "no-policy-plan" $found}}</p>
+{{end}}
+{{range $s.Files}}
+<div class="sub"><code>{{.Name}}</code></div>
+{{- range .Parts}}
+{{if .Fold}}<details class="fold rego-more"><summary>{{template "counted" (of (exact (len .Lines)) "more line" "more lines")}}</summary>{{end}}<pre class="rego"><code>{{range .Lines}}<span class="ln" aria-hidden="true">{{.N}}</span>{{range .Toks}}{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
+{{end}}</code></pre>{{if .Fold}}</details>{{end}}
+{{- end}}
+{{end}}
+</section>
+{{else}}
+<div class="card">
+<p class="empty">{{none "no-policy" (exact (len .Sets))}}<br><a class="button" href="{{.Docs}}">Write a policy</a></p>
+</div>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}
+

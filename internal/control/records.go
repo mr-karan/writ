@@ -445,6 +445,9 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 	if err := move(ctx, tx, ref, Planning, to, ev); err != nil {
 		return err
 	}
+	if err := recordPlanPolicy(ctx, tx, ref, env, stack, requested, r.Policy); err != nil {
+		return err
+	}
 	if r.ID != "" {
 		if err := supersede(ctx, tx, ref, r.ID); err != nil {
 			return err

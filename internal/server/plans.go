@@ -353,12 +353,18 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 	return doc, nil
 }
 
-// listPlans is GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=.
+// listPlans is GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=.
 // It lists only the plans the principal may read, of env, or of every
-// environment with no env.
+// environment with no env. With policy_set it lists the plans that set
+// denied or warned on at the plan point, each with the set's outcome.
 func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Rules: s.rules(), Cursor: q.Get("cursor"), Limit: 50}
+	set := q.Get("policy_set")
+	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "") {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status or started_by")
+		return
+	}
 	switch f.StartedBy {
 	case "", StartedByPerson, StartedByCI:
 	case StartedByDrift:
@@ -387,7 +393,20 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	f.Keep = func(env, stack string) bool {
 		return s.cfg.Policy.Decide(teams, authz.Read, []string{stack}, env, nil).Allowed
 	}
-	plans, next, err := s.store.Plans(r.Context(), f, s.now())
+	var plans []control.Plan
+	var outcomes map[string]string
+	var next string
+	var err error
+	if set != "" {
+		var found []control.PolicyPlan
+		found, next, err = s.store.PolicyPlans(r.Context(), control.PolicyPlanFilter{Set: set, Env: f.Env, Stack: f.Stack, Limit: f.Limit, Cursor: f.Cursor, Readable: f.Readable, Keep: f.Keep}, s.now())
+		outcomes = map[string]string{}
+		for _, p := range found {
+			plans, outcomes[p.Ref] = append(plans, p.Plan), p.Outcome
+		}
+	} else {
+		plans, next, err = s.store.Plans(r.Context(), f, s.now())
+	}
 	if errors.Is(err, control.ErrBadCursor) {
 		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "%v", err)
 		return
@@ -414,7 +433,9 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, p := range plans {
-		doc.Plans = append(doc.Plans, *s.planInfo(p, approvals[p.ID]))
+		info := s.planInfo(p, approvals[p.ID])
+		info.PolicyOutcome = outcomes[p.Ref]
+		doc.Plans = append(doc.Plans, *info)
 	}
 	s.reply(w, http.StatusOK, doc)
 }

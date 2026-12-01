@@ -101,10 +101,10 @@ const sections: Section[] = [
     ],
   },
   {
-    title: 'Agents and MCP',
+    title: 'Coding agents',
     pages: [
-      page('docs/agents/agents.md', 'Agents and MCP', 'Let a coding agent plan through writ mcp without cloud credentials.'),
-      page('docs/agents/mcp-reference.md', 'MCP reference', 'Inputs, outputs, and refusals of each writ mcp tool.'),
+      page('docs/agents/agents.md', 'Use Writ with a coding agent', 'Let a coding agent plan through writ mcp without cloud credentials.'),
+      page('docs/agents/mcp-reference.md', 'MCP tool reference', 'Inputs, outputs, and refusals of each writ mcp tool.'),
     ],
   },
   {

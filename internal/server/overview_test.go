@@ -517,6 +517,7 @@ func (f *fixture) restart(edit func(string) string) {
 	if diags.HasErrors() {
 		f.t.Fatal(diags)
 	}
+	cfg.Policy.Unmatched = f.cfg.Policy.Unmatched
 	v, err := server.NewVerifier(context.Background(), cfg, nil, nil)
 	if err != nil {
 		f.t.Fatal(err)

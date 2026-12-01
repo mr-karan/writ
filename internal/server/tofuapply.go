@@ -96,7 +96,7 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 			return ApplyOutput{}, err
 		}
 	}
-	tr, err := s.startRun(startCtx, runSpec{id: run.ID, env: plan.Env, commit: plan.Source.Commit, ts: ts, dir: dir, role: applyRole, p: p, stateCreds: onS3,
+	tr, err := s.startRun(startCtx, runSpec{id: run.ID, env: plan.Env, stack: plan.Stack, kind: kindApply, planID: plan.ID, commit: plan.Source.Commit, ts: ts, dir: dir, role: applyRole, p: p, stateCreds: onS3,
 		what: fmt.Sprintf("plan %s is of an OpenTofu stack", plan.ID)})
 	if err != nil {
 		return ApplyOutput{}, err
