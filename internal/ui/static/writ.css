@@ -110,6 +110,8 @@ main:focus { outline: none; }
 .sprite { position: absolute; }
 .i { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .id { font-family: var(--font-mono); font-size: var(--fs-2); white-space: nowrap; }
+/* A stack's name breaks at no hyphen or slash, as a table column narrows. */
+.stack, .env-token { white-space: nowrap; }
 .id-full { font-family: var(--font-mono); font-size: var(--fs-2); overflow-wrap: anywhere; }
 time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -157,30 +159,12 @@ li, [data-field] { margin-block-end: 0; }
 .menu-body { display: flex; flex-direction: column; min-height: calc(100vh - 3.25rem); padding: var(--space-3) var(--space-2) 0; }
 .nav ul { display: grid; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: 0.625rem; height: var(--ctl); padding: 0 0.625rem; border-radius: var(--radius-medium); color: var(--foreground); transition: background-color var(--ease), color var(--ease); }
-.nav a:hover, .stacks a:hover, .envs summary:hover { background: var(--side-active); }
+.nav a:hover { background: var(--side-active); }
 .nav a[aria-current] { background: var(--side-active); font-weight: 600; }
 .nav .i { color: var(--muted-foreground); transition: color var(--ease); }
 .nav a:hover .i, .nav a[aria-current] .i { color: var(--foreground); }
 .count { margin-left: auto; color: var(--muted-foreground); font-size: var(--fs-1); font-weight: 500; font-variant-numeric: tabular-nums; }
-.side-label { display: flex; align-items: center; margin: var(--space-5) 0.625rem var(--space-2); font-size: var(--fs-1); font-weight: 600; color: var(--muted-foreground); }
-.find { position: relative; margin: 0 0 var(--space-2); }
-.find .i { position: absolute; left: 0.625rem; top: 50%; transform: translateY(-50%); width: 0.9375rem; height: 0.9375rem; color: var(--muted-foreground); pointer-events: none; }
-.find input { padding-left: 2rem; }
-.envs { display: grid; gap: 2px; }
-.envs summary { display: flex; align-items: center; gap: var(--space-2); height: 1.875rem; padding: 0 0.625rem; border-radius: var(--radius-medium); font-weight: 500; cursor: pointer; list-style: none; transition: background-color var(--ease); }
-.envs summary::-webkit-details-marker { display: none; }
-.stacks { margin: 2px 0 var(--space-2) 0.875rem; padding-left: var(--space-2); border-left: 1px solid var(--border); display: grid; gap: 1px; }
-.stacks a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.125rem var(--space-2); padding: 0.3125rem var(--space-2); border-radius: var(--radius-medium); transition: background-color var(--ease); }
-.stacks a[aria-current] { background: var(--side-active); font-weight: 600; }
-.stacks .dot { align-self: center; }
-.t-name { min-width: 0; max-width: calc(100% - 1rem); overflow-wrap: anywhere; }
-/* A stack's name reserves its width in bold, so the current one, set
-   bold, wraps its note no more than the others do. */
-.stacks .t-name { display: inline-grid; }
-.stacks .t-name::after { content: attr(data-name); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
-.t-note { margin-left: auto; white-space: nowrap; color: var(--muted-foreground); font-size: var(--fs-1); font-weight: 400; }
-.tree-note { margin: var(--space-1) 0.625rem var(--space-2) 1.75rem; color: var(--muted-foreground); font-size: var(--fs-1); line-height: 1.45; }
-.tree-note a { color: var(--primary); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); }
+.side-note { margin: var(--space-3) 0.625rem; color: var(--muted-foreground); font-size: var(--fs-1); line-height: 1.45; }
 .side-foot { margin-top: auto; padding: var(--space-3) var(--space-2); border-top: 1px solid var(--border); color: var(--muted-foreground); font-size: var(--fs-1); display: grid; gap: 2px; }
 .side-foot > * { display: flex; align-items: center; gap: var(--space-2); min-height: 1.75rem; padding: 0 0.625rem; }
 .side-foot .who { min-width: 0; font-size: var(--fs-2); font-weight: 500; overflow-wrap: anywhere; }
@@ -285,6 +269,9 @@ label { font-size: var(--fs-2); font-weight: 500; }
 /* The bar over a list: a search field, pickers, a segmented control,
    and at the right what acts on the whole list. */
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.find { position: relative; }
+.find .i { position: absolute; left: 0.625rem; top: 50%; transform: translateY(-50%); width: 0.9375rem; height: 0.9375rem; color: var(--muted-foreground); pointer-events: none; }
+.find input { padding-left: 2rem; }
 .bar .find { flex: 1 1 14rem; max-width: 22rem; margin: 0; }
 .bar .end { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 .pick { position: relative; }
@@ -309,6 +296,13 @@ label { font-size: var(--fs-2); font-weight: 500; }
 .tabs a:hover { color: var(--foreground); }
 .tabs a[aria-current] { color: var(--foreground); border-color: var(--foreground); font-weight: 600; }
 .tabs .count { margin: 0; }
+.tabs a[aria-current] .count { color: var(--foreground); }
+
+/* The Stacks page: a status is its dot and its word, and a stack's plans
+   and drift are grey beside its name. */
+.stack-list .st-status { white-space: nowrap; }
+.stack-list .st-status .dot { margin-right: var(--space-2); vertical-align: 0.0625rem; }
+.stack-list .st-plans, .stack-list .st-drift, .stack-list .st-env { color: var(--muted-foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Tables: a hairline under each row, labels in small grey, numbers in
    tabular figures at the right. */
@@ -549,10 +543,20 @@ td.notes .chip { margin-bottom: 0.125rem; }
 .audit-form label { font-size: var(--fs-1); color: var(--muted-foreground); }
 .audit-actions { align-self: end; }
 .audit-actions button { width: auto; justify-self: start; }
-.audit-op { white-space: nowrap; }
-/* A principal's name and its person id each keep to one line, so a
-   squeezed By column never breaks "tester (dev)" at its space. */
-.audit-by .by, .audit-by .id { white-space: nowrap; }
+/* A row of the audit log: one sentence, and its request and reason
+   folded under it. A principal's name keeps to one line. */
+.audit-what { font-weight: 400; }
+.audit-line { margin: 0; line-height: 1.6; }
+.audit-line .by { white-space: nowrap; }
+.audit-line .stamp { margin-right: var(--space-1); }
+.audit-more > summary { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; list-style: none; }
+.audit-more > summary::-webkit-details-marker { display: none; }
+.audit-more > summary::after { content: ""; flex: none; align-self: center; width: 0.3125rem; height: 0.3125rem; margin-left: auto; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); opacity: 0.6; transition: transform var(--ease), opacity var(--ease); }
+.audit-more[open] > summary::after { transform: rotate(45deg); }
+.audit-more > summary:hover::after { opacity: 1; }
+.audit-more > summary .audit-line { display: block; }
+.audit-more .kv { gap: var(--space-1) var(--space-4); padding: var(--space-2) 0 var(--space-1); font-size: var(--fs-2); }
+.audit-more .kv dt { font-size: var(--fs-1); }
 .theme { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) var(--inset); }
 .theme legend { float: left; padding: 0; font-size: var(--fs-2); font-weight: 500; color: var(--muted-foreground); width: 9rem; line-height: var(--ctl); }
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
@@ -607,6 +611,7 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
   table.list tbody tr:last-child { border-bottom: 0; }
   table.list td, table.list th { padding: 0; border: 0; text-align: left; }
   table.list .c-main { flex: 1 1 100%; order: -1; }
+  .stack-list .st-status { order: -1; }
   table.list td.end { margin-left: auto; }
   table.list .c-wide { flex: 1 1 100%; white-space: normal; }
   table.list td.end + td.end { margin-left: 0; }

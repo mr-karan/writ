@@ -351,7 +351,7 @@ func (s *stackTruth) live() int {
 	return n
 }
 
-// inTree reports whether the sidebar's tree should hold the stack: it has
+// inTree reports whether the Stacks page should list the stack: it has
 // state or a live plan names it.
 func (s *stackTruth) inTree() bool { return s.state || s.live() > 0 }
 

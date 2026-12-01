@@ -40,11 +40,12 @@ func inDelegatedScope(t *testing.T, test string, props []string, env ...string) 
 // inDelegatedScope does, but as a transient service, which systemd starts
 // itself and can confine with properties such as RestrictNamespaces, as it
 // does writ serve's unit. The service gets env and this process's TMPDIR,
-// and no other environment.
+// and no other environment, and the module's UMask=0077, whatever the
+// user's service manager would give it.
 func inDelegatedService(t *testing.T, test string, props []string, env ...string) {
 	t.Helper()
 	self := systemdRunSelf(t)
-	args := []string{"--user", "--wait", "--pipe", "--quiet", "--collect", "-p", "Delegate=yes", "--setenv=TMPDIR=" + os.TempDir()}
+	args := []string{"--user", "--wait", "--pipe", "--quiet", "--collect", "-p", "Delegate=yes", "-p", "UMask=0077", "--setenv=TMPDIR=" + os.TempDir()}
 	for _, p := range props {
 		args = append(args, "-p", p)
 	}
@@ -810,4 +811,24 @@ func TestStepNamesTheMemoryLimitThatKilledIt(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCheckLimitsUnderAShell runs writ serve --check's limits check in a
+// delegated cgroup under a shell that waits for it, as a Nomad task's
+// sh -c '... --check && exec writ serve' does. The shell is the check's
+// ancestor and is gone once writ serve runs, so the check reports the
+// limits a step gets, not that the cgroup holds another process.
+func TestCheckLimitsUnderAShell(t *testing.T) {
+	if os.Getenv(limitsStageEnv) == "shell" {
+		if e := CheckLimits(testLimits); e.Cgroup == "" {
+			t.Fatalf("--check under a shell reports limits off: %s", e.CgroupOff)
+		}
+		return
+	}
+	self := systemdRunSelf(t)
+	// "; true" keeps sh waiting, as "&& exec" does until --check ends.
+	cmd := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "-p", "Delegate=yes", "--",
+		"sh", "-c", `"$0" -test.run='^TestCheckLimitsUnderAShell$' -test.v -test.count=1; true`, self)
+	cmd.Env = append(os.Environ(), limitsStageEnv+"=shell")
+	runInUnit(t, "TestCheckLimitsUnderAShell", cmd)
 }

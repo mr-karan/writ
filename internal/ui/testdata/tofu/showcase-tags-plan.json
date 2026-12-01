@@ -1,0 +1,18 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.13.9",
+  "resource_changes": [
+    {
+      "address": "aws_lb.app",
+      "mode": "managed",
+      "type": "aws_lb",
+      "name": "app",
+      "provider_name": "registry.opentofu.org/hashicorp/aws",
+      "change": {
+        "actions": ["update"],
+        "before": {"tags": {"Name": "app-old", "Owner": "platform", "Temporary": "yes"}},
+        "after": {"tags": {"Name": "app", "Owner": "platform", "Service": "web"}}
+      }
+    }
+  ]
+}

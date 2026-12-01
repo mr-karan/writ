@@ -14,9 +14,10 @@ type stackData struct {
 	// the drift view show. DriftFailed is set when the drift read failed,
 	// so a missing Drift says nothing of the stack's state. DriftCount is
 	// the changes its last check found when it found drift, for the tab.
-	Drift       *server.DriftStack
-	DriftFailed bool
-	DriftCount  figure
+	Drift                 *server.DriftStack
+	DriftFailed           bool
+	DriftCount            figure
+	DriftLabel, DriftTone string
 	// DriftEvery is how often writ serve checks the stack for drift, as
 	// GET /v1/drift says it; blank when it runs no drift checks.
 	DriftEvery span
@@ -24,7 +25,8 @@ type stackData struct {
 	DriftChecks []server.DriftCheckSummary
 	// Adopt is the command that adopts the stack's state, when its drift
 	// check says the state has no secret set.
-	Adopt string
+	Adopt        string
+	AdoptOutside bool
 	// Resources is the resources view of the stack's state index, nil
 	// when the index holds nothing of it, grouped by GroupBy and filtered
 	// by Query.
@@ -77,6 +79,9 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	} else {
 		d.DriftFailed = !f.also(driftAt, &drift)
 	}
+	if !d.DriftFailed {
+		d.DriftLabel, d.DriftTone = "not checked", "none"
+	}
 	if every, err := time.ParseDuration(drift.Every); err == nil && every > 0 {
 		d.DriftEvery = span{drift.Every, fmt.Sprintf("PT%dS", int(every.Seconds()))}
 	}
@@ -84,6 +89,14 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		d.Drift, d.DriftChecks = &drift.Stacks[0], drift.Checks
 		if c := d.Drift.Check; c != nil {
 			d.Adopt, _ = server.AdoptCommand(c.Error, d.Stack, d.Env, d.Drift.Backend)
+			if o := d.Drift.OutsideWrite; o != nil && d.Adopt != "" {
+				version, ok := server.UnadoptedStateVersion(c.Error)
+				d.AdoptOutside = ok && version == o.Serial
+			}
+			d.DriftLabel, d.DriftTone = c.Status, tone(c.Status)
+			if c.Status == server.DriftFailed {
+				d.DriftLabel = "drift check failed"
+			}
 			if c.Status == server.DriftDrifted {
 				d.DriftCount = exact(c.Outside + c.Code)
 			}

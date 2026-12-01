@@ -21,8 +21,16 @@ type auditData struct {
 	// ChangesHref and ReadsHref are the page with only the changes and
 	// with the reads too.
 	ChangesHref, ReadsHref string
-	Rows                   []server.AuditRow
+	Rows                   []auditView
 	Next                   string
+}
+
+// auditView is an audit row and the sentence the page says of it.
+type auditView struct {
+	server.AuditRow
+	Line auditLine
+	// Reads is the reads parameter of the page's links.
+	Reads string
 }
 
 // ReadsParam is the reads parameter of a link of the audit page: "1" when the
@@ -68,7 +76,10 @@ func (u *UI) audit(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if !f.main(target, &doc) {
 		return
 	}
-	d.Rows, d.Next = doc.Rows, doc.Next
+	for _, r := range doc.Rows {
+		d.Rows = append(d.Rows, auditView{r, auditSentence(r), d.ReadsParam()})
+	}
+	d.Next = doc.Next
 	if envs, ok := f.envNames(); ok {
 		d.Envs = envs
 	}

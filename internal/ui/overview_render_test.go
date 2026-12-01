@@ -15,12 +15,11 @@ import (
 )
 
 // sayCtx is what a sentence of nones is judged by: the environments the
-// overview shows, the tree's environment it is said of, and the rest. On
-// a page but the overview, page holds the counts the page's sentences
-// rest on, by name, counted from the rows the reader may read.
+// overview or the Stacks page shows, and the rest. On another page, page
+// holds the counts the page's sentences rest on, by name, counted from
+// the rows the reader may read.
 type sayCtx struct {
 	view envTruth
-	env  *envTruth
 	w    *truth
 	page map[string]int
 }
@@ -43,7 +42,7 @@ var guards = map[string]func(c sayCtx) bool{
 	"applying":  func(c sayCtx) bool { return c.view.plans["applying"] == 0 },
 	"waiting":   func(c sayCtx) bool { return c.view.plans["pending"] == 0 },
 	"stateless": func(c sayCtx) bool { return c.view.stacks == 0 },
-	"no-stack":  func(c sayCtx) bool { return c.env != nil && c.env.tree == 0 },
+	"no-stack":  func(c sayCtx) bool { return c.view.tree == 0 },
 	"no-repo":   func(c sayCtx) bool { return c.w.repos == 0 },
 	"no-poll":   func(c sayCtx) bool { return c.w.repos > 0 && c.w.polled == 0 },
 
@@ -66,7 +65,7 @@ var guards = map[string]func(c sayCtx) bool{
 
 // noneTemplates are the templates of the pages of noneScope and the parts
 // they call.
-var noneTemplates = []string{"overview", "approvals", "plans", "runs", "stack", "repos", "repo", "access", "audit", "whoami", "settings", "start"}
+var noneTemplates = []string{"overview", "stacks", "approvals", "plans", "runs", "stack", "repos", "repo", "access", "audit", "whoami", "settings", "start"}
 
 // TestPagesSayNoneOnlyThroughNone holds the pages of noneScope and the
 // sidebar to saying a thing is absent only through template func none,
@@ -93,24 +92,29 @@ func TestPagesSayNoneOnlyThroughNone(t *testing.T) {
 }
 
 // checkRender is property (d): the overview of every environment and of
-// each one, and the sidebar, also filtered for each of finds. Every
-// number, dot, and sentence that says a thing is absent is read from the
-// page and held to the rows the reader may read. A number must come from
-// template n and such a sentence from func none, so a new one fails here
-// until a rule below judges it.
+// each one, the Stacks page of every environment and of each one, also
+// filtered for each of finds, and the sidebar of each. Every number, dot,
+// and sentence that says a thing is absent is read from the page and held
+// to the rows the reader may read. A number must come from template n and
+// such a sentence from func none, so a new one fails here until a rule
+// below judges it.
 func checkRender(t *testing.T, b *browser, rd overviewReader, w *truth, finds []string) {
 	t.Helper()
 	type view struct {
-		path string
-		envs []string
-		find string
+		path   string
+		envs   []string
+		find   string
+		stacks bool
 	}
-	views := []view{{"/ui/", rd.envs, ""}}
+	views := []view{{"/ui/", rd.envs, "", false}, {"/ui/stacks", rd.envs, "", true}}
 	for _, env := range rd.envs {
-		views = append(views, view{"/ui/?env=" + env, []string{env}, ""})
+		views = append(views, view{"/ui/?env=" + env, []string{env}, "", false}, view{"/ui/stacks?env=" + env, []string{env}, "", true})
 	}
 	for _, f := range finds {
-		views = append(views, view{"/ui/?find=" + url.QueryEscape(f), rd.envs, f})
+		views = append(views, view{"/ui/stacks?find=" + url.QueryEscape(f), rd.envs, f, true})
+		if len(rd.envs) > 0 {
+			views = append(views, view{"/ui/stacks?" + url.Values{"env": {rd.envs[0]}, "find": {f}}.Encode(), rd.envs[:1], f, true})
+		}
 	}
 	for _, v := range views {
 		p := b.get(v.path)
@@ -126,16 +130,14 @@ func checkRender(t *testing.T, b *browser, rd overviewReader, w *truth, finds []
 		}
 		r.figures()
 		checkWords(t, v.path, p.doc, p.served, w.names(), func(key string, at *html.Node) bool {
-			c := sayCtx{view: r.view, w: r.w}
-			if env := envOf(at); env != "" {
-				e := r.w.sum(env)
-				c.env = &e
-			}
-			return guards[key](c)
+			return guards[key](sayCtx{view: r.view, w: r.w})
 		})
-		r.tree()
+		if v.stacks {
+			r.stacks()
+		} else {
+			r.lists()
+		}
 		r.dots()
-		r.lists()
 	}
 }
 
@@ -150,7 +152,7 @@ type reading struct {
 	find       string
 	listed     map[stackKey]bool
 	main, side *html.Node
-	// handled are the dots tree judged.
+	// handled are the dots stacks judged.
 	handled map[*html.Node]bool
 }
 
@@ -191,11 +193,12 @@ func (r *reading) holds(what string, f fig, want int) {
 	}
 }
 
-// figures judges every number of template n outside the tree's notes.
+// figures judges every number of template n outside the plans of a
+// stack on the Stacks page, which stacks judges.
 func (r *reading) figures() {
 	for _, root := range []*html.Node{r.main, r.side} {
 		for _, n := range everyOf(root, classed("n")) {
-			if up(n, classed("t-note")) != nil {
+			if up(n, classed("st-plans")) != nil {
 				continue
 			}
 			f, ok := readFig(n)
@@ -287,23 +290,18 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 			return "the sidebar's plans applying", all.plans["applying"], true
 		case "/ui/repos":
 			return "the sidebar's repositories", w.repos, true
+		case "/ui/stacks":
+			return "the sidebar's stacks that need action", r.acting(), true
 		}
 		return "", 0, false
 	}
-	if c := up(n, classed("count")); c != nil && up(c, isTag("summary")) != nil {
-		if env := envOf(c); env != "" {
-			return "stacks of " + env + " in the tree", r.w.sum(env).tree, true
-		}
-		return "", 0, false
-	}
-	if p := up(n, classed("tree-note")); p != nil {
-		if env := envOf(p); env != "" {
+	if p := up(n, classed("card-foot")); p != nil {
+		if env, ok := attr(p, "data-env"); ok {
 			return "stacks with state of " + env + " not listed", r.unlisted(env), true
 		}
-		if strings.Contains(folded(p), "match") {
-			return "stacks that match", r.matches(""), true
-		}
-		return "", 0, false
+	}
+	if p := up(n, func(n *html.Node) bool { return hasClass(n, "card-foot") || hasClass(n, "empty") }); p != nil && strings.Contains(folded(p), "match") {
+		return "stacks that match", r.matches(r.viewEnvs...), true
 	}
 	if up(n, classed("side-foot")) != nil {
 		return "failed repository polls", w.pollsFailed, true
@@ -327,12 +325,25 @@ func (r *reading) unlisted(env string) int {
 	return r.w.sum(env).stacks - r.listedIn(env)
 }
 
-// matches counts the stacks of the tree, of env or of every environment
-// when env is "", whose name holds the filter.
-func (r *reading) matches(env string) int {
+// matches counts the stacks of envs that the Stacks page lists, those
+// with state or a live plan, whose name holds the filter.
+func (r *reading) matches(envs ...string) int {
 	n := 0
 	for k, s := range r.w.stacks {
-		if (env == "" || k.env == env) && s.inTree() && r.match(k.stack) {
+		if slices.Contains(envs, k.env) && s.inTree() && r.match(k.stack) {
+			n++
+		}
+	}
+	return n
+}
+
+// acting counts the stacks of every environment at work or that need
+// action: a plan that plans, applies, or waits on a person, a failed
+// drift check, or drift.
+func (r *reading) acting() int {
+	n := 0
+	for k, s := range r.w.stacks {
+		if f := stackFacts(s); slices.Contains(r.rd.envs, k.env) && s.inTree() && (f.bad || f.run || f.wait) {
 			n++
 		}
 	}
@@ -343,7 +354,8 @@ func (r *reading) match(stack string) bool {
 	return strings.Contains(strings.ToLower(stack), strings.ToLower(r.find))
 }
 
-// notePart is a part of a tree note: a number and what it counts, or words.
+// notePart is a part of a stack's note: a number and what it counts, or
+// words.
 type notePart struct {
 	fig     fig
 	counted bool
@@ -352,11 +364,14 @@ type notePart struct {
 
 var partRE = regexp.MustCompile(`^(\d+)(\+?) (.+)$`)
 
-// note reads a tree note, and fails a number in it outside template n. A
-// note set for a screen reader alone is read as one hears it.
+// note reads a stack's note, and fails a number in it outside template n.
 func (r *reading) note(n *html.Node) []notePart {
 	var out []notePart
-	for _, s := range strings.Split(shown(n), " · ") {
+	text := shown(n)
+	if text == "" {
+		return nil
+	}
+	for _, s := range strings.Split(text, " · ") {
 		if m := partRE.FindStringSubmatch(s); m != nil {
 			v, _ := strconv.Atoi(m[1])
 			out = append(out, notePart{fig{v, m[2] != ""}, true, m[3]})
@@ -378,17 +393,11 @@ func (r *reading) note(n *html.Node) []notePart {
 
 var liveStatuses = []string{"planning", "pending", "approved", "applying"}
 
-// facts are what a dot may say of an environment or a stack, and the dot
-// it says when every count is exact.
+// facts are what a dot may say of a stack, and the dot it says when
+// every count is exact.
 type facts struct {
 	bad, run, wait bool
 	want           string
-}
-
-func envFacts(e envTruth) facts {
-	f := facts{bad: e.checkFailed > 0, run: e.plans["planning"]+e.plans["applying"] > 0, wait: e.plans["pending"]+e.plans["approved"]+e.drifted > 0}
-	f.want = tone(f, []string{"bad", "run", "wait"}, e.checked > 0)
-	return f
 }
 
 func stackFacts(s *stackTruth) facts {
@@ -445,103 +454,147 @@ func (r *reading) counts(what string, parts []notePart, plans map[string]int) (p
 
 var matchRE = regexp.MustCompile(`^(\d+)(\+?) (listed )?stacks? match`)
 
-// tree judges the filter's count and the sidebar's tree: each
-// environment's count of stacks and dot, and each stack's note and dot,
-// and the stacks it leaves out.
-func (r *reading) tree() {
+// statusRanks are the words of a stack's status on the Stacks page, by
+// the rank it lists them in.
+var statusRanks = map[string]int{"applying": 0, "planning": 0, "check failed": 1, "waiting": 2, "drifted": 3}
+
+// wantStatus is the word of a stack's status when every count is exact.
+func wantStatus(s *stackTruth) string {
+	switch {
+	case s.plans["applying"] > 0:
+		return "applying"
+	case s.plans["planning"] > 0:
+		return "planning"
+	case s.check == "failed":
+		return "check failed"
+	case s.plans["pending"]+s.plans["approved"] > 0:
+		return "waiting"
+	case s.check != "":
+		return s.check
+	case !s.state:
+		return "no state yet"
+	}
+	return "not checked"
+}
+
+// stacks judges the Stacks page: the filter's count, each stack's
+// status, dot, plans, and drift, the order of the rows, and the stacks
+// it leaves out.
+func (r *reading) stacks() {
 	if r.find != "" {
-		line := visible(first(r.side, func(n *html.Node) bool { return hasClass(n, "tree-note") && strings.Contains(folded(n), "match") }))
+		line := visible(first(r.main, func(n *html.Node) bool {
+			return (hasClass(n, "card-foot") || hasClass(n, "empty")) && strings.Contains(folded(n), "match")
+		}))
 		if m := matchRE.FindStringSubmatch(line); m == nil {
 			r.errorf("the filter says %q", line)
 		} else {
 			n, _ := strconv.Atoi(m[1])
-			r.holds("the filter's count", fig{n, m[2] != "" || m[3] != ""}, r.matches(""))
+			r.holds("the filter's count", fig{n, m[2] != "" || m[3] != ""}, r.matches(r.viewEnvs...))
 		}
 	}
-	var shownEnvs []string
-	for _, li := range r.envNodes() {
-		env := folded(first(li, classed("t-name")))
-		shownEnvs = append(shownEnvs, env)
-		e := r.w.sum(env)
-		summary := first(li, isTag("summary"))
-		// figures holds the count of stacks to the rows. It is a floor
-		// when writ serve read only some plans of env, and so are the
-		// counts the dot rests on.
-		count, ok := readFig(first(first(summary, classed("count")), classed("n")))
-		if !ok {
-			r.errorf("the tree shows no count of the stacks of %s", env)
-		}
-		if t := visible(summary); t != env+" "+count.String() {
-			r.errorf("the tree's %s says %q, not its name and its count of stacks", env, t)
-		}
-		d := first(summary, classed("dot"))
-		r.handled[d] = true
-		r.dot(env, toneOf(d), count.floor, envFacts(e))
-
-		shown := map[string]bool{}
-		for _, a := range everyOf(li, func(n *html.Node) bool { return n.Data == "a" && up(n, classed("stacks")) != nil }) {
-			name := folded(first(a, classed("t-name")))
-			what := name + "@" + env
-			s := r.w.stacks[stackKey{env, name}]
-			if s == nil || !s.inTree() || r.find != "" && !r.match(name) {
-				r.errorf("the tree lists %s, which the reader may read no state or live plan of, or which the filter does not match", what)
-				continue
+	cut := map[string]bool{}
+	for _, p := range everyOf(r.main, classed("card-foot")) {
+		for _, env := range r.viewEnvs {
+			if strings.Contains(folded(p), "plans of each status in "+env+",") {
+				cut[env] = true
 			}
-			shown[name] = true
-			note := first(a, classed("t-note"))
-			if hasClass(note, "sr-only") && toneOf(first(a, classed("dot"))) != "ok" {
-				r.errorf("the tree hides the note of %s, whose dot is not all clear", what)
-			}
-			parts := r.note(note)
-			partial := r.counts(what, parts, s.plans)
-			for _, p := range parts {
-				ok := map[string]bool{
-					"no state yet": !s.state,
-					"not checked":  s.state && s.check == "",
-					"check failed": s.check == "failed",
-					"clean":        s.check == "clean",
-					"drifted":      s.check == "drifted",
-				}[p.word]
-				switch {
-				case p.counted && p.word == "plans":
-					r.holds(what+" plans", p.fig, s.live())
-				case p.counted && slices.Contains(liveStatuses, p.word):
-				case !ok:
-					r.errorf("the note of %s says %q, which its rows do not bear out", what, p.word)
-				}
-			}
-			d := first(a, classed("dot"))
-			r.handled[d] = true
-			r.dot(what, toneOf(d), partial, stackFacts(s))
 		}
-
-		said := slices.ContainsFunc(everyOf(li, classed("tree-note")), func(n *html.Node) bool { return strings.Contains(folded(n), "more with state") })
-		if r.unlisted(env) > 0 && !said {
-			r.errorf("the tree leaves %d stacks with state of %s out without a word", r.unlisted(env), env)
+	}
+	single := strings.Contains(r.path, "env=")
+	shown := map[stackKey]bool{}
+	var prev []any
+	for _, tr := range everyOf(r.main, func(n *html.Node) bool { return n.Data == "tr" && up(n, isTag("tbody")) != nil }) {
+		name := folded(first(tr, isTag("th")))
+		env := folded(first(tr, classed("st-env")))
+		if single {
+			env = r.viewEnvs[0]
 		}
-		for k, s := range r.w.stacks {
+		k := stackKey{env, name}
+		what := name + "@" + env
+		s := r.w.stacks[k]
+		if s == nil || !s.inTree() || !slices.Contains(r.viewEnvs, env) || r.find != "" && !r.match(name) || shown[k] {
+			r.errorf("the page lists %s, which the reader may read no state or live plan of, the view or the filter leaves out, or it lists twice", what)
+			continue
+		}
+		shown[k] = true
+		parts := r.note(first(tr, classed("st-plans")))
+		partial := r.counts(what, parts, s.plans)
+		for _, p := range parts {
 			switch {
-			case k.env != env || !s.inTree() || !r.match(k.stack) || shown[k.stack]:
-			case s.state && !r.listed[k]:
-			case !s.state && count.floor:
+			case p.counted && p.word == "plans":
+				r.holds(what+" plans", p.fig, s.live())
+			case p.counted && slices.Contains(liveStatuses, p.word):
 			default:
-				r.errorf("the tree leaves %s@%s out without a word", k.stack, k.env)
+				r.errorf("the plans of %s say %q", what, p.word)
 			}
 		}
+		if drift := folded(first(tr, classed("st-drift"))); !map[string]bool{
+			"no state yet": !s.state,
+			"not checked":  s.state && s.check == "",
+			"check failed": s.check == "failed",
+			"clean":        s.check == "clean",
+			"drifted":      s.check == "drifted",
+		}[drift] {
+			r.errorf("the drift of %s says %q, which its rows do not bear out", what, drift)
+		}
+		cell := first(tr, classed("st-status"))
+		status := folded(cell)
+		if !partial && status != wantStatus(s) {
+			r.errorf("the status of %s is %q, want %q", what, status, wantStatus(s))
+		}
+		if partial && !map[string]bool{
+			"applying":       s.plans["applying"] > 0,
+			"planning":       s.plans["planning"] > 0,
+			"check failed":   s.check == "failed",
+			"waiting":        s.plans["pending"]+s.plans["approved"] > 0,
+			"drifted":        s.check == "drifted",
+			"plans not read": true,
+		}[status] {
+			r.errorf("the status of %s is %q beside counts that are floors, which the rows do not bear out", what, status)
+		}
+		d := first(cell, classed("dot"))
+		r.handled[d] = true
+		r.dot(what, toneOf(d), partial, stackFacts(s))
+		rank, ok := statusRanks[status]
+		if !ok {
+			rank = 4
+		}
+		key := []any{rank, name, env}
+		if prev != nil && compareKeys(prev, key) > 0 {
+			r.errorf("the page lists %s after %v, out of order", what, prev)
+		}
+		prev = key
 	}
-	for _, env := range r.rd.envs {
-		if !slices.Contains(shownEnvs, env) && (r.find == "" || r.matches(env) > 0) {
-			r.errorf("the tree leaves %s out, which holds %d stacks the filter matches", env, r.matches(env))
+	for _, env := range r.viewEnvs {
+		said := slices.ContainsFunc(everyOf(r.main, classed("card-foot")), func(n *html.Node) bool { v, _ := attr(n, "data-env"); return v == env })
+		if r.unlisted(env) > 0 && !said {
+			r.errorf("the page leaves %d stacks with state of %s out without a word", r.unlisted(env), env)
+		}
+	}
+	for k, s := range r.w.stacks {
+		switch {
+		case !slices.Contains(r.viewEnvs, k.env) || !s.inTree() || !r.match(k.stack) || shown[k]:
+		case s.state && !r.listed[k]:
+		case !s.state && cut[k.env]:
+		default:
+			r.errorf("the page leaves %s@%s out without a word", k.stack, k.env)
 		}
 	}
 }
 
-// envNodes are the environments of the tree.
-func (r *reading) envNodes() []*html.Node {
-	return everyOf(r.side, func(n *html.Node) bool { return n.Data == "li" && n.Parent != nil && hasClass(n.Parent, "envs") })
+// compareKeys orders two rows of the Stacks page by rank, stack, and env.
+func compareKeys(a, b []any) int {
+	if c := a[0].(int) - b[0].(int); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a[1].(string), b[1].(string)); c != 0 {
+		return c
+	}
+	return strings.Compare(a[2].(string), b[2].(string))
 }
 
-// dots judges every dot outside the tree and the listings' status pills.
+// dots judges every dot outside the Stacks page's rows and the listings'
+// status pills.
 func (r *reading) dots() {
 	for _, root := range []*html.Node{r.main, r.side} {
 		for _, d := range everyOf(root, classed("dot")) {
@@ -599,17 +652,6 @@ func (r *reading) lists() {
 	if rows := len(everyOf(r.main, func(n *html.Node) bool { return n.Data == "tr" && up(n, isTag("tbody")) != nil })); rows != r.listedIn(r.viewEnvs...) {
 		r.errorf("the table lists %d stacks with state, of %d writ serve lists", rows, r.listedIn(r.viewEnvs...))
 	}
-}
-
-func envOf(n *html.Node) string {
-	if n == nil {
-		return ""
-	}
-	li := up(n, func(a *html.Node) bool { return a.Data == "li" && a.Parent != nil && hasClass(a.Parent, "envs") })
-	if li == nil {
-		return ""
-	}
-	return folded(first(li, classed("t-name")))
 }
 
 func toneOf(d *html.Node) string {

@@ -252,6 +252,17 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 				case DriftFailed:
 					a := alert
 					a.Kind, a.Drift, a.At, a.Message = AlertDriftCheckFailed, c.Ref, c.CheckedAt, c.Error
+					if version, ok := UnadoptedStateVersion(c.Error); ok {
+						v := strconv.FormatInt(version, 10)
+						switch {
+						case d.OutsideWrite != nil && d.OutsideWrite.Serial == version:
+							a.Message = "State serial " + v + " was written outside Writ and needs adoption."
+						case d.Backend == control.BackendS3:
+							a.Message = "State serial " + v + " needs adoption."
+						default:
+							a.Message = "State version " + v + " needs adoption."
+						}
+					}
 					doc.Alerts = append(doc.Alerts, a)
 				}
 			}

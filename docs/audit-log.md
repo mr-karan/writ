@@ -42,7 +42,7 @@ writ audit --remote --person gitlab/user/1001
 writ audit --remote --op apply --since 2026-11-19T00:00:00Z --until 2026-11-19T23:59:59Z
 ```
 
-Pass `--changes` to hide routine reads (`op` of `read` or `state-read`, and allowed/no-decision `GET`/`HEAD` requests without an op, such as `/v1/whoami` or UI page loads) while keeping all writes, webhooks, sign-ins, server starts, and refused requests:
+Pass `--changes` to hide routine reads (`op` of `read` or `state-read`, and allowed/no-decision `GET`/`HEAD` requests without an op, such as `/v1/whoami` or UI page loads, and sign-ins and sign-outs that succeeded) while keeping all writes, webhooks, failed sign-ins, server starts, and refused requests:
 
 ```sh
 writ audit --remote --changes
@@ -66,7 +66,8 @@ Open `/ui/audit` from the sidebar. It displays the same rows `GET /v1/audit` aut
 - Defaults to **Changes** (`writ audit --remote --changes`); click **Show reads** (`?reads=1`) to include read requests. Selecting a specific **Op** shows all rows for that op.
 - Filters use GET query parameters (`?env=prod&stack=app`, `?person=...`, `?since=...`), work without JavaScript, and produce shareable URLs.
 - Plan and run pages include an **Audit trail** link to `/ui/audit?plan=ID` or `/ui/audit?run=ID`.
-- Refused rows show a `reason withheld` chip; client IPs and state hashes aren't displayed.
+- Each row is one sentence led by who acted, such as `alice requested plan b0d1a40a` or `GitLab push queued a read of the default branch`. **Details** under it lists the request's method, path, and status, the person id, and the reason.
+- Refused rows show their decision and a `reason withheld` chip; client IPs and state hashes aren't displayed.
 
 ### 5. Read the audit log as JSON or over HTTP
 

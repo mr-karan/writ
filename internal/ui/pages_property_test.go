@@ -86,6 +86,7 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 								pc.stack(env, stack)
 							}
 						}
+						pc.opens()
 						pc.start()
 						if config && i == 0 {
 							pc.repos()
@@ -189,12 +190,7 @@ func (pc *pageCheck) page(path string, facts map[string]int, rule figureRule) *h
 	}
 	view := pc.w.sum(pc.rd.envs...)
 	checkWords(t, path, p.doc, p.served, pc.w.names(), func(key string, at *html.Node) bool {
-		c := sayCtx{view: view, w: pc.w, page: facts}
-		if env := envOf(at); env != "" {
-			e := pc.w.sum(env)
-			c.env = &e
-		}
-		return guards[key](c)
+		return guards[key](sayCtx{view: view, w: pc.w, page: facts})
 	})
 	main := first(p.doc, func(n *html.Node) bool { id, _ := attr(n, "id"); return id == "main" })
 	for _, n := range everyOf(main, classed("n")) {
@@ -231,6 +227,9 @@ func (pc *pageCheck) approvals(env string) {
 	}
 	path := "/ui/approvals?env=" + env
 	main := pc.page(path, map[string]int{"others": pending - mine, "mine": mine}, func(n *html.Node) (string, int, bool) {
+		if tab, ok := tabEnv(n); ok {
+			return "plans that wait in " + tab, pc.rows.countPlans(tab, "", "pending"), true
+		}
 		if h := up(n, isTag("h2")); h != nil {
 			switch id, _ := attr(h, "id"); id {
 			case "h-others":
@@ -271,6 +270,9 @@ func (pc *pageCheck) plans(env, stack, status string) {
 	}
 	drift := pc.driftRule(env, stack)
 	main := pc.page(path, facts, func(n *html.Node) (string, int, bool) {
+		if tab, ok := tabEnv(n); ok {
+			return "live plans in " + tab, pc.livePlans(tab), true
+		}
 		if up(n, classed("muted")) != nil && up(n, isTag("table")) == nil {
 			return "the " + view + " the page lists", min(count, plansPage), true
 		}
@@ -299,6 +301,84 @@ func (pc *pageCheck) runs(env string) {
 	})
 	if got := rowsOf(main); got != min(count, runsPage) {
 		pc.t.Errorf("(p) %s: lists %d of %d runs", path, got, count)
+	}
+}
+
+// tabEnv is the environment of the tab whose count n is.
+func tabEnv(n *html.Node) (string, bool) {
+	a := up(n, isTag("a"))
+	if a == nil || up(a, classed("tabs")) == nil {
+		return "", false
+	}
+	href, _ := attr(a, "href")
+	u, err := url.Parse(href)
+	if err != nil {
+		return "", false
+	}
+	return u.Query().Get("env"), true
+}
+
+// livePlans counts the plans of env of a live status.
+func (pc *pageCheck) livePlans(env string) int {
+	n := 0
+	for _, s := range liveStatuses {
+		n += pc.rows.countPlans(env, "", s)
+	}
+	return n
+}
+
+// opens holds Approvals, Plans, and Runs with no ?env= to the environment
+// they open on: the one with the most plans that wait, the most live
+// plans, and the most plans that apply, then failed runs, then live
+// plans, the first of the tabs on a tie. writ serve reads 200 plans of
+// each status, so with more in any environment the scores it compares
+// may differ from the rows', and only a tab must be current.
+func (pc *pageCheck) opens() {
+	cut := false
+	for _, env := range pc.rd.envs {
+		for _, s := range liveStatuses {
+			cut = cut || pc.rows.countPlans(env, "", s) > waitRead
+		}
+	}
+	for _, c := range []struct {
+		path  string
+		score func(env string) []int
+	}{
+		{"/ui/approvals", func(env string) []int { return []int{pc.rows.countPlans(env, "", "pending")} }},
+		{"/ui/plans", func(env string) []int { return []int{pc.livePlans(env)} }},
+		{"/ui/runs", func(env string) []int {
+			return []int{pc.rows.countPlans(env, "", "applying"), pc.w.failed[env], pc.livePlans(env)}
+		}},
+	} {
+		p := pc.b.get(c.path)
+		if p.status != 200 || p.doc == nil {
+			pc.t.Fatalf("%s: %d", c.path, p.status)
+		}
+		var tabs []string
+		current := ""
+		for _, a := range everyOf(first(p.doc, classed("tabs")), isTag("a")) {
+			href, _ := attr(a, "href")
+			u, _ := url.Parse(href)
+			tabs = append(tabs, u.Query().Get("env"))
+			if _, ok := attr(a, "aria-current"); ok {
+				current = u.Query().Get("env")
+			}
+		}
+		if len(pc.rd.envs) == 0 {
+			continue
+		}
+		want, top := "", []int(nil)
+		for _, env := range tabs {
+			if sc := c.score(env); want == "" || slices.Compare(sc, top) > 0 {
+				want, top = env, sc
+			}
+		}
+		switch {
+		case current == "":
+			pc.t.Errorf("(p) %s: no tab is current, of %q", c.path, tabs)
+		case !cut && current != want:
+			pc.t.Errorf("(p) %s: opens on %s, want %s of %q", c.path, current, want, tabs)
+		}
 	}
 }
 

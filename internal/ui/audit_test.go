@@ -460,8 +460,135 @@ func TestAuditPageShowsChangesUnlessReadsAreAsked(t *testing.T) {
 		t.Errorf("op=read shows %s", got)
 	}
 
-	// The By cell keeps "tester (dev)" and dev/tester on a line each.
-	if !strings.Contains(reads.body, `<td data-label="By" class="audit-by">`) {
-		t.Error("the By cell lacks audit-by")
+	// The sentence keeps "tester (dev)" on one line, and its details
+	// link the person id.
+	if !strings.Contains(reads.body, `<span class="by">`) || !strings.Contains(reads.body, `href="/ui/audit?person=dev%2Ftester&amp;reads=1"`) {
+		t.Error("a row lacks its principal or its person's link")
+	}
+}
+
+// seen is the text of n a sighted reader sees, each text node apart.
+func seen(n *html.Node) string {
+	var out []string
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if cls, _ := attr(n, "class"); cls == "sr-only" {
+			return
+		}
+		if n.Type == html.TextNode {
+			out = append(out, n.Data)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return strings.Join(strings.Fields(strings.Join(out, " ")), " ")
+}
+
+// Each row of /ui/audit says what happened as one sentence led by who
+// acted. Its method, path, and status, never a route pattern with
+// braces, and its reason, serial, and lineage are folded in its details.
+// Allowed rows and rows that needed no decision carry no pill; a refused
+// row does, with its reason withheld. An op the page has no words for
+// keeps its method, path, and status.
+func TestAuditPageSentences(t *testing.T) {
+	f := auditUIFixture(t)
+	at := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
+	plan := strings.Repeat("b0d1a40a", 4)
+	approved := strings.Repeat("5be0c1d2", 4)
+	run := strings.Repeat("7a11c0de", 4)
+	const lineage = "1193a10c-5631-b9aa-51d0-c1d3f4bfa548"
+	alice := control.Entry{Principal: "alice", PrincipalKind: "person", Person: "gitlab/user/1001", Env: "prod", Stacks: []string{"network"}}
+	with := func(e control.Entry, edit func(*control.Entry)) control.Entry { edit(&e); return e }
+	rows := []struct {
+		id   string
+		e    control.Entry
+		want string
+	}{
+		{"SENPLAN0000000000000000001", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans", 202, "plan", plan, control.Allowed
+		}), "alice requested plan b0d1a40a"},
+		{"SENDONE0000000000000000002", with(alice, func(e *control.Entry) {
+			e.Kind, e.Op, e.Plan, e.Decision, e.Reason = "plan-finished", "plan", plan, control.NoDecision, "pending"
+		}), "plan b0d1a40a finished: pending"},
+		{"SENAPPR0000000000000000003", with(alice, func(e *control.Entry) {
+			e.Principal, e.Person = "bob", "gitlab/user/2002"
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans/{id}/approvals", 200, "approve", approved, control.Allowed
+		}), "bob approved plan 5be0c1d2"},
+		{"SENADPT0000000000000000004", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-adopt", "POST", "/v1/state/adopt", 200, "adopt", control.Allowed
+			e.Reason = "adopted serial 568 of lineage " + lineage + " of the state of network@prod on S3: state from before writ, OPS-311"
+		}), "alice adopted serial 568"},
+		{"SENHOOK0000000000000000005", control.Entry{
+			Kind: "request", Method: "POST", Route: "/v1/hooks/{forge}/{repo}", Status: 202, Op: "hook", Principal: "forge gitlab",
+			Via: "webhook of repository demo", Decision: control.Allowed, Reason: "repository demo: a read of the default branch's head is queued",
+		}, "GitLab push queued a read of the default branch"},
+		{"SENDENY0000000000000000006", with(alice, func(e *control.Entry) {
+			e.Principal, e.Person = "carol", "gitlab/user/3003"
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision, e.Reason = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied, "no grant"
+		}), "denied carol was refused an apply of plan b0d1a40a reason withheld"},
+		{"SENRUNF0000000000000000007", with(alice, func(e *control.Entry) {
+			e.Kind, e.Op, e.Plan, e.Run, e.Decision, e.Reason = "apply-finished", "apply", plan, run, control.NoDecision, "applied"
+		}), "run 7a11c0de of plan b0d1a40a finished: applied"},
+		{"SENUNKN0000000000000000008", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "request", "PUT", "/v1/unknown/{id}", 200, "admin", control.Allowed
+		}), "PUT /v1/unknown/… 200"},
+	}
+	for i, r := range rows {
+		r.e.Request, r.e.At = r.id, at.Add(time.Duration(i)*time.Second)
+		if err := f.store.Audit(context.Background(), r.e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := signInGroup(f, "7003", "root", "acme/admins")
+	p := root.get("/ui/audit?reads=1&since=" + url.QueryEscape(at.Format(time.RFC3339)))
+	if p.status != http.StatusOK {
+		t.Fatalf("GET /ui/audit: %d %s", p.status, text(p.doc))
+	}
+	checkPage(t, p, "")
+	lines, details := map[string]string{}, map[string]string{}
+	each(p.doc, func(n *html.Node) {
+		if n.Data != "tr" {
+			return
+		}
+		id, _ := attr(n, "id")
+		each(n, func(c *html.Node) {
+			switch cls, _ := attr(c, "class"); {
+			case (c.Data == "p" || c.Data == "span") && cls == "audit-line":
+				lines[id] = seen(c)
+			case c.Data == "details":
+				details[id] = seen(c)
+			}
+		})
+	})
+	line := func(req string) (string, string) {
+		for id, l := range lines {
+			if strings.HasSuffix(id, "-"+req) {
+				return l, details[id]
+			}
+		}
+		return "", ""
+	}
+	for _, r := range rows {
+		t.Run(r.want, func(t *testing.T) {
+			got, more := line(r.id)
+			if got != r.want {
+				t.Errorf("the row says %q, want %q", got, r.want)
+			}
+			if strings.ContainsAny(more, "{}") {
+				t.Errorf("the details show a route pattern: %q", more)
+			}
+		})
+	}
+	if _, more := line("SENADPT0000000000000000004"); !strings.Contains(more, "Request POST /v1/state/adopt 200") ||
+		!strings.Contains(more, "Serial 568") || !strings.Contains(more, "Lineage "+lineage) || !strings.Contains(more, "OPS-311") {
+		t.Errorf("the adoption's details: %q", more)
+	}
+	if _, more := line("SENHOOK0000000000000000005"); !strings.Contains(more, "Request POST /v1/hooks/gitlab/demo 202") {
+		t.Errorf("the webhook's details: %q", more)
+	}
+	if strings.Contains(p.body, "status-allowed") || strings.Contains(p.body, "status-none") {
+		t.Error("an allowed row or a row with no decision carries a pill")
 	}
 }

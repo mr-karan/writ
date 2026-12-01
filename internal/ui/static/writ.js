@@ -2,8 +2,8 @@
 // each time in the reader's own zone as the time's title, keeps the
 // footer saying how long ago the page loaded, opens the sidebar's menu on
 // a wide screen, adds a copy button beside each command a reader runs
-// next, adds a button that opens or folds all the changes of a plan, and
-// closes an open picker on Escape or a click outside it.
+// next, adds a button that opens or folds all the changes of a plan,
+// and closes an open picker on Escape or a click outside it.
 const local = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 for (const el of document.querySelectorAll("time[datetime]")) {
   const at = new Date(el.dateTime);

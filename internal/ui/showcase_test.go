@@ -91,7 +91,7 @@ func showcaseSites(t *testing.T) []showSite {
 	sites := []showSite{
 		{Name: "full", Base: full.base, Pages: pages, srv: full.srv},
 		{Name: "empty", Base: empty.base, srv: empty.srv, Pages: map[string]string{
-			"overview": "/ui/", "start": "/ui/start", "plans": "/ui/plans", "approvals": "/ui/approvals", "runs": "/ui/runs", "repos": "/ui/repos", "audit": "/ui/audit",
+			"overview": "/ui/", "stacks": "/ui/stacks", "start": "/ui/start", "plans": "/ui/plans", "approvals": "/ui/approvals", "runs": "/ui/runs", "repos": "/ui/repos", "audit": "/ui/audit",
 		}},
 	}
 	for _, s := range sites {
@@ -128,6 +128,8 @@ func showcaseSites(t *testing.T) []showSite {
 // quiet is second planned again after its apply: it changes nothing, so
 // it is never applied.
 var quiet = tofuRecording{plan: "quiet-plan.json"}
+
+const showcaseEnv = "prod-east"
 
 // showTofu stands in for OpenTofu: each plan and apply answers with a
 // recording of testdata/tofu. A plan of the stack queue and an apply of
@@ -176,6 +178,9 @@ func (s *showTofu) Plan(ctx context.Context, st tofu.Stack) (tofu.Plan, error) {
 	s.mu.Unlock()
 	if !ok {
 		rec = second
+	}
+	if rec.plan == "" {
+		return tofu.Plan{}, errors.New("the plan could not start")
 	}
 	return tofu.Plan{File: []byte(rec.plan), JSON: s.read(rec.plan)}, nil
 }
@@ -232,6 +237,9 @@ func newShowcase(t *testing.T) *showcase {
 	ts := httptest.NewUnstartedServer(nil)
 	base := "http://" + ts.Listener.Addr().String()
 	cfg := server.DevConfig(server.DevOptions{URL: base, Listen: ts.Listener.Addr().String(), Database: filepath.Join(data, "control.db"), Data: data})
+	cfg.Policy.Grants = append(cfg.Policy.Grants, authz.Grant{
+		Teams: []string{server.DevTeam}, Envs: []string{showcaseEnv}, Stacks: []string{"app"}, Can: []authz.Op{authz.Read},
+	})
 	cfg.Policy.Approvals = []authz.ApprovalRule{{Stacks: []string{"**"}, Envs: []string{"*"}, Risks: authz.Risks, Need: 1}}
 	cfg.Policies = &server.Policies{Timeout: time.Minute, Memory: policy.DefaultMemory, Sets: []server.PolicySet{
 		{Name: "prod-forgets", Level: policy.Mandatory, Files: map[string]string{"forget.rego": `package main
@@ -431,6 +439,9 @@ func (x *showcase) seed() map[string]string {
 	failedRun := x.apply(failed.ID, true)
 	x.tofu.set("app", second)
 
+	x.tofu.set("app", tofuRecording{plan: "showcase-tags-plan.json"})
+	tags := x.plan(x.srv, "app", showcaseEnv, true)
+	x.tofu.set("app", second)
 	pending := x.plan(x.srv, "app", server.DevEnv, true)
 	ci := x.ciPlan(pending)
 	approved := x.plan(x.srv, "network", server.DevEnv, true)
@@ -438,7 +449,7 @@ func (x *showcase) seed() map[string]string {
 	others := x.plan(reviewer, "network", server.DevEnv, true)
 	refused := x.plan(x.srv, "app", "prod", true)
 	x.tofu.set("network", quiet)
-	unchanged := x.plan(x.srv, "network", "prod", true)
+	unchanged := x.plan(x.srv, "network", showcaseEnv, true)
 	x.tofu.set("network", second)
 	if unchanged.Status != server.PlanNoChanges {
 		t.Fatalf("the plan of nothing is %s", unchanged.Status)
@@ -478,6 +489,12 @@ func (x *showcase) seed() map[string]string {
 	}
 	checker.Close()
 	x.seedMany(ctx)
+	x.tofu.set("app", tofuRecording{})
+	failedPlan := x.plan(x.srv, "app", showcaseEnv, true)
+	if failedPlan.Status != server.PlanFailed {
+		t.Fatalf("the plan that could not start is %s", failedPlan.Status)
+	}
+	seedOutsideWrite(t, x.store, showcaseEnv, 5)
 
 	// An apply of the CI job's plan before its approval is refused, so its
 	// audit trail holds a row whose reason the page withholds.
@@ -492,9 +509,14 @@ func (x *showcase) seed() map[string]string {
 
 	return map[string]string{
 		"overview":        "/ui/",
+		"stacks":          "/ui/stacks",
+		"stacks-find":     "/ui/stacks?find=app",
 		"start":           "/ui/start",
 		"plans":           "/ui/plans",
 		"approvals":       "/ui/approvals",
+		"plans-failed":    "/ui/plans?env=" + showcaseEnv,
+		"plan-tags":       "/ui/plans/" + tags.ID,
+		"stack-outside":   "/ui/stack?stack=app&env=" + showcaseEnv,
 		"plan-pending":    "/ui/plans/" + pending.ID,
 		"plan-others":     "/ui/plans/" + others.ID,
 		"plan-ci":         "/ui/plans/" + ci,

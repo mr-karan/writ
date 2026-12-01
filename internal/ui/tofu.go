@@ -310,6 +310,9 @@ func tofuChange(c mask.ResourceChange, kind string, risk []string, anchor string
 		}
 		av := tofuAttrView{Name: name, Forces: forces[name], SecretChanges: secret[name]}
 		cv.Secret = cv.Secret || av.SecretChanges
+		if !av.Forces && !av.SecretChanges && !holdsTrue(unknown[name]) && cv.addMapAttrs(name, b, a) {
+			continue
+		}
 		if c.Change.Before != nil && inBefore {
 			av.Before, av.BeforePretty = valueOf(b), prettyValue(b)
 		}
@@ -335,6 +338,49 @@ func tofuChange(c mask.ResourceChange, kind string, risk []string, anchor string
 		}
 	}
 	return cv
+}
+
+func (cv *tofuChangeView) addMapAttrs(name string, before, after any) bool {
+	b, beforeMap := before.(map[string]any)
+	a, afterMap := after.(map[string]any)
+	if (!beforeMap && !afterMap) || (!beforeMap && before != nil) || (!afterMap && after != nil) ||
+		!scalarMap(b) || !scalarMap(a) {
+		return false
+	}
+	keys := slices.AppendSeq(slices.Collect(maps.Keys(b)), maps.Keys(a))
+	slices.Sort(keys)
+	for _, key := range slices.Compact(keys) {
+		av := tofuAttrView{Name: name + "[" + strconv.Quote(key) + "]"}
+		old, had := b[key]
+		new, has := a[key]
+		if had {
+			av.Before, av.BeforePretty = valueOf(old), prettyValue(old)
+		}
+		if has {
+			av.After, av.AfterPretty = valueOf(new), prettyValue(new)
+		}
+		if had == has && reflect.DeepEqual(old, new) {
+			cv.Same = append(cv.Same, av)
+		} else {
+			cv.Attrs = append(cv.Attrs, av)
+		}
+	}
+	return true
+}
+
+func scalarMap(m map[string]any) bool {
+	for _, value := range m {
+		switch v := value.(type) {
+		case nil, bool, json.Number:
+		case string:
+			if v == mask.Sensitive {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // holdsTrue reports whether a mark tree, such as after_unknown, marks

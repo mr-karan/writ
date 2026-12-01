@@ -348,16 +348,23 @@ func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec) (tofu.
 // diagnostic or a drift check's error says has no secret set.
 var noSecretSetRE = regexp.MustCompile(`(?:^|: )no secret set for state version (\d+) of `)
 
+// UnadoptedStateVersion reads the state version or S3 serial from a
+// missing-secret-set diagnostic or drift error.
+func UnadoptedStateVersion(msg string) (int64, bool) {
+	m := noSecretSetRE.FindStringSubmatch(msg)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	return n, err == nil
+}
+
 // AdoptCommand is the command that adopts the state that msg, a plan's
 // diagnostic or a drift check's error, says has no secret set, for
 // stack@env on backend. It reports false for any other message.
 func AdoptCommand(msg, stack, env, backend string) (string, bool) {
-	m := noSecretSetRE.FindStringSubmatch(msg)
-	if m == nil {
-		return "", false
-	}
-	n, err := strconv.ParseInt(m[1], 10, 64)
-	if err != nil {
+	n, ok := UnadoptedStateVersion(msg)
+	if !ok {
 		return "", false
 	}
 	flag := "--version"

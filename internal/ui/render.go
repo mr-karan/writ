@@ -49,6 +49,7 @@ func parseTemplates(u *UI) (*template.Template, error) {
 			return span{text, iso}
 		},
 		"from": originOf,
+		"dur":  shortDuration,
 		"driftBox": func(d *server.DriftStack, every span, checks []server.DriftCheckSummary) driftBox {
 			return driftBox{d, every, checks}
 		},
@@ -97,16 +98,30 @@ func parseTemplates(u *UI) (*template.Template, error) {
 		"envs": func(base, env string, names []string, all bool) envFilter {
 			return envFilter{Base: base, Env: env, Envs: names, All: all}
 		},
+		"tabs": func(base, env string, names []string, counts map[string]figure, what string) envFilter {
+			return envFilter{Base: base, Env: env, Envs: names, Counts: counts, What: what}
+		},
 	}
 	return template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 }
 
 // envFilter is the data of the env-filter template: links to base for
-// each environment, and one for all when All.
+// each environment, and one for all when All. Counts is the figure on
+// each environment's tab, and What what it counts for a screen reader.
 type envFilter struct {
 	Base, Env string
 	Envs      []string
 	All       bool
+	Counts    map[string]figure
+	What      string
+}
+
+// Tab is the figure on env's tab, nil for none: a zero shows none.
+func (e envFilter) Tab(env string) *figure {
+	if f, ok := e.Counts[env]; ok && (f.N > 0 || f.Floor) {
+		return &f
+	}
+	return nil
 }
 
 // grantTable is the data of the grant-rows template.
@@ -349,6 +364,7 @@ type section struct{ Key, Name, Href string }
 
 var sections = []section{
 	{"overview", "Overview", "/ui/"},
+	{"stacks", "Stacks", "/ui/stacks"},
 	{"runs", "Runs", "/ui/runs"},
 	{"plans", "Plans", "/ui/plans"},
 	{"approvals", "Approvals", "/ui/approvals"},
@@ -356,4 +372,19 @@ var sections = []section{
 	{"access", "Access", "/ui/access"},
 	{"audit", "Audit", "/ui/audit"},
 	{"settings", "Settings", "/ui/settings"},
+}
+
+// shortDuration drops the zero units a Go duration's text ends with, so
+// 24h0m0s reads 24h and 1m0s reads 1m. Text that is not a duration stays.
+func shortDuration(s string) string {
+	if _, err := time.ParseDuration(s); err != nil || s == "0s" {
+		return s
+	}
+	if t, ok := strings.CutSuffix(s, "m0s"); ok {
+		s = t + "m"
+	}
+	if t, ok := strings.CutSuffix(s, "h0m"); ok {
+		s = t + "h"
+	}
+	return s
 }

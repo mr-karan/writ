@@ -59,10 +59,9 @@ var terms = regexp.MustCompile(`\bclean work tree\b|\bno-changes\b`)
 // commit or never checked, are that record's.
 var fieldsRE = regexp.MustCompile(`(?s)<table\b.*?</table>|<ul class="(rows|alerts|rows alerts)">.*?</ul>|<dl\b.*?</dl>`)
 
-// fields are the elements fieldsRE finds, on a rendered page, and the
-// tree's notes, whose words checkRender judges one by one.
+// fields are the elements fieldsRE finds, on a rendered page.
 func fields(n *html.Node) bool {
-	return n.Data == "table" || n.Data == "dl" || n.Data == "ul" && (hasClass(n, "rows") || hasClass(n, "alerts")) || hasClass(n, "t-note")
+	return n.Data == "table" || n.Data == "dl" || n.Data == "ul" && (hasClass(n, "rows") || hasClass(n, "alerts")) || hasClass(n, "stamp") && up(n, isTag("h1")) != nil
 }
 
 // noneScope are the pages whose own words checkWords holds to func none,
@@ -72,7 +71,7 @@ func fields(n *html.Node) bool {
 func noneScope(path string) bool {
 	p, _, _ := strings.Cut(path, "?")
 	switch p {
-	case "/ui/", "/ui/approvals", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
+	case "/ui/", "/ui/stacks", "/ui/approvals", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
 		return true
 	}
 	return strings.HasPrefix(p, "/ui/repos/") && p != "/ui/repos/new"
@@ -129,7 +128,7 @@ type wordCheck struct {
 	// ids are the texts of the page's identifiers: a title or a readable
 	// attribute may name one, such as the plan id of "Plan 2fbc4036".
 	ids map[string]bool
-	// find is the filter's text, which the sidebar quotes and its field
+	// find is the filter's text, which the Stacks page quotes and its field
 	// holds.
 	find string
 	// served are the answers writ serve gave the page's handler, and docs
@@ -228,7 +227,7 @@ func (c *wordCheck) gap(n *html.Node, at map[*html.Node]int, out *[]wordBlock) {
 	(*out)[b].text += " · "
 }
 
-// strip drops the names, the filter's own text where the sidebar quotes
+// strip drops the names, the filter's own text where the Stacks page quotes
 // it, and the fixed phrases from s.
 func (c *wordCheck) strip(s string) string {
 	return fixedPhrases.ReplaceAllString(c.stripNames(s), " ")

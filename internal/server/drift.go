@@ -516,6 +516,11 @@ func driftRow(st control.DriftStack) *DriftStack {
 	}
 	if c := st.Last; c != nil {
 		row.Check = driftCheckInfo(*c)
+		if st.AdoptedAt.After(c.StartedAt) {
+			if version, ok := UnadoptedStateVersion(c.Error); ok && version == st.Version {
+				row.Check.Error = "The state was adopted after this check started."
+			}
+		}
 	}
 	return row
 }

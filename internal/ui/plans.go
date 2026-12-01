@@ -13,10 +13,10 @@ import (
 )
 
 type plansData struct {
-	Env, Stack, Status, StartedBy string
+	listEnvs
+	Stack, Status, StartedBy string
 	// Cursor is the page's own cursor, "" on the newest page.
 	Cursor        string
-	Envs          []string
 	StatusPick    picker
 	StartedByPick picker
 	Plans         []server.PlanInfo
@@ -30,7 +30,9 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	q := r.URL.Query()
 	d := plansData{Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Cursor: q.Get("cursor")}
 	var ok bool
-	if d.Env, d.Envs, ok = f.listEnv(q.Get("env")); !ok {
+	if d.listEnvs, ok = f.listEnv(q.Get("env"), func(e server.OverviewEnv) []int { return []int{live(e.Plans)} }, func(e server.OverviewEnv) figure {
+		return figure{live(e.Plans), e.PlansMore}
+	}); !ok {
 		return
 	}
 	d.StatusPick = newPicker("Status", d.Status, server.PlanStatuses, func(s string) string {
@@ -165,8 +167,7 @@ func (u *UI) approve(w http.ResponseWriter, r *http.Request, s *server.Session) 
 }
 
 type approvalsData struct {
-	Env    string
-	Envs   []string
+	listEnvs
 	Mine   []server.PlanInfo
 	Others []server.PlanInfo
 	// Read counts the plans that wait writ serve read, and Next is the
@@ -184,7 +185,8 @@ func (u *UI) approvals(w http.ResponseWriter, r *http.Request, s *server.Session
 	f := u.fetcher(w, r, s)
 	var d approvalsData
 	var ok bool
-	if d.Env, d.Envs, ok = f.listEnv(r.URL.Query().Get("env")); !ok {
+	waiting := func(e server.OverviewEnv) figure { return figure{e.Plans.Pending, e.PlansMore} }
+	if d.listEnvs, ok = f.listEnv(r.URL.Query().Get("env"), func(e server.OverviewEnv) []int { return []int{e.Plans.Pending} }, waiting); !ok {
 		return
 	}
 	var doc server.RemotePlans

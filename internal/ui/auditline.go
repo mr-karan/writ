@@ -1,0 +1,367 @@
+package ui
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/mr-karan/writ/internal/server"
+)
+
+// auditLine is an audit row as one sentence in the past tense, led by who
+// acted, and the facts the row's details list.
+type auditLine struct {
+	// Actor leads the sentence. Kind is person or ci-job for a principal,
+	// whose name is the row's principal field, and "" for Writ, a Git
+	// host, or a caller that never signed in.
+	Actor     string
+	ActorKind string
+	// Principal is true when Actor is the row's principal, word for word.
+	Principal bool
+	// Possessive adds "'s" after the actor, as in "alice's apply failed".
+	Possessive bool
+	Parts      []auditPart
+	// Refused is true for a row whose decision was not allowed and that
+	// needed one: denied, auth-failed, refused, or error.
+	Refused bool
+	// Request is the method and path the row records, with the route's
+	// wildcards filled from the row or elided, "" for an event.
+	Request string
+	// Serial, Lineage, and Version are those of an adoption, read from
+	// its reason.
+	Serial, Lineage, Version string
+	// StatusSaid is true when the sentence says the reason, a status.
+	StatusSaid bool
+}
+
+// Says reports whether the sentence links href.
+func (l auditLine) Says(href string) bool {
+	for _, p := range l.Parts {
+		if p.Href == href {
+			return true
+		}
+	}
+	return false
+}
+
+// auditPart is a piece of a sentence: plain words, an id that links, a
+// link, or a value set as code.
+type auditPart struct {
+	Text, Href string
+	// Kind is "" for words, id for an id, or code for a value.
+	Kind string
+}
+
+func words(s string) auditPart { return auditPart{Text: s} }
+
+func planPart(id string) []auditPart {
+	if id == "" {
+		return []auditPart{words("a plan")}
+	}
+	return []auditPart{words("plan"), {Text: short(id), Href: "/ui/plans/" + id, Kind: "id"}}
+}
+
+func runPart(id string) []auditPart {
+	if id == "" {
+		return []auditPart{words("a run")}
+	}
+	return []auditPart{words("run"), {Text: short(id), Href: "/ui/runs/" + id, Kind: "id"}}
+}
+
+// sentence joins words, a plan, a run, or a value into parts. A string
+// that is "{plan}" or "{run}" stands for the row's plan or run.
+func sentence(r server.AuditRow, bits ...string) []auditPart {
+	var out []auditPart
+	for _, b := range bits {
+		switch b {
+		case "{plan}":
+			out = append(out, planPart(r.Plan)...)
+		case "{run}":
+			out = append(out, runPart(r.Run)...)
+		default:
+			out = append(out, words(b))
+		}
+	}
+	return out
+}
+
+// auditPhrases are what a request of each route did, by method and route
+// as an audit row records them, for a row that was allowed or needed no
+// decision.
+var auditPhrases = map[string][]string{
+	"POST /v1/auth/device":                  {"started a sign-in from the CLI"},
+	"POST /v1/auth/device/token":            {"asked whether a CLI sign-in finished"},
+	"POST /v1/auth/browser":                 {"started a sign-in in the browser"},
+	"POST /v1/auth/browser/token":           {"finished a sign-in in the browser"},
+	"DELETE /v1/auth/session":               {"signed out"},
+	"GET /v1/sessions":                      {"listed the sessions"},
+	"DELETE /v1/sessions/{id}":              {"ended a session"},
+	"GET /v1/whoami":                        {"read who they are signed in as"},
+	"GET /v1/plans":                         {"listed plans"},
+	"POST /v1/plans":                        {"requested", "{plan}"},
+	"GET /v1/plans/{id}":                    {"read", "{plan}"},
+	"POST /v1/plans/{id}/approvals":         {"approved", "{plan}"},
+	"DELETE /v1/plans/{id}/approvals/mine":  {"withdrew an approval of", "{plan}"},
+	"POST /v1/approvals":                    {"approved the plans of a pipeline"},
+	"GET /v1/runs/{id}":                     {"read", "{run}"},
+	"GET /v1/applies":                       {"listed runs"},
+	"GET /v1/config":                        {"read the config"},
+	"GET /v1/policy":                        {"read the policy"},
+	"POST /v1/runs":                         {"started", "{run}", "of", "{plan}"},
+	"POST /v1/apply-requests/{key}/outcome": {"asked for the outcome of an apply"},
+	"GET /v1/repos":                         {"listed repositories"},
+	"POST /v1/repos":                        {"added a repository"},
+	"GET /v1/repos/{name}":                  {"read a repository"},
+	"POST /v1/dev/ui-link":                  {"opened the control UI from the CLI"},
+	"GET /v1/drift":                         {"listed drift checks"},
+	"GET /v1/drift/{id}":                    {"read a drift check"},
+	"GET /v1/index":                         {"read the state index"},
+	"GET /v1/overview":                      {"read the overview"},
+	"GET /v1/audit":                         {"read the audit log"},
+	"POST /ui/plans/{id}/approve":           {"approved", "{plan}"},
+	"POST /ui/repos/new":                    {"added a repository"},
+	"POST /ui/settings":                     {"changed their settings"},
+	"POST /ui/logout":                       {"signed out"},
+}
+
+// stateOps are what a request of the state backend did, by its op.
+var stateOps = map[string]string{
+	"state-read":   "read the state",
+	"state-write":  "wrote the state",
+	"state-lock":   "locked the state",
+	"state-unlock": "unlocked the state",
+}
+
+// opNouns name what a refused request asked for, by its op.
+var opNouns = map[string]string{
+	"read": "read", "plan": "plan", "apply": "apply", "approve": "approval",
+	"override": "override", "adopt": "adoption", "admin": "admin request",
+	"state-read": "state read", "state-write": "state write", "state-lock": "state lock",
+	"state-unlock": "state unlock", "hook": "webhook delivery",
+}
+
+// adoptReason is the start of an adoption's reason, as POST
+// /v1/state/adopt writes it for the http backend and for S3.
+var adoptReason = regexp.MustCompile(`^adopted (?:state version (\d+) of \S+, )?serial (\d+) of lineage ([^\s:]+)`)
+
+// routeWildcard is a wildcard of a route pattern.
+var routeWildcard = regexp.MustCompile(`\{[^}]*\}`)
+
+// auditSentence says what an audit row records as one sentence. A row
+// it has no words for says its method, route, and status, or its kind,
+// as code, so nothing the row records is hidden.
+func auditSentence(r server.AuditRow) auditLine {
+	l := auditLine{Request: auditRequest(r)}
+	l.Actor, l.ActorKind, l.Principal = auditActor(r)
+	if m := adoptReason.FindStringSubmatch(r.Reason); m != nil && (r.Kind == "state-adopt" || r.Op == "adopt") {
+		l.Version, l.Serial, l.Lineage = m[1], m[2], m[3]
+	}
+	switch r.Decision {
+	case "denied", "auth-failed", "refused":
+		l.Refused = true
+		l.Parts = append([]auditPart{words("was refused " + article(opNoun(r)))}, refusedObject(r)...)
+		return l
+	case "error":
+		l.Refused, l.Possessive = true, true
+		l.Parts = append([]auditPart{words(opNoun(r))}, refusedObject(r)...)
+		l.Parts = append(l.Parts, words("failed"))
+		return l
+	}
+	switch r.Kind {
+	case "started":
+		l.Parts = sentence(r, "started")
+		return l
+	case "plan-finished":
+		l.Actor, l.ActorKind, l.Principal = "", "", false
+		l.Parts, l.StatusSaid = append(planPart(r.Plan), finished(r.Reason)), true
+		return l
+	case "apply-finished":
+		l.Actor, l.ActorKind, l.Principal = "", "", false
+		l.Parts = append(append(runPart(r.Run), words("of")), planPart(r.Plan)...)
+		l.Parts, l.StatusSaid = append(l.Parts, finished(r.Reason)), true
+		return l
+	case "state-unlock":
+		if r.Route == "" {
+			l.Parts = sentence(r, "released the state lock of", "{run}")
+			return l
+		}
+	case "repo-added":
+		l.Parts = sentence(r, "added a repository the config lists")
+		return l
+	case "repo-removed":
+		l.Parts = sentence(r, "removed a repository")
+		return l
+	case "sign-in":
+		l.Parts = sentence(r, "signed in")
+		return l
+	case "sign-out":
+		l.Parts = sentence(r, "signed out")
+		return l
+	case "state-adopt":
+		l.Parts = adopted(l)
+		return l
+	}
+	if r.Op == "hook" {
+		if parts, ok := hookParts(r, &l); ok {
+			l.Parts = parts
+			return l
+		}
+	}
+	if s, ok := stateOps[r.Op]; ok && strings.HasPrefix(r.Route, "/v1/tfstate/") {
+		l.Parts = sentence(r, s)
+		switch {
+		case r.Run != "":
+			l.Parts = append(l.Parts, sentence(r, "for", "{run}")...)
+		case r.Plan != "":
+			l.Parts = append(l.Parts, sentence(r, "for", "{plan}")...)
+		}
+		return l
+	}
+	key := r.Method + " " + r.Route
+	switch {
+	case key == "POST /v1/state/adopt":
+		l.Parts = adopted(l)
+	case key == "POST /v1/runs" && r.Op == "override":
+		l.Parts = sentence(r, "started", "{run}", "of", "{plan}", "with an override")
+	case auditPhrases[key] != nil:
+		l.Parts = sentence(r, auditPhrases[key]...)
+	case strings.HasPrefix(r.Route, "/ui/static/"):
+		l.Parts = sentence(r, "loaded the control UI's files")
+	case (r.Method == "GET" || r.Method == "HEAD") && strings.HasPrefix(r.Route, "/ui/"):
+		l.Parts = sentence(r, "opened a page of the control UI")
+	default:
+		l.Actor, l.ActorKind, l.Principal = "", "", false
+		if l.Request != "" {
+			l.Parts = []auditPart{{Text: l.Request + " " + strconv.Itoa(r.Status), Kind: "code"}}
+		} else {
+			l.Parts = []auditPart{{Text: r.Kind, Kind: "code"}}
+		}
+	}
+	return l
+}
+
+func finished(status string) auditPart {
+	if status == "" {
+		return words("finished")
+	}
+	return words("finished: " + status)
+}
+
+func adopted(l auditLine) []auditPart {
+	switch {
+	case l.Version != "":
+		return []auditPart{words("adopted state version"), {Text: l.Version, Kind: "code"}}
+	case l.Serial != "":
+		return []auditPart{words("adopted serial"), {Text: l.Serial, Kind: "code"}}
+	}
+	return []auditPart{words("adopted a state")}
+}
+
+// hookParts says what a forge's webhook delivery did: it queued a read
+// of the default branch's head, or was taken and read nothing.
+func hookParts(r server.AuditRow, l *auditLine) ([]auditPart, bool) {
+	forge, ok := strings.CutPrefix(r.Principal, "forge ")
+	if !ok {
+		return nil, false
+	}
+	switch forge {
+	case "gitlab":
+		l.Actor, l.Principal = "GitLab", false
+	case "github":
+		l.Actor, l.Principal = "GitHub", false
+	}
+	l.ActorKind = ""
+	if r.Decision == "allowed" {
+		return []auditPart{words("push queued a read of the default branch")}, true
+	}
+	return []auditPart{words("sent a delivery that queued nothing")}, true
+}
+
+// auditActor is who a row says acted: its principal, the Git host of a
+// webhook, OpenTofu for a run's call to the state backend, Writ for an
+// event of its own, or a caller that never proved who it was.
+func auditActor(r server.AuditRow) (name, kind string, principal bool) {
+	switch {
+	case r.Principal == "config" && r.PrincipalKind == "":
+		return "Writ", "", false
+	case r.Principal != "":
+		return r.Principal, r.PrincipalKind, true
+	case strings.HasPrefix(r.Route, "/v1/tfstate/") && (r.Decision == "allowed" || r.Decision == "none"):
+		return "OpenTofu", "", false
+	case r.Kind != "request" && r.Kind != "sign-in" && r.Kind != "sign-out" && r.Kind != "state-write":
+		return "Writ", "", false
+	}
+	return "a caller", "", false
+}
+
+// opNoun is what a request asked for, as a noun.
+func opNoun(r server.AuditRow) string {
+	if n, ok := opNouns[r.Op]; ok {
+		return n
+	}
+	if r.Kind == "sign-in" {
+		return "sign-in"
+	}
+	return "request"
+}
+
+func article(noun string) string {
+	if strings.ContainsAny(noun[:1], "aeiou") {
+		return "an " + noun
+	}
+	return "a " + noun
+}
+
+// refusedObject names the plan or run a refused request was of.
+func refusedObject(r server.AuditRow) []auditPart {
+	switch {
+	case r.Plan != "":
+		return sentence(r, "of", "{plan}")
+	case r.Run != "":
+		return sentence(r, "of", "{run}")
+	}
+	return nil
+}
+
+// auditRequest is the method and path a row records, with each wildcard
+// of its route filled from what the row shows, or elided: a route
+// pattern's braces never show.
+func auditRequest(r server.AuditRow) string {
+	if r.Route == "" {
+		return ""
+	}
+	path := routeWildcard.ReplaceAllStringFunc(r.Route, func(w string) string {
+		switch w {
+		case "{$}":
+			return ""
+		case "{id}":
+			switch {
+			case strings.Contains(r.Route, "/plans/") && r.Plan != "":
+				return r.Plan
+			case strings.Contains(r.Route, "/runs/") && r.Run != "":
+				return r.Run
+			}
+		case "{run}":
+			if r.Run != "" {
+				return r.Run
+			}
+		case "{stack}":
+			if len(r.Stacks) == 1 {
+				return r.Stacks[0]
+			}
+		case "{forge}":
+			if f, ok := strings.CutPrefix(r.Principal, "forge "); ok {
+				return f
+			}
+		case "{repo}":
+			if repo := server.HookRepo(r); repo != "" {
+				return repo
+			}
+		}
+		return "…"
+	})
+	if r.Method == "" {
+		return path
+	}
+	return r.Method + " " + path
+}

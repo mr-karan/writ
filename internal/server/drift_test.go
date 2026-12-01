@@ -571,6 +571,16 @@ func TestTofuPlanWithoutSecretSet(t *testing.T) {
 	if c.Status != "failed" || c.Error != "drift unknown: no secret set for state version 1 of app@prod" || c.Plan != "" || len(c.Changes) != 0 || c.Outside+c.Code != 0 {
 		t.Fatalf("a drift check against a version with no secret set: %+v", c)
 	}
+	r := f.do("GET", "/v1/overview", f.token(nil), nil)
+	var overview server.OverviewDoc
+	if r.status != http.StatusOK || json.Unmarshal(r.body, &overview) != nil {
+		t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
+	}
+	if !slices.ContainsFunc(overview.Alerts, func(a server.Alert) bool {
+		return a.Drift == c.Ref && a.Message == "State version 1 needs adoption."
+	}) {
+		t.Errorf("the overview lacks app's adoption alert: %+v", overview.Alerts)
+	}
 	scanForCanaries(t, f, tofuCanary, tofuRotated, tofuEnvSecret)
 }
 

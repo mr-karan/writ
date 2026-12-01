@@ -140,6 +140,7 @@ Container max width is `1140px` (`24px` side gutters on desktop, `16px` on phone
 - **Pipeline Diagram (`.pipe-diagram`):** Dashed CI zone and solid `writ serve` zone with a 2 px ochre top accent, inline vector stage icons, and subtle animated connector flow that stops under `prefers-reduced-motion`. Stacks cleanly on narrow screens.
 - **Feature Cards (`.feat-card`):** `var(--color-surface)` with 1 px hairline border, 36 px tinted icon tile, short title, and one concise sentence.
 - **Terminals (`.term`):** Dark in both themes, build-time Shiki tokenization via `lib/code.tsx`, copy button via `CopyButton`. Every snippet comes from `content/landing.json` cut by `scripts/gen-content.ts`.
+- **Pictures (`<Voxel>`):** Three isometric voxel scenes in indigo, bone, moss, and ochre (`--vx-*`), drawn at build time by `lib/voxel` and served as SVG files that the page draws with `<use>`, so they follow the theme without script. The shore (outposts that hold no ochre, ground that is still a wire-frame plan) stands left of the hero headline and the keep (the only place with ochre, and the only thing that reaches the cloud) stands right of it. Under 1000 px the keep alone sits above the headline. A wider sea with the name closes the page above the footer. They are decoration, hidden from screen readers, and never cover the product captures. Their motion stops under `prefers-reduced-motion`.
 - **Limit (`.limit`):** Ochre proofreader's caret beside the concise platform scope note.
 
 ## Screenshots

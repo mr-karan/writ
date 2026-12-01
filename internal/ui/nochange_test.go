@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,6 +64,12 @@ func TestNoChangePlanPage(t *testing.T) {
 			t.Errorf("the sidebar counts the plan as %q: %s", deny, side)
 		}
 	}
+	stacks := strings.Join(stackRows(b.get("/ui/stacks").doc), " | ")
+	for _, deny := range []string{"approved", "no-changes", "pending"} {
+		if strings.Contains(stacks, deny) {
+			t.Errorf("the Stacks page counts the plan as %q: %s", deny, stacks)
+		}
+	}
 
 	list := b.get("/ui/plans?env=prod")
 	checkPage(t, list, "")
@@ -83,7 +90,10 @@ func TestNoChangePlanPage(t *testing.T) {
 	f.tofu.doc = nil
 	f.tofu.mu.Unlock()
 	f.plan(nil)
-	if side := sidebar(t, b.get("/ui/plans/"+id).doc); !strings.Contains(side, "Approvals1 waiting") || !strings.Contains(side, "network 1 pending") {
+	if side := sidebar(t, b.get("/ui/plans/"+id).doc); !strings.Contains(side, "Approvals1 waiting") {
 		t.Errorf("the sidebar does not count the plan that waits: %s", side)
+	}
+	if rows := stackRows(b.get("/ui/stacks").doc); !slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "network ") && strings.Contains(r, "1 pending") }) {
+		t.Errorf("the Stacks page does not count the plan that waits: %q", rows)
 	}
 }

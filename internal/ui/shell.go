@@ -70,7 +70,7 @@ var nones = map[string]string{
 	"applying":  "No plan is applying.",
 	"waiting":   "No plan waits for approval.",
 	"stateless": "Writ keeps the state of no OpenTofu stack yet. A stack appears here after its first apply.",
-	"no-stack":  "No stack yet.",
+	"no-stack":  "No stack yet. A stack shows here once Writ keeps its state or a plan names it.",
 	"no-repo":   "No repository yet",
 	"no-poll":   "No repository polled yet",
 
@@ -106,23 +106,13 @@ func none(key string, on ...figure) (string, error) {
 	return text, nil
 }
 
-// shell is the sidebar: the sections with their counts, each
-// environment's stacks, and when the repositories were last polled.
+// shell is the sidebar: the sections with their counts, and when the
+// repositories were last polled.
 type shell struct {
 	Counts map[string]count
-	Envs   []envNode
-	// Find filters the stacks by name. FindAction is the page the filter
-	// form sends to, and Keep the rest of its query. Matches counts the
-	// listed stacks that match, a floor when the tree left some out.
-	Find       string
-	FindAction string
-	Keep       [][2]string
-	FindClear  string
-	Matches    figure
-	StacksMore bool
-	Repos      *repoHealth
+	Repos  *repoHealth
 	// Failed reports that the overview's read failed, so the sidebar
-	// shows no count and no tree.
+	// shows no count.
 	Failed bool
 }
 
@@ -133,29 +123,8 @@ type count struct {
 	What string
 }
 
-// envNode is one environment of the sidebar's tree. Its tone comes from
-// the environment's counts, not from the stacks the tree lists. Count is
-// its stacks with state or a live plan, and More those with state that the
-// tree leaves out.
-type envNode struct {
-	Name   string
-	Tone   string
-	Stacks []stackNode
-	Count  figure
-	More   figure
-}
-
-// stackNode is one stack@env: its look, and what it waits on in words, so
-// the dot is never the only sign. Quiet is set when all is well with it,
-// so only a screen reader hears its note.
-type stackNode struct {
-	Name, Env, Tone string
-	Note            []part
-	Current, Quiet  bool
-}
-
-// part is one piece of a tree note: a count and what it counts, such as
-// 2+ pending, or words alone, such as clean.
+// part is one piece of a stack's note: a count and what it counts, such
+// as 2+ pending.
 type part struct {
 	N    *figure
 	Word string
@@ -171,42 +140,28 @@ type repoHealth struct {
 	Failed   figure
 }
 
-func (f *fetch) shell(p *page) *shell {
+func (f *fetch) shell() *shell {
 	a := f.activity(false)
-	q := f.r.URL.Query()
-	sh := &shell{Counts: map[string]count{}, Find: strings.TrimSpace(q.Get("find")), FindAction: f.r.URL.Path}
-	for k, vs := range q {
-		if k == "find" || k == "as" {
-			continue
-		}
-		for _, v := range vs {
-			sh.Keep = append(sh.Keep, [2]string{k, v})
-		}
-	}
-	slices.SortFunc(sh.Keep, func(x, y [2]string) int { return strings.Compare(x[0], y[0]) })
-	q.Del("find")
-	sh.FindClear = f.r.URL.Path
-	if len(q) > 0 {
-		sh.FindClear += "?" + q.Encode()
-	}
+	sh := &shell{Counts: map[string]count{}}
 	if a == nil {
 		sh.Failed = true
 		return sh
 	}
-	sh.StacksMore = a.StacksMore
 	more := plansMore(a, "")
 	sh.Counts["approvals"] = count{figure{len(a.Pending), more}, "waiting"}
 	sh.Counts["runs"] = count{figure{len(a.Applying), more}, server.PlanApplying}
+	// The stacks writ serve did not list, and those only a plan it did
+	// not read names, may need action too.
+	act := figure{Floor: a.StacksMore || more}
+	for _, st := range a.Stacks {
+		if newStackRow(st, plansMore(a, st.Env)).Acts() {
+			act.N++
+		}
+	}
+	sh.Counts["stacks"] = count{act, "need action"}
 	if r := a.Repos; r != nil {
 		sh.Repos = &repoHealth{Count: exact(r.Count), PolledAt: r.PolledAt, Failed: exact(len(r.Failed))}
 		sh.Counts["repos"] = count{exact(r.Count), "repositories"}
-	}
-	sh.Envs = tree(a, f.envsOf(a), p.Here.Env, p.Here.Stack, sh.Find)
-	// A stack a plan names before its first apply is listed only when
-	// writ serve read that plan.
-	sh.Matches.Floor = a.StacksMore || more
-	for _, e := range sh.Envs {
-		sh.Matches.N += len(e.Stacks)
 	}
 	return sh
 }
@@ -216,104 +171,6 @@ func (f *fetch) shell(p *page) *shell {
 // floors.
 func plansMore(a *server.OverviewDoc, env string) bool {
 	return slices.ContainsFunc(a.Envs, func(e server.OverviewEnv) bool { return e.PlansMore && (env == "" || e.Name == env) })
-}
-
-// tree lists each environment's stacks: those whose state writ serve keeps
-// or reads, and those a live plan names before their first apply. With
-// find, it keeps an environment only when a listed stack matches or the
-// tree may have left one of its stacks out.
-func tree(a *server.OverviewDoc, envs []string, hereEnv, hereStack, find string) []envNode {
-	var out []envNode
-	for _, env := range envs {
-		i := slices.IndexFunc(a.Envs, func(e server.OverviewEnv) bool { return e.Name == env })
-		var e server.OverviewEnv
-		if i >= 0 {
-			e = a.Envs[i]
-		}
-		n := envNode{Name: env, Tone: envTone(e), Count: figure{e.Stacks, e.PlansMore}, More: exact(e.Stacks)}
-		for _, st := range a.Stacks {
-			if st.Env != env {
-				continue
-			}
-			if st.Drift != nil {
-				n.More.N--
-			} else {
-				n.Count.N++
-			}
-			if find != "" && !strings.Contains(strings.ToLower(st.Stack), strings.ToLower(find)) {
-				continue
-			}
-			tone, note := look(st, e.PlansMore)
-			n.Stacks = append(n.Stacks, stackNode{Name: st.Stack, Env: env, Tone: tone, Note: note, Current: env == hereEnv && st.Stack == hereStack, Quiet: tone == "ok"})
-		}
-		if find != "" && len(n.Stacks) == 0 && n.More.None() && !e.PlansMore {
-			continue
-		}
-		out = append(out, n)
-	}
-	return out
-}
-
-// envTone is the tone that asks most of a reader among an environment's
-// stacks: a failed drift check, then work in progress, then a wait on a
-// person or drift, then checked. Checked is all clear, so it needs every
-// live plan read.
-func envTone(e server.OverviewEnv) string {
-	switch {
-	case e.CheckFailed > 0:
-		return "bad"
-	case e.Plans.Planning > 0 || e.Plans.Applying > 0:
-		return "run"
-	case e.Plans.Pending > 0 || e.Plans.Approved > 0 || e.Drifted > 0:
-		return "wait"
-	case e.Checked > 0 && !e.PlansMore:
-		return "ok"
-	}
-	return "none"
-}
-
-// look is a stack's tone and its words: what writ serve does with it,
-// then what waits on a person, then its drift. more marks its plan
-// counts as floors, so a stack none of whose plans was read is never all
-// clear and says so.
-func look(st server.OverviewStack, more bool) (tone string, note []part) {
-	note = liveNote(st.Plans, more)
-	var check *server.DriftCheckInfo
-	if st.Drift != nil {
-		check = st.Drift.Check
-	}
-	switch {
-	case st.Plans.Planning > 0 || st.Plans.Applying > 0:
-		tone = "run"
-	case check != nil && check.Status == server.DriftFailed:
-		tone = "bad"
-	case st.Plans.Pending > 0 || st.Plans.Approved > 0:
-		tone = "wait"
-	case check != nil && check.Status == server.DriftDrifted:
-		tone = "wait"
-	case check != nil && !more:
-		tone = "ok"
-	default:
-		tone = "none"
-	}
-	if len(note) == 0 {
-		if more {
-			note = append(note, counted(figure{0, true}, "plans"))
-		}
-		var word string
-		switch {
-		case st.Drift == nil:
-			word = "no state yet"
-		case check == nil:
-			word = "not checked"
-		case check.Status == server.DriftFailed:
-			word = "check failed"
-		default:
-			word = check.Status
-		}
-		note = append(note, part{Word: word})
-	}
-	return tone, note
 }
 
 // liveNote counts plans by live status, such as 1 applying · 1 pending, or

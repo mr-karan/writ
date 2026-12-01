@@ -1,0 +1,55 @@
+{{define "stacks"}}{{template "head" .}}
+{{with .Data}}
+<div class="page-head">
+<h1>Stacks</h1>
+</div>
+{{template "env-filter" (envs "/ui/stacks" .Env .Envs true)}}
+<div class="card">
+<form method="get" action="/ui/stacks" class="bar" role="search">
+{{- with .Env}}
+<input type="hidden" name="env" value="{{.}}">
+{{- end}}
+<div class="find"><label for="find" class="sr-only">Filter stacks by name</label>{{template "icon" "search"}}<input id="find" name="find" type="search" value="{{.Find}}" placeholder="Filter stacks by name" autocomplete="off"></div>
+</form>
+{{- if .Rows}}
+<div class="scroll">
+<table class="list stack-list">
+<caption class="sr-only">Each stack{{with .Env}} in {{.}}{{end}}, those that need action first</caption>
+<thead><tr><th scope="col">Stack</th>{{if not .Env}}<th scope="col">Env</th>{{end}}<th scope="col">Status</th><th scope="col">Plans</th><th scope="col">Drift</th><th scope="col" class="end">Checked</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr>
+<th scope="row" class="c-main"><a class="stack" href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a></th>
+{{if not $.Data.Env}}<td data-label="Env" class="st-env">{{.Env}}</td>{{end}}
+<td class="st-status"><span class="dot dot-{{.Tone}}" aria-hidden="true"></span>{{.Status}}</td>
+<td data-label="Plans" class="st-plans">{{template "note" .Live}}</td>
+<td data-label="Drift" class="st-drift">{{.Drift}}</td>
+<td class="end" data-label="Checked">{{template "when" .CheckedAt}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+{{- if .Find}}
+<p class="card-foot"><span>{{template "stacks-match" .}}</span></p>
+{{- end}}
+{{- else if .Find}}
+<p class="empty">{{template "stacks-match" .}}</p>
+{{- else if not .Left}}
+{{- with none "no-stack" .Count}}
+<p class="empty">{{.}}<br><a class="button" href="/ui/start">Getting started</a></p>
+{{- else}}
+<p class="empty">Writ read only some plans here, so a stack a plan names may not be listed.</p>
+{{- end}}
+{{- end}}
+{{- range .Left}}
+<p class="card-foot" data-env="{{.Env}}"><span>Writ lists the first 200 stacks with state, by environment and name, so {{template "n" .More}} more in {{.Env}} {{noun .More "is" "are"}} not listed.</span></p>
+{{- end}}
+{{- range .Cut}}
+<p class="card-foot"><span>Writ read the newest 200 plans of each status in {{.}}, so a stack only an older plan names may not be listed.</span></p>
+{{- end}}
+</div>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "stacks-match"}}{{template "n" .Matches}} {{if .Matches.Floor}}{{noun .Matches "listed stack matches" "listed stacks match"}}{{else}}{{noun .Matches "stack matches" "stacks match"}}{{end}} “{{.Find}}”. <a href="{{link "/ui/stacks" "env" .Env}}">Clear the filter</a>{{end}}

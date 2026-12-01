@@ -345,7 +345,7 @@ func (x *tofuUI) driftCheck(rec tofuRecording) {
 
 // page gets a page of the control UI, runs checkWords on it, and returns
 // its body and its parsed document.
-func (x *tofuUI) page(path string) (string, *html.Node) {
+func (x *tofuUI) page(path string, names ...string) (string, *html.Node) {
 	x.t.Helper()
 	req, _ := http.NewRequest("GET", x.base+path, nil)
 	served := x.traffic.page(req)
@@ -363,7 +363,7 @@ func (x *tofuUI) page(path string) (string, *html.Node) {
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	checkWords(x.t, path, doc, served(), nil, nil)
+	checkWords(x.t, path, doc, served(), names, nil)
 	return body, doc
 }
 
@@ -733,6 +733,9 @@ func TestTofuStackWithoutIndex(t *testing.T) {
 		}
 	}
 	_, doc := x.page(path)
+	if got := classTexts(byID(t, doc, "main"), "stamp-none"); !slices.Equal(got, []string{"not checked"}) {
+		t.Errorf("the stack header has pills %q", got)
+	}
 	if got := words(byID(t, doc, "no-index")); got != ui.Nones["unindexed"] {
 		t.Errorf("the stack's resources: %s", got)
 	}
@@ -743,8 +746,7 @@ func TestTofuStackWithoutIndex(t *testing.T) {
 
 // A state version with no secret set, as one written before writ serve
 // kept them, makes a plan of its stack fail and its drift check find
-// drift unknown. The plan's page and the stack's page each say that a
-// person with adopt can seal a set for it, and with which command.
+// drift unknown. The plan and stack pages show the command to adopt it.
 func TestTofuAdoptHint(t *testing.T) {
 	x := newTofuUI(t)
 	x.noSecretSet(server.DevEnv)
@@ -753,8 +755,12 @@ func TestTofuAdoptHint(t *testing.T) {
 	if p.Plan.Status != "failed" {
 		t.Fatalf("the plan of a state with no secret set: %+v\n%s", p.Plan, p.Text)
 	}
+	_, list := x.page("/ui/plans?env=" + server.DevEnv)
+	if got := classTexts(byID(t, list, "main"), "c-wide"); !slices.Equal(got, []string{""}) {
+		t.Errorf("Changes for the plan that failed before producing a plan: %q, want a blank cell", got)
+	}
 	_, doc := x.page("/ui/plans/" + p.Plan.Ref)
-	if got := words(byID(t, doc, "adopt")); !strings.Contains(got, "A person with adopt on the stack can seal a set for it") || !strings.HasSuffix(got, want) {
+	if got := words(byID(t, doc, "adopt")); !strings.Contains(got, "Secrets without a sensitive mark can appear in later plans.") || !strings.HasSuffix(got, want) {
 		t.Errorf("the plan's page: %s", got)
 	}
 	// The note words the failure, so the diagnostic beside it is one

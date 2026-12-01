@@ -3,6 +3,7 @@ package ui_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -109,6 +110,10 @@ func TestDriftCheckDetailPage(t *testing.T) {
 	if _, _, err := x.store.FinishDrift(ctx, control.DriftCheck{Ref: cleanRef, Status: control.DriftClean, MadeAt: now.Add(2 * time.Second), PlanID: strings.Repeat("c", 32), Repo: "demo", Commit: x.commit}); err != nil {
 		t.Fatal(err)
 	}
+	_, stack := x.page("/ui/stack?stack=app&env=dev")
+	if pills := classTexts(byID(t, stack, "main"), "stamp-ok"); len(pills) != 1 || pills[0] != "clean" {
+		t.Errorf("the stack header has pills %q", pills)
+	}
 	_, cparsed := x.page("/ui/drift/" + cleanRef)
 	if !strings.Contains(words(cparsed), "Drift check "+cleanRef[:8]+" clean") {
 		t.Errorf("clean drift check page: %s", words(cparsed))
@@ -169,4 +174,92 @@ grant {
 func nilReq() *http.Request {
 	r, _ := http.NewRequest("GET", "/", nil)
 	return r
+}
+
+// seedOutsideWrite records a baseline and a later S3 serial that Writ
+// did not write. failedAt is the serial the drift check could not plan.
+func seedOutsideWrite(t *testing.T, store *control.Store, env string, failedAt int64) string {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().Add(-time.Minute)
+	for _, serial := range []int64{4, 5} {
+		if _, _, err := store.ObserveSerial(ctx, control.SerialRead{
+			Env: env, Stack: "app", Lineage: "demo", Serial: serial, At: now, Since: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const ref = "OUTSIDEWRITECHECK"
+	if err := store.BeginDrift(ctx, ref, env, "app", now); err != nil {
+		t.Fatal(err)
+	}
+	c := control.DriftCheck{Ref: ref, Status: control.DriftFailed, MadeAt: now,
+		Error: fmt.Sprintf("drift unknown: no secret set for state version %d of app@%s", failedAt, env)}
+	if stored, _, err := store.FinishDrift(ctx, c); err != nil || !stored {
+		t.Fatalf("finish drift check: stored %v, %v", stored, err)
+	}
+	return ref
+}
+
+func TestStackOutsideWriteAdoption(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		serial int64
+		notes  int
+		alert  string
+	}{
+		{"same serial", 5, 1, "State serial 5 was written outside Writ and needs adoption."},
+		{"different serial", 4, 2, "State serial 4 needs adoption."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			x := newTofuUI(t)
+			const env = "prod-east"
+			ref := seedOutsideWrite(t, x.store, env, tt.serial)
+			_, stack := x.page("/ui/stack?stack=app&env=" + env)
+			main := byID(t, stack, "main")
+			if pills := classTexts(main, "stamp-bad"); len(pills) != 1 || pills[0] != "drift check failed" {
+				t.Errorf("the stack header has pills %q", pills)
+			}
+			if notes := classTexts(main, "note-warning"); len(notes) != tt.notes {
+				t.Errorf("got %d warnings, want %d: %v", len(notes), tt.notes, notes)
+			}
+			note := words(byID(t, stack, "adopt"))
+			if want := fmt.Sprintf("writ state adopt app --env %s --serial %d --reason REASON", env, tt.serial); !strings.HasSuffix(note, want) {
+				t.Errorf("adoption note lacks %q: %s", want, note)
+			}
+			if tt.notes == 1 && (!strings.Contains(note, "State serial 5 was written outside Writ") || !strings.Contains(note, "You can't approve plans for this stack until someone adopts the state.")) {
+				t.Errorf("the merged adoption note: %s", note)
+			}
+			body, _ := x.page("/ui/?env="+env, control.BackendS3)
+			if !strings.Contains(body, tt.alert) || !strings.Contains(body, "/ui/drift/"+ref) {
+				t.Errorf("overview lacks the drift alert %q or its link", tt.alert)
+			}
+			if tt.serial == 5 {
+				ctx := context.Background()
+				now := time.Now()
+				_, seq, err := x.store.ObserveSerial(ctx, control.SerialRead{
+					Env: env, Stack: "app", Lineage: "demo", Serial: 5, At: now, Since: now,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				adopted, err := x.store.AdoptState(ctx, control.StateAdopt{
+					Env: env, Stack: "app", Backend: control.BackendS3, Serial: 5, Lineage: "demo",
+					Seq: seq, At: now, Sealed: []byte("sealed"),
+					Audit: control.Entry{At: now, Kind: "state-adopt", Env: env, Stacks: []string{"app"}, Decision: control.Allowed},
+				})
+				if err != nil || !adopted {
+					t.Fatalf("adopt state: indexed %v, %v", adopted, err)
+				}
+				body, _ := x.page("/ui/stack?stack=app&env=" + env)
+				if strings.Contains(body, "writ state adopt") || strings.Contains(body, "until someone adopts") {
+					t.Error("stack still asks for adoption after the state was adopted")
+				}
+				body, _ = x.page("/ui/?env="+env, control.BackendS3)
+				if !strings.Contains(body, "The state was adopted after this check started.") {
+					t.Error("overview still shows a stale adoption alert")
+				}
+			}
+		})
+	}
 }

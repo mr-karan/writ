@@ -123,6 +123,7 @@ func (u *UI) routes() []route {
 		{"GET /ui/login/dev", u.devLogin},
 		{"POST /ui/logout", u.authed(u.logout)},
 		{"GET /ui/{$}", u.authed(u.overview)},
+		{"GET /ui/stacks", u.authed(u.stacks)},
 		{"GET /ui/stack", u.authed(u.stack)},
 		{"GET /ui/runs", u.authed(u.runs)},
 		{"GET /ui/runs/{run}", u.authed(u.run)},
@@ -258,7 +259,7 @@ type page struct {
 	Refresh int
 	// Crumbs is the trail to this page: its ancestors, which render above
 	// the title as links, then the page itself, which the title names. Here
-	// is the stack@env the page is about, which the sidebar marks.
+	// is the stack@env the page is about.
 	Crumbs []crumb
 	Here   struct{ Env, Stack string }
 	// Shell is the sidebar's data, nil on a page that fetched nothing.
@@ -447,10 +448,9 @@ func (f *fetch) renderStatus(status int, name string, p *page) {
 	p.Session, p.API = f.sess, f.api
 	if p.JSON == "" {
 		q := f.r.URL.Query()
-		q.Del("find")
 		q.Set("as", "json")
 		p.JSON = f.r.URL.Path + "?" + q.Encode()
 	}
-	p.Shell = f.shell(p)
+	p.Shell = f.shell()
 	f.u.render(f.w, f.r, status, name, p)
 }

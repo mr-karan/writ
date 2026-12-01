@@ -1,5 +1,25 @@
 {{define "audit-by"}}{{if eq . "ci-job"}}{{template "icon" "ci"}}<span class="sr-only">CI job </span>{{else}}{{template "icon" "person"}}<span class="sr-only">Person </span>{{end}}{{end}}
 
+{{define "audit-actor"}}{{if .Principal}}<span class="by">{{template "audit-by" .ActorKind}}<span class="ref" data-field="principal">{{.Actor}}</span>{{if .Possessive}}'s{{end}}</span>{{else if .Actor}}{{.Actor}}{{if .Possessive}}'s{{end}}{{end}}{{end}}
+
+{{define "audit-part"}}{{if .Href}}<a{{if eq .Kind "id"}} class="id"{{end}} href="{{.Href}}">{{.Text}}</a>{{else if eq .Kind "code"}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}
+
+{{define "audit-sentence"}}{{$l := .Line}}{{if $l.Refused}}{{template "status" .Decision}} {{end}}{{template "audit-actor" $l}}{{range $l.Parts}} {{template "audit-part" .}}{{end}}{{if $l.Refused}}{{if .Check}} · check <code>{{.Check}}</code>{{end}}{{if .ReasonWithheld}} <span class="chip">reason withheld</span>{{end}}{{end}}{{end}}
+
+{{define "audit-details"}}{{$l := .Line}}{{if or $l.Request .Person .Plan .Run .Reason}}
+<details class="audit-more"><summary><span class="audit-line">{{template "audit-sentence" .}}</span><span class="sr-only"> Details</span></summary>
+<dl class="kv">
+{{- if $l.Request}}<div><dt>Request</dt><dd><code>{{$l.Request}}</code> <code>{{.Status}}</code></dd></div>{{end}}
+{{- if .Person}}<div><dt>Person</dt><dd><a class="id" href="{{link "/ui/audit" "person" .Person "reads" .Reads}}">{{.Person}}</a></dd></div>{{end}}
+{{- if and .Plan (not ($l.Says (print "/ui/plans/" .Plan)))}}<div><dt>Plan</dt><dd><a class="id" href="/ui/plans/{{.Plan}}">{{short .Plan}}</a></dd></div>{{end}}
+{{- if and .Run (not ($l.Says (print "/ui/runs/" .Run)))}}<div><dt>Run</dt><dd><a class="id" href="/ui/runs/{{.Run}}">{{short .Run}}</a></dd></div>{{end}}
+{{- if $l.Version}}<div><dt>State version</dt><dd><code>{{$l.Version}}</code></dd></div>{{end}}
+{{- if $l.Serial}}<div><dt>Serial</dt><dd><code>{{$l.Serial}}</code></dd></div>{{end}}
+{{- if $l.Lineage}}<div><dt>Lineage</dt><dd><code>{{$l.Lineage}}</code></dd></div>{{end}}
+{{- if and .Reason (not $l.StatusSaid)}}<div><dt>Reason</dt><dd><span class="msg" data-field="reason">{{.Reason}}</span></dd></div>{{end}}
+</dl>
+</details>{{end}}{{end}}
+
 {{define "audit"}}{{template "head" .}}
 {{with .Data}}
 <div class="page-head">
@@ -46,15 +66,12 @@
 <div class="scroll">
 <table class="list" id="audit-rows">
 <caption class="sr-only">Audit log entries, newest first</caption>
-<thead><tr><th scope="col">Decision</th><th scope="col">What</th><th scope="col">Op</th><th scope="col">Target</th><th scope="col">By</th><th scope="col" class="end">When</th></tr></thead>
+<thead><tr><th scope="col">What</th><th scope="col">Target</th><th scope="col" class="end">When</th></tr></thead>
 <tbody>
-{{- range $i, $r := .Rows}}{{$rec := auditRecord $r}}
-<tr{{if $r.Request}} id="row-{{$i}}-{{$r.Request}}"{{end}}{{if $rec}} data-record="{{$rec}}"{{end}}>
-<td>{{template "status" $r.Decision}}</td>
-<th scope="row" class="c-main">{{if $r.Route}}<code>{{$r.Method}} {{$r.Route}} {{$r.Status}}</code>{{else}}<code>{{$r.Kind}}</code>{{end}}{{if or $r.Plan $r.Run $r.ReasonWithheld $r.Reason}}<span class="under">{{if $r.Plan}}plan <a class="id" href="/ui/plans/{{$r.Plan}}">{{short $r.Plan}}</a>{{if or $r.Run $r.ReasonWithheld $r.Reason}} · {{end}}{{end}}{{if $r.Run}}run <a class="id" href="/ui/runs/{{$r.Run}}">{{short $r.Run}}</a>{{if or $r.ReasonWithheld $r.Reason}} · {{end}}{{end}}{{if $r.ReasonWithheld}}<span class="chip">reason withheld</span>{{else if $r.Reason}}<span class="msg" data-field="reason">{{$r.Reason}}</span>{{end}}</span>{{end}}</th>
-<td data-label="Op" class="audit-op">{{if $r.Op}}<code>{{$r.Op}}</code>{{end}}</td>
-<td data-label="Target">{{if $r.Stacks}}{{range $j, $st := $r.Stacks}}{{if $j}}, {{end}}<a href="{{link "/ui/stack" "stack" $st "env" $r.Env}}">{{$st}}</a>{{end}}{{if $r.Env}}@{{$r.Env}}{{end}}{{else if hookRepo $r}}repository <a href="/ui/repos/{{hookRepo $r}}">{{hookRepo $r}}</a>{{else if $r.Env}}{{if eq $r.Env "*"}}<code>*</code>{{else}}{{$r.Env}}{{end}}{{end}}</td>
-<td data-label="By" class="audit-by">{{if $r.Principal}}<span class="by">{{template "audit-by" $r.PrincipalKind}}<span class="ref" data-field="principal">{{$r.Principal}}</span></span>{{end}}{{if $r.Person}}<a class="under id" href="{{link "/ui/audit" "person" $r.Person "reads" $.Data.ReadsParam}}">{{$r.Person}}</a>{{end}}</td>
+{{- range $i, $r := .Rows}}{{$rec := auditRecord $r.AuditRow}}{{$l := $r.Line}}
+<tr{{if $r.Request}} id="row-{{$i}}-{{$r.Request}}"{{end}}{{if $rec}} data-record="{{$rec}}"{{end}}{{if $l.Refused}} class="audit-refused"{{end}}>
+<th scope="row" class="c-main audit-what">{{if or $l.Request $r.Person $r.Plan $r.Run $r.Reason}}{{template "audit-details" $r}}{{else}}<p class="audit-line">{{template "audit-sentence" $r}}</p>{{end}}</th>
+<td data-label="Target">{{if $r.Stacks}}{{range $j, $st := $r.Stacks}}{{if $j}}, {{end}}<span><a class="stack" href="{{link "/ui/stack" "stack" $st "env" $r.Env}}">{{$st}}</a>{{if $r.Env}}<span class="env-token">@{{$r.Env}}</span>{{end}}</span>{{end}}{{else if hookRepo $r.AuditRow}}repository <a href="/ui/repos/{{hookRepo $r.AuditRow}}">{{hookRepo $r.AuditRow}}</a>{{else if $r.Env}}{{if eq $r.Env "*"}}<code>*</code>{{else}}<span class="env-token">{{$r.Env}}</span>{{end}}{{end}}</td>
 <td class="end" data-label="When">{{if $r.Request}}<a href="#row-{{$i}}-{{$r.Request}}">{{template "when" $r.At}}</a>{{else}}{{template "when" $r.At}}{{end}}</td>
 </tr>
 {{- end}}

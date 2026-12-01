@@ -321,6 +321,8 @@ type DriftStack struct {
 	Version   int64
 	IndexedAt time.Time
 	Resources int
+	// AdoptedAt is when the stack's most recent adoption finished.
+	AdoptedAt time.Time
 	// OutsideSerial is the newest serial of a state on S3 that writ serve
 	// read and no apply of it wrote, and OutsideAt when it read it. 0
 	// when it read none.
@@ -388,7 +390,7 @@ func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit 
 	}
 	q := `SELECT t.env, t.stack,
 			COALESCE(i.backend, CASE WHEN EXISTS (SELECT 1 FROM state_s3_stacks c WHERE c.env = t.env AND c.stack = t.stack) THEN 's3' ELSE 'http' END),
-			COALESCE(i.version, 0), COALESCE(i.indexed_at, 0), COALESCE(i.outside_serial, 0), COALESCE(i.outside_at, 0),
+			COALESCE(i.version, 0), COALESCE(i.indexed_at, 0), COALESCE(i.adopted_at, 0), COALESCE(i.outside_serial, 0), COALESCE(i.outside_at, 0),
 			(SELECT count(*) FROM state_index x WHERE x.env = t.env AND x.stack = t.stack),
 			EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning'),
 			d.ref IS NOT NULL, ` + strings.Join(cols, ", ") + `
@@ -405,10 +407,10 @@ func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit 
 	var out []DriftStack
 	for len(out) <= limit && rows.Next() {
 		var st DriftStack
-		var indexed, outsideAt int64
+		var indexed, adopted, outsideAt int64
 		var checked bool
 		var last nullDrift
-		dest := []any{&st.Env, &st.Stack, &st.Backend, &st.Version, &indexed, &st.OutsideSerial, &outsideAt, &st.Resources, &st.Checking, &checked}
+		dest := []any{&st.Env, &st.Stack, &st.Backend, &st.Version, &indexed, &adopted, &st.OutsideSerial, &outsideAt, &st.Resources, &st.Checking, &checked}
 		if err := rows.Scan(append(dest, last.dest()...)...); err != nil {
 			return nil, false, err
 		}
@@ -417,6 +419,9 @@ func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit 
 		}
 		if indexed > 0 {
 			st.IndexedAt = fromMS(indexed)
+		}
+		if adopted > 0 {
+			st.AdoptedAt = fromMS(adopted)
 		}
 		if st.OutsideSerial > 0 {
 			st.OutsideAt = fromMS(outsideAt)

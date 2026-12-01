@@ -28,9 +28,9 @@ func (f *fetch) applies(caption, env, stack string) (*appliesTable, bool) {
 }
 
 type runsData struct {
-	Stack, Env string
-	Envs       []string
-	Applies    *appliesTable
+	listEnvs
+	Stack   string
+	Applies *appliesTable
 }
 
 // runs lists the runs writ serve started in an environment, of one stack
@@ -40,7 +40,9 @@ func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	q := r.URL.Query()
 	d := runsData{Stack: q.Get("stack")}
 	var ok bool
-	if d.Env, d.Envs, ok = f.listEnv(q.Get("env")); !ok {
+	// Runs opens on the environment that applies the most, then the one
+	// with the most failed runs, then the most live plans.
+	if d.listEnvs, ok = f.listEnv(q.Get("env"), func(e server.OverviewEnv) []int { return []int{e.Plans.Applying, e.Failed, live(e.Plans)} }, nil); !ok {
 		return
 	}
 	p := &page{Title: "Runs", Section: "runs"}

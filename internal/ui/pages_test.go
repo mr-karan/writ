@@ -46,6 +46,8 @@ func TestNoScriptWalk(t *testing.T) {
 	pages := []struct{ path, want string }{
 		{"/ui/", "1 by others · 0 yours"},
 		{"/ui/?env=prod", "network"},
+		{"/ui/stacks", "1 pending"},
+		{"/ui/stacks?env=prod&find=net", "1 stack matches “net”"},
 		{"/ui/stack?stack=network&env=prod", ui.Nones["no-state"]},
 		{"/ui/stack?stack=network&env=prod&view=drift", ui.Nones["no-state"]},
 		{"/ui/stack?stack=network&env=prod&view=runs", ui.Nones["no-run"]},
@@ -636,7 +638,7 @@ func TestSidebarSaysItCouldNotLoad(t *testing.T) {
 		b := f.browser()
 		b.signIn("/ui/")
 		breakOverview(t, f.loc)
-		for _, path := range []string{"/ui/", "/ui/plans", "/ui/runs", "/ui/approvals"} {
+		for _, path := range []string{"/ui/", "/ui/stacks", "/ui/plans", "/ui/runs", "/ui/approvals"} {
 			checkPage(t, b.get(path), "")
 		}
 	})
