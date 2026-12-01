@@ -32,7 +32,7 @@ notify "rejects" {
   url_file = %q
   events   = ["rejected"]
 }
-`, writeSecretFile(t, "url", sink.srv.URL+"\n"))
+`, writeSecretFile(t, "url", sink.srv.URL+"\n")) + peopleUI(t)
 		f := tofuFixtureOn(t, e, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t, withReviewers))
 		f.gitlab.Commit(4242, "main", tofuFiles())
 		if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
@@ -81,7 +81,7 @@ notify "rejects" {
 		}
 		got := sink.waitFor(notify.EventRejected)
 		if ev := got.event; ev.Plan != id || ev.Env != "prod" || ev.Stack != "app" || ev.Status != "rejected" || ev.StartedBy.Person != doc.Plan.Rejection.Person ||
-			!strings.HasPrefix(ev.Summary, "plan rejected") || strings.Contains(string(got.raw), why) {
+			!strings.HasPrefix(ev.Summary, "plan rejected") || strings.Contains(string(got.raw), why) || ev.URL != f.cfg.URL+"/ui/plans/"+id {
 			t.Errorf("the rejected notification: %s", got.raw)
 		}
 		if g := f.waitPlan(f.token(nil), id); g.Plan.Status != "rejected" || g.Plan.Rejection == nil || g.Plan.Rejection.Reason != why {

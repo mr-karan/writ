@@ -1,0 +1,37 @@
+{
+  "attachments": [
+    {
+      "fallback": "Plan failed: payments/api@prod",
+      "color": "#d1242f",
+      "title": "Plan failed",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Started by",
+          "value": "`Alice Rao`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

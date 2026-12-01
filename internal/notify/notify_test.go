@@ -161,52 +161,6 @@ func TestWebhookPayloadAndSignatureHeader(t *testing.T) {
 	}
 }
 
-func TestSlackPayloadEscapesMrkdwn(t *testing.T) {
-	ev := notify.Event{
-		ID:        "01ABCDEFGHJKLMNPQRSTVWXYZ1",
-		Event:     notify.EventPlanFailed,
-		At:        time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC),
-		Server:    "https://writ.example.com",
-		Stack:     "app",
-		Env:       "prod",
-		Status:    "failed",
-		Summary:   "plan failed: <!channel> <https://evil.example|click> & error",
-		StartedBy: notify.Actor{Kind: "ci", Display: "ci <bot>"},
-		URL:       "https://writ.example.com/ui/plans/abc",
-	}
-	body, err := notify.FormatSlack(ev)
-	if err != nil {
-		t.Fatalf("FormatSlack: %v", err)
-	}
-	var doc struct {
-		Text   string `json:"text"`
-		Blocks []struct {
-			Type string `json:"type"`
-			Text struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"text"`
-		} `json:"blocks"`
-	}
-	if err := json.Unmarshal(body, &doc); err != nil {
-		t.Fatalf("invalid slack JSON: %v", err)
-	}
-	if doc.Text == "" || len(doc.Blocks) == 0 {
-		t.Fatalf("expected text and blocks, got %+v", doc)
-	}
-	for _, s := range []string{doc.Text, doc.Blocks[0].Text.Text} {
-		if strings.Contains(s, "<!channel>") {
-			t.Errorf("slack payload did not escape <!channel>: %q", s)
-		}
-		if strings.Contains(s, "<https://evil.example|click>") {
-			t.Errorf("slack payload did not escape injected link: %q", s)
-		}
-	}
-	if !strings.Contains(doc.Blocks[0].Text.Text, "<https://writ.example.com/ui/plans/abc|View in Writ>") {
-		t.Errorf("slack payload missing UI link: %q", doc.Blocks[0].Text.Text)
-	}
-}
-
 func TestBodySizeCap(t *testing.T) {
 	ev := notify.Event{
 		ID:      "BIG1",
@@ -216,9 +170,6 @@ func TestBodySizeCap(t *testing.T) {
 	}
 	if _, err := notify.FormatWebhook(ev); err == nil {
 		t.Error("FormatWebhook did not refuse oversized body")
-	}
-	if _, err := notify.FormatSlack(ev); err == nil {
-		t.Error("FormatSlack did not refuse oversized body")
 	}
 }
 
@@ -599,42 +550,6 @@ func TestDriftDedupeMode(t *testing.T) {
 	}
 	if len(gotEveryCheck) != 3 || gotEveryCheck[0].ID != "D1" || gotEveryCheck[1].ID != "D2" || gotEveryCheck[2].ID != "D3" {
 		t.Errorf("every-check received %+v, want [D1, D2, D3]", gotEveryCheck)
-	}
-}
-
-// A display name a person chose can't add a link, a mention, or a line of
-// its own to a Slack or Mattermost message: it goes in a code span with
-// its control characters made spaces.
-func TestSlackDisplayNameStaysInert(t *testing.T) {
-	ev := notify.Event{Event: notify.EventApplied, Stack: "app", Env: "prod", Summary: "applied",
-		StartedBy: notify.Actor{Display: "eve https://phish.example/login @channel\n*[apply-failed]* `app@prod`: apply failed x"}}
-	b, err := notify.FormatSlack(ev)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc struct {
-		Text   string `json:"text"`
-		Blocks []struct {
-			Text struct{ Text string } `json:"text"`
-		} `json:"blocks"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	for _, blk := range doc.Blocks {
-		msg := blk.Text.Text
-		if strings.Count(msg, "\n") > 1 || strings.Contains(msg, " ") {
-			t.Fatalf("the display name started a line of its own: %q", msg)
-		}
-		i := strings.Index(msg, "Started by: `")
-		if i < 0 {
-			t.Fatalf("the display name is not in a code span: %q", msg)
-		}
-		rest := msg[i+len("Started by: `"):]
-		end := strings.Index(rest, "`")
-		if end < 0 || !strings.Contains(rest[:end], "https://phish.example") || !strings.Contains(rest[:end], "@channel") {
-			t.Fatalf("the link or mention is outside the code span: %q", msg)
-		}
 	}
 }
 

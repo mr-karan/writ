@@ -159,7 +159,13 @@ type Event struct {
 	Plan      string    `json:"plan,omitempty"`
 	Run       string    `json:"run,omitempty"`
 	Counts    *Counts   `json:"counts,omitempty"`
-	URL       string    `json:"url,omitempty"`
+	// ErrorClass is the class of a failed plan's or apply's first error,
+	// such as provider or usage: a word of Writ's own, never free text.
+	ErrorClass string `json:"error_class,omitempty"`
+	// Risks are the risk words of a plan that needs approval, such as
+	// create or replace.
+	Risks []string `json:"risks,omitempty"`
+	URL   string   `json:"url,omitempty"`
 	// DriftStateChanged reports whether a drift check changed state
 	// (clean->drifted or drifted->clean). It is omitted from the JSON wire
 	// format and used only for per-target drift_mode filtering.
@@ -294,83 +300,6 @@ func FormatWebhook(ev Event) ([]byte, error) {
 		return nil, fmt.Errorf("notification body exceeds %d bytes", MaxBodyBytes)
 	}
 	return b, nil
-}
-
-// FormatSlack encodes ev as a Slack incoming webhook JSON payload, escaping
-// Slack mrkdwn control characters in untrusted text fields.
-func FormatSlack(ev Event) ([]byte, error) {
-	ev.Stack, ev.Env, ev.Summary, ev.StartedBy.Display = oneLine(ev.Stack), oneLine(ev.Env), oneLine(ev.Summary), oneLine(ev.StartedBy.Display)
-	target := ev.Stack
-	if ev.Env != "" {
-		if target != "" {
-			target += "@" + ev.Env
-		} else {
-			target = ev.Env
-		}
-	}
-	var fallback string
-	if target != "" {
-		fallback = fmt.Sprintf("[%s] %s: %s", escapeSlack(string(ev.Event)), escapeSlack(target), escapeSlack(ev.Summary))
-	} else {
-		fallback = fmt.Sprintf("[%s] %s", escapeSlack(string(ev.Event)), escapeSlack(ev.Summary))
-	}
-	var line strings.Builder
-	fmt.Fprintf(&line, "*[%s]*", escapeSlack(string(ev.Event)))
-	if target != "" {
-		fmt.Fprintf(&line, " `%s`", escapeSlack(strings.ReplaceAll(target, "`", "'")))
-	}
-	if ev.Summary != "" {
-		fmt.Fprintf(&line, ": %s", escapeSlack(ev.Summary))
-	}
-	var meta []string
-	if ev.StartedBy.Display != "" {
-		// In a code span, where neither Slack nor Mattermost makes a link
-		// or a mention, so a display name a person chose can't add either.
-		meta = append(meta, "Started by: `"+escapeSlack(strings.ReplaceAll(ev.StartedBy.Display, "`", "'"))+"`")
-	}
-	if ev.URL != "" {
-		meta = append(meta, fmt.Sprintf("<%s|View in Writ>", escapeSlack(ev.URL)))
-	}
-	if len(meta) > 0 {
-		line.WriteString("\n")
-		line.WriteString(strings.Join(meta, " · "))
-	}
-	payload := struct {
-		Text   string `json:"text"`
-		Blocks []struct {
-			Type string `json:"type"`
-			Text struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"text"`
-		} `json:"blocks"`
-	}{
-		Text: fallback,
-	}
-	blk := struct {
-		Type string `json:"type"`
-		Text struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"text"`
-	}{Type: "section"}
-	blk.Text.Type = "mrkdwn"
-	blk.Text.Text = line.String()
-	payload.Blocks = append(payload.Blocks, blk)
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > MaxBodyBytes {
-		return nil, fmt.Errorf("slack notification body exceeds %d bytes", MaxBodyBytes)
-	}
-	return b, nil
-}
-
-var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
-
-func escapeSlack(s string) string {
-	return slackEscaper.Replace(s)
 }
 
 var errRedirectRefused = errors.New("redirect refused")

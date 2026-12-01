@@ -267,7 +267,7 @@ See [Configure notifications](../ci/notifications.md) for payload formats, signi
 | Key | Purpose and values |
 | --- | --- |
 | `notify "NAME"` | Block label (`[a-z0-9_-]+`). |
-| `kind` | `"slack"` or `"webhook"`. Required. |
+| `kind` | `"slack"` (a Slack or Mattermost incoming webhook) or `"webhook"`. Required. |
 | `url_file` | File containing an `https://` (or loopback `http://`) URL with no embedded credentials (read at startup). Required. |
 | `secret_file` | Optional HMAC-SHA256 signing key file (`kind = "webhook"` only; read at startup). |
 | `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`. |

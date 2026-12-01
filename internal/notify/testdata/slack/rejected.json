@@ -1,0 +1,39 @@
+{
+  "attachments": [
+    {
+      "fallback": "Plan rejected: payments/api@prod",
+      "color": "#8c959f",
+      "title": "Plan rejected",
+      "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
+      "text": "`Bob Iyer` rejected this plan. The plan page has the reason.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        },
+        {
+          "title": "Changes",
+          "value": "3",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

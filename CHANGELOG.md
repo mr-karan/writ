@@ -4,6 +4,14 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Changed
+
+- A `slack` notifier's message is one Slack-style attachment, which Mattermost renders as well as Slack, in place of a line of `text` and Slack `blocks`, which Mattermost ignored. It has a color by event, a title such as "Apply failed" linked to the event's page in the control UI, a sentence or two of context, short fields (stack, environment, who started it, plan and run IDs, changes, risks), and a footer with the server's host and the event's time. An `outside-write` message gives the `writ state adopt` command to run. The `fallback` is the text of push and desktop notifications. See [What a Slack or Mattermost message shows](docs/ci/notifications.md#what-a-slack-or-mattermost-message-shows).
+
+### Added
+
+- `writ.notification/v0` gains `error_class`, the class of a failed plan's or apply's first error, and `risks`, a pending plan's risk words, both omitted when empty.
+
 ## 0.1.12 - 2026-12-01
 
 Everything since 0.1.0. Releases 0.1.1 to 0.1.11 shipped from this list without headings of their own.

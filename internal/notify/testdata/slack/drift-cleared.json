@@ -1,0 +1,29 @@
+{
+  "attachments": [
+    {
+      "fallback": "Drift cleared: payments/api@prod",
+      "color": "#1a7f37",
+      "title": "Drift cleared",
+      "title_link": "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift",
+      "text": "The state matches the code again.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

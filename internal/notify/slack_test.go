@@ -1,0 +1,277 @@
+package notify_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mr-karan/writ/internal/notify"
+)
+
+var update = flag.Bool("update", false, "rewrite the Slack payloads in testdata/slack")
+
+var slackAt = time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+
+func slackEvent(kind notify.EventKind, edit func(*notify.Event)) notify.Event {
+	ev := notify.Event{ID: "01JDELIVERY", Event: kind, At: slackAt, Server: "https://writ.example.com", Stack: "payments/api", Env: "prod",
+		StartedBy: notify.Actor{Kind: "person", Display: "Alice Rao", Person: "gitlab/user/7"},
+		Plan:      "931d8c00a1b2c3d4", URL: "https://writ.example.com/ui/plans/931d8c00a1b2c3d4"}
+	if edit != nil {
+		edit(&ev)
+	}
+	return ev
+}
+
+// TestFormatSlack holds the Slack payload of every event kind against the
+// files in testdata/slack. Run with -update to write them again, and read
+// the diff.
+func TestFormatSlack(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   notify.Event
+	}{
+		{"outside-write", slackEvent(notify.EventOutsideWrite, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.Plan = "outside-write", "state serial 577 was written outside Writ", ""
+			ev.StartedBy = notify.Actor{Kind: "outside", Display: "a write outside Writ"}
+			ev.Counts = &notify.Counts{Serial: 577}
+			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
+		})},
+		{"drift", slackEvent(notify.EventDrift, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "drifted", "drifted: 1 change outside Writ, 2 changes in code"
+			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
+			ev.Counts = &notify.Counts{Outside: 1, Code: 2}
+			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
+		})},
+		{"drift-cleared", slackEvent(notify.EventDrift, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "clean", "drift cleared: the state matches the code"
+			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
+			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
+		})},
+		{"approval-needed", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "pending", "plan needs 2 approvals: 3 changes, risks create, replace"
+			ev.StartedBy = notify.Actor{Kind: "ci", Display: "GitLab CI: infra/payments !42"}
+			ev.Counts = &notify.Counts{Changes: 3, Need: 2}
+			ev.Risks = []string{"create", "replace"}
+		})},
+		{"applied", slackEvent(notify.EventApplied, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.Run = "applied", "applied: 2 added, 1 changed, 0 destroyed, 1 imported", "7I6SLPEAKTWGIFMA"
+			ev.Counts = &notify.Counts{Added: 2, Changed: 1, Imported: 1}
+			ev.URL = "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA"
+		})},
+		{"apply-failed", slackEvent(notify.EventApplyFailed, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.Run, ev.ErrorClass = "failed", "apply failed (provider)", "7I6SLPEAKTWGIFMA", "provider"
+			ev.URL = "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA"
+		})},
+		{"plan-failed", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.ErrorClass = "failed", "plan failed (usage)", "usage"
+		})},
+		{"plan-refused", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.ErrorClass = "refused", "plan refused (policy)", "policy"
+		})},
+		{"plan-failed-no-ui", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.URL = "failed", "plan failed", ""
+		})},
+		{"rejected", slackEvent(notify.EventRejected, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "rejected", "plan rejected: 3 changes"
+			ev.StartedBy = notify.Actor{Kind: "person", Display: "Bob Iyer"}
+			ev.Counts = &notify.Counts{Changes: 3}
+		})},
+		{"test", notify.Event{Event: notify.EventTest, At: slackAt, Server: "https://writ.example.com", Status: "test",
+			Summary:   "a test message: notify ops-slack reaches this channel",
+			StartedBy: notify.Actor{Kind: "writ", Display: "writ serve --check --notify-test"}, URL: "https://writ.example.com/ui/settings"}},
+		{"escaping", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+			ev.Stack, ev.Env = "app<!channel>&`x`\nnext", "prod\r\n<b>"
+			ev.StartedBy.Display = "eve <https://phish.example|click> @channel `code`\n*[apply-failed]*"
+			ev.Counts = &notify.Counts{Changes: 1, Need: 1}
+		})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := notify.FormatSlack(tc.ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pretty bytes.Buffer
+			if err := json.Indent(&pretty, got, "", "  "); err != nil {
+				t.Fatalf("invalid JSON: %v", err)
+			}
+			pretty.WriteByte('\n')
+			path := filepath.Join("testdata", "slack", tc.name+".json")
+			if *update {
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, pretty.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(pretty.Bytes(), want) {
+				t.Errorf("payload differs from %s:\n%s", path, pretty.Bytes())
+			}
+		})
+	}
+}
+
+type slackDoc struct {
+	Text        string `json:"text"`
+	Attachments []struct {
+		Fallback  string `json:"fallback"`
+		Color     string `json:"color"`
+		Title     string `json:"title"`
+		TitleLink string `json:"title_link"`
+		Text      string `json:"text"`
+		Fields    []struct {
+			Title string `json:"title"`
+			Value string `json:"value"`
+			Short bool   `json:"short"`
+		} `json:"fields"`
+		Footer string `json:"footer"`
+		Ts     int64  `json:"ts"`
+	} `json:"attachments"`
+}
+
+func decodeSlack(t *testing.T, b []byte) slackDoc {
+	t.Helper()
+	var doc slackDoc
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatalf("invalid slack JSON: %v", err)
+	}
+	if len(doc.Attachments) != 1 {
+		t.Fatalf("want one attachment, got %s", b)
+	}
+	return doc
+}
+
+// Every event kind has a fallback for push and desktop notifications, a
+// title, a color, a footer, and no top-level text that Mattermost would
+// print above the attachment.
+func TestSlackEveryEventIsComplete(t *testing.T) {
+	for _, kind := range append(notify.Events, notify.EventTest) {
+		t.Run(string(kind), func(t *testing.T) {
+			ev := slackEvent(kind, func(ev *notify.Event) { ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1} })
+			b, err := notify.FormatSlack(ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := decodeSlack(t, b)
+			a := doc.Attachments[0]
+			if doc.Text != "" || a.Fallback == "" || a.Title == "" || a.Color == "" || a.Footer != "Writ · writ.example.com" || a.Ts != slackAt.Unix() || a.TitleLink != ev.URL {
+				t.Errorf("incomplete: %s", b)
+			}
+			if strings.Contains(string(b), "—") {
+				t.Errorf("an em dash: %s", b)
+			}
+			for _, f := range a.Fields {
+				if !f.Short || f.Value == "" {
+					t.Errorf("field %q: %s", f.Title, b)
+				}
+			}
+		})
+	}
+}
+
+// A name a person chose, or a stack or environment name, can't add a
+// link, a mention, or a line of its own: it is escaped, made one line,
+// and kept inside a code span.
+func TestSlackUntrustedTextStaysInert(t *testing.T) {
+	names := []struct{ stack, env, display string }{
+		{"app<!channel>", "prod", "Alice"},
+		{"app", "prod&<!here>", "Alice"},
+		{"app`<@U123>`", "prod", "Alice"},
+		{"app", "prod", "eve <https://phish.example|click> @channel"},
+		{"app\n*[apply-failed]*", "prod\u2028x", "eve\n`code` <!everyone>"},
+	}
+	for _, kind := range append(notify.Events, notify.EventTest) {
+		for i, n := range names {
+			ev := slackEvent(kind, func(ev *notify.Event) {
+				ev.Stack, ev.Env, ev.StartedBy.Display = n.stack, n.env, n.display
+				ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1, Code: 1}
+				ev.ErrorClass = "provider"
+			})
+			b, err := notify.FormatSlack(ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := decodeSlack(t, b).Attachments[0]
+			texts := []string{a.Fallback, a.Title, a.Text}
+			for _, f := range a.Fields {
+				texts = append(texts, f.Title, f.Value)
+			}
+			for _, s := range texts {
+				if strings.ContainsAny(s, "<>\u2028") {
+					t.Errorf("%s/%d: unescaped < or >: %q", kind, i, s)
+				}
+				if strings.Contains(s, "&") && !strings.Contains(s, "&amp;") && !strings.Contains(s, "&lt;") && !strings.Contains(s, "&gt;") {
+					t.Errorf("%s/%d: unescaped &: %q", kind, i, s)
+				}
+			}
+			for _, f := range a.Fields {
+				if strings.Contains(f.Value, "\n") {
+					t.Errorf("%s/%d: field %q breaks a line: %q", kind, i, f.Title, f.Value)
+				}
+				if f.Title == "Stack" || f.Title == "Env" || f.Title == "Started by" {
+					if !strings.HasPrefix(f.Value, "`") || !strings.HasSuffix(f.Value, "`") || strings.Count(f.Value, "`") != 2 {
+						t.Errorf("%s/%d: field %q is not one code span: %q", kind, i, f.Title, f.Value)
+					}
+				}
+			}
+			// The text's only line break is the one before the adopt
+			// command, and every backtick pairs.
+			if strings.Count(a.Text, "\n") > 1 || (strings.Contains(a.Text, "\n") && kind != notify.EventOutsideWrite) {
+				t.Errorf("%s/%d: text breaks a line: %q", kind, i, a.Text)
+			}
+			if strings.Count(a.Text, "`")%2 != 0 {
+				t.Errorf("%s/%d: unpaired backtick: %q", kind, i, a.Text)
+			}
+		}
+	}
+}
+
+// A URL that is not an absolute http or https link is left out rather
+// than made a link.
+func TestSlackTitleLink(t *testing.T) {
+	for _, tc := range []struct{ url, want string }{
+		{"https://writ.example.com/ui/plans/abc", "https://writ.example.com/ui/plans/abc"},
+		{"https://writ.example.com/ui/stack?env=prod&stack=app&view=drift", "https://writ.example.com/ui/stack?env=prod&stack=app&view=drift"},
+		{"", ""},
+		{"javascript:alert(1)", ""},
+		{"/ui/plans/abc", ""},
+		{"https://writ.example.com/ui/plans/abc|click", ""},
+		{"https://writ.example.com/ui\n/plans", ""},
+	} {
+		t.Run(tc.url, func(t *testing.T) {
+			b, err := notify.FormatSlack(slackEvent(notify.EventApplied, func(ev *notify.Event) { ev.URL = tc.url }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := decodeSlack(t, b).Attachments[0].TitleLink; got != tc.want {
+				t.Errorf("title_link %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSlackBodySizeCap(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   notify.Event
+	}{
+		{"stack", slackEvent(notify.EventApplied, func(ev *notify.Event) { ev.Stack = strings.Repeat("a", notify.MaxBodyBytes) })},
+		{"display", slackEvent(notify.EventRejected, func(ev *notify.Event) { ev.StartedBy.Display = strings.Repeat("<", notify.MaxBodyBytes/4) })},
+		{"summary", notify.Event{Event: notify.EventTest, Summary: strings.Repeat("a", notify.MaxBodyBytes+100)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := notify.FormatSlack(tc.ev); err == nil || !strings.Contains(err.Error(), "exceeds") {
+				t.Errorf("FormatSlack did not refuse an oversized body: %v", err)
+			}
+		})
+	}
+}

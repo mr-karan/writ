@@ -1,0 +1,17 @@
+{
+  "attachments": [
+    {
+      "fallback": "Test message",
+      "color": "#8c959f",
+      "title": "Test message",
+      "title_link": "https://writ.example.com/ui/settings",
+      "text": "A test message: notify ops-slack reaches this channel",
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

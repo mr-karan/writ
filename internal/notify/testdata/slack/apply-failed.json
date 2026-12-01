@@ -1,0 +1,44 @@
+{
+  "attachments": [
+    {
+      "fallback": "Apply failed: payments/api@prod",
+      "color": "#d1242f",
+      "title": "Apply failed",
+      "title_link": "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA",
+      "text": "Failed with a `provider` error. Details are on the run page.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Started by",
+          "value": "`Alice Rao`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        },
+        {
+          "title": "Run",
+          "value": "`7I6SLPEA`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

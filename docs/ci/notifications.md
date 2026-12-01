@@ -1,13 +1,13 @@
 # Configure notifications
 
-Send Slack messages or signed JSON webhooks when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a plan needs approval. Add one `notify` block per destination to `/etc/writ/serve`.
+Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a plan needs approval. Add one `notify` block per destination to `/etc/writ/serve`.
 
 Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), and a link to the control UI page.
 
 ## Before you begin
 
 - A team's `writ serve` with `/etc/writ/serve`.
-- A Slack incoming webhook URL or an HTTPS webhook endpoint.
+- A Slack or Mattermost incoming webhook URL, or an HTTPS webhook endpoint.
 
 ## Send to Slack
 
@@ -30,13 +30,36 @@ Notifications never include secrets, plan diffs, diagnostic text, or credentials
    }
    ```
 
-Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and wraps display names in inline code so untrusted names can't trigger mentions or inject formatting:
+A `slack` notifier works with Slack and Mattermost incoming webhooks. In Mattermost, paste the incoming webhook's URL into the same `url_file`.
+
+### What a Slack or Mattermost message shows
+
+Each message is one attachment, which both Slack and Mattermost render:
+
+- A colored bar: red for a failed plan or apply and a state written outside Writ, amber for drift and a plan waiting for approval, green for an apply that succeeded and drift that cleared, grey for a rejected plan and a test message.
+- A title such as "Apply failed" or "Plan waiting for approval", linked to the event's page in the control UI. Without the control UI, the title has no link.
+- A sentence or two of context:
+
+  | Event | Context |
+  | --- | --- |
+  | `outside-write` | The serial, that plans for this stack can't be approved until someone [adopts the state](../use/adopt-state.md), and the `writ state adopt` command to run. |
+  | `drift` | How many changes were made outside OpenTofu and how many the code would make, or that the state matches the code again. |
+  | `approval-needed` | Who made the plan and how many approvals it needs. |
+  | `plan-failed`, `apply-failed` | The first error's class, such as `provider`, and that the details are on the plan or run page. |
+  | `rejected` | Who rejected the plan. The reason stays on the plan page. |
+
+- Short fields for the facts the event has: stack, environment, who started it, the plan and run as 8-character IDs, the changes (`+2 ~1 -0` for an apply), and a plan's risks.
+- A footer of "Writ" and the host of the server's `url`, with the event's time.
+
+The attachment's `fallback`, such as `Apply failed: app@prod`, is the text of push and desktop notifications. The message has no top-level `text`, so Mattermost doesn't print the same line twice.
+
+Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and puts stack, environment, and display names in inline code, so an untrusted name can't add a link, a mention, or formatting. An `outside-write` message:
 
 ```json
-{"text":"[drift] app@prod: drifted: 1 change outside Writ, 2 changes in code","blocks":[{"type":"section","text":{"type":"mrkdwn","text":"*[drift]* `app@prod`: drifted: 1 change outside Writ, 2 changes in code\nStarted by: drift check"}}]}
+{"attachments":[{"fallback":"State written outside Writ: payments/api@prod","color":"#d1242f","title":"State written outside Writ","title_link":"https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift","text":"Serial 577 was written outside Writ. Plans for this stack can't be approved until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`","fields":[{"title":"Stack","value":"`payments/api`","short":true},{"title":"Env","value":"`prod`","short":true}],"footer":"Writ · writ.example.com","ts":1796117907,"mrkdwn_in":["text","fields"]}]}
 ```
 
-Real run, 2026-11-20. It has no control UI link because the control UI was disabled.
+Payload that `FormatSlack` sent to a local receiver, 2026-12-01.
 
 ## Send to a custom webhook
 

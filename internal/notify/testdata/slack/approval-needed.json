@@ -1,0 +1,44 @@
+{
+  "attachments": [
+    {
+      "fallback": "Plan waiting for approval: payments/api@prod",
+      "color": "#d4a72c",
+      "title": "Plan waiting for approval",
+      "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
+      "text": "`GitLab CI: infra/payments !42` made this plan. It needs 2 approvals.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        },
+        {
+          "title": "Changes",
+          "value": "3",
+          "short": true
+        },
+        {
+          "title": "Risks",
+          "value": "`create, replace`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

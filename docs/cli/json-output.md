@@ -193,6 +193,8 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `started_by` | `kind` (`person`, `ci`, `drift`, or `outside`), plus `display` and `person`. |
 | `plan`, `run` | Plan ID (or ref if failed before save) and run ID. |
 | `counts` | Non-zero event counts (`changes`/`need` for `approval-needed`; `changes` for `rejected`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
+| `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `usage` (omitted when it has none). |
+| `risks` | Risk words of a plan that needs approval, such as `create` and `replace` (`approval-needed` only). |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
 ## On-disk JSON files

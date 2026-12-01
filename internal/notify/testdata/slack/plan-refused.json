@@ -1,0 +1,39 @@
+{
+  "attachments": [
+    {
+      "fallback": "Plan refused: payments/api@prod",
+      "color": "#d1242f",
+      "title": "Plan refused",
+      "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
+      "text": "Refused with a `policy` error. Details are on the plan page.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Started by",
+          "value": "`Alice Rao`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

@@ -110,13 +110,14 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	ev := notify.Event{At: res.MadeAt, Stack: stack, Env: env, Status: string(res.Status), StartedBy: actorOf(p), Plan: key, URL: s.planLink(key)}
 	switch {
 	case res.Status == control.Failed || res.Status == control.RefusedPlan:
-		ev.Event = notify.EventPlanFailed
-		ev.Summary = "plan " + string(res.Status) + classWords(res.Document)
+		ev.Event, ev.ErrorClass = notify.EventPlanFailed, errorClass(res.Document)
+		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
 	case res.Status == control.Pending && res.Need > 0:
 		ev.Event = notify.EventApprovalNeeded
 		ev.Summary = fmt.Sprintf("plan needs %s: %s", approvalWords(res.Need), changeWords(res.Changes))
 		if len(res.Risks) > 0 {
 			ev.Summary += ", risks " + strings.Join(res.Risks, ", ")
+			ev.Risks = res.Risks
 		}
 		ev.Counts = &notify.Counts{Changes: res.Changes, Need: res.Need}
 	default:
@@ -148,7 +149,8 @@ func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunRe
 			ev.Counts = &notify.Counts{Added: sum.Add, Changed: sum.Change, Destroyed: sum.Remove, Imported: sum.Import}
 		}
 	case control.RunFailed:
-		ev.Event, ev.Summary = notify.EventApplyFailed, "apply failed"+classWords(res.Document)
+		ev.Event, ev.ErrorClass = notify.EventApplyFailed, errorClass(res.Document)
+		ev.Summary = "apply failed" + classWords(ev.ErrorClass)
 	default:
 		return
 	}
@@ -190,9 +192,18 @@ func (s *Server) notifyOutsideWrite(env, stack string, serial int64) {
 // free text.
 var classRE = regexp.MustCompile(`^[a-z][a-z-]{0,23}$`)
 
-// classWords names the class of the first error diagnostic of a plan's or
-// a run's document, as " (provider)", or "" when it has none.
-func classWords(doc []byte) string {
+// classWords names an error class in a summary, as " (provider)", or ""
+// when there is none.
+func classWords(class string) string {
+	if class == "" {
+		return ""
+	}
+	return " (" + class + ")"
+}
+
+// errorClass is the class of the first error diagnostic of a plan's or a
+// run's document, "" when it has none.
+func errorClass(doc []byte) string {
 	var d struct {
 		Diagnostics []Diagnostic `json:"diagnostics"`
 	}
@@ -201,7 +212,7 @@ func classWords(doc []byte) string {
 	}
 	for _, dg := range d.Diagnostics {
 		if dg.Severity == "error" && classRE.MatchString(dg.Class) {
-			return " (" + dg.Class + ")"
+			return dg.Class
 		}
 	}
 	return ""

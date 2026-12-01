@@ -26,6 +26,7 @@ import (
 	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/notify"
+	"github.com/mr-karan/writ/internal/oidc/oidctest"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/tofu"
 )
@@ -223,6 +224,20 @@ type receivedHook struct {
 	event   notify.Event
 }
 
+// slackTitles is the event kind of each Slack attachment's title.
+var slackTitles = map[string]notify.EventKind{
+	"State written outside Writ": notify.EventOutsideWrite,
+	"Drift found":                notify.EventDrift,
+	"Drift cleared":              notify.EventDrift,
+	"Plan waiting for approval":  notify.EventApprovalNeeded,
+	"Plan rejected":              notify.EventRejected,
+	"Apply succeeded":            notify.EventApplied,
+	"Apply failed":               notify.EventApplyFailed,
+	"Plan failed":                notify.EventPlanFailed,
+	"Plan refused":               notify.EventPlanFailed,
+	"Test message":               notify.EventTest,
+}
+
 // hookSink is a receiver of notifications that answers status, 200 when 0.
 type hookSink struct {
 	t      *testing.T
@@ -240,10 +255,11 @@ func newHookSink(t *testing.T) *hookSink {
 		raw, _ := io.ReadAll(r.Body)
 		var ev notify.Event
 		_ = json.Unmarshal(raw, &ev)
-		var slack struct{ Text string }
-		if json.Unmarshal(raw, &slack) == nil && strings.HasPrefix(slack.Text, "[") {
-			kind, _, _ := strings.Cut(slack.Text[1:], "]")
-			ev.Event = notify.EventKind(kind)
+		var slack struct {
+			Attachments []struct{ Title string }
+		}
+		if json.Unmarshal(raw, &slack) == nil && len(slack.Attachments) == 1 {
+			ev.Event = slackTitles[slack.Attachments[0].Title]
 		}
 		h := receivedHook{headers: r.Header.Clone(), raw: raw, event: ev}
 		hs.mu.Lock()
@@ -305,6 +321,21 @@ func writeSecretFile(t *testing.T, name, content string) string {
 	return p
 }
 
+// peopleUI is a people issuer, which turns the control UI on, so each
+// notification links its page.
+func peopleUI(t *testing.T) string {
+	t.Helper()
+	return fmt.Sprintf(`
+issuer "sso" {
+  kind = "people"
+  identity = "sso"
+  url = %q
+  client_id = "writ"
+  client_secret_file = "synthetic-secret"
+}
+`, oidctest.New(t).URL)
+}
+
 // withReviewers adds the grant by which bob approves and applies app in
 // prod.
 func withReviewers(text string) string {
@@ -359,7 +390,7 @@ notify "other-stacks" {
   stacks   = ["other/**"]
 }
 `, urlFile("webhook_url", webhookURL), writeSecretFile(t, "webhook_secret", secret+"\n"), urlFile("slack_url", slack.srv.URL+"/services/SLACK_SECRET_PATH"),
-			urlFile("every_url", every.srv.URL), urlFile("other_url", other.srv.URL))
+			urlFile("every_url", every.srv.URL), urlFile("other_url", other.srv.URL)) + peopleUI(t)
 		runner := &fakeTofu{}
 		f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t, withReviewers))
 		f.gitlab.Commit(4242, "main", tofuFiles())
@@ -382,6 +413,9 @@ notify "other-stacks" {
 			ev.Summary != "plan needs 1 approval: 2 changes, risks create, replace" || ev.Counts == nil || ev.Counts.Need != 1 || ev.StartedBy.Kind != "ci" || ev.Server != f.cfg.URL || ev.Server == "" {
 			t.Errorf("approval-needed: %s", got.raw)
 		}
+		if ev.URL != f.cfg.URL+"/ui/plans/"+p1.Plan.ID || !slices.Equal(ev.Risks, []string{"create", "replace"}) {
+			t.Errorf("approval-needed URL or risks: %s", got.raw)
+		}
 		ts, err := strconv.ParseInt(got.headers.Get("X-Writ-Timestamp"), 10, 64)
 		if err != nil || !notify.Verify([]byte(secret), ts, got.raw, got.headers.Get("X-Writ-Signature-256")) || got.headers.Get("X-Writ-Event") != "approval-needed" {
 			t.Errorf("approval-needed headers do not verify: %v", got.headers)
@@ -395,7 +429,8 @@ notify "other-stacks" {
 			t.Fatalf("run 1 is %s, want applied", run1.Run.Status)
 		}
 		got = both(notify.EventApplied)
-		if ev := got.event; ev.Run != run1.Run.ID || ev.Plan != p1.Plan.ID || ev.Status != "applied" || ev.StartedBy.Kind != "ci" || !strings.HasPrefix(ev.Summary, "applied") {
+		if ev := got.event; ev.Run != run1.Run.ID || ev.Plan != p1.Plan.ID || ev.Status != "applied" || ev.StartedBy.Kind != "ci" || !strings.HasPrefix(ev.Summary, "applied") ||
+			ev.URL != f.cfg.URL+"/ui/runs/"+run1.Run.ID {
 			t.Errorf("applied: %s", got.raw)
 		}
 
@@ -414,7 +449,8 @@ notify "other-stacks" {
 		if key == "" {
 			key = p2.Plan.Ref
 		}
-		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (usage)" {
+		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (usage)" || ev.ErrorClass != "usage" ||
+			ev.URL != f.cfg.URL+"/ui/plans/"+url.PathEscape(key) {
 			t.Errorf("plan-failed for a %s plan: %s", p2.Plan.Status, got.raw)
 		}
 
@@ -437,7 +473,7 @@ notify "other-stacks" {
 			t.Fatalf("run 3 is %s, want failed", run3.Run.Status)
 		}
 		got = both(notify.EventApplyFailed)
-		if ev := got.event; ev.Run != run3.Run.ID || ev.Status != "failed" || !strings.HasPrefix(ev.Summary, "apply failed") {
+		if ev := got.event; ev.Run != run3.Run.ID || ev.Status != "failed" || !strings.HasPrefix(ev.Summary, "apply failed") || ev.URL != f.cfg.URL+"/ui/runs/"+run3.Run.ID {
 			t.Errorf("apply-failed: %s", got.raw)
 		}
 
@@ -451,10 +487,11 @@ notify "other-stacks" {
 			time.Sleep(5 * time.Millisecond)
 			f.srv.LookForDrift(time.Millisecond)
 		}
+		stackDrift := f.cfg.URL + "/ui/stack?env=prod&stack=app&view=drift"
 		look()
 		got = both(notify.EventDrift)
 		if ev := got.event; ev.Status != "drifted" || ev.Counts == nil || ev.Counts.Outside != 1 || ev.Counts.Code != 2 || ev.StartedBy.Kind != "drift" ||
-			ev.Summary != "drifted: 1 change outside Writ, 2 changes in code" {
+			ev.Summary != "drifted: 1 change outside Writ, 2 changes in code" || ev.URL != stackDrift {
 			t.Errorf("drift: %s", got.raw)
 		}
 		every.waitFor(notify.EventDrift)
@@ -466,7 +503,7 @@ notify "other-stacks" {
 		runner.mu.Unlock()
 		look()
 		got = both(notify.EventDrift)
-		if ev := got.event; ev.Status != "clean" || ev.Summary != "drift cleared: the state matches the code" {
+		if ev := got.event; ev.Status != "clean" || ev.Summary != "drift cleared: the state matches the code" || ev.URL != stackDrift {
 			t.Errorf("drift cleared: %s", got.raw)
 		}
 		every.waitFor(notify.EventDrift)
@@ -488,7 +525,7 @@ notify "other-stacks" {
 		observe(1)
 		observe(2)
 		got = both(notify.EventOutsideWrite)
-		if ev := got.event; ev.Counts == nil || ev.Counts.Serial != 2 || ev.StartedBy.Kind != "outside" || ev.Summary != "state serial 2 was written outside Writ" {
+		if ev := got.event; ev.Counts == nil || ev.Counts.Serial != 2 || ev.StartedBy.Kind != "outside" || ev.Summary != "state serial 2 was written outside Writ" || ev.URL != stackDrift {
 			t.Errorf("outside-write: %s", got.raw)
 		}
 		observe(2)
@@ -510,13 +547,21 @@ notify "other-stacks" {
 		}
 		for _, rec := range slack.all() {
 			var doc struct {
-				Text   string `json:"text"`
-				Blocks []struct {
-					Type string `json:"type"`
-				} `json:"blocks"`
+				Text        string `json:"text"`
+				Attachments []struct {
+					Fallback  string `json:"fallback"`
+					Title     string `json:"title"`
+					TitleLink string `json:"title_link"`
+					Footer    string `json:"footer"`
+				} `json:"attachments"`
 			}
-			if err := json.Unmarshal(rec.raw, &doc); err != nil || doc.Text == "" || len(doc.Blocks) != 1 || rec.headers.Get("X-Writ-Signature-256") != "" {
+			err := json.Unmarshal(rec.raw, &doc)
+			if err != nil || doc.Text != "" || len(doc.Attachments) != 1 || rec.headers.Get("X-Writ-Signature-256") != "" {
 				t.Errorf("a Slack message: %s %v", rec.raw, rec.headers)
+				continue
+			}
+			if a := doc.Attachments[0]; a.Fallback == "" || a.Title == "" || !strings.HasPrefix(a.TitleLink, f.cfg.URL+"/ui/") || !strings.HasPrefix(a.Footer, "Writ · ") {
+				t.Errorf("a Slack message's attachment: %s", rec.raw)
 			}
 		}
 

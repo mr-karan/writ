@@ -1,0 +1,29 @@
+{
+  "attachments": [
+    {
+      "fallback": "Drift found: payments/api@prod",
+      "color": "#d4a72c",
+      "title": "Drift found",
+      "title_link": "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift",
+      "text": "1 change was made outside OpenTofu. The code would make 2 changes.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}
