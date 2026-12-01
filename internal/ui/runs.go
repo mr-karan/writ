@@ -15,10 +15,14 @@ type appliesTable struct {
 	Runs    []server.RunInfo
 	More    bool
 	Stack   bool
+	// Env shows the environment of each, which a list of one
+	// environment's runs leaves out.
+	Env bool
 }
 
-// applies gets the runs writ serve started in env, of stack when it is
-// not "", as the page's main document.
+// applies gets the runs writ serve started in env, or in every
+// environment when it is "", of stack when it is not "", as the page's
+// main document.
 func (f *fetch) applies(caption, env, stack string) (*appliesTable, bool) {
 	var doc server.RemoteRuns
 	if !f.main(link("/v1/applies", "env", env, "stack", stack), &doc) {
@@ -33,8 +37,8 @@ type runsData struct {
 	Applies *appliesTable
 }
 
-// runs lists the runs writ serve started in an environment, of one stack
-// or of every one.
+// runs lists the runs writ serve started in an environment, or in every
+// one on the All tab, of one stack or of every one.
 func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
@@ -49,17 +53,21 @@ func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if d.Stack != "" {
 		p.Crumbs = []crumb{{"Runs", link("/ui/runs", "env", d.Env)}, {d.Stack, ""}}
 	}
-	caption := "Runs in " + d.Env + ", newest first"
+	caption := "Runs in " + d.Where() + ", newest first"
 	if d.Stack != "" {
-		caption = "Runs of " + d.Stack + " in " + d.Env + ", newest first"
+		caption = "Runs of " + d.Stack + " in " + d.Where() + ", newest first"
 	}
-	if d.Applies, ok = f.applies(caption, d.Env, d.Stack); !ok {
+	if d.Applies, ok = f.applies(caption, d.APIEnv(), d.Stack); !ok {
 		return
 	}
-	d.Applies.Stack = d.Stack == ""
-	p.CLI = "writ runs --remote --env " + d.Env
-	if d.Stack != "" {
-		p.CLI += " --stack " + d.Stack
+	d.Applies.Stack, d.Applies.Env = d.Stack == "", d.All()
+	// writ runs --remote lists one environment, so the All tab has no
+	// command.
+	if !d.All() {
+		p.CLI = "writ runs --remote --env " + d.Env
+		if d.Stack != "" {
+			p.CLI += " --stack " + d.Stack
+		}
 	}
 	p.Data = d
 	f.render("runs", p)

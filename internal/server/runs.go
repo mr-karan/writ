@@ -677,8 +677,8 @@ func runInfo(run control.Run) *RunInfo {
 }
 
 // listRuns is GET /v1/applies: the runs writ serve started in an
-// environment, or of one stack there, newest first, only those of the
-// stacks the principal may read.
+// environment, or in every environment with no env, or of one stack
+// there, newest first, only those of the stacks the principal may read.
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	env, stack, limit := q.Get("env"), q.Get("stack"), 50
@@ -690,15 +690,12 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	if env == "" {
-		s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "applies needs ?env=")
-		return
-	}
-	if _, ok := s.target(w, r, FormatRemoteRuns, env, cmpOr(stack, "x")); !ok {
+	readable, ok := s.listScope(w, r, FormatRemoteRuns, env, stack)
+	if !ok {
 		return
 	}
 	req := reqOf(r)
-	runs, more, err := s.store.Runs(r.Context(), env, stack, limit, s.readable(req.principal))
+	runs, more, err := s.store.Runs(r.Context(), control.RunFilter{Env: env, Stack: stack, Limit: limit, Readable: readable, Keep: s.readable(req.principal)})
 	if err != nil {
 		s.dbFailed(w, r, FormatRemoteRuns, err)
 		return

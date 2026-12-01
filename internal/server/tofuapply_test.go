@@ -1101,7 +1101,7 @@ grant {
 	if r := list(bob(f), "?env=prod&stack=other"); r.status != http.StatusOK || len(doc.Runs) != 0 {
 		t.Fatalf("the runs of another stack: %d %s", r.status, r.body)
 	}
-	for q, want := range map[string]string{"": "applies needs ?env=", "?env=prod&limit=500": "limit must be 1 to 200", "?env=nowhere": "is not one writ serve plans in"} {
+	for q, want := range map[string]string{"?env=prod&limit=500": "limit must be 1 to 200", "?env=nowhere": "is not one writ serve plans in"} {
 		if r := list(bob(f), q); r.status != http.StatusBadRequest || !strings.Contains(string(r.body), want) {
 			t.Errorf("GET /v1/applies%s: %d %s", q, r.status, r.body)
 		}

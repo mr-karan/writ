@@ -37,3 +37,10 @@ func Migrations() int {
 	v, _ := strconv.Atoi(strings.SplitN(names[len(names)-1], "_", 2)[0])
 	return v
 }
+
+// SetListBounds sets the scan bounds of the lists until the test ends.
+func SetListBounds(t interface{ Cleanup(func()) }, batch, scan int) {
+	b, s := listBatch, listScan
+	listBatch, listScan = batch, scan
+	t.Cleanup(func() { listBatch, listScan = b, s })
+}

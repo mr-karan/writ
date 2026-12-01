@@ -23,8 +23,8 @@ type plansData struct {
 	Next          string
 }
 
-// plans lists the plans of one environment, newest first, with filters in
-// the URL.
+// plans lists the plans of one environment, or of every one on the All
+// tab, newest first, with filters in the URL.
 func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
@@ -42,7 +42,7 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		return link("/ui/plans", "env", d.Env, "stack", d.Stack, "status", d.Status, "started_by", by)
 	})
 	var doc server.RemotePlans
-	if !f.main(link("/v1/plans", "env", d.Env, "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "cursor", d.Cursor), &doc) {
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "cursor", d.Cursor), &doc) {
 		return
 	}
 	d.Plans, d.Next = doc.Plans, doc.Next
@@ -190,7 +190,7 @@ func (u *UI) approvals(w http.ResponseWriter, r *http.Request, s *server.Session
 		return
 	}
 	var doc server.RemotePlans
-	if !f.main(link("/v1/plans", "env", d.Env, "status", server.PlanPending, "limit", "200"), &doc) {
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "status", server.PlanPending, "limit", "200"), &doc) {
 		return
 	}
 	for _, p := range doc.Plans {

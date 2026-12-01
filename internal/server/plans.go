@@ -351,7 +351,8 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 }
 
 // listPlans is GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=.
-// It lists only the plans the principal may read.
+// It lists only the plans the principal may read, of env, or of every
+// environment with no env.
 func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Rules: s.rules(), Cursor: q.Get("cursor"), Limit: 50}
@@ -372,16 +373,14 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
-	if f.Env == "" {
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "plans needs ?env=")
-		return
-	}
-	if _, ok := s.target(w, r, FormatRemotePlans, f.Env, cmpOr(f.Stack, "x")); !ok {
+	var ok bool
+	if f.Readable, ok = s.listScope(w, r, FormatRemotePlans, f.Env, f.Stack); !ok {
 		return
 	}
 	teams := reqOf(r).principal.teams
 	// The page and its cursor hold only plans the caller may read, so a
 	// plan of a stack it can't read neither fills a page nor sets next.
+	// Readable drops them in SQL, and Keep checks each plan again.
 	f.Keep = func(env, stack string) bool {
 		return s.cfg.Policy.Decide(teams, authz.Read, []string{stack}, env, nil).Allowed
 	}
@@ -415,6 +414,34 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		doc.Plans = append(doc.Plans, *s.planInfo(p, approvals[p.ID]))
 	}
 	s.reply(w, http.StatusOK, doc)
+}
+
+// listScope checks the env and stack of a list request and returns what
+// the principal may read of it: of env, or of every environment writ serve
+// serves when env is "". It refuses a bad env or stack and reports false.
+func (s *Server) listScope(w http.ResponseWriter, r *http.Request, format, env, stack string) (*control.Readable, bool) {
+	envs := []string{env}
+	if env == "" {
+		if err := CheckStackName(cmpOr(stack, "x")); err != nil {
+			s.refuse(w, r, format, diag.Usage, http.StatusBadRequest, "%v", err)
+			return nil, false
+		}
+		var err error
+		if envs, err = s.environments(r.Context()); err != nil {
+			s.dbFailed(w, r, format, err)
+			return nil, false
+		}
+	} else if _, ok := s.target(w, r, format, env, cmpOr(stack, "x")); !ok {
+		return nil, false
+	}
+	teams := reqOf(r).principal.teams
+	out := &control.Readable{}
+	for _, e := range envs {
+		if stacks := s.cfg.Policy.StacksIn(teams, authz.Read, e); len(stacks) > 0 {
+			out.Envs = append(out.Envs, control.ReadableEnv{Env: e, Stacks: stacks})
+		}
+	}
+	return out, true
 }
 
 func cmpOr(a, b string) string {

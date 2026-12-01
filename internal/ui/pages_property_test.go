@@ -86,6 +86,12 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 								pc.stack(env, stack)
 							}
 						}
+						// The All tab of each list, of every environment.
+						pc.approvals("*")
+						for _, status := range []string{"", "pending", "approved", "applied", "expired"} {
+							pc.plans("*", "", status)
+						}
+						pc.runs("*")
 						pc.opens()
 						pc.start()
 						if config && i == 0 {
@@ -143,10 +149,14 @@ func readRows(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) est
 	return out
 }
 
+// inEnv reports whether a row of env shows on the tab of tab, which is
+// every environment the reader may read when it is "*".
+func inEnv(tab, env string) bool { return tab == "*" || tab == env }
+
 func (r estateRows) countPlans(env, stack, status string) int {
 	n := 0
 	for _, p := range r.plans {
-		if p.env == env && (stack == "" || p.stack == stack) && (status == "" || p.status == status) {
+		if inEnv(env, p.env) && (stack == "" || p.stack == stack) && (status == "" || p.status == status) {
 			n++
 		}
 	}
@@ -156,7 +166,7 @@ func (r estateRows) countPlans(env, stack, status string) int {
 func (r estateRows) countRuns(env, stack string) int {
 	n := 0
 	for _, x := range r.runs {
-		if x.env == env && (stack == "" || x.stack == stack) {
+		if inEnv(env, x.env) && (stack == "" || x.stack == stack) {
 			n++
 		}
 	}
@@ -221,7 +231,7 @@ func rowsOf(root *html.Node) int {
 func (pc *pageCheck) approvals(env string) {
 	pending, mine := pc.rows.countPlans(env, "", "pending"), 0
 	for _, p := range pc.rows.plans {
-		if p.env == env && p.status == "pending" && p.person == pc.rd.person() {
+		if inEnv(env, p.env) && p.status == "pending" && p.person == pc.rd.person() {
 			mine++
 		}
 	}
@@ -359,10 +369,13 @@ func (pc *pageCheck) opens() {
 		for _, a := range everyOf(first(p.doc, classed("tabs")), isTag("a")) {
 			href, _ := attr(a, "href")
 			u, _ := url.Parse(href)
-			tabs = append(tabs, u.Query().Get("env"))
 			if _, ok := attr(a, "aria-current"); ok {
 				current = u.Query().Get("env")
 			}
+			if u.Query().Get("env") == "*" {
+				continue // the All tab, which a list never opens on
+			}
+			tabs = append(tabs, u.Query().Get("env"))
 		}
 		if len(pc.rd.envs) == 0 {
 			continue

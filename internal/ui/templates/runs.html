@@ -1,9 +1,9 @@
 {{define "runs"}}{{template "head" .}}
 {{with .Data}}
 <div class="page-head">
-<h1>Runs{{if .Stack}} <span class="muted">of {{.Stack}} in {{.Env}}</span>{{end}}</h1>
+<h1>Runs{{if .Stack}} <span class="muted">of {{.Stack}} in {{.Where}}</span>{{end}}</h1>
 </div>
-{{if not .Stack}}{{template "env-filter" (envs "/ui/runs" .Env .Envs false)}}{{end}}
+{{if not .Stack}}{{template "env-filter" (.Tabs "/ui/runs" "")}}{{end}}
 <section class="card" aria-labelledby="h-applies">
 <h2 id="h-applies" class="sr-only">Runs <span class="count">{{template "n" (figure (len .Applies.Runs) .Applies.More)}}</span></h2>
 {{if .Applies.Runs}}{{template "applies-table" .Applies}}{{else}}<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>{{end}}

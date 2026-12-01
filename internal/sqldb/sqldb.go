@@ -233,6 +233,17 @@ func (d *DB) Close() error { return d.db.Close() }
 // Postgres reports whether the pool is on Postgres.
 func (d *DB) Postgres() bool { return d.pg }
 
+// Matches is the SQL condition that the text of column matches the
+// regular expression of the one argument it takes: Postgres's ~, and on
+// SQLite the regexp function this package registers, which runs Go's
+// regexp. A caller writes only what both dialects read the same way.
+func (d *DB) Matches(column string) string {
+	if d.pg {
+		return column + " ~ ?"
+	}
+	return column + " REGEXP ?"
+}
+
 // Ping checks the database answers.
 func (d *DB) Ping(ctx context.Context) error { return d.Error(d.db.PingContext(ctx)) }
 

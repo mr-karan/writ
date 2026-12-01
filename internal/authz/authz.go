@@ -288,6 +288,19 @@ func (p *Policy) InEnv(teams []string, op Op, env string) bool {
 	return slices.ContainsFunc(p.Grants, func(g Grant) bool { return g.gives(teams, op) && envMatches(g.Envs, env) })
 }
 
+// StacksIn returns the stack patterns of every grant that gives teams op
+// in env, in config order. For an op other than apply, Decide allows op on
+// one stack in env exactly when one of them matches it.
+func (p *Policy) StacksIn(teams []string, op Op, env string) []string {
+	var out []string
+	for _, g := range p.Grants {
+		if g.gives(teams, op) && envMatches(g.Envs, env) {
+			out = append(out, g.Stacks...)
+		}
+	}
+	return out
+}
+
 // covering returns the grants that give teams op on stack@env.
 func (p *Policy) covering(teams []string, op Op, stack, env string) []int {
 	var out []int
@@ -385,4 +398,58 @@ func (p *Policy) Table(teams []string) []Row {
 		}
 	}
 	return out
+}
+
+// PatternRegexp returns an anchored regular expression that matches the
+// stack names MatchStack matches with pattern, for a store to match them
+// in SQL. It uses only what Go's regexp and Postgres's advanced regular
+// expressions read the same way. It reports false for a pattern with a
+// character class or an escape, which it does not translate, and for one
+// ParsePattern refuses.
+func PatternRegexp(pattern string) (string, bool) {
+	if ParsePattern(pattern) != nil || strings.ContainsAny(pattern, `[\`) {
+		return "", false
+	}
+	pat := strings.Split(pattern, "/")
+	i := slices.Index(pat, "**")
+	if i < 0 {
+		return "^" + partsRegexp(pat) + "$", true
+	}
+	head, tail := partsRegexp(pat[:i]), partsRegexp(pat[i+1:])
+	switch {
+	case head == "" && tail == "":
+		return "^.*$", true
+	case tail == "":
+		return "^" + head + "(/.*)?$", true
+	case head == "":
+		return "^(.*/)?" + tail + "$", true
+	}
+	return "^" + head + "(/.*)?/" + tail + "$", true
+}
+
+// partsRegexp is the regular expression of glob parts joined by slashes.
+// A * or ? stops at a slash, as in path.Match. Every ASCII character that
+// is neither a letter nor a digit is escaped, which both dialects read as
+// that character.
+func partsRegexp(parts []string) string {
+	var b strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			b.WriteByte('/')
+		}
+		for _, c := range part {
+			switch {
+			case c == '*':
+				b.WriteString("[^/]*")
+			case c == '?':
+				b.WriteString("[^/]")
+			case c < 0x80 && !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'):
+				b.WriteByte('\\')
+				b.WriteRune(c)
+			default:
+				b.WriteRune(c)
+			}
+		}
+	}
+	return b.String()
 }

@@ -1261,39 +1261,88 @@ type ListedRun struct {
 	Sources string
 }
 
-// Runs lists the runs of env, and only of stack when it is not "", newest
-// first, at most limit of them, without their documents and texts. Only
-// runs that keep accepts count, so a run the caller may not see neither
-// takes a place in the limit nor shows in more. more reports whether
-// older runs that keep accepts were left out.
-func (s *Store) Runs(ctx context.Context, env, stack string, limit int, keep func(Run) bool) (runs []ListedRun, more bool, err error) {
-	query := "SELECT " + runFacts + `, 'null', '', 'null', 'null', coalesce((SELECT source_digest FROM plans WHERE plans.id = runs.plan_id), '')
-		FROM runs WHERE env = ?`
-	args := []any{env}
-	if stack != "" {
-		query, args = query+" AND stack = ?", append(args, stack)
+// RunFilter narrows Runs. Empty fields match every run.
+type RunFilter struct {
+	Env, Stack string
+	Limit      int
+	// Readable, when set, keeps only the runs of a stack@env it gives, in
+	// SQL.
+	Readable *Readable
+	// Keep drops each run it reports false for before the limit.
+	Keep func(Run) bool
+}
+
+// Runs lists the runs f matches, newest first, at most f.Limit of them,
+// without their documents and texts. Only runs that f.Keep accepts count,
+// so a run the caller may not see neither takes a place in the limit nor
+// shows in more. more reports whether older runs that f.Keep accepts may
+// have been left out: it is set when one was found, or when Runs read
+// listScan runs before it found the limit and one more.
+func (s *Store) Runs(ctx context.Context, f RunFilter) (runs []ListedRun, more bool, err error) {
+	var where []string
+	var args []any
+	if f.Env != "" {
+		where, args = append(where, "env = ?"), append(args, f.Env)
 	}
-	rows, err := s.db.QueryContext(ctx, query+" ORDER BY started_at DESC, id DESC", args...)
-	if err != nil {
-		return nil, false, err
+	if f.Stack != "" {
+		where, args = append(where, "stack = ?"), append(args, f.Stack)
 	}
-	defer rows.Close()
-	for len(runs) <= limit && rows.Next() {
-		var r ListedRun
-		if r.Run, err = scanRun(withSources{rows, &r.Sources}); err != nil {
-			return nil, false, s.db.Error(err)
+	if f.Readable != nil {
+		cond, v := s.readableWhere(f.Readable)
+		where, args = append(where, cond), append(args, v...)
+	}
+	batch := max(f.Limit+1, listBatch)
+	var after *Run
+	for read := 0; ; {
+		cond, condArgs := slices.Clip(where), slices.Clip(args)
+		if after != nil {
+			at := after.StartedAt.UnixMilli()
+			cond, condArgs = append(cond, "(started_at < ? OR started_at = ? AND id < ?)"), append(condArgs, at, at, after.ID)
 		}
-		if keep(r.Run) {
+		q := "SELECT " + runFacts + `, 'null', '', 'null', 'null', coalesce((SELECT source_digest FROM plans WHERE plans.id = runs.plan_id), '') FROM runs`
+		if len(cond) > 0 {
+			q += " WHERE " + strings.Join(cond, " AND ")
+		}
+		page, err := s.runPass(ctx, q+" ORDER BY started_at DESC, id DESC LIMIT ?", append(condArgs, batch))
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range page {
+			if f.Keep != nil && !f.Keep(r.Run) {
+				continue
+			}
+			if len(runs) == f.Limit {
+				return runs, true, nil
+			}
 			runs = append(runs, r)
 		}
+		read += len(page)
+		if len(page) < batch {
+			return runs, false, nil
+		}
+		if read >= listScan {
+			return runs, true, nil
+		}
+		after = &page[len(page)-1].Run
 	}
-	if err := rows.Err(); err != nil {
-		return nil, false, err
+}
+
+// runPass reads the runs of one pass of Runs.
+func (s *Store) runPass(ctx context.Context, q string, args []any) ([]ListedRun, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
 	}
-	if len(runs) > limit {
-		return runs[:limit], true, nil
+	defer rows.Close()
+	var out []ListedRun
+	for rows.Next() {
+		var r ListedRun
+		if r.Run, err = scanRun(withSources{rows, &r.Sources}); err != nil {
+			return nil, s.db.Error(err)
+		}
+		out = append(out, r)
 	}
-	return runs, false, nil
+	return out, rows.Err()
 }
 
 // FailedRuns returns the runs of env that failed and ended after since,

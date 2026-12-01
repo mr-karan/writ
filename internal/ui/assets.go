@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-//go:embed static/*.css static/*.js static/*.txt
+//go:embed static/*.css static/*.js static/*.txt static/*.svg
 var staticFS embed.FS
 
 // asset is one embedded file, gzipped once at start.
@@ -46,8 +46,11 @@ func loadAssets() (*assets, error) {
 		}
 		name := path.Base(n)
 		f := asset{body: b, ctype: mime.TypeByExtension(path.Ext(name))}
-		if path.Ext(name) == ".js" {
+		switch path.Ext(name) {
+		case ".js":
 			f.ctype = "text/javascript; charset=utf-8"
+		case ".svg":
+			f.ctype = "image/svg+xml"
 		}
 		var gz bytes.Buffer
 		zw, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)

@@ -607,6 +607,9 @@ type PlanFilter struct {
 	// StartedBy, when set, keeps only the plans StartedByOf gives it:
 	// StartedByPerson or StartedByCI.
 	StartedBy string
+	// Readable, when set, keeps only the plans of a stack@env it gives,
+	// in SQL. A caller sets Keep too, which checks each plan again.
+	Readable *Readable
 }
 
 // What started a plan or a drift check.
@@ -658,6 +661,10 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	if f.Stack != "" {
 		add("stack = ?", f.Stack)
 	}
+	if f.Readable != nil {
+		cond, v := s.readableWhere(f.Readable)
+		add(cond, v...)
+	}
 	switch f.StartedBy {
 	case "":
 	case StartedByCI:
@@ -672,19 +679,25 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	case tally && (f.Rules.Need == nil || f.Rules.Counts == nil):
 		return nil, "", fmt.Errorf("a list of %s plans needs the approval rules", f.Status)
 	case tally:
-		add("("+liveStatus+") IN ('pending', 'approved')", now.UnixMilli())
+		// The plans liveStatus reads as pending or approved, written so
+		// that the partial index plans_live serves it.
+		add("status IN ('pending', 'approved') AND expires_at > ?", now.UnixMilli())
 	case f.Status != "":
 		add("("+liveStatus+") = ?", now.UnixMilli(), f.Status)
 	}
+	var after *planKey
 	if f.Cursor != "" {
 		at, ref, err := decodeCursor(f.Cursor)
 		if err != nil {
 			return nil, "", err
 		}
-		add("(requested_at < ? OR requested_at = ? AND ref < ?)", at, at, ref)
+		after = &planKey{at, ref}
 	}
 	if f.Keep != nil || tally {
-		return s.keptPlans(ctx, strings.Join(where, " AND "), args, f, tally, now)
+		return s.keptPlans(ctx, strings.Join(where, " AND "), args, after, f, tally, now)
+	}
+	if after != nil {
+		add(afterPlan, after.at, after.at, after.ref)
 	}
 	q := "SELECT " + planColumns + " FROM plans WHERE " + strings.Join(where, " AND ") + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	plans, err = s.scanPlans(ctx, q, append(append([]any{now.UnixMilli()}, args...), f.Limit+1)...)
@@ -699,49 +712,91 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	return plans, next, nil
 }
 
-// keptPlans pages the plans that match where, that f.Keep reports true
-// for, and, with tally, whose tally under f.Rules is f.Status, newest
-// first. The first pass reads only the columns these need, so a caller who
-// may read few plans costs no document or text, and decides the page and
-// its cursor. With tally it reads one row per approval that is not
-// withdrawn, so a plan comes as a run of rows. The second pass reads that
-// page's rows by ref alone: filtering again would see a plan whose status
-// changed in between drop out of the page while the cursor, set from the
-// first pass, passed it.
-func (s *Store) keptPlans(ctx context.Context, where string, args []any, f PlanFilter, tally bool, now time.Time) ([]Plan, string, error) {
-	q := "SELECT ref, requested_at, env, stack FROM plans WHERE " + where + " ORDER BY requested_at DESC, ref DESC"
+// planKey is where a plan sorts in a list: newest first, then by ref.
+type planKey struct {
+	at  int64
+	ref string
+}
+
+// afterPlan is the SQL condition that a plan sorts after a planKey.
+const afterPlan = "(requested_at < ? OR requested_at = ? AND ref < ?)"
+
+// keptPlans pages the plans that match where and come after after, that
+// f.Keep reports true for, and, with tally, whose tally under f.Rules is
+// f.Status, newest first. It reads the matching plans in passes of a
+// bounded number, ordered by requested_at and ref, each starting where the
+// last ended, until the page and one plan past it are found. Past listScan
+// plans read, it answers with the plans it kept and a cursor past the last
+// it read.
+//
+// A pass reads only the columns these checks need, so a plan that is not
+// kept costs no document or text. With tally it reads one row per
+// approval that is not withdrawn, so a plan comes as a run of rows. The
+// last query reads the page's rows by ref alone: filtering again would see
+// a plan whose status changed in between drop out of the page while the
+// cursor, set from the passes, passed it.
+func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *planKey, f PlanFilter, tally bool, now time.Time) ([]Plan, string, error) {
+	batch := max(f.Limit+1, listBatch)
+	var refs []any
+	var next string
+	var last planKey
+	for read := 0; ; {
+		cond, condArgs := where, args
+		if after != nil {
+			cond, condArgs = where+" AND "+afterPlan, append(slices.Clip(args), after.at, after.at, after.ref)
+		}
+		page, err := s.planPass(ctx, cond, condArgs, batch, tally, now)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, c := range page {
+			if f.Keep != nil && !f.Keep(c.p.Env, c.p.Stack) || tally && f.Rules.Tally(c.p, c.approvals).Status != PlanStatus(f.Status) {
+				continue
+			}
+			if len(refs) == f.Limit {
+				return s.plansByRef(ctx, refs, encodeCursor(fromMS(last.at), last.ref), now)
+			}
+			refs, last = append(refs, c.p.Ref), planKey{c.p.RequestedAt.UnixMilli(), c.p.Ref}
+		}
+		read += len(page)
+		if len(page) < batch {
+			break
+		}
+		end := page[len(page)-1].p
+		after = &planKey{end.RequestedAt.UnixMilli(), end.Ref}
+		if read >= listScan {
+			next = encodeCursor(fromMS(after.at), after.ref)
+			break
+		}
+	}
+	return s.plansByRef(ctx, refs, next, now)
+}
+
+// candidate is a plan as a pass of keptPlans reads it, with the people
+// whose approvals are not withdrawn when the pass tallies.
+type candidate struct {
+	p         Plan
+	approvals []Approval
+}
+
+// planPass reads at most n plans that match where, newest first, with
+// what keptPlans checks.
+func (s *Store) planPass(ctx context.Context, where string, args []any, n int, tally bool, now time.Time) ([]candidate, error) {
+	q := "SELECT ref, requested_at, env, stack FROM plans WHERE " + where + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
+	args = append(slices.Clip(args), n)
 	if tally {
-		q = "SELECT ref, requested_at, env, stack, " + liveStatus + ", need, source_commit, risks, changes, person FROM plans" +
-			" LEFT JOIN approvals ON plan_id = plans.id AND withdrawn_at IS NULL WHERE " + where + " ORDER BY requested_at DESC, ref DESC"
+		q = "SELECT p.ref, p.requested_at, p.env, p.stack, p.live, p.need, p.source_commit, p.risks, p.changes, approvals.person FROM (" +
+			"SELECT ref, id, requested_at, env, stack, " + liveStatus + " AS live, need, source_commit, risks, changes FROM plans WHERE " + where +
+			" ORDER BY requested_at DESC, ref DESC LIMIT ?) p LEFT JOIN approvals ON approvals.plan_id = p.id AND approvals.withdrawn_at IS NULL" +
+			" ORDER BY p.requested_at DESC, p.ref DESC"
 		args = append([]any{now.UnixMilli()}, args...)
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer rows.Close()
-	var refs []any
-	var next string
-	var lastAt int64
-	// take decides the plan of the run of rows just read, and reports
-	// whether the page is full.
-	var p Plan
-	var approvals []Approval
-	// readable is whether the caller may read p. An unreadable plan keeps
-	// no approvals, so its rows cost nothing but the scan.
-	readable := false
-	take := func() bool {
-		if !readable || tally && f.Rules.Tally(p, approvals).Status != PlanStatus(f.Status) {
-			return false
-		}
-		if len(refs) == f.Limit {
-			next = encodeCursor(fromMS(lastAt), refs[f.Limit-1].(string))
-			return true
-		}
-		refs, lastAt = append(refs, p.Ref), p.RequestedAt.UnixMilli()
-		return false
-	}
-	full := false
+	var out []candidate
 	for rows.Next() {
 		var row Plan
 		var at int64
@@ -752,41 +807,33 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, f PlanF
 			dest = append(dest, &row.Status, &row.Need, &row.Source.Commit, &risks, &row.Changes, &person)
 		}
 		if err := rows.Scan(dest...); err != nil {
-			return nil, "", err
+			return nil, s.db.Error(err)
 		}
-		if p.Ref == row.Ref {
-			if readable {
-				approvals = append(approvals, Approval{Person: person.String})
-			}
+		if len(out) > 0 && out[len(out)-1].p.Ref == row.Ref {
+			out[len(out)-1].approvals = append(out[len(out)-1].approvals, Approval{Person: person.String})
 			continue
 		}
-		if p.Ref != "" && take() {
-			full = true
-			break
-		}
-		row.RequestedAt, approvals = fromMS(at), nil
-		readable = f.Keep == nil || f.Keep(row.Env, row.Stack)
-		if tally && readable {
-			if row.Risks, err = unlist[string](risks); err != nil {
-				return nil, "", err
+		row.RequestedAt = fromMS(at)
+		c := candidate{p: row}
+		if tally {
+			if c.p.Risks, err = unlist[string](risks); err != nil {
+				return nil, err
 			}
 			if person.Valid {
-				approvals = []Approval{{Person: person.String}}
+				c.approvals = []Approval{{Person: person.String}}
 			}
 		}
-		p = row
+		out = append(out, c)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	if !full && p.Ref != "" {
-		take()
-	}
-	rows.Close()
+	return out, rows.Err()
+}
+
+// plansByRef reads the plans of refs whole, newest first.
+func (s *Store) plansByRef(ctx context.Context, refs []any, next string, now time.Time) ([]Plan, string, error) {
 	if len(refs) == 0 {
-		return nil, "", nil
+		return nil, next, nil
 	}
-	q = "SELECT " + planColumns + " FROM plans WHERE ref IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(refs)), ", ") + ") ORDER BY requested_at DESC, ref DESC"
+	q := "SELECT " + planColumns + " FROM plans WHERE ref IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(refs)), ", ") + ") ORDER BY requested_at DESC, ref DESC"
 	plans, err := s.scanPlans(ctx, q, append([]any{now.UnixMilli()}, refs...)...)
 	return plans, next, err
 }

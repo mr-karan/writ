@@ -3,7 +3,7 @@
 <div class="page-head">
 <h1>Plans</h1>
 </div>
-{{template "env-filter" (tabs "/ui/plans" .Env .Envs .Counts "live plans")}}
+{{template "env-filter" (.Tabs "/ui/plans" "live plans")}}
 <div class="card">
 <form method="get" action="/ui/plans" class="bar" role="search">
 <input type="hidden" name="env" value="{{.Env}}">
@@ -18,7 +18,7 @@
 {{template "pick" .StartedByPick}}
 </form>
 {{if .Plans}}
-{{template "plan-table" (plans (print "Plans in " .Env ", newest first") .Plans "status" "stack")}}
+{{template "plan-table" (plans (print "Plans in " .Where ", newest first") .Plans "status" "stack" .EnvColumn)}}
 {{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans))}} plans that match</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "cursor" .Next}}">Older plans</a></p>{{end}}
 {{else if .Cursor}}
 <p class="empty">Every older plan that matches is listed before this page.<br><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy}}">The newest plans</a></p>
@@ -147,15 +147,15 @@
 <div class="page-head">
 <h1>Approvals</h1>
 </div>
-{{template "env-filter" (tabs "/ui/approvals" .Env .Envs .Counts "waiting")}}
+{{template "env-filter" (.Tabs "/ui/approvals" "waiting")}}
 {{if .Next}}<div class="note" role="note"><p>The newest {{template "n" (exact .Read)}} plans that wait are listed. <a href="{{link "/ui/plans" "env" .Env "status" "pending" "cursor" .Next}}">Older plans that wait</a></p></div>{{end}}
 <section class="card" aria-labelledby="h-others">
 <div class="card-head"><h2 id="h-others">Plans by others <span class="count">{{template "n" .OthersN}}</span></h2></div>
-{{if .Others}}{{template "plan-table" (plans "Plans by others that wait" .Others "stack" "approvals")}}{{else}}<p class="empty">{{with none "no-others" .OthersN}}{{.}}{{else}}The newest plans that wait are all yours; a plan by someone else may wait among the older ones.{{end}}</p>{{end}}
+{{if .Others}}{{template "plan-table" (plans "Plans by others that wait" .Others "stack" .EnvColumn "approvals")}}{{else}}<p class="empty">{{with none "no-others" .OthersN}}{{.}}{{else}}The newest plans that wait are all yours; a plan by someone else may wait among the older ones.{{end}}</p>{{end}}
 </section>
 <section class="card" aria-labelledby="h-mine">
 <div class="card-head"><h2 id="h-mine">Yours <span class="count">{{template "n" .MineN}}</span></h2></div>
-{{if .Mine}}{{template "plan-table" (plans "Your plans that wait" .Mine "stack" "approvals")}}{{else}}<p class="empty">{{with none "no-mine" .MineN}}{{.}}{{else}}The newest plans that wait are all by others; a plan of yours may wait among the older ones.{{end}}</p>{{end}}
+{{if .Mine}}{{template "plan-table" (plans "Your plans that wait" .Mine "stack" .EnvColumn "approvals")}}{{else}}<p class="empty">{{with none "no-mine" .MineN}}{{.}}{{else}}The newest plans that wait are all by others; a plan of yours may wait among the older ones.{{end}}</p>{{end}}
 </section>
 {{end}}
 {{template "foot" .}}{{end}}

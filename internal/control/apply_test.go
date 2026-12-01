@@ -880,7 +880,7 @@ func TestRuns(t *testing.T) {
 			if tc.only != "" {
 				keep = func(r control.Run) bool { return r.Stack == tc.only }
 			}
-			runs, more, err := s.Runs(ctx, tc.env, tc.stack, tc.limit, keep)
+			runs, more, err := s.Runs(ctx, control.RunFilter{Env: tc.env, Stack: tc.stack, Limit: tc.limit, Keep: keep})
 			if err != nil || ids(runs) != tc.want || more != tc.more {
 				t.Errorf("Runs(%s, %q, %d, only %q) = %s, %v, %v; want %s, %v", tc.env, tc.stack, tc.limit, tc.only, ids(runs), more, err, tc.want, tc.more)
 			}

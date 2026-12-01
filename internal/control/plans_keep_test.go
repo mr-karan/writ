@@ -152,6 +152,9 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 			rows[i].approvals = []string{"ann", "ghost", "ben"}
 		}
 	}
+	// Passes of one more plan than the limit, so a page of a keep that
+	// drops plans takes several.
+	control.SetListBounds(t, 1, 5000)
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		seedKeepPlans(t, s, loc, rows)

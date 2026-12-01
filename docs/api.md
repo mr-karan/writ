@@ -22,7 +22,7 @@ The JSON REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
 | `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` (`planning`) |
-| `GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first (`status` evaluated under current config; `started_by` is `person` or `ci`) |
+| `GET /v1/plans?env=&stack=&status=&started_by=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, of every environment the token may read when `env` is left out (`status` evaluated under current config; `started_by` is `person` or `ci`) |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt a state](adopt-state.md)) |
 | `GET /v1/config` | `read` on any stack | `writ.config/v0` (adds `limits` and `retention` for `admin`; no paths/secrets) |
@@ -38,7 +38,7 @@ The JSON REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `POST /v1/plans/{id}/approvals`, `POST /v1/approvals`, `DELETE /v1/plans/{id}/approvals/mine` | `approve` | `writ.approve/v0` ([Approval routes](#approval-routes)) |
 | `POST /v1/runs` | `apply` + risk classes | `202` and `writ.remote-run/v0` (`applying`), or `200` with `run: null` when merged apply has nothing to apply |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
-| `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first |
+| `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first, of every environment the token may read when `env` is left out |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | `writ.apply-outcome/v0`: `started` with run, or `none` (closes unused key) |
 | `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` ([Read the audit log](#read-the-audit-log)) |
 | `GET`, `POST`, `LOCK`, `UNLOCK /v1/tfstate/{stack}` (and `/lock`) | run state token | OpenTofu `http` backend (`plan` tokens: `GET` only; `apply` tokens: `GET`/`POST`/`LOCK`/`UNLOCK`) |

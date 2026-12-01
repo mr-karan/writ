@@ -98,27 +98,35 @@ func parseTemplates(u *UI) (*template.Template, error) {
 		"envs": func(base, env string, names []string, all bool) envFilter {
 			return envFilter{Base: base, Env: env, Envs: names, All: all}
 		},
-		"tabs": func(base, env string, names []string, counts map[string]figure, what string) envFilter {
-			return envFilter{Base: base, Env: env, Envs: names, Counts: counts, What: what}
-		},
 	}
 	return template.New("").Funcs(funcs).ParseFS(templateFS, "templates/*.html")
 }
 
 // envFilter is the data of the env-filter template: links to base for
-// each environment, and one for all when All. Counts is the figure on
-// each environment's tab, and What what it counts for a screen reader.
+// each environment, and one for all when All, whose env is AllEnv ("" for
+// none). Counts is the figure on each environment's tab, AllCount the one
+// on the All tab, and What what they count for a screen reader.
 type envFilter struct {
 	Base, Env string
 	Envs      []string
 	All       bool
+	AllEnv    string
 	Counts    map[string]figure
+	AllCount  *figure
 	What      string
 }
 
 // Tab is the figure on env's tab, nil for none: a zero shows none.
 func (e envFilter) Tab(env string) *figure {
-	if f, ok := e.Counts[env]; ok && (f.N > 0 || f.Floor) {
+	if f, ok := e.Counts[env]; ok {
+		return countOf(f)
+	}
+	return nil
+}
+
+// countOf is f as a tab shows it, nil for none: a zero shows none.
+func countOf(f figure) *figure {
+	if f.N > 0 || f.Floor {
 		return &f
 	}
 	return nil
@@ -137,17 +145,19 @@ type grantRow struct {
 	Teams, Envs, Stacks, Can, Risks []string
 }
 
-// planTable is the data of the plan-table template. Status, Stack, and
-// Approvals show those columns: a list of pending plans needs no status
-// and counts their approvals, and a stack's own list needs no stack.
+// planTable is the data of the plan-table template. Status, Stack, Env,
+// and Approvals show those columns: a list of pending plans needs no
+// status and counts their approvals, a stack's own list needs no stack,
+// and only a list of every environment names each plan's.
 type planTable struct {
-	Caption                  string
-	Plans                    []server.PlanInfo
-	Status, Stack, Approvals bool
+	Caption                       string
+	Plans                         []server.PlanInfo
+	Status, Stack, Env, Approvals bool
 }
 
 // newPlanTable is template func plans: the table of plans under caption,
-// with the columns cols names, of "status", "stack", and "approvals".
+// with the columns cols names, of "status", "stack", "env", and
+// "approvals". An empty name adds none.
 func newPlanTable(caption string, plans []server.PlanInfo, cols ...string) (planTable, error) {
 	t := planTable{Caption: caption, Plans: plans}
 	for _, c := range cols {
@@ -158,6 +168,9 @@ func newPlanTable(caption string, plans []server.PlanInfo, cols ...string) (plan
 			t.Stack = true
 		case "approvals":
 			t.Approvals = true
+		case "env":
+			t.Env = true
+		case "":
 		default:
 			return t, fmt.Errorf("the plan table has no column %q", c)
 		}
