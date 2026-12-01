@@ -4,8 +4,11 @@ import rego.v1
 
 zone := "Asia/Kolkata"
 
-# No apply to prod from 09:00 to 16:00 on a weekday. Only writ serve
-# knows when an apply starts, so under conftest this rule never denies.
+# Only writ serve knows when an apply starts, so under conftest this rule never denies.
+
+# METADATA
+# title: Block prod applies during weekday business hours
+# description: Refuses applies to prod between 09:00 and 16:00 Asia/Kolkata, Monday through Friday.
 deny_window contains msg if {
 	decision == "apply"
 	environment == "prod"

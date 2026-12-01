@@ -640,11 +640,20 @@ func TestPolicyEndpoint(t *testing.T) {
 	}) {
 		t.Fatalf("sets %+v, want %+v", doc.Sets, want)
 	}
+	if len(doc.Sets[0].Rules) != 1 || doc.Sets[0].Rules[0].Name != "deny_rsa" || doc.Sets[0].Rules[0].Kind != "deny" || doc.Sets[0].Rules[0].File != "base.rego" {
+		t.Fatalf("rules %+v, want 1 deny_rsa rule", doc.Sets[0].Rules)
+	}
 	if strings.Contains(string(r.body), os.TempDir()) {
 		t.Errorf("the policy document holds a path: %s", r.body)
 	}
 	if r := f.do("GET", "/v1/policy", f.token(map[string]any{"project_id": "1"}), nil); r.status != http.StatusForbidden || r.class() != "denied" || r.doc["format"] != "writ.policy/v0" {
 		t.Fatalf("policy without read: %d %s", r.status, r.body)
+	}
+	if r := f.do("GET", "/v1/policy/hits", f.token(nil), nil); r.status != http.StatusOK || r.doc["format"] != server.FormatPolicyHits {
+		t.Fatalf("policy hits: %d %s", r.status, r.body)
+	}
+	if r := f.do("GET", "/v1/policy/hits", f.token(map[string]any{"project_id": "1"}), nil); r.status != http.StatusForbidden || r.class() != "denied" || r.doc["format"] != server.FormatPolicyHits {
+		t.Fatalf("policy hits without read: %d %s", r.status, r.body)
 	}
 	none := newFixture(t, nil)
 	if r := none.do("GET", "/v1/policy", none.token(nil), nil); r.status != http.StatusOK || !strings.Contains(string(r.body), `"sets":[]`) {

@@ -1,0 +1,51 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.13.9",
+  "resource_changes": [
+    {
+      "address": "aws_security_group.bastion",
+      "type": "aws_security_group",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "name": "bastion",
+          "ingress": [
+            {"cidr_blocks": ["0.0.0.0/0"], "ipv6_cidr_blocks": [], "from_port": 22, "to_port": 22, "protocol": "tcp"}
+          ],
+          "tags": {"CostCenter": "acme-web"}
+        },
+        "after_unknown": {"id": true, "vpc_id": true}
+      }
+    },
+    {
+      "address": "aws_s3_bucket_policy.assets",
+      "type": "aws_s3_bucket_policy",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "bucket": "acme-assets",
+          "policy": "{\"Statement\":[{\"Action\":\"s3:GetObject\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Resource\":\"arn:aws:s3:::acme-assets/*\"}],\"Version\":\"2012-10-17\"}"
+        },
+        "after_unknown": {"id": true}
+      }
+    },
+    {
+      "address": "aws_efs_file_system.shared",
+      "type": "aws_efs_file_system",
+      "change": {
+        "actions": ["create"],
+        "after": {"tags": {"Name": "shared"}},
+        "after_unknown": {"encrypted": true, "id": true, "tags_all": false}
+      }
+    },
+    {
+      "address": "aws_lb.web",
+      "type": "aws_lb",
+      "change": {
+        "actions": ["create"],
+        "after": {"internal": false, "load_balancer_type": "application", "tags": {"CostCenter": "acme-web"}},
+        "after_unknown": {"id": true}
+      }
+    }
+  ]
+}

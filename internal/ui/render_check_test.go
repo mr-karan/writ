@@ -38,7 +38,7 @@ var servedText = []func(*html.Node) bool{classed("ref"), classed("msg")}
 // fixedPhrases are the numbers the templates write in words of their own:
 // the limits of a read, the windows of an alert, the reload of a page, and
 // the version of the stylesheet the UI embeds.
-var fixedPhrases = regexp.MustCompile(`\b(first 200|newest 200|more than 200|(Previous|Next) 200|24 hours|(3|5|30) seconds|10 minutes|Oat 1\.0\.0)\b`)
+var fixedPhrases = regexp.MustCompile(`\b(first 200|newest 200|more than 200|(Previous|Next) 200|24 hours|7 days|(3|5|30) seconds|10 minutes|Oat 1\.0\.0)\b`)
 
 // readableAttrs are the attributes a person reads or hears. Every other
 // attribute is for the browser: a URL, an id, a class, a geometry.
@@ -249,7 +249,7 @@ func (c *wordCheck) stripNames(s string) string {
 // servedFields are the fields an element of servedText may render, by
 // its class: a message or an error for .msg, a display name or a project
 // for .ref.
-var servedFields = map[string][]string{"msg": {"message", "error", "reason"}, "ref": {"display", "project", "repository", "principal"}}
+var servedFields = map[string][]string{"msg": {"message", "error", "reason", "title", "description"}, "ref": {"display", "project", "repository", "principal"}}
 
 // servedText judges the text of an element of servedText. Its text
 // with a digit is never a number alone, and is a name, or the field its

@@ -558,6 +558,7 @@ func (x *showcase) seed() map[string]string {
 		"repo-new":        "/ui/repos/new",
 		"access":          "/ui/access",
 		"policies":        "/ui/policies",
+		"policies-source": "/ui/policies?view=source",
 		"audit":           "/ui/audit",
 		"audit-filtered":  "/ui/audit?plan=" + ci,
 		"whoami":          "/ui/whoami",

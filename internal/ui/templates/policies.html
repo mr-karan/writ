@@ -1,34 +1,83 @@
 {{define "policies"}}{{template "head" .}}
-{{with .Data}}
+{{with $d := .Data}}
 <div class="page-head">
 <h1>Policies</h1>
 </div>
-<p class="meta">Sets load from the <code>policy</code> block of the server config when writ serve starts. To change one, edit its files and redeploy.</p>
+<p class="meta">Loaded from the <code>policy</code> block of the server config at startup. Edit the files and redeploy <code>writ serve</code> to change rules.</p>
+{{if .Sets}}
+<nav class="tabs" aria-label="Policy view">
+<a href="/ui/policies"{{if ne .View "source"}} aria-current="page"{{end}}>Rules <span class="count">{{template "n" (exact .RuleCount)}}</span></a>
+<a href="/ui/policies?view=source"{{if eq .View "source"}} aria-current="page"{{end}}>Source <span class="count">{{template "n" (exact .FileCount)}}</span></a>
+</nav>
+{{if eq .View "source"}}
 {{range $i, $s := .Sets}}
-<section class="card policy-set" aria-labelledby="h-set-{{$i}}">
-<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block the plan{{end}}</span></span></div>
-{{$found := figure (len $s.Plans) $s.More}}
-<div class="sub">Recent denies and warnings{{if $s.Plans}} <span class="count">{{template "n" $found}}</span>{{end}}</div>
-{{if $s.Failed}}
-<p class="empty">Writ could not read the plans of this set.</p>
-{{else if $s.Plans}}
-<ul class="rows">
-{{- range $s.Plans}}{{$p := .}}
-<li><a class="row" href="/ui/plans/{{planName .}}"><span class="chip{{if eq .PolicyOutcome "deny"}} chip-bad{{else}} chip-warn{{end}}">{{.PolicyOutcome}}</span> <span class="row-main"><span class="row-title">{{range $j, $st := .Stacks}}{{if $j}}, {{end}}{{$st.Stack}}{{end}}<span class="muted">@{{.Env}}</span></span> {{template "status" .Status}}</span> <span class="row-time"><span class="sr-only">requested </span>{{template "when" .RequestedAt}}</span></a></li>
-{{- end}}
-</ul>
-{{if $s.More}}<p class="card-foot">The newest {{template "n" (exact (len $s.Plans))}} plans.</p>{{end}}
-{{else}}
-<p class="empty">{{none "no-policy-plan" $found}}</p>
-{{end}}
+<section class="card policy-set" id="set-{{$s.Name}}" aria-labelledby="h-set-{{$i}}">
+<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Files))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies#set-{{$s.Name}}">Rules</a></span></div>
 {{range $s.Files}}
-<div class="sub"><code>{{.Name}}</code></div>
+<div class="sub" id="file-{{$s.Name}}-{{.Name}}"><code>{{.Name}}</code></div>
 {{- range .Parts}}
 {{if .Fold}}<details class="fold rego-more"><summary>{{template "counted" (of (exact (len .Lines)) "more line" "more lines")}}</summary>{{end}}<pre class="rego"><code>{{range .Lines}}<span class="ln" aria-hidden="true">{{.N}}</span>{{range .Toks}}{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
 {{end}}</code></pre>{{if .Fold}}</details>{{end}}
 {{- end}}
 {{end}}
 </section>
+{{end}}
+{{else}}
+{{$denies := figure .Denies7d .HitsMore}}
+{{$warns := figure .Warns7d .HitsMore}}
+<ul class="stats card policy-stats" aria-label="Policy summary">
+<li class="stat-box"><span class="stat-label">Policy sets</span> <span class="stat-n">{{template "n" (exact .SetCount)}}</span> <span class="stat-sub"><span class="nowrap">{{template "n" (exact .MandatorySets)}} mandatory</span> · <span class="nowrap">{{template "n" (exact .AdvisorySets)}} advisory</span></span></li>
+<li class="stat-box"><span class="stat-label">Rules</span> <span class="stat-n">{{template "n" (exact .RuleCount)}}</span> <span class="stat-sub"><span class="nowrap">{{template "n" (exact .BlockRules)}} block</span> · <span class="nowrap">{{template "n" (exact .WarnRules)}} warn</span></span></li>
+<li class="stat-box"><span class="stat-label"><span class="dot dot-{{if and (not .HitsFailed) .Denies7d}}bad{{else}}none{{end}}" aria-hidden="true"></span>Denies</span> {{if .HitsFailed}}<span class="stat-sub">Unavailable</span>{{else}}<span class="stat-n{{if $denies.None}} zero{{end}}">{{template "n" $denies}}</span> <span class="stat-sub">in the last 7 days</span>{{end}}</li>
+<li class="stat-box"><span class="stat-label"><span class="dot dot-{{if and (not .HitsFailed) .Warns7d}}wait{{else}}none{{end}}" aria-hidden="true"></span>Warnings</span> {{if .HitsFailed}}<span class="stat-sub">Unavailable</span>{{else}}<span class="stat-n{{if $warns.None}} zero{{end}}">{{template "n" $warns}}</span> <span class="stat-sub">in the last 7 days</span>{{end}}</li>
+</ul>
+{{if .HitsFailed}}
+<div class="note note-error">{{template "icon" "fail"}}<div>Writ could not read recent policy hits.</div></div>
+{{end}}
+{{range $i, $s := .Sets}}
+<section class="card policy-set" id="set-{{$s.Name}}" aria-labelledby="h-set-{{$i}}" data-record="name={{$s.Name}}&amp;level={{$s.Level}}">
+<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Rules))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies?view=source#set-{{$s.Name}}">Source</a></span></div>
+<div class="rules-head" aria-hidden="true"><span></span><span>Rule</span><span>Action</span><span class="num">Hits (7 days)</span><span class="end">Last hit</span></div>
+{{range $r := $s.Rules}}
+<details class="rule" data-action="{{$r.Tone}}">
+<summary>
+<span class="rule-main">
+<span class="rule-title">{{if $r.Title}}<span class="msg" data-field="rules[].title">{{$r.Title}}</span>{{else}}<code>{{$r.Name}}</code>{{end}}{{if $r.Severity}} <span class="chip">{{$r.Severity}}</span>{{end}}</span>
+<span class="rule-desc">{{if $r.Description}}<span class="msg" data-field="rules[].description">{{$r.Description}}</span>{{else}}<code>{{$r.File}}:{{$r.Line}}</code>{{end}}</span>
+</span>
+<span class="rule-action"><span class="stamp stamp-{{$r.Tone}}"><span class="dot" aria-hidden="true"></span>{{$r.Action}}</span></span>
+<span class="rule-hits num">{{if not $d.HitsFailed}}{{$hits := figure $r.Hits7d $d.HitsMore}}<span class="{{if eq $r.Hits7d 0}}muted{{end}}">{{template "n" $hits}}<span class="rule-hits-word"> {{noun $hits "hit" "hits"}}</span></span>{{end}}</span>
+<span class="rule-last end">{{if $r.LastHit}}<a href="/ui/plans/{{$r.LastHit.PlanLink}}">{{template "when" $r.LastHit.RequestedAt}}</a>{{end}}</span>
+</summary>
+<div class="rule-body">
+<div class="rule-meta">{{if $r.Title}}<code>{{$r.Name}}</code> <span class="muted">in</span> <a href="/ui/policies?view=source#file-{{$s.Name}}-{{$r.File}}"><code>{{$r.File}}:{{$r.Line}}</code></a>{{else}}<a href="/ui/policies?view=source#file-{{$s.Name}}-{{$r.File}}">View <code>{{$r.File}}</code></a>{{end}}</div>
+{{if $r.Recent}}
+<div class="rule-section">
+<div class="rule-label">Recent hits <span class="count">{{template "n" (exact (len $r.Recent))}}</span></div>
+<ul class="rows rule-recent">
+{{- range $r.Recent}}
+<li><a class="row" href="/ui/plans/{{.PlanLink}}"><span class="chip{{if eq .Outcome "deny"}} chip-bad{{else}} chip-warn{{end}}">{{.Outcome}}</span> <span class="row-main"><span class="row-title">{{.Stack}}<span class="muted">@{{.Env}}</span></span> {{template "status" .Status}}</span> <span class="row-time">{{template "when" .RequestedAt}}</span></a></li>
+{{- end}}
+</ul>
+</div>
+{{else if not $d.HitsFailed}}
+<p class="rule-none">{{none "no-rule-hit" (figure (len $r.Recent) $d.HitsMore)}}</p>
+{{end}}
+{{if $r.Snippets}}
+<div class="rule-section">
+<div class="rule-label">Rego</div>
+{{range $r.Snippets}}
+<pre class="rego"><code>{{range .Lines}}<span class="ln" aria-hidden="true">{{.N}}</span>{{range .Toks}}{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
+{{end}}</code></pre>
+{{end}}
+</div>
+{{end}}
+</div>
+</details>
+{{end}}
+</section>
+{{end}}
+{{end}}
 {{else}}
 <div class="card">
 <p class="empty">{{none "no-policy" (exact (len .Sets))}}<br><a class="button" href="{{.Docs}}">Write a policy</a></p>
@@ -36,4 +85,3 @@
 {{end}}
 {{end}}
 {{template "foot" .}}{{end}}
-

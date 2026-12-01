@@ -4,6 +4,19 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+## 0.1.15 - 2026-12-01
+
+### Changed
+
+- The control UI's Policies page (`/ui/policies`) now opens on a scannable rule table instead of full `.rego` files. A summary strip shows policy sets, rules, and readable denies and warnings in the last 7 days. Each set lists its rules (active rules first) with OPA `# METADATA` `title`, `description`, and optional `custom.severity` (falling back to rule name and `file:line`), effective action (`Block` or `Warn`), 7-day hit count, and last hit link. Expanding a rule shows up to 5 recent readable hits and the rule's syntax-highlighted Rego with original line numbers. Full `.rego` files moved to the **Source** tab (`/ui/policies?view=source`).
+- `GET /v1/policy` (`writ.policy/v0`) includes parsed `rules` (name, kind, OPA `# METADATA` title/description/severity, file, line, and Rego snippets) on each set. `examples/policy/` now carries `# METADATA` titles and descriptions on every rule.
+
+### Added
+
+- Policies may call `json.unmarshal` and `json.is_valid`, to read JSON documents held in attribute strings such as an IAM policy's `policy` or `assume_role_policy`, and `net.cidr_contains`, `net.cidr_intersects`, and `net.cidr_is_valid`, for CIDR arithmetic on network rules. `net.cidr_expand` stays excluded.
+- Per-rule policy hit tracking: migration 0026 adds `plan_policy_rule`, one row per `(plan_ref, set_name, rule_name)` that denied or warned at the plan point, backfilled from stored plan decisions and pruned with `retention.plans` while keeping `plan_policy` intact. `GET /v1/policy/hits` (`writ.policy-hits/v0`) returns readable 7-day deny/warning totals, per-rule 7-day hit counts, and up to 5 recent readable hits per rule.
+- The [Policy cookbook](docs/policies/cookbook.md) is grouped by what a rule protects: network, data, identity, cost and hygiene, change safety, and Writ-aware rules that read `input.writ`. `examples/policy` gains `network.rego`, `data.rego`, `identity.rego`, `cost.rego`, `change.rego`, and `scope.rego`, 19 rules with OPA METADATA blocks and 38 unit tests, and `examples/plans/aws-cookbook.json`, a plan document to try them on with `conftest test`. Each Rego block on the cookbook page is checked against the files by a test. The change safety section explains when to use an approval rule, a policy, or both.
+
 ## 0.1.14 - 2026-12-01
 
 Also covers 0.1.13, which shipped the Slack and Mattermost message format below without a heading of its own.

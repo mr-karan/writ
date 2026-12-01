@@ -43,48 +43,6 @@ test_public_s3_acl_denied if {
 	count(deny_public_s3) == 1 with input as plan
 }
 
-test_unencrypted_storage_denied if {
-	plan := {"resource_changes": [
-		{
-			"address": "aws_ebs_volume.data",
-			"type": "aws_ebs_volume",
-			"change": {"actions": ["create"], "after": {"encrypted": false}},
-		},
-		{
-			"address": "aws_db_instance.primary",
-			"type": "aws_db_instance",
-			"change": {"actions": ["create"], "after": {"storage_encrypted": true}},
-		},
-	]}
-	deny_unencrypted_storage == {"aws_ebs_volume.data: EBS volume must set encrypted = true"} with input as plan
-}
-
-test_open_ssh_ingress_denied if {
-	plan := {"resource_changes": [{
-		"address": "aws_vpc_security_group_ingress_rule.ssh",
-		"type": "aws_vpc_security_group_ingress_rule",
-		"change": {"actions": ["create"], "after": {
-			"cidr_ipv4": "0.0.0.0/0",
-			"from_port": 22,
-			"to_port": 22,
-		}},
-	}]}
-	deny_open_ingress == {"aws_vpc_security_group_ingress_rule.ssh: opens port 22 to the public internet"} with input as plan
-}
-
-test_open_https_ingress_allowed if {
-	plan := {"resource_changes": [{
-		"address": "aws_vpc_security_group_ingress_rule.https",
-		"type": "aws_vpc_security_group_ingress_rule",
-		"change": {"actions": ["create"], "after": {
-			"cidr_ipv4": "0.0.0.0/0",
-			"from_port": 443,
-			"to_port": 443,
-		}},
-	}]}
-	count(deny_open_ingress) == 0 with input as plan
-}
-
 test_instance_size_by_environment if {
 	large_in_staging := {
 		"resource_changes": [{
@@ -132,37 +90,4 @@ test_iam_wildcard_warns if {
 		}},
 	}]}
 	warn_iam_wildcard == {`aws_iam_policy.admin: IAM policy grants wildcard Action "*"`} with input as plan
-}
-
-test_iam_prod_apply_requires_two_approvals if {
-	one_approval := {
-		"resource_changes": [{
-			"address": "aws_iam_role.runner",
-			"type": "aws_iam_role",
-			"change": {"actions": ["update"]},
-		}],
-		"writ": {
-			"environment": "prod",
-			"decision": "apply",
-			"approvals": [{"person": "github/user/1", "display": "alice", "via": "ui"}],
-		},
-	}
-	count(deny_iam_prod_apply) == 1 with input as one_approval
-
-	two_approvals := {
-		"resource_changes": [{
-			"address": "aws_iam_role.runner",
-			"type": "aws_iam_role",
-			"change": {"actions": ["update"]},
-		}],
-		"writ": {
-			"environment": "prod",
-			"decision": "apply",
-			"approvals": [
-				{"person": "github/user/1", "display": "alice", "via": "ui"},
-				{"person": "github/user/2", "display": "bob", "via": "cli"},
-			],
-		},
-	}
-	count(deny_iam_prod_apply) == 0 with input as two_approvals
 }

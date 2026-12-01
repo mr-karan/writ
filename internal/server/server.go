@@ -569,6 +569,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
 		{"/v1/config", true, map[string]http.HandlerFunc{"GET": s.configDoc}},
 		{"/v1/policy", true, map[string]http.HandlerFunc{"GET": s.policyDoc}},
+		{"/v1/policy/hits", true, map[string]http.HandlerFunc{"GET": s.policyHits}},
 		{"/v1/state/adopt", true, map[string]http.HandlerFunc{"POST": s.adoptState}},
 		{"/v1/runs", true, map[string]http.HandlerFunc{"POST": s.createRun}},
 		{outcomeRoute, true, map[string]http.HandlerFunc{"POST": s.applyOutcome}},

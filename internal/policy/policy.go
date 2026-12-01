@@ -97,6 +97,26 @@ type Result struct {
 	Message string  `json:"message"`
 }
 
+// Rule describes one deny, violation, or warn rule in package main of a
+// policy set, with its OPA METADATA annotations and source snippets.
+type Rule struct {
+	Name        string
+	Kind        Outcome
+	Title       string
+	Description string
+	Severity    string
+	File        string
+	Line        int
+	Snippets    []RuleSnippet
+}
+
+// RuleSnippet is one definition of a rule in a .rego file.
+type RuleSnippet struct {
+	File      string
+	StartLine int
+	Text      string
+}
+
 // Defaults of Options.
 const (
 	DefaultTimeout = 10 * time.Second
@@ -128,6 +148,7 @@ type compiled struct {
 	name  string
 	level Level
 	files map[string]string
+	rules []Rule
 }
 
 // maxSetBytes bounds the Rego of one set.
@@ -175,11 +196,12 @@ func Compile(sets []Set, opts Options) (*Engine, error) {
 			continue
 		}
 		seen[s.Name] = true
-		if _, problems := compileSet(s.Name, s.Files); len(problems) > 0 {
+		p, problems := compileSet(s.Name, s.Files)
+		if len(problems) > 0 {
 			errs = append(errs, problems...)
 			continue
 		}
-		e.sets = append(e.sets, compiled{name: s.Name, level: level, files: maps.Clone(s.Files)})
+		e.sets = append(e.sets, compiled{name: s.Name, level: level, files: maps.Clone(s.Files), rules: p.meta})
 	}
 	if len(errs) > 0 {
 		return nil, errors.New(strings.Join(errs, "\n"))
@@ -189,6 +211,23 @@ func Compile(sets []Set, opts Options) (*Engine, error) {
 
 // Sets is the number of sets the engine judges with.
 func (e *Engine) Sets() int { return len(e.sets) }
+
+// SetRules returns the rules of the named policy set in file and line
+// order, or nil if no set has that name.
+func (e *Engine) SetRules(name string) []Rule {
+	for _, s := range e.sets {
+		if s.name != name {
+			continue
+		}
+		out := make([]Rule, len(s.rules))
+		for i, r := range s.rules {
+			r.Snippets = slices.Clone(r.Snippets)
+			out[i] = r
+		}
+		return out
+	}
+	return nil
+}
 
 // MaxInput bounds the input document Decide sends to an evaluation
 // process: 16 MiB. A larger input is an error at each set's level.

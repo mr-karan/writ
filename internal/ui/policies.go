@@ -2,8 +2,9 @@ package ui
 
 import (
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -11,29 +12,66 @@ import (
 // docsURL is the website's documentation, which pages link to by path.
 const docsURL = "https://writ.mrkaran.dev/docs/"
 
-// recentPolicyPlans is how many of the plans a set denied or warned on
-// the Policies page lists, newest first.
-const recentPolicyPlans = 20
-
-// foldLines is how many lines of a policy file show before the rest folds.
+// foldLines is how many lines of a policy file show before the rest folds
+// on the Source view.
 const foldLines = 30
 
 type policiesData struct {
-	Sets []policySetView
+	View          string // "" for rules, "source" for full .rego files
+	Sets          []policySetView
+	SetCount      int
+	MandatorySets int
+	AdvisorySets  int
+	RuleCount     int
+	BlockRules    int
+	WarnRules     int
+	FileCount     int
+	Denies7d      int
+	Warns7d       int
+	HitsMore      bool
+	HitsFailed    bool
 	// Docs is the guide to writing a policy, which the empty state links.
 	Docs string
 }
 
-// policySetView is one set of writ.policy/v0 and the plans it denied or
-// warned on that the reader may read.
+// policySetView is one set of writ.policy/v0 with its rules and files.
 type policySetView struct {
 	Name, Level string
+	Rules       []policyRuleView
 	Files       []policyFileView
-	Plans       []server.PlanInfo
-	// More is set when the set denied or warned on more readable plans
-	// than Plans lists. Failed is set when writ serve did not answer the
-	// read of them, so the page says nothing of how many there are.
-	More, Failed bool
+}
+
+// policyRuleView is one rule row in a policy set.
+type policyRuleView struct {
+	Name        string
+	Kind        string // "deny" or "warn"
+	Action      string // "Block" or "Warn"
+	Tone        string // "bad" or "wait"
+	Title       string
+	Description string
+	Severity    string
+	File        string
+	Line        int
+	Hits7d      int
+	LastHit     *policyHitView
+	Recent      []policyHitView
+	Snippets    []policySnippetView
+}
+
+// policyHitView is one readable plan that a rule denied or warned on.
+type policyHitView struct {
+	PlanLink    string
+	Env         string
+	Stack       string
+	Status      string
+	Outcome     string
+	RequestedAt string
+}
+
+// policySnippetView is one highlighted Rego clause of a rule.
+type policySnippetView struct {
+	File  string
+	Lines []regoLine
 }
 
 // policyFileView is one .rego file, its lines highlighted: the lines
@@ -59,32 +97,119 @@ type regoLine struct {
 // plain text.
 type regoTok struct{ Class, Text string }
 
-// policies lists the policy sets writ serve judges every plan of an
-// OpenTofu stack with, each with its Rego and the plans it denied or warned
-// on lately. It changes nothing: a set is code, loaded from the config.
+// policies lists the policy sets and rules writ serve evaluates on every
+// OpenTofu plan, with 7-day per-rule hit counts, expandable rule details,
+// and a Source view for the full .rego files.
 func (u *UI) policies(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	var doc server.PolicyDoc
 	if !f.main("/v1/policy", &doc) {
 		return
 	}
-	d := policiesData{Docs: docsURL + "policies/write-a-policy/"}
-	for _, set := range doc.Sets {
-		v := policySetView{Name: set.Name, Level: set.Level}
-		for _, file := range set.Files {
-			lines := highlightRego(file.Text)
-			fv := policyFileView{Name: file.Name, Parts: []regoPart{{Lines: lines}}}
-			// A fold of a line or two hides less than its summary takes.
-			if len(lines) > foldLines+5 {
-				fv.Parts = []regoPart{{Lines: lines[:foldLines]}, {Lines: lines[foldLines:], Fold: true}}
+	view := ""
+	if r.URL.Query().Get("view") == "source" {
+		view = "source"
+	}
+	d := policiesData{
+		View:     view,
+		SetCount: len(doc.Sets),
+		Docs:     docsURL + "policies/write-a-policy/",
+	}
+	type ruleKey struct{ set, rule string }
+	hitsByRule := map[ruleKey]server.PolicyRuleHits{}
+	if len(doc.Sets) > 0 && view != "source" {
+		var hits server.PolicyHitsDoc
+		if f.also("/v1/policy/hits", &hits) {
+			d.Denies7d, d.Warns7d, d.HitsMore = hits.Denies, hits.Warns, hits.More
+			for _, rh := range hits.Rules {
+				hitsByRule[ruleKey{rh.Set, rh.Rule}] = rh
 			}
-			v.Files = append(v.Files, fv)
-		}
-		var plans server.RemotePlans
-		if f.also(link("/v1/plans", "policy_set", set.Name, "limit", strconv.Itoa(recentPolicyPlans)), &plans) {
-			v.Plans, v.More = plans.Plans, plans.Next != ""
 		} else {
-			v.Failed = true
+			d.HitsFailed = true
+		}
+	}
+	for _, set := range doc.Sets {
+		if set.Level == "advisory" {
+			d.AdvisorySets++
+		} else {
+			d.MandatorySets++
+		}
+		v := policySetView{Name: set.Name, Level: set.Level}
+		d.FileCount += len(set.Files)
+		d.RuleCount += len(set.Rules)
+		for _, rule := range set.Rules {
+			action, tone := "Warn", "wait"
+			if set.Level != "advisory" && rule.Kind == "deny" {
+				action, tone = "Block", "bad"
+				d.BlockRules++
+			} else {
+				d.WarnRules++
+			}
+			rv := policyRuleView{
+				Name:        rule.Name,
+				Kind:        rule.Kind,
+				Action:      action,
+				Tone:        tone,
+				Title:       rule.Title,
+				Description: rule.Description,
+				Severity:    rule.Severity,
+				File:        rule.File,
+				Line:        rule.Line,
+			}
+			if rh, ok := hitsByRule[ruleKey{set.Name, rule.Name}]; ok {
+				rv.Hits7d = rh.Hits
+				for _, h := range rh.Recent {
+					link := h.PlanID
+					if link == "" {
+						link = h.PlanRef
+					}
+					hv := policyHitView{
+						PlanLink:    link,
+						Env:         h.Env,
+						Stack:       h.Stack,
+						Status:      h.Status,
+						Outcome:     h.Outcome,
+						RequestedAt: h.RequestedAt.UTC().Format(time.RFC3339),
+					}
+					rv.Recent = append(rv.Recent, hv)
+				}
+				if len(rv.Recent) > 0 {
+					first := rv.Recent[0]
+					rv.LastHit = &first
+				}
+			}
+			if view != "source" {
+				for _, sn := range rule.Snippets {
+					start := sn.StartLine
+					if start < 1 {
+						start = 1
+					}
+					rv.Snippets = append(rv.Snippets, policySnippetView{
+						File:  sn.File,
+						Lines: highlightRegoAt(sn.Text, start),
+					})
+				}
+			}
+			v.Rules = append(v.Rules, rv)
+		}
+		if view != "source" {
+			slices.SortStableFunc(v.Rules, func(a, b policyRuleView) int {
+				if a.Hits7d != b.Hits7d {
+					return b.Hits7d - a.Hits7d
+				}
+				return 0
+			})
+		}
+		if view == "source" {
+			for _, file := range set.Files {
+				lines := highlightRego(file.Text)
+				fv := policyFileView{Name: file.Name, Parts: []regoPart{{Lines: lines}}}
+				// A fold of a line or two hides less than its summary takes.
+				if len(lines) > foldLines+5 {
+					fv.Parts = []regoPart{{Lines: lines[:foldLines]}, {Lines: lines[foldLines:], Fold: true}}
+				}
+				v.Files = append(v.Files, fv)
+			}
 		}
 		d.Sets = append(d.Sets, v)
 	}
@@ -97,14 +222,19 @@ var regoKeywords = map[string]bool{
 	"in": true, "contains": true, "with": true, "as": true, "true": true, "false": true, "null": true,
 }
 
-// highlightRego splits text into lines of tokens: comments, strings,
-// numbers, and keywords each take a class, and the rest is plain. It reads
-// Rego as far as coloring needs and never fails: text it does not know
-// stays plain.
+// highlightRego splits text into lines of tokens starting at line 1.
 func highlightRego(text string) []regoLine {
+	return highlightRegoAt(text, 1)
+}
+
+// highlightRegoAt splits text into lines of tokens starting at start:
+// comments, strings, numbers, and keywords each take a class, and the
+// rest is plain. It reads Rego as far as coloring needs and never fails:
+// text it does not know stays plain.
+func highlightRegoAt(text string, start int) []regoLine {
 	text = strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	var lines []regoLine
-	cur := regoLine{N: 1}
+	cur := regoLine{N: start}
 	add := func(class, s string) {
 		if s == "" {
 			return

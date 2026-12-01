@@ -68,8 +68,10 @@ Run the bundled examples with `conftest verify`:
 
 ```
 $ conftest verify --policy examples/policy
-19 tests, 19 passed, 0 warnings, 0 failures, 0 exceptions, 0 skipped
+57 tests, 57 passed, 0 warnings, 0 failures, 0 exceptions, 0 skipped
 ```
+
+Output of `conftest verify` 0.71.0, 2026-12-01.
 
 ## 3. Test it with `conftest` on an OpenTofu plan
 
@@ -137,7 +139,16 @@ A mandatory deny stores the masked document and decision with `status = "refused
 
 ## Start from the examples
 
-`examples/policy` contains a full policy set and unit tests. Its files and rules are in the [Policy cookbook](cookbook.md#files-in-examplespolicy).
+`examples/policy` contains a full policy set and unit tests. The [Policy cookbook](cookbook.md) explains each rule, grouped by what it protects:
+
+- [Network](cookbook.md#network): no SSH or RDP from the internet, public ingress only on 80 and 443, no default VPC.
+- [Data](cookbook.md#data): no public S3, encryption at rest, no delete or replace of stateful resources in prod.
+- [Identity](cookbook.md#identity): no administrator policies, IAM users, or `*` principals in trust policies.
+- [Cost and hygiene](cookbook.md#cost-and-hygiene): instance families, regions, tags, and volume sizes.
+- [Change safety](cookbook.md#change-safety): change windows, deletes in prod, and when to use an approval rule instead.
+- [Writ-aware rules](cookbook.md#writ-aware-rules): rules scoped by environment, stack, and team through `input.writ`.
+
+Its files and rules are listed in [Files in `examples/policy`](cookbook.md#files-in-examplespolicy).
 
 ## Troubleshooting
 
@@ -150,6 +161,6 @@ A mandatory deny stores the masked document and decision with `status = "refused
 
 ## Next steps
 
-- [Policy cookbook](cookbook.md): 12 copy-pasteable Rego rules and tests.
+- [Policy cookbook](cookbook.md): tested Rego rules to copy, grouped by what they protect.
 - [Policy reference](reference.md): server config, input schema, allowed built-ins, and process limits.
 - [Server config](../server/config.md): full server configuration reference.

@@ -108,6 +108,7 @@ var auditPhrases = map[string][]string{
 	"GET /v1/applies":                       {"listed runs"},
 	"GET /v1/config":                        {"read the config"},
 	"GET /v1/policy":                        {"read the policy"},
+	"GET /v1/policy/hits":                   {"read policy hits"},
 	"POST /v1/runs":                         {"started", "{run}", "of", "{plan}"},
 	"POST /v1/apply-requests/{key}/outcome": {"asked for the outcome of an apply"},
 	"GET /v1/repos":                         {"listed repositories"},

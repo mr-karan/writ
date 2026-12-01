@@ -120,7 +120,7 @@ const sections: Section[] = [
     title: 'Policies',
     pages: [
       page('docs/policies/write-a-policy.md', 'Write a policy', 'Write a Rego policy, test it with conftest, and load it into writ serve.'),
-      page('docs/policies/cookbook.md', 'Policy cookbook', 'Twelve tested Rego rules to copy.'),
+      page('docs/policies/cookbook.md', 'Policy cookbook', 'Tested Rego rules to copy, grouped by what they protect.'),
       page('docs/policies/reference.md', 'Policy reference', 'Policy config, the input a policy reads, its built-ins, and its bounds.'),
     ],
   },

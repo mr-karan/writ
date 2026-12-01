@@ -47,6 +47,7 @@ var (
 type prepared struct {
 	query rego.PreparedEvalQuery
 	rules []string
+	meta  []Rule
 }
 
 // compileSet parses a set's files, type checks them against the input's
@@ -65,7 +66,7 @@ func compileSet(name string, files map[string]string) (*prepared, []string) {
 	var modules []*ast.Module
 	rules := map[string]bool{}
 	for _, file := range slices.Sorted(maps.Keys(files)) {
-		m, err := ast.ParseModuleWithOpts(file, files[file], ast.ParserOptions{RegoVersion: ast.RegoV1, Capabilities: capabilities})
+		m, err := ast.ParseModuleWithOpts(file, files[file], ast.ParserOptions{RegoVersion: ast.RegoV1, ProcessAnnotation: true, Capabilities: capabilities})
 		if err != nil {
 			opaErrors(err, refuse)
 			continue
@@ -101,7 +102,12 @@ func compileSet(name string, files map[string]string) (*prepared, []string) {
 		refuse(nil, "defines no deny, violation, or warn rule in package %s", Namespace)
 		return nil, problems
 	}
-	p := &prepared{rules: slices.Sorted(maps.Keys(rules))}
+	as, aerrs := ast.BuildAnnotationSet(modules)
+	if len(aerrs) > 0 {
+		opaErrors(aerrs, refuse)
+		return nil, problems
+	}
+	p := &prepared{rules: slices.Sorted(maps.Keys(rules)), meta: extractRules(modules, as)}
 	var query []string
 	for i, rule := range p.rules {
 		// A rule with no value for the input gives an empty list.
@@ -138,4 +144,77 @@ func opaErrors(err error, refuse func(*ast.Location, string, ...any)) {
 		return
 	}
 	refuse(nil, "%v", err)
+}
+
+// extractRules collects each deny, violation, or warn rule in package main
+// in file and source order, merging multiple clauses of the same rule name
+// and reading OPA METADATA annotations (rule scope first, then document
+// scope).
+func extractRules(modules []*ast.Module, as *ast.AnnotationSet) []Rule {
+	var out []Rule
+	byName := map[string]int{}
+	for _, m := range modules {
+		if m.Package.Path.String() != "data."+Namespace {
+			continue
+		}
+		for _, r := range m.Rules {
+			ref := r.Head.Ref()
+			if len(ref) != 1 {
+				continue
+			}
+			name := ref.String()
+			var kind Outcome
+			switch {
+			case denyRule.MatchString(name):
+				kind = Deny
+			case warnRule.MatchString(name):
+				kind = Warn
+			default:
+				continue
+			}
+			idx, ok := byName[name]
+			if !ok {
+				idx = len(out)
+				byName[name] = idx
+				out = append(out, Rule{
+					Name: name,
+					Kind: kind,
+					File: r.Location.File,
+					Line: r.Location.Row,
+				})
+			}
+			rule := &out[idx]
+			if r.Location != nil && len(r.Location.Text) > 0 {
+				rule.Snippets = append(rule.Snippets, RuleSnippet{
+					File:      r.Location.File,
+					StartLine: r.Location.Row,
+					Text:      string(r.Location.Text),
+				})
+			}
+			applyAnnotations(rule, as.GetRuleScope(r))
+			if doc := as.GetDocumentScope(r.Path()); doc != nil {
+				applyAnnotations(rule, []*ast.Annotations{doc})
+			}
+		}
+	}
+	return out
+}
+
+func applyAnnotations(rule *Rule, anns []*ast.Annotations) {
+	for _, a := range anns {
+		if a == nil {
+			continue
+		}
+		if rule.Title == "" {
+			rule.Title = strings.TrimSpace(a.Title)
+		}
+		if rule.Description == "" {
+			rule.Description = strings.TrimSpace(a.Description)
+		}
+		if rule.Severity == "" && a.Custom != nil {
+			if sev, ok := a.Custom["severity"].(string); ok {
+				rule.Severity = strings.TrimSpace(sev)
+			}
+		}
+	}
 }

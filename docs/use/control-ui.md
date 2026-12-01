@@ -27,7 +27,7 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Drift check | `/ui/drift/{ref}` | One drift check's timing, commit, outside vs code changes, or failure details |
 | Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll and webhook status, discovered stacks, and the Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
-| Policies | `/ui/policies` | Each policy set with its level, its `.rego` files, and the plans it recently denied or warned on |
+| Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a scannable rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
 | Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary, and notifier delivery counts |
 | Getting started | `/ui/start` | Setup checklist from control plane connection through first approved apply |
@@ -73,11 +73,14 @@ A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, a
 
 **Policies** (`/ui/policies`) is read-only. It shows the [policy sets](../policies/reference.md) `writ serve` loaded from the `policy` block of its config at startup. To change a set, edit its files and redeploy `writ serve`. Anyone with `read` or `admin` on any `stack@env` can open it, as for `GET /v1/policy`.
 
-Each set shows:
+Two tabs switch between the rule table and raw files:
 
-- **Level:** `mandatory` (denies block the plan) or `advisory` (denies warn).
-- **Recent denies and warnings:** the newest 20 plans the set denied or warned on at the plan point, across every environment, counting only plans you can read. Each row links to its plan page and shows the outcome (`deny` or `warn`), `stack@env`, the plan's status, and when it was requested. The list comes from `GET /v1/plans?policy_set=NAME`.
-- **Files:** each `.rego` file with line numbers and syntax coloring. A file longer than 35 lines shows its first 30 and folds the rest.
+- **Rules** (`/ui/policies`): starts with a summary strip showing the number of policy sets, rules (split by effective action), and readable denies and warnings in the last 7 days. Each set has a table of its rules, sorted with rules that fired in the last 7 days first:
+  - **Rule:** the rule's OPA `# METADATA` `title` and `description` (with an optional `custom.severity` tag), or its Rego name and `file:line` when unannotated.
+  - **Action:** `Block` for a `deny` or `violation` rule in a `mandatory` set, or `Warn` for an `advisory` set or `warn` rule.
+  - **Hits (7 days)** and **Last hit:** readable plan hits from `GET /v1/policy/hits`, with the last hit linking to its plan page.
+  - Expanding a rule row shows its Rego name and file link, up to 5 recent readable plans it hit, and its highlighted Rego source with original line numbers.
+- **Source** (`/ui/policies?view=source`): lists each `.rego` file with line numbers and syntax coloring. A file longer than 35 lines shows its first 30 and folds the rest.
 
 With no policy set configured, the page says so and links to [Write a policy](../policies/write-a-policy.md).
 

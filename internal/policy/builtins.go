@@ -31,8 +31,12 @@ var allowed = []string{
 	// Time, read from the input's now, never from the clock.
 	"time.parse_rfc3339_ns", "time.parse_ns", "time.parse_duration_ns",
 	"time.date", "time.clock", "time.weekday", "time.add_date", "time.diff", "time.format",
-	// Encoding.
-	"json.marshal",
+	// Encoding. json.unmarshal reads JSON documents held in attribute strings,
+	// such as IAM policies; the worker's memory bound limits its size.
+	"json.marshal", "json.unmarshal", "json.is_valid",
+	// Networks: pure CIDR arithmetic, no lookups. net.cidr_expand is left out,
+	// as a /8 expands to millions of addresses.
+	"net.cidr_contains", "net.cidr_intersects", "net.cidr_is_valid",
 }
 
 // capabilities is what a policy may use: the allowed built-ins and no

@@ -59,6 +59,27 @@ Rules live in `package main` of a policy set directory:
 - Any `exception` rule (encode exceptions directly in the rule condition).
 - `print` or any built-in outside the [allowed built-ins list](#built-ins).
 
+### Rule metadata annotations
+
+Each rule can carry an OPA `# METADATA` comment block immediately above it. Writ parses these annotations at startup and returns them in `GET /v1/policy` and on `/ui/policies`:
+
+```rego
+# METADATA
+# title: Require 4096-bit RSA keys
+# description: Blocks creating tls_private_key resources with RSA keys shorter than 4096 bits.
+# custom:
+#   severity: high
+deny_rsa contains msg if {
+	...
+}
+```
+
+- `title` and `description` label the rule in the control UI's rule table. Rules without annotations fall back to the Rego rule name and `file:line`.
+- `custom.severity` (string, optional) renders as a tag beside the rule title.
+- For a partial rule with multiple clauses in the same file, add `# scope: document` to a single `# METADATA` block above the first clause.
+- Keep regular comments separate from `# METADATA` blocks with a blank line, because OPA parses consecutive `#` lines as YAML inside the annotation block. Invalid annotation YAML fails compilation at startup.
+- Annotations never change a verdict. `opa inspect -a DIR` lists them.
+
 ## `writ serve` and `conftest`
 
 For rules that read non-secret fields the mask keeps, `conftest` and `writ serve` return the same verdicts and messages. Expected differences:
@@ -111,14 +132,15 @@ Policies can call only the built-ins below. Calling any other built-in fails com
 | Strings | `concat`, `contains`, `startswith`, `endswith`, `lower`, `upper`, `split`, `replace`, `trim`, `trim_space`, `trim_prefix`, `trim_suffix`, `indexof`, `substring`, `sprintf` | Addresses, resource types, and messages |
 | Patterns | `regex.match`, `glob.match` | Linear-time Go `regexp` and glob matching |
 | Time | `time.parse_rfc3339_ns`, `time.parse_ns`, `time.parse_duration_ns`, `time.date`, `time.clock`, `time.weekday`, `time.add_date`, `time.diff`, `time.format` | Change windows over `input.writ.now` (`"Local"` is UTC) |
-| Encoding | `json.marshal` | Formatting input values in messages |
+| Encoding | `json.marshal`, `json.unmarshal`, `json.is_valid` | Formatting values in messages, and reading JSON documents held in strings, such as an IAM policy's `policy` or `assume_role_policy` |
+| Networks | `net.cidr_contains`, `net.cidr_intersects`, `net.cidr_is_valid` | CIDR arithmetic on security group and network rules, with no DNS lookups |
 
 All other OPA v1.22.4 built-ins are excluded:
 
 - `http.send`, `net.lookup_ip_addr`, `providers.aws.sign_req`, and `opa.runtime`: access network, host, or environment.
 - `time.now_ns`, `rand.intn`, and `uuid.rfc4122`: non-deterministic (use `input.writ.now`).
 - `json.verify_schema` and `json.match_schema`: can resolve `file://` references on disk.
-- `strings.render_template`, `bits.*`, `numbers.range`, and `numbers.range_step`: unbounded CPU or memory allocation.
+- `strings.render_template`, `net.cidr_expand`, `bits.*`, `numbers.range`, and `numbers.range_step`: unbounded CPU or memory allocation.
 - `print` and `trace`: leak raw input.
 - `walk`, `yaml.*`, `graphql.*`, `rego.*`, and remaining built-ins: unused here.
 

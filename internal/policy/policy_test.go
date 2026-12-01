@@ -62,6 +62,28 @@ helper contains "not read" if true
 			},
 		},
 		{
+			name: "JSON documents in strings and CIDR arithmetic",
+			sets: []policy.Set{rules("s", `doc := json.unmarshal("{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\"}]}")
+
+deny contains "wildcard" if {
+	json.is_valid("{}")
+	some st in doc.Statement
+	st.Action == "*"
+}
+
+deny contains "world" if {
+	net.cidr_is_valid("0.0.0.0/0")
+	net.cidr_contains("0.0.0.0/0", "10.0.0.0/8")
+	net.cidr_intersects("10.0.0.0/8", "10.1.0.0/16")
+}
+`)},
+			outcome: policy.Deny,
+			results: []policy.Result{
+				{Set: "s", Level: policy.Mandatory, Rule: "deny", Outcome: policy.Deny, Message: "wildcard"},
+				{Set: "s", Level: policy.Mandatory, Rule: "deny", Outcome: policy.Deny, Message: "world"},
+			},
+		},
+		{
 			name:    "a rule of another package is not read",
 			sets:    []policy.Set{set("s", "", "p.rego", "package main\n\nwarn contains \"w\" if false\n", "q.rego", "package other\n\ndeny contains \"no\" if true\n")},
 			outcome: policy.Pass,
@@ -157,6 +179,7 @@ func TestPolicyCompileRefusals(t *testing.T) {
 		{"rules in another package only", []policy.Set{set("s", "", "p.rego", "package policy\n\ndeny contains \"x\" if true\n")}, "defines no deny"},
 		{"an exception", []policy.Set{rules("s", "deny contains \"x\" if true\n\nexception contains \"x\" if true\n")}, "p.rego:5:1: writ serve reads no exception rules"},
 		{"print", []policy.Set{rules("s", "deny contains \"x\" if print(\"a\")\n")}, "p.rego:3:22: rego_type_error: undefined function print"},
+		{"net.cidr_expand", []policy.Set{rules("s", "deny contains \"x\" if count(net.cidr_expand(\"10.0.0.0/8\")) > 0\n")}, "undefined function net.cidr_expand"},
 		{"a syntax error", []policy.Set{rules("s", "deny contains if\n")}, "policy set s: p.rego:3:"},
 		{"a key the masked document drops", []policy.Set{rules("s", "deny contains r.type if {\n\tsome r in input.planned_values.root_module.resources\n}\n")}, "undefined ref: input.planned_values"},
 		{"a misspelled key of a change", []policy.Set{rules("s", "deny contains r.address if {\n\tsome r in input.resource_changes\n\tr.change.action == \"create\"\n}\n")}, "p.rego:5:2: rego_type_error: undefined ref: r.change.action"},
@@ -397,6 +420,61 @@ func TestPolicyWindowRule(t *testing.T) {
 				t.Fatalf("the window denied at the plan point: %+v", p.Results)
 			}
 		})
+	}
+}
+
+func TestSetRulesMetadata(t *testing.T) {
+	files, err := policy.LoadDir("../../examples/policy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := policy.Compile([]policy.Set{
+		{Name: "examples", Files: files},
+		{Name: "custom", Files: map[string]string{"rules.rego": `package main
+
+import rego.v1
+
+# METADATA
+# title: Block unapproved tags
+# description: Stops resources missing an owner tag.
+# custom:
+#   severity: high
+deny_tags contains "missing tag" if {
+	false
+}
+
+warn_plain contains "plain" if {
+	false
+}
+`}},
+	}, policy.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := e.SetRules("examples")
+	if len(ex) != 31 {
+		t.Fatalf("examples has %d rules, want 31", len(ex))
+	}
+	for _, r := range ex {
+		if r.Title == "" || r.Description == "" || r.File == "" || r.Line == 0 || len(r.Snippets) == 0 {
+			t.Errorf("examples rule %s missing metadata or location: %+v", r.Name, r)
+		}
+		if r.Name == "deny_public_s3" && len(r.Snippets) != 2 {
+			t.Errorf("deny_public_s3 has %d snippets, want 2", len(r.Snippets))
+		}
+	}
+	custom := e.SetRules("custom")
+	if len(custom) != 2 {
+		t.Fatalf("custom has %d rules, want 2", len(custom))
+	}
+	if custom[0].Name != "deny_tags" || custom[0].Title != "Block unapproved tags" || custom[0].Description != "Stops resources missing an owner tag." || custom[0].Severity != "high" || custom[0].Kind != policy.Deny {
+		t.Errorf("custom[0] = %+v", custom[0])
+	}
+	if custom[1].Name != "warn_plain" || custom[1].Title != "" || custom[1].Description != "" || custom[1].Kind != policy.Warn {
+		t.Errorf("custom[1] = %+v", custom[1])
+	}
+	if e.SetRules("missing") != nil {
+		t.Error("unknown set returned rules")
 	}
 }
 

@@ -21,6 +21,9 @@ resource_tags(rc) := tags if {
 	is_object(tags)
 } else := {}
 
+# METADATA
+# title: Require Owner and Environment tags on AWS resources
+# description: Blocks creating or updating AWS databases, volumes, instances, and S3 buckets without non-empty Owner and Environment tags.
 deny_missing_tags contains msg if {
 	some rc in created_or_updated
 	rc.type in tagged_aws_types
@@ -38,6 +41,10 @@ s3_public_flags := {
 	"restrict_public_buckets",
 }
 
+# METADATA
+# scope: document
+# title: Block public S3 buckets
+# description: Blocks S3 public access blocks with any protection flag disabled and S3 bucket ACLs set to public canned values.
 deny_public_s3 contains msg if {
 	some rc in created_or_updated
 	rc.type == "aws_s3_bucket_public_access_block"
@@ -53,42 +60,6 @@ deny_public_s3 contains msg if {
 	msg := sprintf("%s: acl is %q; S3 buckets may not use a public ACL", [rc.address, rc.change.after.acl])
 }
 
-# 3. Require encryption at rest on EBS volumes and RDS instances.
-deny_unencrypted_storage contains msg if {
-	some rc in created_or_updated
-	rc.type == "aws_ebs_volume"
-	object.get(rc.change.after, "encrypted", false) != true
-	msg := sprintf("%s: EBS volume must set encrypted = true", [rc.address])
-}
-
-deny_unencrypted_storage contains msg if {
-	some rc in created_or_updated
-	rc.type == "aws_db_instance"
-	object.get(rc.change.after, "storage_encrypted", false) != true
-	msg := sprintf("%s: RDS instance must set storage_encrypted = true", [rc.address])
-}
-
-# 4. Forbid 0.0.0.0/0 or ::/0 ingress on SSH (22) and RDP (3389).
-restricted_ports := {22, 3389}
-
-open_cidr(after) if {
-	object.get(after, "cidr_ipv4", "") == "0.0.0.0/0"
-}
-
-open_cidr(after) if {
-	object.get(after, "cidr_ipv6", "") == "::/0"
-}
-
-deny_open_ingress contains msg if {
-	some rc in created_or_updated
-	rc.type == "aws_vpc_security_group_ingress_rule"
-	open_cidr(rc.change.after)
-	some port in restricted_ports
-	rc.change.after.from_port <= port
-	rc.change.after.to_port >= port
-	msg := sprintf("%s: opens port %d to the public internet", [rc.address, port])
-}
-
 # 5. Cap EC2 instance size by environment.
 non_prod_sizes := {"nano", "micro", "small", "medium"}
 
@@ -99,6 +70,10 @@ instance_size(instance_type) := parts[1] if {
 	count(parts) == 2
 }
 
+# METADATA
+# scope: document
+# title: Cap EC2 instance size by environment
+# description: Limits EC2 instances to medium outside prod and 2xlarge in prod.
 deny_instance_size contains msg if {
 	environment != "prod"
 	some rc in created_or_updated
@@ -125,6 +100,9 @@ in_approved_region(az) if {
 	startswith(az, prefix)
 }
 
+# METADATA
+# title: Restrict AWS availability zones to approved regions
+# description: Blocks creating or updating EBS volumes, EC2 instances, or subnets outside eu-west-1 and us-east-1.
 deny_region contains msg if {
 	some rc in created_or_updated
 	rc.type in {"aws_ebs_volume", "aws_instance", "aws_subnet"}
@@ -134,28 +112,14 @@ deny_region contains msg if {
 	msg := sprintf("%s: availability_zone %q is outside approved regions (eu-west-1, us-east-1)", [rc.address, az])
 }
 
-# 7. Warn on IAM wildcard actions and require two approvals to apply IAM changes in prod.
-iam_types := {"aws_iam_policy", "aws_iam_role", "aws_iam_role_policy", "aws_iam_role_policy_attachment"}
-
+# 7. Warn on IAM wildcard actions.
+# METADATA
+# title: Warn on IAM wildcard actions
+# description: Flags IAM policies and inline role policies that grant Action "*".
 warn_iam_wildcard contains msg if {
 	some rc in created_or_updated
 	rc.type in {"aws_iam_policy", "aws_iam_role_policy"}
 	policy_json := object.get(rc.change.after, "policy", "")
 	regex.match(`"Action"\s*:\s*(\[\s*)?"\*"`, policy_json)
 	msg := sprintf("%s: IAM policy grants wildcard Action \"*\"", [rc.address])
-}
-
-touches_iam if {
-	some rc in input.resource_changes
-	rc.type in iam_types
-	rc.change.actions != ["no-op"]
-	rc.change.actions != ["read"]
-}
-
-deny_iam_prod_apply contains msg if {
-	decision == "apply"
-	environment == "prod"
-	touches_iam
-	count(input.writ.approvals) < 2
-	msg := sprintf("IAM changes in prod require at least 2 approvals before apply (have %d)", [count(input.writ.approvals)])
 }

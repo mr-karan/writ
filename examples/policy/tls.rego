@@ -2,6 +2,9 @@ package main
 
 import rego.v1
 
+# METADATA
+# title: Require 4096-bit RSA keys
+# description: Blocks creating tls_private_key resources with RSA keys shorter than 4096 bits.
 deny_rsa contains msg if {
 	some rc in input.resource_changes
 	rc.type == "tls_private_key"

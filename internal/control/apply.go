@@ -153,6 +153,9 @@ func (s *Store) deletePlans(ctx context.Context, cutoff time.Time) (int64, error
 		if _, err := tx.ExecContext(ctx, "DELETE FROM plan_policy WHERE plan_ref IN (SELECT ref FROM plans WHERE "+gone+")", at); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM plan_policy_rule WHERE plan_ref IN (SELECT ref FROM plans WHERE "+gone+")", at); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM plans WHERE "+gone, at)
 		if err != nil {
 			return err

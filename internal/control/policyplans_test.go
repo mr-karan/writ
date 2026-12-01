@@ -191,3 +191,70 @@ func TestMigratePlanPolicy(t *testing.T) {
 		}
 	})
 }
+
+func TestPolicyRuleHitsAndMigration(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := context.Background()
+		cfg, err := s.RecordConfig(ctx, "{}", "https://writ.example.com", "test", policy(), t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeDec := func(items ...string) []byte {
+			var rs []string
+			for _, it := range items {
+				parts := strings.Split(it, ":")
+				rs = append(rs, fmt.Sprintf(`{"set":%q,"level":"mandatory","rule":%q,"outcome":%q,"message":"m"}`, parts[0], parts[1], parts[2]))
+			}
+			return []byte(`{"format":"writ.policy-decision/v1","point":"plan","outcome":"warn","results":[` + strings.Join(rs, ",") + `]}`)
+		}
+		now := t0.Add(10 * 24 * time.Hour)
+		for _, p := range []struct {
+			ref, id, env, stack string
+			at                  time.Time
+			status              control.PlanStatus
+			pol                 []byte
+		}{
+			{"R1", "id-r1", "prod", "app", now.Add(-10 * 24 * time.Hour), control.RefusedPlan, makeDec("base:deny_delete:deny")},
+			{"R2", "id-r2", "prod", "app", now.Add(-2 * time.Hour), control.RefusedPlan, makeDec("base:deny_delete:deny", "base:warn_replace:warn")},
+			{"R3", "id-r3", "staging", "net", now.Add(-1 * time.Hour), control.Pending, makeDec("base:warn_replace:warn", "advice:warn_tags:warn")},
+		} {
+			en := control.Entry{At: p.at, Request: p.ref, Kind: "request", Decision: control.Allowed}
+			if err := s.CreatePlan(ctx, newPlan(p.ref, cfg, p.env, p.stack, p.at), control.TokenUse{}, en); err != nil {
+				t.Fatal(err)
+			}
+			res := control.PlanResult{ID: p.id, Status: p.status, MadeAt: p.at, ExpiresAt: now.Add(time.Hour), Changes: 1, Saved: []byte("saved"), Policy: p.pol}
+			if err := s.FinishPlan(ctx, p.ref, res, control.Entry{At: p.at, Request: p.ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res, err := s.PolicyRuleHits(ctx, control.PolicyRuleHitsFilter{Since: now.Add(-7 * 24 * time.Hour)}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Denies != 1 || res.Warns != 3 || res.More {
+			t.Fatalf("totals = (%d denies, %d warns, more=%v), want (1, 3, false)", res.Denies, res.Warns, res.More)
+		}
+		if len(res.Rules) != 3 {
+			t.Fatalf("rules = %+v, want 3", res.Rules)
+		}
+		// base/deny_delete has 1 hit in 7d, 2 recent hits (R2 then R1).
+		var dd *control.PolicyRuleStats
+		for i := range res.Rules {
+			if res.Rules[i].Set == "base" && res.Rules[i].Rule == "deny_delete" {
+				dd = &res.Rules[i]
+			}
+		}
+		if dd == nil || dd.Hits != 1 || len(dd.Recent) != 2 || dd.Recent[0].PlanID != "id-r2" || dd.Recent[1].PlanID != "id-r1" {
+			t.Fatalf("deny_delete stats = %+v", dd)
+		}
+		// Grant filtering: only prod/app readable.
+		prodOnly := &control.Readable{Envs: []control.ReadableEnv{{Env: "prod", Stacks: []string{"app"}}}}
+		res, err = s.PolicyRuleHits(ctx, control.PolicyRuleHitsFilter{Since: now.Add(-7 * 24 * time.Hour), Readable: prodOnly}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Denies != 1 || res.Warns != 1 || len(res.Rules) != 2 {
+			t.Fatalf("prod-only stats = %+v", res)
+		}
+	})
+}

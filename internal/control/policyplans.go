@@ -18,41 +18,79 @@ const (
 	PolicyWarn = "warn"
 )
 
-// policySetOutcomes reads a plan point decision, as writ.policy-decision/v1
-// stores it, and returns each set that denied or warned with its worst
-// outcome. A decision it cannot read gives none: the plan's own column
-// keeps it whole.
-func policySetOutcomes(decision json.RawMessage) map[string]string {
+// PolicyRuleKey identifies one rule inside one policy set.
+type PolicyRuleKey struct {
+	Set, Rule string
+}
+
+// policyOutcomes reads a plan point decision, as writ.policy-decision/v1
+// stores it, and returns each set and each (set, rule) that denied or
+// warned with its worst outcome. A decision it cannot read gives none:
+// the plan's own column keeps it whole.
+func policyOutcomes(decision json.RawMessage) (map[string]string, map[PolicyRuleKey]string) {
 	var d struct {
 		Results []struct {
 			Set     string `json:"set"`
+			Rule    string `json:"rule"`
 			Outcome string `json:"outcome"`
 		} `json:"results"`
 	}
 	if len(decision) == 0 || json.Unmarshal(decision, &d) != nil {
-		return nil
+		return nil, nil
 	}
-	out := map[string]string{}
+	sets := map[string]string{}
+	rules := map[PolicyRuleKey]string{}
 	for _, r := range d.Results {
 		switch r.Outcome {
 		case PolicyDeny:
-			out[r.Set] = PolicyDeny
+			sets[r.Set] = PolicyDeny
+			if r.Rule != "" {
+				rules[PolicyRuleKey{r.Set, r.Rule}] = PolicyDeny
+			}
 		case PolicyWarn:
-			if out[r.Set] == "" {
-				out[r.Set] = PolicyWarn
+			if sets[r.Set] == "" {
+				sets[r.Set] = PolicyWarn
+			}
+			if r.Rule != "" {
+				k := PolicyRuleKey{r.Set, r.Rule}
+				if rules[k] == "" {
+					rules[k] = PolicyWarn
+				}
 			}
 		}
 	}
-	return out
+	return sets, rules
 }
 
-// recordPlanPolicy writes the plan_policy rows of plan ref from its plan
-// point decision.
+// recordPlanPolicy writes the plan_policy and plan_policy_rule rows of
+// plan ref from its plan point decision.
 func recordPlanPolicy(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, requested int64, decision json.RawMessage) error {
-	sets := policySetOutcomes(decision)
+	sets, rules := policyOutcomes(decision)
 	for _, set := range slices.Sorted(maps.Keys(sets)) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_policy (plan_ref, set_name, outcome, env, stack, requested_at) VALUES (?, ?, ?, ?, ?, ?)`,
 			ref, set, sets[set], env, stack, requested); err != nil {
+			return err
+		}
+	}
+	keys := slices.Collect(maps.Keys(rules))
+	slices.SortFunc(keys, func(a, b PolicyRuleKey) int {
+		if a.Set != b.Set {
+			if a.Set < b.Set {
+				return -1
+			}
+			return 1
+		}
+		if a.Rule < b.Rule {
+			return -1
+		}
+		if a.Rule > b.Rule {
+			return 1
+		}
+		return 0
+	})
+	for _, k := range keys {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plan_policy_rule (plan_ref, set_name, rule_name, outcome, env, stack, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			ref, k.Set, k.Rule, rules[k], env, stack, requested); err != nil {
 			return err
 		}
 	}
@@ -175,4 +213,182 @@ func (s *Store) policyPlansByRef(ctx context.Context, refs []any, outcomes map[s
 		out[i] = PolicyPlan{Plan: p, Outcome: outcomes[p.Ref]}
 	}
 	return out, next, nil
+}
+
+// PolicyRuleHitsFilter selects readable rule hits for PolicyRuleHits.
+type PolicyRuleHitsFilter struct {
+	// Since is the start of the counting window (inclusive).
+	Since time.Time
+	// RecentLimit is how many recent hits to keep per rule. Default 5.
+	RecentLimit int
+	Readable    *Readable
+	Keep        func(env, stack string) bool
+}
+
+// PolicyRuleHit is one plan that a policy rule denied or warned on.
+type PolicyRuleHit struct {
+	PlanRef     string
+	PlanID      string
+	Env         string
+	Stack       string
+	Status      PlanStatus
+	Outcome     string
+	RequestedAt time.Time
+}
+
+// PolicyRuleStats is the hit count within the window and recent hits of
+// one rule in one policy set.
+type PolicyRuleStats struct {
+	Set    string
+	Rule   string
+	Hits   int
+	Recent []PolicyRuleHit
+}
+
+// PolicyRuleHitsResult is the readable rule hit summary from PolicyRuleHits.
+type PolicyRuleHitsResult struct {
+	Denies int
+	Warns  int
+	// More is true when scanning stopped at listScan while still inside
+	// the Since window, so Denies, Warns, and each rule's Hits are floors.
+	More  bool
+	Rules []PolicyRuleStats
+}
+
+// PolicyRuleHits aggregates per-rule hit counts since f.Since and collects
+// up to f.RecentLimit recent hits per rule, newest first, holding every
+// count and row to f.Readable and f.Keep.
+func (s *Store) PolicyRuleHits(ctx context.Context, f PolicyRuleHitsFilter, now time.Time) (PolicyRuleHitsResult, error) {
+	recentLimit := f.RecentLimit
+	if recentLimit <= 0 {
+		recentLimit = 5
+	}
+	where, args := "1 = 1", []any{}
+	if f.Readable != nil {
+		cond, v := s.readableWhere(f.Readable)
+		where, args = cond, append(args, v...)
+	}
+	sinceMS := f.Since.UnixMilli()
+	var res PolicyRuleHitsResult
+	byKey := map[PolicyRuleKey]*PolicyRuleStats{}
+	needRefs := map[string]bool{}
+	type cursor struct {
+		at                 int64
+		ref, setName, rule string
+	}
+	var after *cursor
+	for read := 0; ; {
+		cond, condArgs := where, args
+		if after != nil {
+			cond = where + " AND (requested_at < ? OR requested_at = ? AND (plan_ref < ? OR plan_ref = ? AND (set_name > ? OR set_name = ? AND rule_name > ?)))"
+			condArgs = append(slices.Clip(args), after.at, after.at, after.ref, after.ref, after.setName, after.setName, after.rule)
+		}
+		rows, err := s.db.QueryContext(ctx,
+			"SELECT plan_ref, set_name, rule_name, outcome, env, stack, requested_at FROM plan_policy_rule WHERE "+cond+
+				" ORDER BY requested_at DESC, plan_ref DESC, set_name ASC, rule_name ASC LIMIT ?",
+			append(slices.Clip(condArgs), listBatch)...)
+		if err != nil {
+			return PolicyRuleHitsResult{}, err
+		}
+		type row struct {
+			ref, setName, rule, outcome, env, stack string
+			at                                      int64
+		}
+		var page []row
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.ref, &r.setName, &r.rule, &r.outcome, &r.env, &r.stack, &r.at); err != nil {
+				rows.Close()
+				return PolicyRuleHitsResult{}, s.db.Error(err)
+			}
+			page = append(page, r)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return PolicyRuleHitsResult{}, err
+		}
+		for _, r := range page {
+			if f.Keep != nil && !f.Keep(r.env, r.stack) {
+				continue
+			}
+			k := PolicyRuleKey{r.setName, r.rule}
+			st := byKey[k]
+			if st == nil {
+				st = &PolicyRuleStats{Set: r.setName, Rule: r.rule}
+				byKey[k] = st
+			}
+			if r.at >= sinceMS {
+				st.Hits++
+				if r.outcome == PolicyDeny {
+					res.Denies++
+				} else {
+					res.Warns++
+				}
+			}
+			if len(st.Recent) < recentLimit {
+				st.Recent = append(st.Recent, PolicyRuleHit{
+					PlanRef:     r.ref,
+					Env:         r.env,
+					Stack:       r.stack,
+					Outcome:     r.outcome,
+					RequestedAt: fromMS(r.at),
+				})
+				needRefs[r.ref] = true
+			}
+		}
+		read += len(page)
+		if len(page) < listBatch {
+			break
+		}
+		last := page[len(page)-1]
+		if read >= listScan {
+			if last.at >= sinceMS {
+				res.More = true
+			}
+			break
+		}
+		after = &cursor{at: last.at, ref: last.ref, setName: last.setName, rule: last.rule}
+	}
+	if len(needRefs) > 0 {
+		refs := make([]any, 0, len(needRefs))
+		for ref := range needRefs {
+			refs = append(refs, ref)
+		}
+		plans, _, err := s.plansByRef(ctx, refs, "", now)
+		if err != nil {
+			return PolicyRuleHitsResult{}, err
+		}
+		byRef := make(map[string]Plan, len(plans))
+		for _, p := range plans {
+			byRef[p.Ref] = p
+		}
+		for _, st := range byKey {
+			for i := range st.Recent {
+				if p, ok := byRef[st.Recent[i].PlanRef]; ok {
+					st.Recent[i].PlanID = p.ID
+					st.Recent[i].Status = p.Status
+				}
+			}
+		}
+	}
+	keys := slices.Collect(maps.Keys(byKey))
+	slices.SortFunc(keys, func(a, b PolicyRuleKey) int {
+		if a.Set != b.Set {
+			if a.Set < b.Set {
+				return -1
+			}
+			return 1
+		}
+		if a.Rule < b.Rule {
+			return -1
+		}
+		if a.Rule > b.Rule {
+			return 1
+		}
+		return 0
+	})
+	res.Rules = make([]PolicyRuleStats, 0, len(keys))
+	for _, k := range keys {
+		res.Rules = append(res.Rules, *byKey[k])
+	}
+	return res, nil
 }

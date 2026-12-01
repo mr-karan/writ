@@ -125,8 +125,10 @@ func setSection(t *testing.T, doc *html.Node, name string) *html.Node {
 	var found *html.Node
 	each(doc, func(n *html.Node) {
 		if n.Data == "section" && hasClass(n, "policy-set") {
-			if h := first(n, isTag("h2")); h != nil && strings.TrimSpace(text(h)) == name {
-				found = n
+			if h := first(n, isTag("h2")); h != nil {
+				if c := first(h, isTag("code")); c != nil && strings.TrimSpace(text(c)) == name {
+					found = n
+				}
 			}
 		}
 	})
@@ -147,10 +149,11 @@ func planLinks(n *html.Node) []string {
 	return out
 }
 
-// /ui/policies shows each set with its level, its files' Rego colored and
-// the long ones folded, and the plans it denied or warned on that the
-// reader may read, as GET /v1/plans?policy_set= lists them. A person who
-// may read no stack is refused, as GET /v1/policy refuses them.
+// /ui/policies shows a summary strip and a scannable table of rules per
+// set with OPA METADATA titles/descriptions, Block/Warn actions, 7-day
+// per-rule hit counts, last hit, expandable Rego and recent hits, and a
+// Source tab with the full .rego files. A person who may read no stack
+// is refused, as GET /v1/policy refuses them.
 func TestPoliciesPage(t *testing.T) {
 	f := policyUIFixture(t)
 	ids := seedPolicyPlans(t, f)
@@ -163,46 +166,71 @@ func TestPoliciesPage(t *testing.T) {
 		t.Fatalf("GET /ui/policies: %d %s", p.status, text(p.doc))
 	}
 	checkPage(t, p, "")
+	allWords := words(p.doc)
+	for _, want := range []string{"Policy sets 2", "1 mandatory · 1 advisory", "Rules 32", "Denies 2 in the last 7 days", "Warnings 2 in the last 7 days"} {
+		if !strings.Contains(allWords, want) {
+			t.Errorf("summary strip lacks %q:\n%s", want, allWords)
+		}
+	}
 	examples, advice := setSection(t, p.doc, "examples"), setSection(t, p.doc, "advice")
 	ex, ad := words(examples), words(advice)
-	for _, want := range []string{"mandatory Denies block the plan", "cookbook.rego", "deletes.rego", "Recent denies and warnings 3", "deny network@prod refused", "warn app@prod pending", "131 more lines"} {
+	for _, want := range []string{"mandatory Denies block", "Block resource deletions in prod", "Warn on resource replacements", "deny_delete", "deletes.rego:", "deny network@prod refused", "warn app@prod pending"} {
 		if !strings.Contains(ex, want) {
 			t.Errorf("the section of examples lacks %q:\n%s", want, ex)
 		}
 	}
-	for _, want := range []string{"advisory Denies warn", "tags.rego", "Recent denies and warnings 1", "warn app@prod pending"} {
+	for _, want := range []string{"advisory Denies warn", "warn", "tags.rego:", "Warn", "warn app@prod pending"} {
 		if !strings.Contains(ad, want) {
 			t.Errorf("the section of advice lacks %q:\n%s", want, ad)
 		}
 	}
-	if strings.Contains(ad, "more lines") {
-		t.Error("the short file of advice folds")
-	}
-	if got, want := planLinks(examples), []string{ids["app@prod"], ids["network@staging"], ids["network@prod"]}; strings.Join(got, " ") != strings.Join(want, " ") {
-		t.Errorf("examples links the plans %v, want %v", got, want)
-	}
-	for _, want := range []string{`<span class="rg-k">package</span>`, `<span class="rg-c"># Every resource should name its owner.</span>`, `<span class="rg-s">&#34;%s has no owner tag&#34;</span>`} {
-		if !strings.Contains(p.body, want) {
-			t.Errorf("the page lacks the colored Rego %s", want)
-		}
-	}
-	if !strings.Contains(words(p.doc), "Sets load from the policy block of the server config when writ serve starts.") {
+	if !strings.Contains(allWords, "Loaded from the policy block of the server config at startup.") {
 		t.Error("the page does not say where the sets come from")
 	}
 	if strings.Contains(p.body, "<form") && strings.Contains(p.body, `action="/ui/policies"`) {
 		t.Error("the page offers a form that changes a policy")
 	}
 
+	// Source view shows the full .rego files with syntax highlighting and folding.
+	src := rita.get("/ui/policies?view=source")
+	if src.status != http.StatusOK {
+		t.Fatalf("GET /ui/policies?view=source: %d %s", src.status, text(src.doc))
+	}
+	checkPage(t, src, "")
+	exSrc, adSrc := words(setSection(t, src.doc, "examples")), words(setSection(t, src.doc, "advice"))
+	for _, want := range []string{"cookbook.rego", "deletes.rego", "more lines"} {
+		if !strings.Contains(exSrc, want) {
+			t.Errorf("source examples lacks %q:\n%s", want, exSrc)
+		}
+	}
+	if strings.Contains(adSrc, "more lines") {
+		t.Error("the short file of advice folds")
+	}
+	for _, want := range []string{`<span class="rg-k">package</span>`, `<span class="rg-c"># Every resource should name its owner.</span>`, `<span class="rg-s">&#34;%s has no owner tag&#34;</span>`} {
+		if !strings.Contains(src.body, want) {
+			t.Errorf("the source view lacks the colored Rego %s", want)
+		}
+	}
+
+	// Grant filtering: nora can only read network@prod.
 	p = nora.get("/ui/policies")
 	if p.status != http.StatusOK {
 		t.Fatalf("GET /ui/policies as nora: %d %s", p.status, text(p.doc))
 	}
 	checkPage(t, p, "")
-	examples, advice = setSection(t, p.doc, "examples"), setSection(t, p.doc, "advice")
-	if got := planLinks(examples); len(got) != 1 || got[0] != ids["network@prod"] {
-		t.Errorf("nora's examples links the plans %v, want only network@prod's", got)
+	noraWords := words(p.doc)
+	for _, want := range []string{"Denies 1 in the last 7 days", "Warnings 0 in the last 7 days"} {
+		if !strings.Contains(noraWords, want) {
+			t.Errorf("nora summary lacks %q:\n%s", want, noraWords)
+		}
 	}
-	if got := words(advice); !strings.Contains(got, "No denies or warnings yet.") || len(planLinks(advice)) != 0 {
+	examples, advice = setSection(t, p.doc, "examples"), setSection(t, p.doc, "advice")
+	for _, id := range planLinks(examples) {
+		if id != ids["network@prod"] {
+			t.Errorf("nora's examples links %s, want only %s", id, ids["network@prod"])
+		}
+	}
+	if got := words(advice); !strings.Contains(got, "No hits yet.") || len(planLinks(advice)) != 0 {
 		t.Errorf("nora's advice: %s", got)
 	}
 
