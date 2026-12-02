@@ -273,7 +273,8 @@ output "from_module" {
 	}
 
 	listed := plan("listed", "192.0.2.10:8080")
-	if status := listed["plan"].(map[string]any)["status"]; status != "approved" {
+	// The plan creates random_pet.name, so it waits for one approval.
+	if status := listed["plan"].(map[string]any)["status"]; status != "pending" {
 		t.Fatalf("the plan of a module on the listed host is %v:\n%s\n%s", status, listed["text"], s.log.String())
 	}
 	if !strings.Contains(listed["text"].(string), "from_module") {

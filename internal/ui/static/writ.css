@@ -34,6 +34,9 @@
   --add: light-dark(#146c34, #5cd182);
   --chg: light-dark(#855100, #e6b54c);
   --del: light-dark(#be1e2d, #ff8079);
+  /* Text on a solid --add or --del button: approve and reject. */
+  --add-foreground: light-dark(#ffffff, #111317);
+  --del-foreground: light-dark(#ffffff, #111317);
   --mov: light-dark(#1f4fd1, #84a9ff);
   --add-bg: light-dark(#e6f4eb, #14271c);
   --chg-bg: light-dark(#fcf2dd, #282113);
@@ -256,6 +259,12 @@ button, .button, .pick > summary { display: inline-flex; align-items: center; ju
 button:hover, .button:hover, .pick > summary:hover { background: var(--faint); border-color: var(--rule-strong); color: var(--foreground); }
 .primary, .primary:hover { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
 .primary:hover { filter: brightness(1.07); }
+/* Approve is solid green and reject a red outline: the two acts on a
+   plan, side by side. */
+.approve, .approve:hover { background: var(--add); border-color: var(--add); color: var(--add-foreground); }
+.danger, .danger:hover { background: var(--del); border-color: var(--del); color: var(--del-foreground); }
+.approve:hover, .danger:hover { filter: brightness(1.07); }
+button:disabled, button:disabled:hover { background: transparent; border: 1px dashed var(--rule-strong); color: var(--muted-foreground); filter: none; cursor: not-allowed; }
 .ghost { border-color: transparent; background: transparent; color: var(--muted-foreground); }
 .ghost:hover { border-color: transparent; background: var(--side-active); color: var(--foreground); }
 .small { height: 1.625rem; padding: 0 0.625rem; font-size: var(--fs-1); border-radius: 6px; }
@@ -384,10 +393,17 @@ table.list .c-wide { white-space: nowrap; }
 .empty .button { margin-top: var(--space-3); }
 .calm { display: flex; align-items: center; gap: var(--space-3); padding: 0.875rem var(--inset); color: var(--muted-foreground); font-size: var(--fs-2); }
 .cmd-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.reject { margin-top: var(--space-3); }
+.decide { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.decide > form { display: contents; }
+.decide-why { margin-top: calc(-1 * var(--space-1)); color: var(--muted-foreground); font-size: var(--fs-1); }
+/* Opened, the reject control drops to its own line as a red panel. */
+.reject[open] { order: 1; flex-basis: 100%; padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--del) 35%, transparent); border-radius: var(--radius-large); background: var(--err-bg); }
 .reject-form { display: grid; gap: var(--space-2); max-width: 36rem; margin-top: var(--space-3); }
 .reject-form textarea { width: 100%; min-height: 4.5rem; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-medium); background: var(--card); color: var(--foreground); font: inherit; font-size: var(--fs-2); resize: vertical; }
-.reject-form button[type="submit"] { border-color: var(--del); color: var(--del); }
+.reject > summary.button { list-style: none; border-color: color-mix(in srgb, var(--del) 45%, var(--border)); color: var(--del); }
+.reject > summary.button::-webkit-details-marker { display: none; }
+.reject > summary.button:hover { background: var(--err-bg); border-color: var(--del); color: var(--del); }
+.reject[open] > summary.button { background: var(--card); border-color: var(--del); color: var(--del); }
 .cmd { display: inline-block; max-width: 100%; padding: 0.3125rem 0.625rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); }
 
 /* Stations: plan, approve, apply. */

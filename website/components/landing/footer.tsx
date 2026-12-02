@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Wordmark } from '@/components/wordmark';
-import { repoUrl, site } from '@/lib/site';
+import { site } from '@/lib/site';
 import { Voxel } from './voxel';
 
 export function Footer() {
@@ -20,14 +20,10 @@ export function Footer() {
         <nav aria-label="Footer">
           <Link href="/docs">Docs</Link>
           <Link href="/docs/get-started/quick-start">Quick start</Link>
-          <Link href="/docs/ci/github-actions">GitHub Actions</Link>
-          <Link href="/docs/ci/gitlab-ci">GitLab CI</Link>
           <Link href="/docs/concepts/security-model">Security model</Link>
-          <Link href="/docs/get-started/limits">Supported platforms</Link>
+          <Link href="/docs/get-started/limits">Limits</Link>
           <Link href="/docs/get-started/compare">Comparison</Link>
-          <a href={repoUrl('SECURITY.md')}>Security policy</a>
           <a href={site.repo}>GitHub</a>
-          <a href="/llms.txt">llms.txt</a>
         </nav>
       </div>
     </footer>

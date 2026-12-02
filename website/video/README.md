@@ -1,60 +1,48 @@
-# Launch video
+# Who changed this?
 
-The 54-second launch video for Writ: 1920 by 1080, 30 frames a second, H.264, no sound. It is one HTML page, shot frame by frame with headless Chromium and encoded with ffmpeg, so a change to the copy or the timing is a change to a file here and one command.
+A 15-shot OpenTofu detective story, rendered at 30 fps for widescreen and square. The first five shots use drawn props. The feature reel uses the terminal transcript, four Control UI captures and MCP tool list from one local Writ run. The drift beat uses the showcase UI captures from `../public/ui`.
 
-## Render it
+## Render both cuts
 
-From `website/`, install the site's packages once. The page reads its fonts from `node_modules`.
-
-```sh
-bun install --frozen-lockfile
-```
-
-Then, from `website/video/`:
+From the repository root, with the website's locked dependencies installed:
 
 ```sh
-nix shell nixpkgs#chromium nixpkgs#ffmpeg -c bun render.ts
+mkdir -p /var/tmp/writ-video
+export TMPDIR=/var/tmp/writ-video
+nix shell --inputs-from . nixpkgs#bun nixpkgs#chromium nixpkgs#ffmpeg nixpkgs#python3
+cd website/video
+bun render.ts --stills
+bun render.ts --square --stills
+bun render.ts
+bun render.ts --square
 ```
 
-It writes `~/Videos/writ-launch/writ-launch.mp4` and takes about three minutes. Set `OUT` to write somewhere else. The frames go to `$OUT/frames` and are deleted once the video is encoded.
+Each stills command writes 20 frames and a contact sheet under `~/Videos/writ-launch/stills/`. The movie commands write `writ-launch-16x9.mp4` and `writ-launch-1x1.mp4` under `~/Videos/writ-launch/`. Set `OUT` to change the destination. The renderer removes its temporary JPEG sequence after encoding.
 
-To check a change without a full render, shoot one still every N seconds, with sheets of four, to `$OUT/stills`:
+## Picture and sound
+
+`timeline.js` stages the cold open, turn and close. `reel.js` stages the product shots. Both use the same character rig and room. The square sequence has its own crops, type sizes and blocking. Capture crop coordinates use a 640 px reference width. Inspect both sheets after recapturing the UI.
+
+`cues.json` lists the shots, captions, narration files, music and foley cues. The revised script uses 14 takes. S4 plays without narration. Bob speaks VO10 in a speech bubble. Bricolage Grotesque 700 carries the captions, Special Elite labels the evidence and IBM Plex Mono sets the transcript and install command. All three fonts load locally from the website dependencies.
+
+For retakes, use `vo.sh` with the voice and delivery in `vo/lines.tsv`. The two music cues come from `music.sh`. Both scripts store Opus files (`vo/*.ogg`, `music/*.ogg`) to keep the repository small. On every render, `audio.py` trims quiet heads and tails and measures the actual takes. It reserves time for the silent slump and install card and adjusts the gaps to target 60 seconds. A cut over 61.8 seconds asks for a shorter take. Missing files fail the render.
+
+Stakeout ends 1.3 seconds before the lights come on. Witness enters on its first downbeat with the policy shot. The mixer removes whole bars from the middle so the closing hit lands on the end card. A replacement music take may need new downbeat positions in `audio.py`. The music ducks by 9 dB during speech with an 80 ms attack and 250 ms release. The mixer generates the rain and foley locally and writes the resolved timing and stereo mix under `generated/`.
+
+## Recapture Writ
+
+Use a provider cache containing `registry.opentofu.org/hashicorp/tls/4.4.2/linux_amd64/`. The repository's `just e2e` populates this layout in `TF_PLUGIN_CACHE_DIR`.
 
 ```sh
-nix shell nixpkgs#chromium nixpkgs#ffmpeg -c bun render.ts --stills 1
+export TMPDIR=/var/tmp/writ-video
+export PROVIDERS=/var/tmp/writ-video/providers
+mkdir -p "$TMPDIR" "$PROVIDERS"
+TF_PLUGIN_CACHE_DIR="$PROVIDERS" just e2e
+nix develop -c nix shell --inputs-from . nixpkgs#opentofu nixpkgs#bun nixpkgs#chromium nixpkgs#libwebp nixpkgs#bubblewrap -c website/video/capture-witness.sh
 ```
 
-Or open `index.html#12.5` in a browser to see second 12.5, and `index.html#play` to watch it. Run `bun world.ts` first, which draws the voxel scene the page loads.
+The script archives HEAD and adds one required approval to the scratch dev configuration. The shipped dev server cannot configure this rule. The capture checks the patch anchor, builds Writ from the archive, and runs the server, clients, browser and provider with only loopback available. It copies the repository's TLS policy unchanged into a mandatory set.
 
-## Files
+Alice first plans a 2048-bit key. After the policy denial she commits a 4096-bit key and saves P1. Bob approves P1. Alice commits a rename, saves P2 and tries to apply P1. Writ refuses the older plan and refuses Alice's approval of P2. Bob then approves P2 and Alice applies it. The script checks the masked value, matching plan IDs, policy result and hit count, and the absence of the demo token. It publishes the transcript and screenshots together after the MCP check confirms a plan tool and no apply or approve tool.
 
-| File | What it holds |
-| --- | --- |
-| `index.html` | Every on-screen string, terminal transcript, and control UI capture, in the order they play. |
-| `style.css` | The stage, in the website's light theme (`../DESIGN.md`). |
-| `timeline.js` | When each thing moves. `D` at the top sets how long each beat lasts. |
-| `world.ts` | The voxel scene: the shore of outposts, the stepping stones, and the keep. It uses `../lib/voxel`. |
-| `render.ts` | Shoots the frames and runs ffmpeg. |
-| `capture.ts` | Shoots the control UI pages in `shots/`. |
-| `capture-reject.sh` | Runs the Reject beat for real and keeps its transcript and its plan page. |
-| `shots/` | Captures of the real control UI, from the showcase test of `internal/ui`, and `reject.txt` and `plan-rejected.webp` from `capture-reject.sh`. |
-
-## What it shows
-
-Every terminal block is copied from a transcript of a real run, in `docs/` or in `shots/reject.txt`, and a comment above each one in `index.html` names its source. Every UI image is a capture of the control UI under `writ serve --dev`, with the demo names the landing page uses (alice, bob, infra).
-
-Shoot the UI again after the control UI changes. It needs `go`, and reaches only loopback:
-
-```sh
-nix shell nixpkgs#bun nixpkgs#chromium nixpkgs#libwebp -c bun capture.ts
-```
-
-The camera regions in `timeline.js` are in CSS pixels of those captures, so check the stills after a new capture.
-
-The install command on the end card names a release. Change it in `index.html` when the release changes.
-
-The Reject beat is one real run, not the showcase. `capture-reject.sh` builds `writ` from a Git ref and runs `writ serve --dev` on loopback as alice, who plans the quick start's stack, then as bob, who rejects the plan, then as alice, whose apply Writ refuses. It writes `shots/reject.txt` and `shots/plan-rejected.webp`. The plan ID is new on every run, so copy the transcript into `index.html` again after one:
-
-```sh
-nix shell --inputs-from ../.. nixpkgs#opentofu nixpkgs#bun nixpkgs#chromium nixpkgs#libwebp nixpkgs#bubblewrap -c ./capture-reject.sh v0.1.12
-```
+The two Claude Code setup lines are read from `docs/agents/agents.md`. The tool names come from the captured `writ mcp` initialization and tools/list exchange.

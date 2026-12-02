@@ -7,6 +7,8 @@ on:
       - website/**
       - docs/**
       - README.md
+      - release/install.sh
+      - release/minisign.pub
       - .github/workflows/pages.yml
   workflow_dispatch:
 

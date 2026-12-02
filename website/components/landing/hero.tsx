@@ -53,7 +53,7 @@ export function Hero() {
 
           {hero.tabs.map((tab, i) => (
             <div key={tab.id} className={`window-panel window-panel-${tab.id}`}>
-              <div className="view" tabIndex={0} role="region" aria-label={`${tab.label}, Writ control UI screenshot`}>
+              <div className="view" tabIndex={0} role="region" aria-label={tab.label}>
                 <Shot name={tab.id} alt={tab.alt} eager={i === 0} />
               </div>
             </div>

@@ -671,3 +671,108 @@ if [ "$1" = -f ] && [ "$2" = -h ]; then shift 2; set -- -f -T "$@"; fi`,
 		}
 	}
 }
+
+// fakeCurl stands in for curl in the tests of the latest release. It
+// answers the redirect of releases/latest with $LATEST, serves any release's
+// files from $REL, and logs each URL to $LOG.
+const fakeCurl = `#!/bin/sh
+out=""
+url=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-o | -w | --proto | --retry) [ "$1" != -o ] || out="$2"; shift 2 ;;
+	-*) shift ;;
+	*) url="$1"; shift ;;
+	esac
+done
+echo "$url" >>"$LOG"
+case "$url" in
+https://github.com/mr-karan/writ/releases/latest) printf '%s' "$LATEST" ;;
+https://github.com/mr-karan/writ/releases/download/*) cp "$REL/${url##*/}" "$out" ;;
+*) exit 22 ;;
+esac
+`
+
+// TestLatestInstall runs the website's copy of install.sh, which carries
+// the release key and no version, so it installs the latest release.
+func TestLatestInstall(t *testing.T) {
+	k := newKey(t)
+	rel := newRelease(t, fakeWrit)
+	k.sign(t, rel)
+	src := readFile(t, "install.sh")
+	script := filepath.Join(t.TempDir(), "install.sh")
+	writeFile(t, script, strings.ReplaceAll(src, "@WRIT_MINISIGN_PUBKEY@", k.public))
+	stub := t.TempDir()
+	writeFile(t, filepath.Join(stub, "curl"), fakeCurl)
+	const tags = "https://github.com/mr-karan/writ/releases/tag/"
+	tests := []struct {
+		name    string
+		latest  string
+		args    []string
+		wantErr string
+		// wantURL must be among the URLs install.sh fetched, and
+		// notURL must not.
+		wantURL, notURL string
+	}{
+		{
+			name:    "installs the latest release",
+			latest:  tags + "v9.9.9",
+			wantURL: "https://github.com/mr-karan/writ/releases/download/v9.9.9/SHA256SUMS",
+		},
+		{
+			name:    "installs the --version it was given without asking for the latest",
+			latest:  tags + "v1.0.0",
+			args:    []string{"--version", "v9.9.9"},
+			wantURL: "https://github.com/mr-karan/writ/releases/download/v9.9.9/SHA256SUMS",
+			notURL:  "https://github.com/mr-karan/writ/releases/latest",
+		},
+		{
+			name:    "requires the latest release's version",
+			latest:  tags + "v1.0.0",
+			wantErr: `reports "writ v9.9.9", not writ v1.0.0`,
+		},
+		{
+			name:    "refuses a latest tag with an @",
+			latest:  tags + "v9@bad",
+			wantErr: "version v9@bad has characters outside",
+		},
+		{
+			name:    "fails when there is no latest release",
+			latest:  "",
+			wantErr: "cannot find the latest release",
+		},
+		{
+			name:    "fails when the latest release redirects elsewhere",
+			latest:  "https://example.com/tag/v9.9.9",
+			wantErr: "cannot find the latest release",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			log := filepath.Join(t.TempDir(), "urls")
+			cmd := exec.Command("sh", append([]string{script, "--dir", bin}, tc.args...)...)
+			cmd.Env = []string{"PATH=" + stub + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + t.TempDir(), "REL=" + rel, "LATEST=" + tc.latest, "LOG=" + log}
+			out, err := cmd.CombinedOutput()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(string(out), tc.wantErr) {
+					t.Fatalf("install.sh = %v, want an error with %q:\n%s", err, tc.wantErr, out)
+				}
+				if entries, err := os.ReadDir(bin); err != nil || len(entries) != 0 {
+					t.Fatalf("a refused install left %v in %s: %v", entries, bin, err)
+				}
+				return
+			}
+			if err != nil || !strings.Contains(string(out), "installed writ v9.9.9") {
+				t.Fatalf("install.sh = %v, want it to install writ v9.9.9:\n%s", err, out)
+			}
+			urls := strings.Fields(readFile(t, log))
+			if !slices.Contains(urls, tc.wantURL) {
+				t.Errorf("install.sh fetched %v, want %s among them", urls, tc.wantURL)
+			}
+			if tc.notURL != "" && slices.Contains(urls, tc.notURL) {
+				t.Errorf("install.sh fetched %s, want it not to", tc.notURL)
+			}
+		})
+	}
+}

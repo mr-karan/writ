@@ -68,7 +68,6 @@ export function Workflow() {
           <div className="pipe-zone pipe-ci">
             <div className="pipe-zone-head">
               <span className="pipe-zone-tag">{workflow.ciLabel}</span>
-              <span className="pipe-zone-sub">{workflow.ciAlt}</span>
             </div>
             <div className="pipe-stations pipe-ci-stations">
               {ciStages.map((s) => (

@@ -10,10 +10,10 @@ Plan and apply an OpenTofu stack locally in four steps with `writ serve --dev`, 
 
 ## 1. Install writ
 
-The script installs `writ` v0.1.12 to `~/.local/bin` and checks its minisign signature and SHA-256 checksum:
+The script installs the latest `writ` release to `~/.local/bin` and checks its minisign signature and SHA-256 checksum:
 
 ```sh
-curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh
+curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 writ version
 ```

@@ -23,7 +23,7 @@ Rerun `bun run content` after you edit a file under `docs/` while `bun run dev` 
 The site holds no copy of the docs. `docs/` and `README.md` stay the source.
 
 - `content.manifest.ts` says which file goes on which page, the page titles, the navigation sections and their order, and the redirects from old URLs. Each page is one whole file today, at a slug that mirrors its path under `docs/`. The manifest can also join parts of several files by selector.
-- `scripts/gen-content.ts` runs before `dev` and `build`. It writes the pages into `content/docs/`, writes each one again as plain Markdown under `public/raw/` with an index in `public/llms.txt`, writes a small redirect page under `public/docs/` for each old URL in `redirects` (the static export has no server to redirect), and writes `content/landing.json`: the list of current limits and every terminal output and code block that the landing page shows, cut from `README.md`, `docs/get-started/quick-start.md`, `docs/agents/agents.md`, `docs/policies/write-a-policy.md`, `docs/server/repositories.md`, `docs/ci/github-actions.md`, `docs/ci/gitlab-ci.md`, `docs/use/audit-log.md`, and `docs/server/aws-credentials.md`. All of that is git-ignored.
+- `scripts/gen-content.ts` runs before `dev` and `build`. It writes the pages into `content/docs/`, writes each one again as plain Markdown under `public/raw/` with an index in `public/llms.txt`, writes a small redirect page under `public/docs/` for each old URL in `redirects` (the static export has no server to redirect), and writes `content/landing.json`: the list of current limits and every terminal output and code block that the landing page shows, cut from `README.md`, `docs/get-started/quick-start.md`, `docs/agents/agents.md`, `docs/policies/write-a-policy.md`, `docs/server/repositories.md`, `docs/ci/gitlab-ci.md`, `docs/use/audit-log.md`, and `docs/server/aws-credentials.md`. It also writes `public/install.sh`, the script the site serves at `/install.sh`: `release/install.sh` with the release key from `release/minisign.pub` stamped in and no version, so it installs the latest release. All of that is git-ignored.
 - A selector that no longer matches its source fails the build. When that happens, fix the selector in `content.manifest.ts` or in `scripts/gen-content.ts`.
 
 To add a docs page, add it to its section in `content.manifest.ts`; `pages`, `nav`, and `fileRoutes` follow from the sections. To move or remove a page, add its old slug to `redirects`.
@@ -47,7 +47,7 @@ The site makes no request to another host and sets no cookie. The theme choice i
 
 ## The landing page
 
-`app/page.tsx` composes five visual-first sections (`Hero`, `Workflow`, `Features`, `Showcase`, `TryIt`) plus `Header` and `Footer` from `components/landing/`. Copy lives in `lib/landing.ts` and stays under 250 words of prose. The only landing client component is `copy-button.tsx`; the hero control UI tabs switch with pure CSS.
+`app/page.tsx` composes four visual-first sections (`Hero`, `Workflow`, `Showcase`, `TryIt`) plus `Header` and `Footer` from `components/landing/`. Copy lives in `lib/landing.ts` and stays under 250 words of prose. The only landing client component is `copy-button.tsx`; the hero control UI tabs switch with pure CSS.
 
 Every code snippet and terminal output on the landing page comes from `content/landing.json`, which `scripts/gen-content.ts` cuts from the README and the docs. Do not type an output into the page. A fence that no longer matches fails the build.
 

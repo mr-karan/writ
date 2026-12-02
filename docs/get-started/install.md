@@ -1,6 +1,6 @@
 # Install
 
-Install `writ` with the verified install script, the container image, Nix, or from source. The current release is **v0.1.12**.
+Install `writ` with the verified install script, the container image, Nix, or from source.
 
 Releases include static binaries for Linux and macOS (`amd64` and `arm64`), a multi-arch `writ serve` container image, an install script, `SHA256SUMS`, and its minisign signature. There is no Windows build.
 
@@ -31,23 +31,23 @@ Install [`minisign`](https://jedisct1.github.io/minisign/). Without it, the scri
 ### Run it
 
 ```sh
-curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh
+curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 ```
 
-To read the script first, download it and run `sh install.sh`. A successful run ends with:
+It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.16`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
 
 ```
-installed writ v9.9.9 to /home/dev/.local/bin/writ (SHA-256 checked, signature checked)
+installed writ v0.1.15 to /home/dev/.local/bin/writ (SHA-256 checked, signature checked)
 ```
 
-Real run, 2026-11-10. If `~/.local/bin` isn't on `PATH`, the script says so and prints the `export PATH` line. Without `minisign` it installs nothing and prints how to install it. If the checksum fails, it installs nothing and prints both hashes.
+Real run, 2026-12-02. If `~/.local/bin` isn't on `PATH`, the script says so and prints the `export PATH` line. Without `minisign` it installs nothing and prints how to install it. If the checksum fails, it installs nothing and prints both hashes.
 
 Flags such as `--version`, `--dir`, and `--from`, and the script's safety rules, are in [install.sh flags](../cli/commands.md#installsh-flags).
 
 Pass flags through a pipe with `sh -s --`:
 
 ```sh
-curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh -s -- --dir /opt/writ/bin
+curl -fsSL https://writ.mrkaran.dev/install.sh | sh -s -- --dir /opt/writ/bin
 ```
 
 ### Check a download by hand
@@ -63,10 +63,10 @@ On macOS, replace `sha256sum` with `shasum -a 256`.
 
 ## The container image
 
-`ghcr.io/mr-karan/writ:0.1.12` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
+`ghcr.io/mr-karan/writ:0.1.16` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
 
 ```sh
-podman pull ghcr.io/mr-karan/writ:0.1.12
+podman pull ghcr.io/mr-karan/writ:0.1.16
 ```
 
 To build and load the image locally with Nix:
@@ -78,7 +78,7 @@ nix build .#image && podman load -i result
 The container runs `writ serve --config /etc/writ/serve` in `/var/lib/writ`. To run it as a team server, see [Run in a container](../server/deploy.md#run-in-a-container). Dev mode runs on the host network:
 
 ```sh
-podman run --rm --network host ghcr.io/mr-karan/writ:0.1.12 serve --dev
+podman run --rm --network host ghcr.io/mr-karan/writ:0.1.16 serve --dev
 ```
 
 ```

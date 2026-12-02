@@ -1,0 +1,355 @@
+{
+  "music": [
+    "music/stakeout.ogg",
+    "music/witness.ogg"
+  ],
+  "shots": [
+    {
+      "shot": 1,
+      "lines": [
+        {
+          "file": "vo/VO01.ogg",
+          "caption": "2:07am. A text from Bob. Who changed this?"
+        }
+      ],
+      "sounds": [
+        {
+          "name": "buzz",
+          "position": 0.075
+        },
+        {
+          "name": "buzz",
+          "position": 0.38
+        },
+        {
+          "name": "buzz",
+          "position": 0.68
+        }
+      ]
+    },
+    {
+      "shot": 2,
+      "lines": [
+        {
+          "file": "vo/VO02.ogg",
+          "caption": "The plan said +1. The apply did -3."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "pin",
+          "position": 0.1
+        },
+        {
+          "name": "pin",
+          "position": 0.57
+        }
+      ]
+    },
+    {
+      "shot": 3,
+      "lines": [
+        {
+          "file": "vo/VO03.ogg",
+          "caption": "Someone applied from their laptop. Nobody saw it."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "pin",
+          "position": 0.09
+        },
+        {
+          "name": "slap",
+          "position": 0.64
+        }
+      ]
+    },
+    {
+      "shot": 4,
+      "lines": [],
+      "sounds": [
+        {
+          "name": "pin",
+          "position": 0.08
+        },
+        {
+          "name": "wah",
+          "position": 0.37
+        },
+        {
+          "name": "thunk",
+          "position": 0.39
+        }
+      ]
+    },
+    {
+      "shot": 5,
+      "lines": [
+        {
+          "file": "vo/VO05.ogg",
+          "caption": "New rule. Nothing goes to prod without a witness."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "switch",
+          "position": 0.0
+        },
+        {
+          "name": "roll",
+          "position": 0.73
+        }
+      ]
+    },
+    {
+      "shot": 6,
+      "lines": [
+        {
+          "file": "vo/VO06.ogg",
+          "caption": "Writ plans every commit. My first one? Denied."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "key",
+          "position": 0.05
+        },
+        {
+          "name": "key",
+          "position": 0.12
+        },
+        {
+          "name": "key",
+          "position": 0.19
+        },
+        {
+          "name": "stamp",
+          "position": 0.74
+        }
+      ],
+      "tag": "OPA REGO POLICY"
+    },
+    {
+      "shot": 7,
+      "lines": [
+        {
+          "file": "vo/VO07.ogg",
+          "caption": "My token in the plan? Masked."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "scratch",
+          "position": 0.66
+        }
+      ],
+      "tag": "SECRETS MASKED IN THE PLAN"
+    },
+    {
+      "shot": 8,
+      "lines": [
+        {
+          "file": "vo/VO08.ogg",
+          "caption": "I tried approving my own plan. Nope."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "key",
+          "position": 0.12
+        },
+        {
+          "name": "key",
+          "position": 0.22
+        },
+        {
+          "name": "key",
+          "position": 0.34
+        },
+        {
+          "name": "buzzer",
+          "position": 0.78
+        }
+      ],
+      "tag": "NO APPROVING YOUR OWN PLAN"
+    },
+    {
+      "shot": 9,
+      "lines": [
+        {
+          "file": "vo/VO10.ogg",
+          "caption": "Approved."
+        },
+        {
+          "file": "vo/VO11.ogg",
+          "caption": "Writ applied exactly that one."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "chime",
+          "position": 0.16
+        },
+        {
+          "name": "slap",
+          "position": 0.49
+        },
+        {
+          "name": "chunk",
+          "position": 0.74
+        }
+      ],
+      "tag": "A TEAMMATE APPROVES. WRIT APPLIES THAT PLAN."
+    },
+    {
+      "shot": 10,
+      "lines": [
+        {
+          "file": "vo/VO12.ogg",
+          "caption": "Tuesday's plan on Thursday? Refused. Plan again."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "lowbuzz",
+          "position": 0.51
+        },
+        {
+          "name": "whoosh",
+          "position": 0.83
+        }
+      ],
+      "tag": "STALE PLANS REFUSED"
+    },
+    {
+      "shot": 11,
+      "lines": [
+        {
+          "file": "vo/VO13.ogg",
+          "caption": "Someone changes it by hand? The drift check catches it."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "buzz",
+          "position": 0.08
+        },
+        {
+          "name": "shutter",
+          "position": 0.65
+        }
+      ],
+      "tag": "SCHEDULED DRIFT CHECKS. SLACK OR WEBHOOK ALERTS."
+    },
+    {
+      "shot": 12,
+      "lines": [
+        {
+          "file": "vo/VO14.ogg",
+          "caption": "My coding agent can plan. It can't apply."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "beep",
+          "position": 0.09
+        },
+        {
+          "name": "tick",
+          "position": 0.38
+        },
+        {
+          "name": "tick",
+          "position": 0.47
+        },
+        {
+          "name": "tick",
+          "position": 0.56
+        },
+        {
+          "name": "tick",
+          "position": 0.65
+        },
+        {
+          "name": "tick",
+          "position": 0.74
+        }
+      ],
+      "tag": "FOR AGENTS: PLAN, NO APPLY TOOL"
+    },
+    {
+      "shot": 13,
+      "lines": [
+        {
+          "file": "vo/VO15.ogg",
+          "caption": "Who changed it? Me. Bob approved it. Case closed."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "snap",
+          "position": 0.24
+        },
+        {
+          "name": "snap",
+          "position": 0.49
+        },
+        {
+          "name": "snap",
+          "position": 0.69
+        },
+        {
+          "name": "slap",
+          "position": 0.84
+        }
+      ],
+      "tag": "AUDIT LOG"
+    },
+    {
+      "shot": 14,
+      "lines": [
+        {
+          "file": "vo/VO16.ogg",
+          "caption": "Home by six."
+        }
+      ],
+      "sounds": [
+        {
+          "name": "chain",
+          "position": 0.01
+        },
+        {
+          "name": "step",
+          "position": 0.14
+        },
+        {
+          "name": "step",
+          "position": 0.29
+        },
+        {
+          "name": "step",
+          "position": 0.43
+        },
+        {
+          "name": "step",
+          "position": 0.58
+        },
+        {
+          "name": "door",
+          "position": 0.82
+        }
+      ]
+    },
+    {
+      "shot": 15,
+      "lines": [],
+      "sounds": [
+        {
+          "name": "pin",
+          "position": 0.12
+        }
+      ]
+    }
+  ]
+}

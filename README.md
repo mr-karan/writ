@@ -23,8 +23,8 @@ Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentof
 Try Writ locally with `writ serve --dev` (loopback SQLite, no sign-in, no cloud account). Requires Linux, [`minisign`](https://jedisct1.github.io/minisign/), Git, and [OpenTofu 1.13.9](https://opentofu.org/docs/intro/install/) on `PATH`.
 
 ```sh
-# 1. Install writ v0.1.12 (checks minisign signature and SHA-256)
-curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh
+# 1. Install the latest writ (checks minisign signature and SHA-256)
+curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 
 # 2. Start the dev control plane (keep running in this terminal)
@@ -42,7 +42,7 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 
 ## Features
 
-- **Isolated server-side runs.** Each OpenTofu step runs in private Linux namespaces under a dedicated `provider_uids` UID, with optional cgroup v2 limits, a seccomp filter, `nftables` metadata blocking, and an opt-in per-run egress proxy. [Run isolation and egress](docs/server/run-isolation.md)
+- **Isolated server-side runs.** Each OpenTofu step runs in private Linux namespaces under a dedicated `provider_uids` UID, with optional cgroup v2 limits, a seccomp filter, `nftables` metadata blocking, and a per-run egress proxy that records every destination or limits runs to an allow-list. [Run isolation and egress](docs/server/run-isolation.md)
 - **Single secret-masking boundary.** One mask strips secrets from every stored or served plan, run log, diagnostic, egress record, and state index row. [Secrets and the mask](docs/server/secrets.md)
 - **GitHub and GitLab integration.** Polls GitHub and GitLab with a read-only token, accepts signed push webhooks, and generates CI workflows with `writ ci github` and `writ ci gitlab`. [Set up GitHub Actions](docs/ci/github-actions.md), [Set up GitLab CI](docs/ci/gitlab-ci.md)
 - **State backends and drift checks.** Includes a sealed, versioned HTTP state backend in Postgres (SQLite under `--dev`) and supports existing `backend "s3"` buckets, scheduled drift checks, and Slack or HMAC-signed webhook notifications. [AWS roles and credentials](docs/server/aws-credentials.md), [Drift checks](docs/use/drift.md), [Notifications](docs/ci/notifications.md)
@@ -50,8 +50,8 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 
 ## Install
 
-- **Install script:** `curl -fsSL https://github.com/mr-karan/writ/releases/download/v0.1.12/install.sh | sh` (verifies minisign and SHA-256, installs to `~/.local/bin/writ`).
-- **Container image:** `ghcr.io/mr-karan/writ:0.1.12` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
+- **Install script:** `curl -fsSL https://writ.mrkaran.dev/install.sh | sh` (installs the latest release, verifies minisign and SHA-256, installs to `~/.local/bin/writ`).
+- **Container image:** `ghcr.io/mr-karan/writ:0.1.16` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
 - **Nix:** `nix run github:mr-karan/writ -- version`, plus `nixosModules.writ-serve` for NixOS with Postgres.
 - **From source:** Go 1.27.3+ and `just` (`just build` writes `bin/writ`).
 

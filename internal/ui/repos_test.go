@@ -172,10 +172,10 @@ func TestDevAddRepository(t *testing.T) {
 		t.Fatalf("the plan is not on the Plans page: %d %s", status, body)
 	}
 	// The plan's page says it needs no approval, and the dev user made it,
-	// so it has no approve button; the approve form's route still asks the
-	// API, which passes a plan that has its approvals.
+	// so its approve button is disabled; the approve form's route still
+	// asks the API, which passes a plan that has its approvals.
 	_, at, body = visit(t, c, "GET", base+"/ui/plans/"+created.Plan.Ref, nil)
-	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, "Approve this plan") || !strings.Contains(body, "You made this plan") {
+	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `class="approve" disabled`) || !strings.Contains(body, "You made this plan") {
 		t.Fatalf("the plan's page: %s %s", at, body)
 	}
 	id := regexp.MustCompile(`/ui/plans/([0-9a-f]{32})`).FindStringSubmatch(at)

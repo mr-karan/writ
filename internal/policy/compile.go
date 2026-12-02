@@ -192,7 +192,7 @@ func extractRules(modules []*ast.Module, as *ast.AnnotationSet) []Rule {
 				})
 			}
 			applyAnnotations(rule, as.GetRuleScope(r))
-			if doc := as.GetDocumentScope(r.Path()); doc != nil {
+			if doc := as.GetDocumentScope(r.Ref().GroundPrefix()); doc != nil {
 				applyAnnotations(rule, []*ast.Annotations{doc})
 			}
 		}

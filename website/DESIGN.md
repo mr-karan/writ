@@ -86,13 +86,13 @@ spacing:
 
 ## Direction
 
-The landing page is visual-first and sparse. Every section leads with a real product screenshot, an architecture diagram, real Rego/terminal output, or a compact icon grid. Long explanations, comparison tables, security lists, and FAQs live in `/docs`, not on the landing page.
+The landing page is visual-first and sparse. Every section leads with a real product screenshot, an architecture diagram, or real terminal output. Long explanations, comparison tables, security lists, and FAQs live in `/docs`, not on the landing page.
 
 **Core constraints:**
 
 - Total visible prose on the landing page (excluding code blocks, nav, and footer) stays under 250 words.
 - No paragraph on the landing page exceeds 25 words.
-- Real product evidence above the fold: the hero pairs an 8-word headline, a one-line subhead, and two CTAs directly above a full-width framed capture of the real control UI with pure-CSS view tabs (Overview, Plan, Resources, Drift, Runs).
+- Real product evidence above the fold: the hero pairs an 8-word headline, a one-line subhead, and two CTAs directly above a full-width framed capture of the real control UI with pure-CSS view tabs (Overview, Plan, Drift).
 - Subtle motion only (workflow connector flow), disabled under `prefers-reduced-motion`.
 - Full parity across light and dark themes and across 390 px phone and desktop viewports, with zero horizontal overflow.
 
@@ -127,18 +127,18 @@ Container max width is `1140px` (`24px` side gutters on desktop, `16px` on phone
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
 | Header | Sticky borderless 64 px bar | Wordmark, Docs, GitHub, search icon, theme switch, Quick start CTA. |
-| Hero | Tabbed control UI window (`Overview`, `Plan`, `Resources`, `Drift`, `Runs`) | Monumental headline ("The self-hosted control plane for OpenTofu"), one-line subhead, primary `Quick start` CTA paired with a copyable install bar, and real UI above the fold. |
-| Workflow (`#how`) | Single open schematic frame (`Pull request -> Plan -> Policy -> Approve -> Apply -> Audit`) | Shows the dashed trust boundary between GitHub Actions (OIDC only; also GitLab CI) and `writ serve` (cloud roles and state keys), with one link to `/docs/concepts/how-writ-works`. |
-| Features (`#features`) | 6 visual schematic cards (3x2 desktop, 1x6 phone) | Minimal geometric SVG diagrams and concise <= 12 word copy for No CI cloud keys, OPA Rego policy, Masked secrets, Scheduled drift checks, Sandboxed Linux runs, MCP for agents. |
-| Showcases (`#policy`) | Full-width UI captures + 5/7 Rego split | Full-width masked secret capture (`secret` on desktop, native `plan-390` on phones), 5/7 split Rego rule + refusal output from `content/landing.json`, and full-width drift table capture (`drift` on desktop, native `stack-390` on phones). |
-| Try it (`#try`) | Elevated CTA band + tabbed terminal (`GitHub Actions` / `Local --dev`) | Real GitHub Actions plan step from `writ ci github` and 4-line local `writ serve --dev` setup, Quick start CTA + GitHub Actions guide link, and one ochre-caret scope line linking to `/docs/get-started/limits`. |
-| Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, GitHub Actions, GitLab CI, security, comparison, GitHub, and `llms.txt`. |
+| Hero | Tabbed control UI window (`Overview`, `Plan`, `Drift`) | Monumental headline ("The self-hosted control plane for OpenTofu"), one-line subhead, primary `Quick start` CTA paired with a copyable install bar, and real UI above the fold. |
+| Film | The 60 s launch video, 960 px, poster from its first shot | `public/video/writ-launch.mp4` (1280 px H.264, 4.3 MB) loads only on play; captions are burned in. |
+| Workflow (`#how`) | Single open schematic frame (`Pull request -> Plan -> Policy -> Approve -> Apply -> Audit`) | Shows the dashed trust boundary between GitHub Actions or GitLab CI (OIDC only) and `writ serve` on your server, with one link to `/docs/concepts/how-writ-works`. |
+| Showcases (`#policy`) | One visual each, under a centred heading and one link | The plan's approval card (`approve` on desktop at 820 px, the top of native `plan-390` on phones), the policy refusal output from `content/landing.json` in a 760 px terminal, the drift table capture (`drift` on desktop, native `stack-390` on phones), and `claude mcp add` with the tool names of `writ mcp` from `docs/agents/agents.md`. |
+| Also in Writ | Eight short cards in a 4-column grid (2 under 900 px, 1 under 520 px) | A title, one line, and a docs link each, so a reader who skips the video still sees every feature. |
+| Try it (`#try`) | Elevated CTA band + terminal | The 4-line local `writ serve --dev` setup, Quick start CTA + GitHub Actions guide link, and one ochre-caret scope line linking to `/docs/get-started/limits`. |
+| Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, quick start, security model, limits, comparison, and GitHub. |
 
 ## Components
 
 - **Product Window (`.product-window`):** 12 px radius, `1px solid var(--color-rule-strong)` border, layered elevation shadow, pure-CSS radio tabs in the bar so view switching requires no JavaScript. Uses `<Shot>` for automatic light/dark and 1280/390 responsive captures.
 - **Pipeline Diagram (`.pipe-diagram`):** Dashed CI zone and solid `writ serve` zone with a 2 px ochre top accent, inline vector stage icons, and subtle animated connector flow that stops under `prefers-reduced-motion`. Stacks cleanly on narrow screens.
-- **Feature Cards (`.feat-card`):** `var(--color-surface)` with 1 px hairline border, 36 px tinted icon tile, short title, and one concise sentence.
 - **Terminals (`.term`):** Dark in both themes, build-time Shiki tokenization via `lib/code.tsx`, copy button via `CopyButton`. Every snippet comes from `content/landing.json` cut by `scripts/gen-content.ts`.
 - **Pictures (`<Voxel>`):** Three isometric voxel scenes in indigo, bone, moss, and ochre (`--vx-*`), drawn at build time by `lib/voxel` and served as SVG files that the page draws with `<use>`, so they follow the theme without script. The shore (outposts that hold no ochre, ground that is still a wire-frame plan) stands left of the hero headline and the keep (the only place with ochre, and the only thing that reaches the cloud) stands right of it. Under 1000 px the keep alone sits above the headline. A wider sea with the name closes the page above the footer. They are decoration, hidden from screen readers, and never cover the product captures. Their motion stops under `prefers-reduced-motion`.
 - **Limit (`.limit`):** Ochre proofreader's caret beside the concise platform scope note.

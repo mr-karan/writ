@@ -102,7 +102,7 @@ The script refuses to overwrite a symlink or directory at the target path, rejec
 
 | Flag | Env var | Meaning |
 | --- | --- | --- |
-| `--version V` | `WRIT_VERSION` | Release tag to install (stamped into each release's script). |
+| `--version V` | `WRIT_VERSION` | Release tag to install. Default: the latest release, or the release whose `install.sh` you downloaded. |
 | `--dir DIR` | `WRIT_INSTALL_DIR` | Install directory. Default `~/.local/bin`. |
 | `--from DIR` | | Install from a local directory with no network. |
 | `--insecure-skip-signature` | | Skip signature verification (still checks SHA-256 and warns). |

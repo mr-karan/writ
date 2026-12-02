@@ -224,7 +224,8 @@ func TestPlanOffer(t *testing.T) {
 	if u.tmpl, err = parseTemplates(u); err != nil {
 		t.Fatal(err)
 	}
-	const approve, own, speculative, apply = "Approve this plan", "You made this plan, so you cannot approve it.", "A speculative plan, of files a client sent", "writ apply --remote"
+	// The author sees the approve button disabled, beside the reason.
+	const approve, own, speculative, apply = `<button type="submit" class="approve">`, `<button type="button" class="approve" disabled aria-describedby="approve-why">`, "A speculative plan, of files a client sent", "writ apply --remote"
 	me, other := "gitlab/user/2002", "gitlab/user/1001"
 	for _, tc := range []struct {
 		status, kind, author string

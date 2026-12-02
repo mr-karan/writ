@@ -166,6 +166,8 @@ func TestContrast(t *testing.T) {
 		{"--muted-foreground", grounds},
 		{"--primary", []string{"--background", "--card", "--faint", "--side"}},
 		{"--primary-foreground", []string{"--primary"}},
+		{"--add-foreground", []string{"--add"}},
+		{"--del-foreground", []string{"--del"}},
 		{"--add", []string{"--background", "--card", "--add-bg"}},
 		{"--del", []string{"--background", "--card", "--err-bg"}},
 		{"--chg", []string{"--background", "--card", "--chg-bg"}},

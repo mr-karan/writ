@@ -1,13 +1,11 @@
 {
-  "date": "2026-12-01",
-  "commit": "fe77dc08",
+  "date": "2026-12-02",
+  "commit": "b43e2fc8",
   "paths": {
     "overview": "/ui/",
-    "plan": "/ui/plans/6bcd7076a9cbfc8c14350b2d1f81ce97",
-    "resources": "/ui/stack?stack=platform&env=dev",
+    "plan": "/ui/plans/1fde4b2001193fe64c216472f92716f2",
     "stack": "/ui/stack?stack=app&env=dev&view=drift",
-    "runs": "/ui/runs",
-    "secret": "/ui/plans/6bcd7076a9cbfc8c14350b2d1f81ce97",
+    "approve": "/ui/plans/1fde4b2001193fe64c216472f92716f2",
     "drift": "/ui/stack?stack=app&env=dev&view=drift"
   },
   "sizes": {
@@ -43,22 +41,6 @@
       "width": 1280,
       "height": 1600
     },
-    "resources-390-light": {
-      "width": 390,
-      "height": 1212
-    },
-    "resources-390-dark": {
-      "width": 390,
-      "height": 1212
-    },
-    "resources-1280-light": {
-      "width": 1280,
-      "height": 918
-    },
-    "resources-1280-dark": {
-      "width": 1280,
-      "height": 918
-    },
     "stack-390-light": {
       "width": 390,
       "height": 1364
@@ -75,29 +57,13 @@
       "width": 1280,
       "height": 967
     },
-    "runs-390-light": {
-      "width": 390,
-      "height": 844
+    "approve-light": {
+      "width": 960,
+      "height": 491
     },
-    "runs-390-dark": {
-      "width": 390,
-      "height": 844
-    },
-    "runs-1280-light": {
-      "width": 1280,
-      "height": 800
-    },
-    "runs-1280-dark": {
-      "width": 1280,
-      "height": 800
-    },
-    "secret-light": {
-      "width": 958,
-      "height": 268
-    },
-    "secret-dark": {
-      "width": 958,
-      "height": 268
+    "approve-dark": {
+      "width": 960,
+      "height": 491
     },
     "drift-light": {
       "width": 958,

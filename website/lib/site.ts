@@ -3,7 +3,7 @@ export const site = {
   name: 'Writ',
   tagline: 'Plan, approve, and apply OpenTofu on your own server',
   description:
-    'Self-hosted, open-source control plane for OpenTofu. CI sends a commit via OIDC with no cloud keys; Writ plans in a sandbox, enforces Rego policy, waits for approval, and applies that exact plan.',
+    'Self-hosted control plane for OpenTofu. Writ plans every commit, checks policy, waits for a teammate to approve, and applies exactly that plan.',
   // The module path in go.mod. Change it here if the repository is published elsewhere.
   repo: 'https://github.com/mr-karan/writ',
   branch: 'main',

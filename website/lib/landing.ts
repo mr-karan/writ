@@ -4,7 +4,7 @@
 
 export const hero = {
   title: 'The self-hosted control plane for OpenTofu',
-  subhead: 'CI sends a commit with no cloud credentials. Writ plans, checks policy, waits for approval, and applies.',
+  subhead: 'Writ plans every commit, checks policy, waits for a teammate to approve, and applies exactly that plan.',
   tabs: [
     {
       id: 'overview',
@@ -17,25 +17,15 @@ export const hero = {
       alt: 'Writ control UI plan review showing Plan, Approve, and Apply stations, Approve this plan button, and masked diffs.',
     },
     {
-      id: 'resources',
-      label: 'Resources',
-      alt: 'Writ control UI stack Resources view grouping 63 resources by Networking, IAM, Compute, Nomad, Storage, and DNS.',
-    },
-    {
       id: 'stack',
       label: 'Drift',
-      alt: 'Writ control UI stack Drift view separating outside cloud edits from unapplied code changes.',
-    },
-    {
-      id: 'runs',
-      label: 'Runs',
-      alt: 'Writ control UI Runs list showing applying, applied, and failed runs linked to plans and actors.',
+      alt: 'Writ control UI stack Drift view separating changes outside OpenTofu from code changes.',
     },
   ],
 } as const;
 
 export const workflow = {
-  title: 'Keep cloud keys off CI',
+  title: 'From pull request to apply',
   link: { text: 'How it works', href: '/docs/concepts/how-writ-works' },
   stages: [
     { id: 'push', label: 'Pull request', zone: 'ci' },
@@ -45,81 +35,59 @@ export const workflow = {
     { id: 'apply', label: 'Apply', zone: 'server' },
     { id: 'audit', label: 'Audit', zone: 'server' },
   ],
-  ciLabel: 'GitHub Actions · OIDC',
-  ciAlt: 'Also GitLab CI',
-  serverLabel: 'writ serve · cloud roles & state keys',
-  diagramAlt: 'Pipeline from Pull request in GitHub Actions (or GitLab CI) using OIDC only to Plan, Policy, Approve, Apply, and Audit inside writ serve on your server.',
+  ciLabel: 'GitHub Actions or GitLab CI · OIDC',
+  serverLabel: 'writ serve, on your server',
+  diagramAlt: 'Pipeline from a pull request in GitHub Actions or GitLab CI, using OIDC only, to Plan, Policy, Approve, Apply, and Audit inside writ serve on your server.',
 } as const;
 
-export const features = {
-  title: 'What ships in one binary',
-  items: [
-    {
-      id: 'keys',
-      title: 'No CI cloud keys',
-      text: 'Separate plan and apply roles, or secret files for other providers.',
-    },
-    {
-      id: 'policy',
-      title: 'OPA Rego policy',
-      text: 'Blocks unsafe plans before approval and apply.',
-    },
-    {
-      id: 'secrets',
-      title: 'Masked secrets',
-      text: 'Strips secrets from plans, logs, and state index.',
-    },
-    {
-      id: 'drift',
-      title: 'Scheduled drift checks',
-      text: 'Flags outside cloud edits via Slack or webhooks.',
-    },
-    {
-      id: 'sandbox',
-      title: 'Sandboxed Linux runs',
-      text: 'Isolates runs from server keys and database, with an opt-in egress proxy.',
-    },
-    {
-      id: 'mcp',
-      title: 'MCP for agents',
-      text: 'Plans commits and returns masked output, with no cloud keys.',
-    },
-  ],
+export const film = {
+  title: 'Writ in 60 seconds',
+  label: 'A 60-second animated story: an infra engineer uses Writ to see who changed production, then plans, gets a teammate to approve, and applies. Captions are in the video.',
 } as const;
 
 export const showcase = {
   review: {
-    title: 'Secrets stay masked in every plan',
-    text: 'Reviewers approve a plan by ID, and apply runs that exact plan.',
-    link: { text: 'Approvals', href: '/docs/use/plan-and-apply' },
-    alt: 'A replaced resource in the Writ control UI whose keepers show {"secret":"(sensitive)"} before and after.',
+    title: 'Approve the plan you read',
+    link: { text: 'Plan and apply', href: '/docs/use/plan-and-apply' },
+    alt: 'A plan in the Writ control UI at Plan made, Approve 0 of 1, Apply. It needs 1 approval from someone other than its author. Buttons: Approve this plan, Reject this plan, and the writ apply --remote command.',
   },
   policy: {
     title: 'Block unsafe plans with Rego',
-    text: "Test rules with conftest; mandatory denials can't be overridden.",
     link: { text: 'Policy cookbook', href: '/docs/policies/cookbook' },
-    regoTitle: 'examples/policy/tls.rego',
     denyTitle: 'writ plan --remote (exit 1)',
   },
   drift: {
-    title: 'Catch drift and trace every change',
-    links: [
-      { text: 'Drift checks', href: '/docs/use/drift' },
-      { text: 'Security model', href: '/docs/concepts/security-model' },
-    ],
+    title: 'See what changed outside OpenTofu',
+    link: { text: 'Drift checks', href: '/docs/use/drift' },
     alt: 'A stack drift table in the Writ control UI separating changes outside OpenTofu from code changes.',
+  },
+  agents: {
+    title: 'Let coding agents plan, not apply',
+    link: { text: 'Use Writ with a coding agent', href: '/docs/agents/agents' },
+    addTitle: 'Add writ mcp to Claude Code',
+    toolsLabel: 'Tools in writ mcp. None of them approves or applies.',
   },
 } as const;
 
+export const features = {
+  title: 'Also in Writ',
+  items: [
+    { title: 'Isolated runs', text: 'Each OpenTofu run gets its own Linux namespaces and an egress allow-list.', href: '/docs/server/run-isolation' },
+    { title: 'Secrets masked', text: 'One mask covers plans, run logs, the state index, and the API.', href: '/docs/server/secrets' },
+    { title: 'AWS roles per stack', text: 'Plans use a read-only role. Approved applies use the apply role.', href: '/docs/server/aws-credentials' },
+    { title: 'GitHub and GitLab', text: 'Plan every pull request. writ ci writes the workflow.', href: '/docs/ci/github-actions' },
+    { title: 'State in Postgres or S3', text: 'A sealed, versioned state backend, or your existing S3 bucket.', href: '/docs/use/adopt-state' },
+    { title: 'Slack and webhooks', text: 'Alerts for drift, failed runs, and plans waiting for approval.', href: '/docs/ci/notifications' },
+    { title: 'Audit log', text: 'Every request is written to your database before Writ answers.', href: '/docs/use/audit-log' },
+    { title: 'Bulk import', text: 'writ import bulk writes import blocks for existing resources.', href: '/docs/use/import' },
+  ],
+} as const;
+
 export const tryIt = {
-  title: 'Try locally or connect GitHub Actions',
-  text: 'Start one Go binary on loopback with SQLite and no cloud account.',
+  title: 'Try it on your laptop',
+  text: 'No cloud account needed.',
   primaryCta: { text: 'Quick start', href: '/docs/get-started/quick-start' },
   secondaryLink: { text: 'GitHub Actions guide', href: '/docs/ci/github-actions' },
-  limit: 'Linux and OpenTofu 1.13.9 only. GitHub (read token) and GitLab.',
+  limit: 'Linux and OpenTofu 1.13.9 only.',
   limitLink: { text: 'Limits', href: '/docs/get-started/limits' },
-  tabs: {
-    github: 'GitHub Actions',
-    local: 'Local --dev',
-  },
 } as const;

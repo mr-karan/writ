@@ -1,0 +1,74 @@
+alice$ writ plan --remote
+commit plan of app@prod: repository writ-demo at 770a2899 (main), sent to http://127.0.0.1:7391
+OpenTofu 1.13.9 plan of app@prod
+
+  + terraform_data.name (create)
+  + terraform_data.secret (create)
+  + tls_private_key.key (create)
+
+Plan: 3 to add, 0 to change, 0 to destroy.
+Outputs that change: name.
+
+Policy: denied, so this plan cannot be approved or applied.
+  deny: [tls] tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
+Plan c5719851f50a2cc34baf741aeb137497 for prod (app), by alice (dev), is refused.
+alice$ git commit -q -am "use a 4096-bit key"
+alice$ writ plan --remote
+commit plan of app@prod: repository writ-demo at 2e068a01 (main), sent to http://127.0.0.1:7391
+OpenTofu 1.13.9 plan of app@prod
+
+  + terraform_data.name (create)
+  + terraform_data.secret (create)
+  + tls_private_key.key (create)
+
+Plan: 3 to add, 0 to change, 0 to destroy.
+Outputs that change: name.
+
+Policy: passed.
+Plan d596d6523780adfc68b6cc59ddb49e4a for prod (app), by alice (dev), expires 2026-12-03T07:33:05Z.
+It is a commit plan of writ-demo at 2e068a01.
+It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote d596d6523780adfc68b6cc59ddb49e4a
+bob$ writ approve --remote d596d6523780adfc68b6cc59ddb49e4a
+Approved plan d596d6523780adfc68b6cc59ddb49e4a for prod (app): 1 of 1 approvals (bob (dev)), approved.
+alice$ git commit -q -am rename
+alice$ writ plan --remote
+commit plan of app@prod: repository writ-demo at 4d7f5010 (main), sent to http://127.0.0.1:7391
+OpenTofu 1.13.9 plan of app@prod
+
+  + terraform_data.name (create)
+  + terraform_data.secret (create)
+  + tls_private_key.key (create)
+
+Plan: 3 to add, 0 to change, 0 to destroy.
+Outputs that change: name.
+
+Policy: passed.
+Plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), expires 2026-12-03T07:33:06Z.
+It is a commit plan of writ-demo at 4d7f5010.
+It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
+alice$ writ apply --remote d596d6523780adfc68b6cc59ddb49e4a
+error: saved-plan: plan d596d6523780adfc68b6cc59ddb49e4a is superseded: refs/heads/main moved to 4d7f5010, whose sources of app differ from the plan's, made at 2e068a01; plan the new commit
+alice$ writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
+error: denied: alice (dev) made plan abf68ea967674a44f3d2e3beb7bf4ecf and cannot approve it: it needs 1 approval from someone else
+bob$ writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
+Approved plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app): 1 of 1 approvals (bob (dev)), approved.
+alice$ writ apply --remote abf68ea967674a44f3d2e3beb7bf4ecf
+Run CGVCDAJQDUL2O5SFCPFQ2GV6XY of plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), approved by bob (dev).
+OpenTofu apply of app@prod
+  terraform_data.secret: create complete
+  terraform_data.name: create complete
+  tls_private_key.key: create complete
+Apply: 3 added, 0 changed, 0 destroyed.
+State version 1 of app@prod.
+Run CGVCDAJQDUL2O5SFCPFQ2GV6XY of plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), approved by bob (dev): applied at 2026-12-02T07:33:11Z.
+alice$ writ audit --remote --plan abf68ea967674a44f3d2e3beb7bf4ecf --changes
+AT                    BY           OP            ON        WHAT                                 DECISION  PLAN                              RUN                         REASON
+2026-12-02T07:33:11Z  alice (dev)  apply         app@prod  apply-finished                       none      abf68ea967674a44f3d2e3beb7bf4ecf  CGVCDAJQDUL2O5SFCPFQ2GV6XY  applied
+2026-12-02T07:33:11Z  -            state-unlock  app@prod  UNLOCK /v1/tfstate/{stack}/lock 200  allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
+2026-12-02T07:33:11Z  -            state-write   app@prod  POST /v1/tfstate/{stack} 200         allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  state version 1, serial 1, lineage 21f8b0f4-c0ec-f811-4e03-952b0a05f4fb
+2026-12-02T07:33:11Z  -            state-lock    app@prod  LOCK /v1/tfstate/{stack}/lock 200    allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
+2026-12-02T07:33:10Z  alice (dev)  apply         app@prod  POST /v1/runs 202                    allowed   abf68ea967674a44f3d2e3beb7bf4ecf  CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
+2026-12-02T07:33:10Z  bob (dev)    approve       app@prod  POST /v1/plans/{id}/approvals 200    allowed   abf68ea967674a44f3d2e3beb7bf4ecf  -                           -
+2026-12-02T07:33:06Z  alice (dev)  approve       app@prod  POST /v1/plans/{id}/approvals 403    denied    abf68ea967674a44f3d2e3beb7bf4ecf  -                           (withheld)
+2026-12-02T07:33:06Z  alice (dev)  plan          app@prod  plan-finished                        none      abf68ea967674a44f3d2e3beb7bf4ecf  -                           pending
+2026-12-02T07:33:06Z  alice (dev)  plan          app@prod  POST /v1/plans 202                   allowed   SFF7S72QAOCVJDPAQEFTIOSTWY        -                           -

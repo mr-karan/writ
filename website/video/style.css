@@ -1,167 +1,27 @@
-/* The launch video's one page: a 1920 by 1080 stage in the light theme of
-   the website (DESIGN.md), with terminals that stay dark. Nothing here
-   moves on its own; timeline.js sets every animation's clock. */
-
 @font-face {
-  font-family: Newsreader;
-  src: url('../node_modules/@fontsource/newsreader/files/newsreader-latin-500-normal.woff2') format('woff2');
-  font-weight: 500;
+  font-family: Bricolage;
+  src: url('../node_modules/@fontsource/bricolage-grotesque/files/bricolage-grotesque-latin-700-normal.woff2')
+    format('woff2');
+  font-weight: 700;
 }
 @font-face {
-  font-family: Archivo;
-  src: url('../node_modules/@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2') format('woff2');
-  font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-family: Elite;
+  src: url('../node_modules/@fontsource/special-elite/files/special-elite-latin-400-normal.woff2')
+    format('woff2');
+  font-weight: 400;
 }
 @font-face {
-  font-family: 'Chivo Mono';
-  src: url('../node_modules/@fontsource-variable/chivo-mono/files/chivo-mono-latin-wght-normal.woff2') format('woff2');
-  font-weight: 100 900;
+  font-family: Plex;
+  src: url('../node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2')
+    format('woff2');
+  font-weight: 400;
 }
-
-:root {
-  --color-bg: #f6f4ec;
-  --color-surface: #fdfcf6;
-  --color-surface-2: #ece9dd;
-  --color-ink: #1b1d2e;
-  --color-ink-2: #45485a;
-  --color-ink-3: #5d6072;
-  --color-rule: #dedacb;
-  --color-rule-strong: #c6c1b0;
-  --color-accent: #33409a;
-  --color-accent-soft: #e6e8f6;
-  --color-ok: #1b6b4c;
-  --color-gild: #9a6204;
-  --color-mark: #e2a425;
-  --term-bg: #171a2c;
-  --term-ink: #e8e8e2;
-  --term-dim: #a0a2b3;
-  --shadow-lg: 0 1px 2px rgb(20 22 40 / 0.06), 0 24px 56px -20px rgb(20 22 40 / 0.28);
-  --vx-i1: #141a3d; --vx-i2: #1f2759; --vx-i3: #2f3a7c; --vx-i4: #4a57a3; --vx-i5: #7d88c6; --vx-i6: #b9c0e3;
-  --vx-b1: #8f8672; --vx-b2: #aaa18c; --vx-b3: #c4bca8; --vx-b4: #d8d1bf; --vx-b5: #e7e1d1; --vx-b6: #f1ecde;
-  --vx-m1: #2f3a1f; --vx-m2: #43522b; --vx-m3: #5c6e3b; --vx-m4: #7b8d52; --vx-m5: #a3b279; --vx-m6: #c8d2a6;
-  --vx-o1: #8f5a0a; --vx-o2: #b8770f; --vx-o3: #d89518; --vx-o4: #ecb233; --vx-o5: #f5cc66; --vx-o6: #fae3a3;
-  --serif: Newsreader, Georgia, serif;
-  --sans: Archivo, system-ui, sans-serif;
-  --mono: 'Chivo Mono', ui-monospace, monospace;
-}
-
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { background: var(--color-bg); overflow: hidden; }
-
-#stage {
-  position: relative;
-  width: 1920px;
-  height: 1080px;
+html,
+body {
+  margin: 0;
+  background: #0d1020;
   overflow: hidden;
-  background: var(--color-bg);
-  color: var(--color-ink);
-  font-family: var(--sans);
 }
-
-section { position: absolute; inset: 0; }
-
-/* The voxel world, wider than the stage: the camera pans across it. */
-#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-#world svg { display: block; width: 3225.6px; height: 1081.6px; overflow: visible; }
-.cube .top { fill: var(--vx-o5); }
-.cube .left { fill: var(--vx-o4); }
-.cube .right { fill: var(--vx-o3); }
-
-.big {
-  font-family: var(--serif);
-  font-weight: 500;
-  font-size: 88px;
-  line-height: 1.06;
-  letter-spacing: -0.028em;
+canvas {
+  display: block;
 }
-.big .w, .cap .w { display: inline-block; white-space: pre; }
-.gild { color: var(--color-gild); }
-
-#s1 .big { position: absolute; left: 1010px; width: 860px; }
-#l1a { top: 196px; }
-#l1b { top: 316px; }
-#l1c { top: 436px; }
-
-.wordmark { display: flex; align-items: center; gap: 22px; font-weight: 800; font-size: 84px; letter-spacing: -0.03em; }
-.wordmark svg { width: 84px; height: 84px; }
-
-#s2 .wordmark { position: absolute; left: 120px; top: 250px; }
-#l2b { position: absolute; left: 120px; top: 392px; width: 800px; font-size: 76px; }
-
-/* The loop: a strip of six steps, a caption, and a terminal or the control UI. */
-#stepper { position: absolute; left: 140px; top: 50px; width: 1640px; display: flex; align-items: stretch; }
-.zone { position: relative; display: flex; align-items: center; gap: 10px; height: 76px; padding: 0 16px; border-radius: 12px; }
-.zone.ci { border: 1.5px dashed var(--color-rule-strong); }
-.zone.serve { flex: 1; justify-content: space-between; border: 1.5px solid var(--color-rule-strong); border-top: 3px solid var(--color-mark); background: var(--color-surface); }
-.zone-name { position: absolute; left: 18px; top: -13px; padding: 0 8px; background: var(--color-bg); font-family: var(--mono); font-size: 17px; line-height: 24px; color: var(--color-ink-3); }
-.wire { width: 84px; display: flex; align-items: center; }
-.wire u { display: block; width: 100%; height: 2px; background: var(--color-accent); transform-origin: 0 50%; }
-.step { position: relative; display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 22px 0 18px; border-radius: 25px; font-size: 25px; font-weight: 600; color: var(--color-ink-3); }
-.step i { display: block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--color-rule-strong); background: transparent; }
-.step b { font-weight: 600; }
-
-.cap {
-  position: absolute; left: 140px; top: 162px; width: 1640px;
-  font-family: var(--serif); font-weight: 500; font-size: 62px; line-height: 1.1; letter-spacing: -0.024em;
-}
-
-.slot { position: absolute; left: 140px; top: 274px; width: 1640px; height: 880px; }
-
-.window {
-  position: relative; width: 100%; height: 100%; overflow: hidden;
-  background: #f6f7f9; border: 1px solid var(--color-rule-strong); border-radius: 14px; box-shadow: var(--shadow-lg);
-}
-.window img { position: absolute; left: 0; top: 0; width: 1280px; transform-origin: 0 0; will-change: transform; }
-
-.term {
-  background: var(--term-bg); color: var(--term-ink); border: 1px solid #2a2e45; border-radius: 14px;
-  box-shadow: var(--shadow-lg); overflow: hidden; font-family: var(--mono); font-size: 25px; line-height: 1.62;
-}
-.term-bar { padding: 12px 30px; border-bottom: 1px solid rgb(255 255 255 / 0.09); color: var(--term-dim); font-size: 19px; }
-.term-body { padding: 24px 34px 30px; font-family: var(--mono); }
-.term-body > div { white-space: pre-wrap; }
-.term .add { color: #7fd6a0; }
-.term .bad { color: #ff9c9c; }
-.term .dim { color: var(--term-dim); }
-.term .kw { color: #a3adf0; }
-.term .str { color: #7fd6a0; }
-.term .num { color: #f2c26b; }
-.ln.cmd::before { content: '$ '; color: var(--term-dim); }
-.typed { display: inline-block; overflow: hidden; white-space: pre; vertical-align: bottom; }
-.caret { display: inline-block; width: 0.6em; height: 1.15em; margin-left: 2px; background: var(--color-mark); vertical-align: -0.2em; }
-#v3a .term { height: 100%; font-size: 33px; }
-#v3a .term-body { padding: 44px 56px; }
-#v3c .term { font-size: 31px; }
-#v3c .term-bar { font-size: 22px; padding: 14px 40px; }
-#v3c .term-body { padding: 26px 40px 32px; }
-#v3c .term + .term { margin-top: 28px; }
-
-#v3r { display: flex; flex-direction: column; gap: 20px; }
-#v3r .term { font-size: 27px; }
-#v3r .term-bar { font-size: 22px; padding: 12px 40px; }
-#v3r .term-body { padding: 22px 40px 26px; }
-#v3r .window { flex: none; height: 258px; }
-
-#s3f .big { position: absolute; left: 120px; top: 300px; width: 820px; font-size: 108px; }
-
-/* The tour: seven cards, each a line over what it is, set in the middle of the frame. */
-.card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 52px; padding: 0 140px 24px; }
-.card .cap { position: static; width: auto; font-size: 76px; }
-.tslot { display: flex; flex-direction: column; align-items: flex-start; gap: 28px; }
-.window.crop { flex: none; }
-.window.crop img { width: auto; }
-.term.small { width: 100%; font-size: 28px; }
-.term.mid { width: 100%; font-size: 36px; }
-.term.mid .term-body { padding: 44px 48px 48px; line-height: 1.9; }
-.term.small .term-body { padding: 40px 40px 44px; line-height: 2; }
-.term.code { width: 1280px; font-size: 50px; }
-.term.code .term-body { padding: 40px 56px 50px; line-height: 1.5; }
-
-#endcard { position: absolute; left: 120px; top: 120px; width: 900px; }
-#endcard .wordmark { font-size: 68px; }
-#endcard .wordmark svg { width: 68px; height: 68px; }
-#l5b { margin-top: 44px; font-size: 90px; }
-.sub { margin-top: 40px; font-size: 40px; color: var(--color-ink-2); }
-.links { margin-top: 44px; font-family: var(--mono); font-size: 36px; line-height: 1.55; color: var(--color-accent); }
-.install { position: absolute; left: 120px; top: 906px; padding: 24px 36px; font-size: 27px; white-space: pre; }

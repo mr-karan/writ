@@ -4,6 +4,13 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+## 0.1.16 - 2026-12-02
+
+### Changed
+
+- The plan page puts **Approve** (green) and **Reject** (red) side by side. Reject opens a panel for the reason. The plan's author now sees the approve button disabled, with the reason under it, instead of only a line of text.
+- `curl -fsSL https://writ.mrkaran.dev/install.sh | sh` installs the latest release. The site serves `release/install.sh` with the release key stamped in and no version, so the script asks GitHub for the newest release tag and then checks that release's minisign signature, SHA-256, and `writ version` as before. Pass `--version` to pin a release. A release's own `install.sh` still installs that release.
+
 ## 0.1.15 - 2026-12-01
 
 ### Changed
