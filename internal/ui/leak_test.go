@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
@@ -794,6 +795,8 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	}
 	x := newTofuUI(t, func(c *server.Config) {
 		c.Policies = &server.Policies{Timeout: time.Minute, Memory: policy.DefaultMemory, Sets: []server.PolicySet{{Name: "examples", Level: policy.Advisory, Files: examples}}}
+		// A rule of need 0, so each plan names the rule that let it apply.
+		c.Policy.Approvals = append(c.Policy.Approvals, authz.ApprovalRule{Stacks: []string{"app"}, Envs: []string{server.DevEnv}, Risks: authz.Risks, Need: 0})
 	})
 	p := x.plan(second)
 	run := x.apply(p.Plan.ID)

@@ -112,7 +112,7 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 		t.Errorf("plans started by drift: %d %s", p.status, text(p.doc))
 	}
 
-	for id, says := range map[string]string{ci: "Started bya CI job", person: "Started bya person"} {
+	for id, says := range map[string]string{ci: "Started bya CI job, as", person: "Started bycarol, signed in"} {
 		p := b.get("/ui/plans/" + id)
 		if p.status != 200 || !strings.Contains(text(p.doc), says) || !strings.Contains(p.body, marks[id]) {
 			t.Errorf("the page of plan %s: %d, lacks %q or its mark: %s", short(id), p.status, says, text(p.doc))

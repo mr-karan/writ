@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -100,6 +102,9 @@ type offer struct {
 	// Approve is set when the reader may approve the plan, and Own when
 	// the reader made it and so cannot.
 	Approve, Own bool
+	// Mine is set when the reader's approval already counts, and Done when
+	// the plan has every approval it needs. Neither offers the approval.
+	Mine, Done bool
 	// Reject is set while the plan may be rejected: writ serve lets its
 	// author and anyone who may approve it.
 	Reject bool
@@ -113,7 +118,9 @@ func offerOf(p *server.PlanInfo, s *server.Session) offer {
 	o.Reject = o.Live && p.ID != ""
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
-		o.Approve = !o.Own
+		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })
+		o.Done = p.Status == server.PlanApproved
+		o.Approve = !o.Own && !o.Mine && !o.Done
 	}
 	return o
 }

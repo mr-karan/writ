@@ -4,6 +4,17 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+## 0.1.17 - 2026-12-02
+
+### Changed
+
+- A plan's page settles once the plan has its approvals: it says "Approved. It needed 1 approval", and the approve button is disabled for everyone, as it is for a reader whose approval already counts. The approve and reject buttons disable themselves when clicked, and an open plan page reloads when the plan's status or approvals change.
+- "Started by" on a plan's page names the person ("karan, signed in", or "a CI job, as karan") instead of "a person".
+
+### Added
+
+- The Access page lists the approval rules, and a plan's "rule 4" links to its row. `GET /v1/config` carries them as `approvals` (`rule`, `stacks`, `envs`, `risks`, `need`).
+
 ## 0.1.16 - 2026-12-02
 
 ### Changed

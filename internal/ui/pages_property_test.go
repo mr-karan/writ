@@ -2,8 +2,10 @@ package ui_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -602,11 +604,25 @@ func (pc *pageCheck) start() {
 // it reads, and settings to the words it may say.
 func (pc *pageCheck) config() {
 	var cfg struct {
-		Grants []json.RawMessage `json:"grants"`
-		Teams  []json.RawMessage `json:"teams"`
+		Grants    []json.RawMessage `json:"grants"`
+		Teams     []json.RawMessage `json:"teams"`
+		Approvals []struct {
+			Rule int `json:"rule"`
+			Need int `json:"need"`
+		} `json:"approvals"`
 	}
 	pc.getJSON("/ui/access?as=json", &cfg)
-	pc.page("/ui/access", map[string]int{}, func(n *html.Node) (string, int, bool) {
+	pc.page("/ui/access", map[string]int{"approval-rules": len(cfg.Approvals)}, func(n *html.Node) (string, int, bool) {
+		if td := up(n, isTag("td")); td != nil {
+			if label, _ := attr(td, "data-label"); label == "Needs" {
+				id, _ := attr(up(td, isTag("tr")), "id")
+				for _, a := range cfg.Approvals {
+					if id == fmt.Sprintf("approval-rule-%d", a.Rule) {
+						return "the approvals rule " + strconv.Itoa(a.Rule) + " needs", a.Need, true
+					}
+				}
+			}
+		}
 		h := up(n, isTag("h2"))
 		if h == nil {
 			return "", 0, false
@@ -616,6 +632,8 @@ func (pc *pageCheck) config() {
 			return "grants", len(cfg.Grants), true
 		case "h-teams":
 			return "teams", len(cfg.Teams), true
+		case "h-approval-rules":
+			return "approval rules", len(cfg.Approvals), true
 		}
 		return "", 0, false
 	})

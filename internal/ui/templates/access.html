@@ -8,6 +8,20 @@
 <div class="card-head"><h2 id="h-grants">Grants <span class="count">{{template "n" (exact (len .Grants))}}</span></h2></div>
 {{template "grant-rows" (grants "Every grant of the config, in order" .Grants true)}}
 </section>
+<section class="card" aria-labelledby="h-approval-rules">
+<div class="card-head"><h2 id="h-approval-rules">Approval rules <span class="count">{{template "n" (exact (len .Approvals))}}</span></h2></div>
+{{if .Approvals}}<div class="scroll">
+<table class="list">
+<caption class="sr-only">Every approval rule of the config, in order. A plan needs the most approvals any matching rule asks for, from people other than its author.</caption>
+<thead><tr><th scope="col">Rule</th><th scope="col">Envs</th><th scope="col">Stacks</th><th scope="col">Risks</th><th scope="col">Needs</th></tr></thead>
+<tbody>
+{{- range .Approvals}}
+<tr id="approval-rule-{{.Rule}}"><td><code>{{.Rule}}</code></td><td data-label="Envs">{{range $i, $env := .Envs}}{{if $i}}, {{end}}<span class="env-token">{{$env}}</span>{{end}}</td><td data-label="Stacks"><code>{{join .Stacks " "}}</code></td><td class="c-wide">{{template "risks" .Risks}}</td><td data-label="Needs">{{template "counted" (of (exact .Need) "approval" "approvals")}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>{{else}}<p class="empty">{{none "no-approval-rule" (exact (len .Approvals))}}</p>{{end}}
+</section>
 <section class="card" aria-labelledby="h-teams">
 <div class="card-head"><h2 id="h-teams">Teams <span class="count">{{template "n" (exact (len .Teams))}}</span></h2></div>
 <div class="scroll">
