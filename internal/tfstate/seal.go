@@ -147,10 +147,11 @@ func sealWith(aead cipher.AEAD, plain, data []byte) []byte {
 	return aead.Seal(nonce, nonce, plain, data)
 }
 
-// seal encrypts plain with a fresh nonce. The stack@env and the version
-// number are the associated data, so a sealed state copied to another
-// stack's row, or to another version's row, does not open.
-func (k *Key) seal(plain []byte, env, stack string, version int64) []byte {
+// SealState encrypts one version of a stack@env's state with a fresh
+// nonce, as the backend stores each state a run writes. The stack@env and
+// the version number are the associated data, so a sealed state copied to
+// another stack's row, or to another version's row, does not open.
+func (k *Key) SealState(plain []byte, env, stack string, version int64) []byte {
 	return sealWith(k.aead, plain, sealedFor(env, stack, version))
 }
 

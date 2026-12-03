@@ -2,6 +2,22 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.19 - 2026-12-03
+
+### Added
+
+- `writ state migrate STACK --env ENV --reason TEXT` (`POST /v1/state/migrate`) copies a stack's newest S3 state into Writ's `http` backend as state version 1, with its secret set, the state index, and a `state-migrate` audit row, in one transaction. It needs `adopt` and a signed-in person. Writ never writes or deletes the S3 object, and stops reading it. After a migration, a plan or an apply whose code still says `backend "s3"` is refused, and the error says to switch to `backend "http" {}` ([Move a stack's state from S3 to Writ](docs/use/migrate-state.md)).
+- `writ state pull STACK --env ENV --reason TEXT [--out FILE]` (`POST /v1/state/pull`) returns the newest `http` backend state unsealed, for when Writ can't run the stack. It needs `admin` and a signed-in person, and commits a `state-pull` audit row before it sends the state. The output holds every secret of the state; `--out` writes a new file with mode `0600`.
+- `writ.notification/v0` carries `resources` (counts by action, the first five changes, and `more`) and `source` (`repo`, `commit`, `forge`, `merge_request`, `merge_request_url`) on `approval-needed`, `rejected`, and `applied`. No field was removed.
+
+### Changed
+
+- A plan whose code says `backend "http" {}` is refused when Writ read a serial of the stack's state on S3 and keeps no state version for it on the `http` backend, since the plan would create every resource again. The error says to run `writ state migrate` first.
+- Slack and Mattermost messages for a plan waiting for approval, a rejected plan, and a successful apply open with a headline of what the plan does, such as "Adds 3, changes 1, replaces 1, destroys 2." An import is named as one ("Imports 22 existing objects; adds, changes and destroys nothing."), and a plan that only imports shows `import` in the Risks field instead of `create`. Approval rules still match an import as `create`.
+- The same messages list up to five resource addresses from the masked plan with their action, then "and N more", and show the repository, short commit, and merge request or pull request the plan came from.
+- An apply that adds, changes, destroys, imports, and forgets nothing sends no `applied` notification.
+- A notifier gets "Drift cleared" for a stack@env only if it was sent "Drift found" for it since the last "Drift cleared". After a restart, Writ assumes each notifier that matches a drifted stack@env was sent it.
+
 ## 0.1.18 - 2026-12-03
 
 ### Added

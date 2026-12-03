@@ -3,13 +3,16 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/notify"
 )
 
@@ -26,7 +29,12 @@ func (s *Server) initNotifications(opts Options) error {
 	if err != nil || len(targets) == 0 {
 		return err
 	}
+	drifted, err := s.driftedStacks()
+	if err != nil {
+		return err
+	}
 	s.notifier = notify.New(notify.Options{
+		Drifted:   drifted,
 		Targets:   targets,
 		QueueSize: opts.NotifyQueueSize,
 		Timeout:   opts.NotifyTimeout,
@@ -37,6 +45,25 @@ func (s *Server) initNotifications(opts Options) error {
 		OnResult:  s.recordNotification,
 	})
 	return nil
+}
+
+// driftedStacks lists the stack@envs whose newest drift check found
+// drift, so a notifier still sends the Drift cleared that follows a
+// restart.
+func (s *Server) driftedStacks() ([]notify.StackEnv, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	all, err := s.store.DriftTargets(ctx, func(string, string) bool { return true })
+	if err != nil {
+		return nil, fmt.Errorf("read which stacks drifted: %w", err)
+	}
+	var out []notify.StackEnv
+	for _, t := range all {
+		if t.Last == control.DriftDrifted {
+			out = append(out, notify.StackEnv{Stack: t.Stack, Env: t.Env})
+		}
+	}
+	return out, nil
 }
 
 // recordNotification keeps how a delivery ended. It runs on the
@@ -114,9 +141,16 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
 	case res.Status == control.Pending && res.Need > 0:
 		ev.Event = notify.EventApprovalNeeded
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if plan, err := s.store.Plan(ctx, key, s.now()); err != nil {
+			s.log.Warn("read a plan for its notification", "plan", key, "err", err)
+		} else {
+			s.planContext(ctx, &ev, plan)
+		}
 		ev.Summary = fmt.Sprintf("plan needs %s: %s", approvalWords(res.Need), changeWords(res.Changes))
 		if len(res.Risks) > 0 {
-			ev.Summary += ", risks " + strings.Join(res.Risks, ", ")
+			ev.Summary += ", risks " + strings.Join(notify.RiskWords(res.Risks, ev.Resources), ", ")
 			ev.Risks = res.Risks
 		}
 		ev.Counts = &notify.Counts{Changes: res.Changes, Need: res.Need}
@@ -129,19 +163,31 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 // notifyRejected emits rejected for a plan p rejected. The summary leaves
 // out the person's reason, which is free text; the plan's page shows it.
 func (s *Server) notifyRejected(p control.Plan, pr *principal) {
-	s.emit(notify.Event{Event: notify.EventRejected, Stack: p.Stack, Env: p.Env, Status: string(p.Status), StartedBy: actorOf(pr), Plan: p.ID, URL: s.planLink(p.ID),
-		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}})
+	ev := notify.Event{Event: notify.EventRejected, Stack: p.Stack, Env: p.Env, Status: string(p.Status), StartedBy: actorOf(pr), Plan: p.ID, URL: s.planLink(p.ID),
+		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.planContext(ctx, &ev, p)
+	s.emit(ev)
 }
 
-// notifyRun emits applied or apply-failed for a run that ended.
+// notifyRun emits applied or apply-failed for a run that ended. An apply
+// that added, changed, destroyed, imported, and forgot nothing, such as
+// one that only wrote outputs, emits nothing.
 func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunResult, p *principal) {
 	ev := notify.Event{At: res.EndedAt, Stack: plan.Stack, Env: plan.Env, Status: string(res.Status), StartedBy: actorOf(p), Plan: plan.ID, Run: run.ID, URL: s.runLink(run.ID)}
 	switch res.Status {
 	case control.RunApplied:
 		ev.Event, ev.Summary = notify.EventApplied, "applied"
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		s.planContext(ctx, &ev, plan)
 		var doc TofuApply
 		if json.Unmarshal(res.Document, &doc) == nil && doc.Summary != nil {
 			sum := doc.Summary
+			if *sum == (TofuApplySummary{}) && (ev.Resources == nil || ev.Resources.Forget == 0) {
+				return
+			}
 			ev.Summary = fmt.Sprintf("applied: %d added, %d changed, %d destroyed", sum.Add, sum.Change, sum.Remove)
 			if sum.Import > 0 {
 				ev.Summary += fmt.Sprintf(", %d imported", sum.Import)
@@ -178,6 +224,109 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
 		return
 	}
 	s.emit(ev)
+}
+
+// planContext fills ev with what plan does to its resources and the
+// commit it was made from. Each comes only from what Writ keeps of the
+// plan: its masked plan, its source, and its origin.
+func (s *Server) planContext(ctx context.Context, ev *notify.Event, plan control.Plan) {
+	if plan.Tofu != nil {
+		ev.Resources = planResources(plan.Document)
+	}
+	if plan.Source.Commit == "" {
+		return
+	}
+	src := &notify.Source{Repo: plan.Source.Repo, Commit: plan.Source.Commit, MergeRequest: mergeRequestOf(plan.Origin)}
+	ev.Source = src
+	rp, err := s.store.Repo(ctx, plan.Source.Repo)
+	if err != nil {
+		if !errors.Is(err, control.ErrNotFound) {
+			s.log.Warn("read a plan's repository for its notification", "plan", plan.ID, "repo", plan.Source.Repo, "err", err)
+		}
+		return
+	}
+	if rp.Kind == control.GitLab || rp.Kind == control.GitHub {
+		src.Forge = string(rp.Kind)
+	}
+	if src.MergeRequest == 0 || rp.WebURL == "" {
+		return
+	}
+	n := strconv.FormatInt(src.MergeRequest, 10)
+	switch rp.Kind {
+	case control.GitLab:
+		src.MergeRequestURL = strings.TrimSuffix(rp.WebURL, "/") + "/-/merge_requests/" + n
+	case control.GitHub:
+		src.MergeRequestURL = strings.TrimSuffix(rp.WebURL, "/") + "/pull/" + n
+	}
+}
+
+// maxNotifyAddress bounds the runes of an address a notification lists.
+const maxNotifyAddress = 200
+
+// planResources counts the resource changes of a masked plan by action
+// and lists the first notify.MaxChanges, nil when doc is not one Writ can
+// read.
+func planResources(doc json.RawMessage) *notify.Resources {
+	var p mask.Plan
+	if len(doc) == 0 || json.Unmarshal(doc, &p) != nil {
+		return nil
+	}
+	r := &notify.Resources{}
+	for _, c := range p.ResourceChanges {
+		kind, _, err := TofuChange(c)
+		if err != nil {
+			return nil
+		}
+		if kind == "" {
+			continue
+		}
+		switch kind {
+		case "create":
+			r.Create++
+		case "update":
+			r.Update++
+		case "replace":
+			r.Replace++
+		case "delete":
+			r.Delete++
+		case "forget":
+			r.Forget++
+		}
+		if c.Change.Importing != nil {
+			r.Import++
+		}
+		if len(r.Changes) < notify.MaxChanges {
+			r.Changes = append(r.Changes, notify.ResourceChange{Address: clip(c.Address, maxNotifyAddress), Action: kind})
+		} else {
+			r.More++
+		}
+	}
+	return r
+}
+
+// mergeRequestOf is the merge request or pull request a plan's CI job ran
+// for, from the plan's origin: a GitLab merge request pipeline's hint, or
+// a GitHub pull_request run's ref. 0 for none.
+func mergeRequestOf(origin json.RawMessage) int64 {
+	var o struct {
+		Kind         string `json:"kind"`
+		MergeRequest int64  `json:"merge_request"`
+		Ref          string `json:"ref"`
+	}
+	if json.Unmarshal(origin, &o) != nil {
+		return 0
+	}
+	switch o.Kind {
+	case "gitlab-merge-request":
+		return max(o.MergeRequest, 0)
+	case "github-run":
+		if m := pullRefRE.FindStringSubmatch(o.Ref); m != nil {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 // notifyOutsideWrite emits outside-write for a serial of a stack's state on

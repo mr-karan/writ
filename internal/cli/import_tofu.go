@@ -125,13 +125,13 @@ func (a *App) importBulkTofu(ctx context.Context, o ImportBulkOptions) error {
 	if err != nil {
 		return err
 	}
-	if err := writeNew(importsPath, imports); errors.Is(err, fs.ErrExist) {
+	if err := writeNew(importsPath, imports, 0o644); errors.Is(err, fs.ErrExist) {
 		diags.Errorf(diag.Usage, diag.Span{}, "%s appeared while writ import bulk read the objects, so nothing was written; pick another --out", importsName)
 		return a.tofuBulkDone(bi, diags)
 	} else if err != nil {
 		return err
 	}
-	if err := writeNew(path, res.Code); err != nil {
+	if err := writeNew(path, res.Code, 0o644); err != nil {
 		if rerr := os.Remove(importsPath); rerr != nil {
 			return errors.Join(err, rerr)
 		}

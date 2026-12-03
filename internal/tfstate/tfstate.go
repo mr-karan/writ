@@ -328,7 +328,7 @@ func (b *Backend) post(w http.ResponseWriter, r *http.Request) {
 			Serial: *head.Serial, Lineage: head.Lineage, SHA256: hex.EncodeToString(sum[:]),
 			RunID: t.RunID, At: auth.Now,
 		},
-		Seal:  func(version int64) []byte { return key.seal(body, t.Env, t.Stack, version) },
+		Seal:  func(version int64) []byte { return key.SealState(body, t.Env, t.Stack, version) },
 		Audit: row,
 	})
 	switch {

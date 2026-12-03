@@ -485,17 +485,34 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		}, nil
 	case "state":
 		j := asJSON()
-		// state adopt always asks a control plane; --remote is kept for the
+		// state always asks a control plane; --remote is kept for the
 		// command lines that pass it.
 		fs.Bool("remote", true, "ask the control plane; state has no local form")
 		version := fs.Int64("version", 0, "with adopt: the state version `N` of a stack on the http backend")
 		serial := fs.Int64("serial", 0, "with adopt: the serial `N` of a stack's state on S3")
-		reason := fs.String("reason", "", "with adopt: why, such as the ticket and where the state came from, `10 to 500 characters`")
+		reason := fs.String("reason", "", "why, such as the ticket, `10 to 500 characters`; with adopt, also where the state came from")
+		out := fs.String("out", "", "with pull: write the state to this new `file`, readable only by you, not to stdout")
+		const usage = "state takes adopt, migrate, or pull: writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3; " +
+			"writ state migrate STACK --env ENV --reason TEXT; writ state pull STACK --env ENV --reason TEXT [--out FILE]"
 		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if len(pos) != 2 || pos[0] != "adopt" {
-				return &cli.UsageError{Msg: "state takes adopt: writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3"}
+			if len(pos) != 2 {
+				return &cli.UsageError{Msg: usage}
 			}
-			return app.StateAdopt(ctx, cli.StateAdoptOptions{JSON: *j, Stack: pos[1], Version: *version, Serial: *serial, Reason: *reason})
+			if pos[0] != "adopt" && (*version != 0 || *serial != 0) {
+				return &cli.UsageError{Msg: "--version and --serial go with writ state adopt"}
+			}
+			if pos[0] != "pull" && *out != "" {
+				return &cli.UsageError{Msg: "--out goes with writ state pull"}
+			}
+			switch pos[0] {
+			case "adopt":
+				return app.StateAdopt(ctx, cli.StateAdoptOptions{JSON: *j, Stack: pos[1], Version: *version, Serial: *serial, Reason: *reason})
+			case "migrate":
+				return app.StateMigrate(ctx, cli.StateMigrateOptions{JSON: *j, Stack: pos[1], Reason: *reason})
+			case "pull":
+				return app.StatePull(ctx, cli.StatePullOptions{JSON: *j, Stack: pos[1], Reason: *reason, Out: *out})
+			}
+			return &cli.UsageError{Msg: usage}
 		}, nil
 	case "import":
 		j := asJSON()

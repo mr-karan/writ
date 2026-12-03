@@ -31,6 +31,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 - [Drift checks](use/drift.md): schedule drift checks and detect out-of-band state writes.
 - [Audit log](use/audit-log.md): query who did what via the CLI, control UI, or HTTP API.
 - [Adopt existing state](use/adopt-state.md): seal a secret set for state that Writ didn't write.
+- [Move a stack's state from S3 to Writ](use/migrate-state.md): copy an S3 state into Writ's `http` backend with `writ state migrate`, and get it back out with `writ state pull`.
 - [Import existing objects](use/import.md): generate `resource` and `import` blocks with `writ import bulk` and verify plans with `writ import accept`.
 
 ## Coding agents

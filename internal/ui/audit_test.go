@@ -536,6 +536,14 @@ func TestAuditPageSentences(t *testing.T) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans/{id}/reject", 200, "approve", approved, control.Allowed
 			e.Reason = "the subnet overlaps the VPN range"
 		}), "bob rejected plan 5be0c1d2 for prod (network): the subnet overlaps the VPN range"},
+		{"SENMIGR0000000000000000010", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-migrate", "POST", "/v1/state/migrate", 200, "adopt", control.Allowed
+			e.Reason = "migrated serial 568 of lineage " + lineage + " of the state of network@prod from S3 to state version 1 on the http backend: move to http, OPS-412"
+		}), "alice moved the state to Writ's http backend"},
+		{"SENPULL0000000000000000011", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-pull", "POST", "/v1/state/pull", 200, "admin", control.Allowed
+			e.Reason = "pulled state version 1 of network@prod, serial 568 of lineage " + lineage + ": incident OPS-413"
+		}), "alice pulled the unsealed state"},
 		{"SENUNKN0000000000000000008", with(alice, func(e *control.Entry) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "request", "PUT", "/v1/unknown/{id}", 200, "admin", control.Allowed
 		}), "PUT /v1/unknown/… 200"},

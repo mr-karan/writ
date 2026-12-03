@@ -61,6 +61,16 @@ OpenTofu 1.13.9 plans cleanly against state written by Terraform (providers at `
 3. Run [`writ state adopt`](../use/adopt-state.md) with that serial or version and a reason.
 4. Run `writ plan --remote` again to confirm `No changes` (or expected diffs) and an approvable plan.
 
+### 4. Move the state into Writ's `http` backend
+
+Keep each stack's state in Writ's `http` backend when you can: Writ [seals](../concepts/glossary.md) it in the control database, keeps its versions, and every write is an apply that Writ audited. A stack on S3 keeps working, but anyone with access to the bucket can write its state outside Writ.
+
+Don't switch the code to `backend "http" {}` first. Writ would see no state there and plan to create every resource again, so it refuses that plan. Instead:
+
+1. With the default branch still on `backend "s3"`, run [`writ state migrate`](../use/migrate-state.md) with a reason. It copies the newest serial into the `http` backend as state version 1.
+2. Switch the stack's code to `backend "http" {}` and merge it.
+3. Run `writ plan --remote` to confirm `No changes`.
+
 ## Troubleshooting
 
 | Problem | Fix |
@@ -69,9 +79,11 @@ OpenTofu 1.13.9 plans cleanly against state written by Terraform (providers at `
 | Refused for unsupported backend or `cloud` block | Migrate from `cloud {}`, `local`, or other backends to `backend "http" {}` or `backend "s3"` with literal attributes and locking. |
 | Refused for `.tf.json` or `.terraform/` | Remove committed `.terraform/` directories and convert `.tf.json` to HCL `.tf` or `.tofu`. |
 | First plan fails with `no secret set for state version N` | Expected for pre-existing state Writ didn't write; follow [Adopt existing state](../use/adopt-state.md). |
+| A plan fails with `run writ state migrate STACK --env ENV` | The code switched to `backend "http" {}` before the state moved; follow [Move a stack's state from S3 to Writ](../use/migrate-state.md). |
 
 ## Next steps
 
 - [Adopt existing state](../use/adopt-state.md): seal a secret set for existing state.
+- [Move a stack's state from S3 to Writ](../use/migrate-state.md): copy the S3 state into the `http` backend.
 - [AWS roles, credentials, and S3 state](aws-credentials.md): configure `plan_role` and `apply_role` for S3 state.
 - [Add a repository](repositories.md): stack file and module-source rules.

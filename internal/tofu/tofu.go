@@ -363,6 +363,10 @@ type State struct {
 	// Serial names the state, when it was read from a stack whose
 	// StateCreds is set.
 	Serial Serial
+	// Pulled is the state file as tofu state pull read it from the
+	// backend, set when Serial is. It holds every value the state holds:
+	// writ state migrate seals it, and nothing else reads it.
+	Pulled []byte
 }
 
 // Serial is a state's lineage and serial number, which OpenTofu raises at
@@ -479,7 +483,7 @@ func (r *Runner) pullShow(ctx context.Context, sc *scratch) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	return State{Unmasked: js, Serial: serial}, nil
+	return State{Unmasked: js, Serial: serial, Pulled: raw}, nil
 }
 
 // showState writes state for show to read, with its providers named as

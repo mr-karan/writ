@@ -92,6 +92,9 @@ func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planIn
 	if err != nil {
 		return res, err
 	}
+	if err := s.stateHome(ctx, env, stack, backend); err != nil {
+		return res, err
+	}
 	onS3 := backend == control.BackendS3
 	if onS3 {
 		if err := s.s3Role(env, stack, planRole); err != nil {

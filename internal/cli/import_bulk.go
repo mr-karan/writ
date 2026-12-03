@@ -149,11 +149,11 @@ func (a *App) selections(o ImportBulkOptions, typeOf func(string) (types.Name, e
 	return []importer.Selection{s}, nil
 }
 
-// writeNew writes data to a file that must not exist. It creates the file
-// exclusively, so a file made after the first check is never replaced; an
-// error leaves no partial file behind.
-func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+// writeNew writes data to a file that must not exist, with perm. It
+// creates the file exclusively, so a file made after the first check is
+// never replaced; an error leaves no partial file behind.
+func writeNew(path string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}

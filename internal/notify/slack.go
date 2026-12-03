@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -88,7 +89,7 @@ func FormatSlack(ev Event) ([]byte, error) {
 			c.Serial, code(fmt.Sprintf(`writ state adopt %s --env %s --serial %d --reason "..."`, ev.Stack, ev.Env, c.Serial)))
 		stackFields()
 	case EventDrift:
-		if ev.Status == "clean" {
+		if ev.Status == DriftClean {
 			a.Color, a.Title = colorGreen, "Drift cleared"
 			a.Text = "The state matches the code again."
 		} else {
@@ -105,35 +106,44 @@ func FormatSlack(ev Event) ([]byte, error) {
 		stackFields()
 	case EventApprovalNeeded:
 		a.Color, a.Title = colorAmber, "Plan waiting for approval"
-		a.Text = fmt.Sprintf("%s made this plan. It needs %s.", code(ev.StartedBy.Display), plural(c.Need, "approval"))
+		a.Text = planText(ev.Resources, false, fmt.Sprintf("%s made this plan. It needs %s.", code(ev.StartedBy.Display), plural(c.Need, "approval")))
 		stackFields()
 		f.add("Plan", code(shortID(ev.Plan)))
-		f.add("Changes", strconv.Itoa(c.Changes))
-		if len(ev.Risks) > 0 {
-			f.add("Risks", code(oneLine(strings.Join(ev.Risks, ", "))))
+		if ev.Resources == nil {
+			f.add("Changes", strconv.Itoa(c.Changes))
 		}
+		if len(ev.Risks) > 0 {
+			f.add("Risks", code(oneLine(strings.Join(RiskWords(ev.Risks, ev.Resources), ", "))))
+		}
+		sourceFields(&f, ev.Source)
 	case EventRejected:
 		a.Color, a.Title = colorGrey, "Plan rejected"
-		a.Text = code(ev.StartedBy.Display) + " rejected this plan."
+		who := code(ev.StartedBy.Display) + " rejected this plan."
 		if a.TitleLink != "" {
-			a.Text += " The plan page has the reason."
+			who += " The plan page has the reason."
 		}
+		a.Text = planText(ev.Resources, false, who)
 		stackFields()
 		f.add("Plan", code(shortID(ev.Plan)))
-		f.add("Changes", strconv.Itoa(c.Changes))
+		if ev.Resources == nil {
+			f.add("Changes", strconv.Itoa(c.Changes))
+		}
+		sourceFields(&f, ev.Source)
 	case EventApplied:
 		a.Color, a.Title = colorGreen, "Apply succeeded"
+		a.Text = planText(ev.Resources, true, "")
 		stackFields()
 		startedBy()
 		f.add("Plan", code(shortID(ev.Plan)))
 		f.add("Run", code(shortID(ev.Run)))
-		if ev.Counts != nil {
+		if ev.Counts != nil && ev.Resources == nil {
 			v := fmt.Sprintf("+%d ~%d -%d", c.Added, c.Changed, c.Destroyed)
 			if c.Imported > 0 {
 				v += fmt.Sprintf(", %d imported", c.Imported)
 			}
 			f.add("Changes", v)
 		}
+		sourceFields(&f, ev.Source)
 	case EventApplyFailed:
 		a.Color, a.Title = colorRed, "Apply failed"
 		a.Text = failedText("Failed", ev.ErrorClass, page("run"))
@@ -177,6 +187,63 @@ func FormatSlack(ev Event) ([]byte, error) {
 		return nil, fmt.Errorf("slack notification body exceeds %d bytes", MaxBodyBytes)
 	}
 	return b, nil
+}
+
+// planText is a plan's headline, then line, then the changes it lists,
+// each on a line of its own. Every line but the headline and line is one
+// action word of Writ's and an address in a code span, so no name starts
+// a line of its own text.
+func planText(r *Resources, past bool, line string) string {
+	var lines []string
+	if r != nil {
+		lines = append(lines, escapeSlack(r.Headline(past)))
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	if r != nil {
+		for _, c := range r.Changes {
+			action := c.Action
+			if !slices.Contains(actions, action) {
+				action = code(oneLine(action))
+			}
+			lines = append(lines, "• "+action+" "+code(oneLine(c.Address)))
+		}
+		if r.More > 0 {
+			lines = append(lines, fmt.Sprintf("and %d more.", r.More))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// actions are the action words of a ResourceChange.
+var actions = []string{"create", "update", "replace", "delete", "forget", "import"}
+
+// sourceFields adds the repository and commit a plan was made from, and
+// the merge request or pull request it was made for.
+func sourceFields(f *fieldList, src *Source) {
+	if src == nil {
+		return
+	}
+	var where []string
+	if src.Repo != "" {
+		where = append(where, code(oneLine(src.Repo)))
+	}
+	if src.Commit != "" {
+		where = append(where, code(oneLine(shortID(src.Commit))))
+	}
+	f.add("Commit", strings.Join(where, " at "))
+	if src.MergeRequest <= 0 {
+		return
+	}
+	title, name := "Merge request", "!"+strconv.FormatInt(src.MergeRequest, 10)
+	if src.Forge == "github" {
+		title, name = "Pull request", "#"+strconv.FormatInt(src.MergeRequest, 10)
+	}
+	if u := linkURL(src.MergeRequestURL); u != "" {
+		name = "<" + u + "|" + name + ">"
+	}
+	f.add(title, name)
 }
 
 // fieldList collects short fields, leaving out any whose value is empty.

@@ -25,6 +25,8 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` evaluated under current config; `started_by` is `person` or `ci`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
+| `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate/v0`: copies the newest S3 state into the `http` backend ([Move a stack's state from S3 to Writ](../use/migrate-state.md)) |
+| `POST /v1/state/pull` | `admin` (person) | `writ.state-pull/v0`: the newest `http` backend state, unsealed; the audit row commits before the state is sent |
 | `GET /v1/config` | `read` on any stack | `writ.config/v0` (adds `limits` and `retention` for `admin`; no paths or secrets) |
 | `GET /v1/policy` | `read` or `admin` on any stack | `writ.policy/v0`: active policy sets and `.rego` text ([Policy reference](../policies/reference.md)) |
 | `POST /v1/repos` | global `admin` | `201` and `writ.repo/v0` ([Repository routes](#repository-routes)) |
@@ -110,6 +112,8 @@ Output of a real run, 2026-11-10.
 | `POST /v1/plans/{id}/reject` | `approve`, or the plan's author (person; a CI token only for its own pipeline's plan, once) | `{"reason": "..."}`, optionally with `"format": "writ.reject-request/v0"` | `writ.remote-plan/v0` with `plan.status` `rejected` |
 | `POST /v1/runs` | `apply` + risk classes (+ `override` if overriding) | `writ.run-request/v1` | `202` `writ.remote-run/v0`, or `200` with `run: null` for no-op merged apply |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt-request/v0` | `writ.state-adopt/v0` |
+| `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate-request/v0` | `writ.state-migrate/v0` |
+| `POST /v1/state/pull` | `admin` (person) | `writ.state-pull-request/v0` | `writ.state-pull/v0` |
 | `GET /v1/runs/{id}?wait=` | `read` | none | `writ.remote-run/v0` |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | none | `writ.apply-outcome/v0` ([Plan and apply](../use/plan-and-apply.md)) |
 
@@ -289,7 +293,7 @@ Exempt from audit rows:
 - Exact paths `GET /healthz` and `GET /v1/server`.
 - Requests rejected with `429` by per-client-address rate limits (server-wide or webhook per-address).
 
-State-changing operations (plans, approvals, applies, adoptions, repo adds, sessions, state writes, locks, unlocks) commit their audit row in the same database transaction as the mutation. Because states can reach `64 MiB`, `GET /v1/tfstate/{stack}` commits its `200` audit row before streaming decrypted state (a subsequent read failure returns `500` and logs the version).
+State-changing operations (plans, approvals, applies, adoptions, migrations, repo adds, sessions, state writes, locks, unlocks) commit their audit row in the same database transaction as the mutation. Because states can reach `64 MiB`, `GET /v1/tfstate/{stack}` commits its `200` audit row before streaming decrypted state (a subsequent read failure returns `500` and logs the version). `POST /v1/state/pull` also commits its `200` audit row before it sends the state.
 
 For `GET /v1/audit` query parameters, authorization, and sanitization rules, see [Read the audit log](../use/audit-log.md).
 

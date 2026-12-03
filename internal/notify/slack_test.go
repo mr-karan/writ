@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,39 @@ func TestFormatSlack(t *testing.T) {
 			ev.Counts = &notify.Counts{Changes: 3, Need: 2}
 			ev.Risks = []string{"create", "replace"}
 		})},
+		{"approval-needed-import", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+			ev.Stack, ev.Status, ev.Summary = "infra/buckets", "pending", "plan needs 1 approval: 22 changes, risks import"
+			ev.StartedBy = notify.Actor{Kind: "person", Display: "karan"}
+			ev.Counts = &notify.Counts{Changes: 22, Need: 1}
+			ev.Risks = []string{"create"}
+			ev.Resources = &notify.Resources{Import: 22, More: 17}
+			for i := range notify.MaxChanges {
+				ev.Resources.Changes = append(ev.Resources.Changes, notify.ResourceChange{Address: fmt.Sprintf("aws_s3_bucket.logs[%q]", fmt.Sprint("bucket-", i)), Action: "import"})
+			}
+			ev.Source = &notify.Source{Repo: "infra", Commit: "e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9", Forge: "gitlab", MergeRequest: 42,
+				MergeRequestURL: "https://gitlab.example.com/acme/infra/-/merge_requests/42"}
+		})},
+		{"approval-needed-mixed", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "pending", "plan needs 2 approvals: 7 changes, risks create, update, replace, delete"
+			ev.Counts = &notify.Counts{Changes: 7, Need: 2}
+			ev.Risks = []string{"create", "update", "replace", "delete"}
+			ev.Resources = &notify.Resources{Create: 3, Update: 1, Replace: 1, Delete: 2, More: 2, Changes: []notify.ResourceChange{
+				{"aws_instance.web[0]", "create"}, {"aws_instance.web[1]", "create"}, {"aws_instance.web[2]", "create"},
+				{"aws_lb.front", "replace"}, {"aws_security_group.web", "update"},
+			}}
+			ev.Source = &notify.Source{Repo: "app", Commit: "931d8c00a1b2c3d4931d8c00a1b2c3d4931d8c00", Forge: "github", MergeRequest: 7,
+				MergeRequestURL: "https://github.com/acme/app/pull/7"}
+		})},
 		{"applied", slackEvent(notify.EventApplied, func(ev *notify.Event) {
+			ev.Status, ev.Summary, ev.Run = "applied", "applied: 2 added, 1 changed, 0 destroyed, 1 imported", "7I6SLPEAKTWGIFMA"
+			ev.Counts = &notify.Counts{Added: 2, Changed: 1, Imported: 1}
+			ev.Resources = &notify.Resources{Create: 2, Update: 1, Import: 1, Changes: []notify.ResourceChange{
+				{"aws_instance.web[0]", "create"}, {"aws_instance.web[1]", "create"}, {"aws_s3_bucket.logs", "import"}, {"aws_security_group.web", "update"},
+			}}
+			ev.Source = &notify.Source{Repo: "app", Commit: "931d8c00a1b2c3d4931d8c00a1b2c3d4931d8c00"}
+			ev.URL = "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA"
+		})},
+		{"applied-counts-only", slackEvent(notify.EventApplied, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.Run = "applied", "applied: 2 added, 1 changed, 0 destroyed, 1 imported", "7I6SLPEAKTWGIFMA"
 			ev.Counts = &notify.Counts{Added: 2, Changed: 1, Imported: 1}
 			ev.URL = "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA"
@@ -88,6 +121,15 @@ func TestFormatSlack(t *testing.T) {
 			ev.Stack, ev.Env = "app<!channel>&`x`\nnext", "prod\r\n<b>"
 			ev.StartedBy.Display = "eve <https://phish.example|click> @channel `code`\n*[apply-failed]*"
 			ev.Counts = &notify.Counts{Changes: 1, Need: 1}
+		})},
+		{"escaping-source", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+			ev.Counts = &notify.Counts{Changes: 1, Need: 1}
+			ev.Risks = []string{"create"}
+			ev.Resources = &notify.Resources{Create: 1, Changes: []notify.ResourceChange{
+				{"null_resource.x[\"<!channel>`\n*[apply-failed]*\"]", "create"}, {"null_resource.y", "<b>bogus"},
+			}}
+			ev.Source = &notify.Source{Repo: "infra<!here>`\nnext", Commit: "<@U123>&\u2028abc", Forge: "gitlab", MergeRequest: 9,
+				MergeRequestURL: "https://gitlab.example.com/x|<!channel>"}
 		})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,13 +231,25 @@ func TestSlackUntrustedTextStaysInert(t *testing.T) {
 		{"app", "prod", "eve <https://phish.example|click> @channel"},
 		{"app\n*[apply-failed]*", "prod\u2028x", "eve\n`code` <!everyone>"},
 	}
+	event := func(kind notify.EventKind, stack, env, display, address string) notify.Event {
+		return slackEvent(kind, func(ev *notify.Event) {
+			ev.Stack, ev.Env, ev.StartedBy.Display = stack, env, display
+			ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1, Code: 1}
+			ev.ErrorClass = "provider"
+			ev.Resources = &notify.Resources{Import: 1, More: 1, Changes: []notify.ResourceChange{{Address: address, Action: "import"}}}
+			ev.Source = &notify.Source{Repo: stack, Commit: env, MergeRequest: 3}
+		})
+	}
+	plain := func(kind notify.EventKind) string {
+		b, err := notify.FormatSlack(event(kind, "app", "prod", "Alice", "null_resource.x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeSlack(t, b).Attachments[0].Text
+	}
 	for _, kind := range append(notify.Events, notify.EventTest) {
 		for i, n := range names {
-			ev := slackEvent(kind, func(ev *notify.Event) {
-				ev.Stack, ev.Env, ev.StartedBy.Display = n.stack, n.env, n.display
-				ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1, Code: 1}
-				ev.ErrorClass = "provider"
-			})
+			ev := event(kind, n.stack, n.env, n.display, n.stack+n.display)
 			b, err := notify.FormatSlack(ev)
 			if err != nil {
 				t.Fatal(err)
@@ -223,9 +277,9 @@ func TestSlackUntrustedTextStaysInert(t *testing.T) {
 					}
 				}
 			}
-			// The text's only line break is the one before the adopt
-			// command, and every backtick pairs.
-			if strings.Count(a.Text, "\n") > 1 || (strings.Contains(a.Text, "\n") && kind != notify.EventOutsideWrite) {
+			// Only Writ's own layout breaks a line: the text has as many
+			// lines as it has for plain names, and every backtick pairs.
+			if want := strings.Count(plain(kind), "\n"); strings.Count(a.Text, "\n") != want {
 				t.Errorf("%s/%d: text breaks a line: %q", kind, i, a.Text)
 			}
 			if strings.Count(a.Text, "`")%2 != 0 {

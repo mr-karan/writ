@@ -63,7 +63,7 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	write("good/main.tf", "resource \"random_pet\" \"p\" {}\n")
 
 	formats := map[string]string{
-		"plan": "writ.remote-plan/v0", "apply": "writ.remote-run/v0", "state": "writ.state-adopt/v0",
+		"plan": "writ.remote-plan/v0", "apply": "writ.remote-run/v0", "state": "writ.state-adopt/v0", "state-migrate": "writ.state-migrate/v0", "state-pull": "writ.state-pull/v0",
 		"plans": "writ.remote-plans/v0", "runs": "writ.remote-runs/v0", "audit": "writ.audit/v0", "import-bulk": "writ.import-bulk/v0", "import-accept": "writ.import-accept/v0", "agent": "writ.agent-init/v0",
 		"login": "writ.login/v0", "logout": "writ.logout/v0", "": "writ.error/v0",
 	}
@@ -87,6 +87,10 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	add("audit: --stack without --env", "audit", 2, "usage", "--dir", good, "audit", "--remote", "--stack", "network")
 	add("audit: a time that is not RFC 3339", "audit", 2, "usage", "--dir", good, "audit", "--remote", "--since", "yesterday")
 	add("apply: two plan ids", "apply", 2, "usage", "--dir", good, "apply", "--remote", "a", "b")
+	add("state migrate: --out", "state-migrate", 2, "usage", "--dir", good, "state", "migrate", "app", "--env", "prod", "--reason", "move to http, OPS-412", "--out", "x.json")
+	add("state migrate: no --reason", "state-migrate", 2, "usage", "--dir", good, "state", "migrate", "app", "--env", "prod")
+	add("state pull: --serial", "state-pull", 2, "usage", "--dir", good, "state", "pull", "app", "--env", "prod", "--reason", "incident OPS-413", "--serial", "3")
+	add("state pull: no --env", "state-pull", 2, "usage", "--dir", good, "state", "pull", "app", "--reason", "incident OPS-413")
 	add("plan: an argument it does not take", "plan", 2, "usage", "--dir", good, "plan", "--remote", "extra")
 	add("import bulk: a stack with no lock file", "import-bulk", 2, "usage", "--dir", good, "import", "bulk", "--type", "random_id", "--id", "x")
 	add("import accept: a plan without --imports", "import-accept", 2, "usage", "--dir", good, "import", "accept", "plan.json")

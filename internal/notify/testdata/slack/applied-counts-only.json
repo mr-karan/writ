@@ -1,0 +1,48 @@
+{
+  "attachments": [
+    {
+      "fallback": "Apply succeeded: payments/api@prod",
+      "color": "#1a7f37",
+      "title": "Apply succeeded",
+      "title_link": "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        },
+        {
+          "title": "Started by",
+          "value": "`Alice Rao`",
+          "short": true
+        },
+        {
+          "title": "Plan",
+          "value": "`931d8c00`",
+          "short": true
+        },
+        {
+          "title": "Run",
+          "value": "`7I6SLPEA`",
+          "short": true
+        },
+        {
+          "title": "Changes",
+          "value": "+2 ~1 -0, 1 imported",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

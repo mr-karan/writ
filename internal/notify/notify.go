@@ -95,6 +95,10 @@ const (
 	DriftEveryCheck DriftMode = "every-check"
 )
 
+// DriftClean is the status of a drift event whose check found the drift
+// gone.
+const DriftClean = "clean"
+
 // ParseDriftMode parses drift_mode from config.
 func ParseDriftMode(s string) (DriftMode, error) {
 	switch DriftMode(s) {
@@ -166,11 +170,119 @@ type Event struct {
 	// create or replace.
 	Risks []string `json:"risks,omitempty"`
 	URL   string   `json:"url,omitempty"`
+	// Resources is what the plan does to its resources, counted from its
+	// masked plan, on approval-needed, rejected, and applied. nil on other
+	// events, and on a plan whose masked plan Writ could not read.
+	Resources *Resources `json:"resources,omitempty"`
+	// Source is the commit the plan was made from, on approval-needed,
+	// rejected, and applied. nil on a plan of sources a client sent.
+	Source *Source `json:"source,omitempty"`
 	// DriftStateChanged reports whether a drift check changed state
 	// (clean->drifted or drifted->clean). It is omitted from the JSON wire
 	// format and used only for per-target drift_mode filtering.
 	DriftStateChanged bool `json:"-"`
 }
+
+// MaxChanges is how many resource changes Resources lists.
+const MaxChanges = 5
+
+// Resources counts a plan's resource changes by action, and lists the
+// first MaxChanges of them in the plan's order. A change that imports an
+// object counts toward Import, and toward its action when it also
+// creates, updates, replaces, or deletes. Replace is not counted again in
+// Create or Delete.
+type Resources struct {
+	Create  int `json:"create"`
+	Update  int `json:"update"`
+	Replace int `json:"replace"`
+	Delete  int `json:"delete"`
+	Forget  int `json:"forget"`
+	Import  int `json:"import"`
+	// Changes lists the first MaxChanges changes; More counts the rest.
+	Changes []ResourceChange `json:"changes,omitempty"`
+	More    int              `json:"more,omitempty"`
+}
+
+// ResourceChange is one resource change of a plan: its address, as the
+// masked plan has it, and its action, one of create, update, replace,
+// delete, forget, or import.
+type ResourceChange struct {
+	Address string `json:"address"`
+	Action  string `json:"action"`
+}
+
+// Source is the commit a plan was made from.
+type Source struct {
+	// Repo is the repository's name in Writ, and Commit the full SHA.
+	Repo   string `json:"repo,omitempty"`
+	Commit string `json:"commit,omitempty"`
+	// Forge is gitlab or github, "" for a local repository.
+	Forge string `json:"forge,omitempty"`
+	// MergeRequest is the number of the merge request or pull request
+	// the plan's CI job ran for, 0 for none, and MergeRequestURL its page
+	// when Writ knows the repository's web address.
+	MergeRequest    int64  `json:"merge_request,omitempty"`
+	MergeRequestURL string `json:"merge_request_url,omitempty"`
+}
+
+// Headline says in one sentence what a plan does to its resources, in the
+// present tense, or what an apply did, in the past tense: "Adds 3,
+// changes 1, replaces 1, destroys 2." An import is named as an import.
+func (r Resources) Headline(past bool) string {
+	verb := func(present, pastForm string) string {
+		if past {
+			return pastForm
+		}
+		return present
+	}
+	var parts []string
+	for _, a := range []struct {
+		n             int
+		present, past string
+	}{
+		{r.Create, "adds", "added"},
+		{r.Update, "changes", "changed"},
+		{r.Replace, "replaces", "replaced"},
+		{r.Delete, "destroys", "destroyed"},
+		{r.Forget, "forgets", "forgot"},
+	} {
+		if a.n > 0 {
+			parts = append(parts, verb(a.present, a.past)+" "+strconv.Itoa(a.n))
+		}
+	}
+	rest := strings.Join(parts, ", ")
+	if rest == "" {
+		rest = verb("adds, changes and destroys nothing", "added, changed and destroyed nothing")
+	}
+	if r.Import > 0 {
+		objects := "existing objects"
+		if r.Import == 1 {
+			objects = "existing object"
+		}
+		rest = fmt.Sprintf("%s %d %s; %s", verb("imports", "imported"), r.Import, objects, rest)
+	}
+	return capitalize(rest) + "."
+}
+
+// RiskWords are a plan's risk classes as a person reads them. An import
+// adds the create risk class, so a plan that creates nothing and only
+// imports shows import in its place. The approval rules still match create.
+func RiskWords(risks []string, r *Resources) []string {
+	if r == nil || r.Import == 0 || r.Create+r.Replace > 0 {
+		return risks
+	}
+	out := make([]string, len(risks))
+	for i, w := range risks {
+		if w == "create" {
+			w = "import"
+		}
+		out[i] = w
+	}
+	return out
+}
+
+// StackEnv is one stack@env.
+type StackEnv struct{ Stack, Env string }
 
 // Target is one resolved notification destination. Its URL and Secret stay
 // in memory and are never logged or returned in errors.
@@ -207,6 +319,11 @@ type Options struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 	OnResult  func(Result)
+	// Drifted lists the stack@envs whose newest drift check found drift
+	// when the dispatcher starts. Each target that hears drift and
+	// matches one counts as having been sent Drift found for it, so a
+	// restart does not lose the Drift cleared that follows.
+	Drifted []StackEnv
 }
 
 // CheckURL validates a webhook URL: https://, or http:// on a loopback
@@ -344,6 +461,10 @@ type worker struct {
 	target   Target
 	queue    chan Event
 	cooldown time.Time
+	// driftFound holds the stack@envs this target was sent Drift found
+	// for since their last Drift cleared. Only the worker's goroutine
+	// touches it after New.
+	driftFound map[StackEnv]bool
 	// dropped counts the events Emit found no room for, by kind. The
 	// worker reports them, so Emit never waits on OnResult.
 	mu      sync.Mutex
@@ -402,7 +523,14 @@ func New(opts Options) *Dispatcher {
 		if t.DriftMode == "" {
 			t.DriftMode = DriftOnChange
 		}
-		w := &worker{target: t, queue: make(chan Event, opts.QueueSize)}
+		w := &worker{target: t, queue: make(chan Event, opts.QueueSize), driftFound: map[StackEnv]bool{}}
+		if slices.Contains(t.Events, EventDrift) {
+			for _, se := range opts.Drifted {
+				if t.Match == nil || t.Match(se.Env, se.Stack) {
+					w.driftFound[se] = true
+				}
+			}
+		}
 		d.workers = append(d.workers, w)
 		d.wg.Go(func() { d.runWorker(w) })
 	}
@@ -462,7 +590,7 @@ func (d *Dispatcher) runWorker(w *worker) {
 		case <-d.ctx.Done():
 			return
 		case ev := <-w.queue:
-			d.deliver(w, ev)
+			d.deliverDrift(w, ev)
 			dropped := w.takeDropped()
 			for _, kind := range slices.Sorted(maps.Keys(dropped)) {
 				n := dropped[kind]
@@ -472,7 +600,32 @@ func (d *Dispatcher) runWorker(w *worker) {
 	}
 }
 
-func (d *Dispatcher) deliver(w *worker, ev Event) {
+// deliverDrift delivers ev, keeping which stack@envs the target was sent
+// Drift found for. A Drift cleared goes only to a target that was sent
+// Drift found for the stack@env since its last Drift cleared.
+func (d *Dispatcher) deliverDrift(w *worker, ev Event) {
+	if ev.Event != EventDrift {
+		d.deliver(w, ev)
+		return
+	}
+	key := StackEnv{Stack: ev.Stack, Env: ev.Env}
+	if ev.Status == DriftClean {
+		if !w.driftFound[key] {
+			return
+		}
+		if d.deliver(w, ev) {
+			delete(w.driftFound, key)
+		}
+		return
+	}
+	if d.deliver(w, ev) {
+		w.driftFound[key] = true
+	}
+}
+
+// deliver sends ev to w's target, retrying transient failures, and
+// reports whether it arrived.
+func (d *Dispatcher) deliver(w *worker, ev Event) bool {
 	target := w.target
 	var lastErr string
 	attempts := 0
@@ -486,7 +639,7 @@ func (d *Dispatcher) deliver(w *worker, ev Event) {
 			select {
 			case <-d.ctx.Done():
 				timer.Stop()
-				return
+				return false
 			case <-timer.C:
 			}
 		}
@@ -505,7 +658,7 @@ func (d *Dispatcher) deliver(w *worker, ev Event) {
 				Attempts: attempts,
 				At:       d.now().UTC(),
 			})
-			return
+			return true
 		}
 		lastErr = errMsg
 		if !retryable || d.ctx.Err() != nil {
@@ -513,7 +666,7 @@ func (d *Dispatcher) deliver(w *worker, ev Event) {
 		}
 	}
 	if d.ctx.Err() != nil {
-		return
+		return false
 	}
 	d.log.Warn("notification delivery failed", "notifier", target.Name, "event", ev.Event, "stack", ev.Stack, "env", ev.Env, "attempts", attempts, "err", lastErr)
 	d.report(Result{
@@ -524,6 +677,7 @@ func (d *Dispatcher) deliver(w *worker, ev Event) {
 		Attempts: attempts,
 		At:       d.now().UTC(),
 	})
+	return false
 }
 
 func (d *Dispatcher) report(r Result) {

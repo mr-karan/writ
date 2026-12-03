@@ -679,3 +679,99 @@ notify "slow" {
 		}
 	}
 }
+
+// importPlan is a plan of n imports of random_pet.q and nothing else.
+func importPlan(n int) func() (tofu.Plan, error) {
+	var changes []string
+	for i := range n {
+		changes = append(changes, fmt.Sprintf(`{"address":"random_pet.q[%d]","mode":"managed","type":"random_pet","name":"q","index":%d,"provider_name":"registry.opentofu.org/hashicorp/random",
+   "change":{"actions":["no-op"],"before":{"id":"pet-%d","length":2},"after":{"id":"pet-%d","length":2},"after_unknown":{},"before_sensitive":{},"after_sensitive":{},"importing":{"id":"pet-%d"}}}`, i, i, i, i, i))
+	}
+	return func() (tofu.Plan, error) {
+		return tofu.Plan{File: []byte("saved imports"), JSON: []byte(`{"format_version":"1.2","terraform_version":"1.13.9","resource_changes":[` + strings.Join(changes, ",") + `]}`)}, nil
+	}
+}
+
+// TestNotifyPlanContext holds approval-needed and applied to what the plan
+// does, named from its masked plan, and where it came from, and holds an
+// apply that changed nothing to no notification.
+func TestNotifyPlanContext(t *testing.T) {
+	sink := newHookSink(t)
+	notifyHCL := fmt.Sprintf(`
+notify "ops" {
+  kind     = "webhook"
+  url_file = %q
+  events   = ["approval-needed", "applied"]
+}
+`, writeSecretFile(t, "url", sink.srv.URL))
+	runner := &fakeTofu{plan: importPlan(7)}
+	f := tofuFixtureEdit(t, runner, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t, withReviewers))
+	f.gitlab.Commit(4242, "main", tofuFiles())
+	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+		t.Fatalf("add repo: %d %s", r.status, r.body)
+	}
+	plan := func(branch string, mr int) (server.RemotePlan, string) {
+		t.Helper()
+		files := tofuFiles()
+		files["infra/app/extra.tf"] = forgetest.File{Content: "# " + branch + "\n"}
+		sha := f.gitlab.Commit(4242, branch, files)
+		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/" + branch})
+		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
+			delete(m, "bundle")
+			m["source"], m["stacks"], m["hints"] = map[string]any{}, []string{"app"}, map[string]any{"merge_request": mr}
+		}))
+		if r.status != http.StatusAccepted {
+			t.Fatalf("plan: %d %s", r.status, r.body)
+		}
+		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)), sha
+	}
+	apply := func(id string) {
+		t.Helper()
+		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusOK {
+			t.Fatalf("approve: %d %s", r.status, r.body)
+		}
+		if run := f.tofuRun(bob(f), map[string]any{"plan": id}); run.Run.Status != "applied" {
+			t.Fatalf("run is %s, want applied", run.Run.Status)
+		}
+	}
+
+	p1, sha := plan("imports", 42)
+	got := sink.waitFor(notify.EventApprovalNeeded)
+	ev := got.event
+	var imports []notify.ResourceChange
+	for i := range notify.MaxChanges {
+		imports = append(imports, notify.ResourceChange{Address: fmt.Sprintf("random_pet.q[%d]", i), Action: "import"})
+	}
+	wantSource := notify.Source{Repo: "infra", Commit: sha, Forge: "gitlab", MergeRequest: 42, MergeRequestURL: f.gitlab.URL + "/acme/infra/-/merge_requests/42"}
+	if ev.Plan != p1.Plan.ID || ev.Summary != "plan needs 1 approval: 7 changes, risks import" || !slices.Equal(ev.Risks, []string{"create"}) ||
+		!reflect.DeepEqual(ev.Resources, &notify.Resources{Import: 7, Changes: imports, More: 2}) || !reflect.DeepEqual(ev.Source, &wantSource) {
+		t.Errorf("approval-needed of an import-only plan: %s", got.raw)
+	}
+
+	// An apply whose OpenTofu summary adds, changes, destroys, and
+	// imports nothing is not news.
+	runner.mu.Lock()
+	runner.apply = func(context.Context, stateCall) ([]byte, error) {
+		return []byte(`{"type":"change_summary","changes":{"add":0,"change":0,"import":0,"remove":0,"operation":"apply"}}` + "\n"), nil
+	}
+	runner.mu.Unlock()
+	apply(p1.Plan.ID)
+	sink.quiet()
+
+	runner.mu.Lock()
+	runner.apply, runner.plan = nil, nil
+	runner.mu.Unlock()
+	p2, sha2 := plan("mixed", 0)
+	got = sink.waitFor(notify.EventApprovalNeeded)
+	mixed := &notify.Resources{Create: 1, Replace: 1, Changes: []notify.ResourceChange{{Address: "random_pet.p", Action: "create"}, {Address: "module.cert.random_id.i", Action: "replace"}}}
+	if ev := got.event; ev.Summary != "plan needs 1 approval: 2 changes, risks create, replace" || !reflect.DeepEqual(ev.Resources, mixed) ||
+		!reflect.DeepEqual(ev.Source, &notify.Source{Repo: "infra", Commit: sha2, Forge: "gitlab"}) {
+		t.Errorf("approval-needed of a mixed plan: %s", got.raw)
+	}
+	apply(p2.Plan.ID)
+	got = sink.waitFor(notify.EventApplied)
+	if ev := got.event; ev.Plan != p2.Plan.ID || !reflect.DeepEqual(ev.Resources, mixed) || ev.Source == nil || ev.Source.Commit != sha2 ||
+		ev.Counts == nil || ev.Counts.Added != 3 {
+		t.Errorf("applied: %s", got.raw)
+	}
+}

@@ -20,7 +20,7 @@ Every `writ` command except `writ serve`, `writ mcp`, `writ ci`, and `writ help`
 
 What each exit code means, including signal exit `130`, is in [Errors: Exit codes](errors.md#exit-codes).
 
-Pre-start failures emit an empty document with `ok: false` and one diagnostic (their own format for `plan`, `apply`, `state adopt`, `plans`, `runs`, `audit`, `import`, `agent init`, `login`, `logout`; `writ.error/v0` for `whoami`, `show`, `approve`, `repo`, `ui`, and unknown commands):
+Pre-start failures emit an empty document with `ok: false` and one diagnostic (their own format for `plan`, `apply`, `state adopt`, `state migrate`, `state pull`, `plans`, `runs`, `audit`, `import`, `agent init`, `login`, `logout`; `writ.error/v0` for `whoami`, `show`, `approve`, `repo`, `ui`, and unknown commands):
 
 ```json
 {"format":"writ.remote-plan/v0","ok":false,"plan":null,"document":null,"text":"","policy":null,"network":null,"diagnostics":[{"severity":"error","class":"usage","message":"plan runs on the control plane: writ plan --remote"}]}
@@ -138,6 +138,10 @@ Remote plan `document` contains the masked OpenTofu plan ([Policy reference](../
 | `writ.overview/v0` | `GET /v1/overview` | |
 | `writ.state-adopt-request/v0` | `POST /v1/state/adopt` request | |
 | `writ.state-adopt/v0` | `POST /v1/state/adopt` | `writ state adopt --json` |
+| `writ.state-migrate-request/v0` | `POST /v1/state/migrate` request | |
+| `writ.state-migrate/v0` | `POST /v1/state/migrate` | `writ state migrate --json` |
+| `writ.state-pull-request/v0` | `POST /v1/state/pull` request | |
+| `writ.state-pull/v0` | `POST /v1/state/pull` | `writ state pull --json` |
 | `writ.policy-decision/v1` | `policy` in `writ.remote-plan/v0` and `writ.remote-run/v0` | |
 | `writ.network/v1` | `network` in `writ.remote-plan/v0` and `writ.remote-run/v0` | |
 | `writ.tofu-apply/v0` | `document` in completed `writ.remote-run/v0` | |
@@ -174,6 +178,8 @@ Key document fields:
 - `writ.state-index/v0`: `stack`, `env`, `backend`, `indexed_version`, `lineage`, `indexed_at`, `outside_write`, `resources` (`address`, `type`, `provider`, plus allow-listed `id`, `arn`, `identifier`, `region`, `namespace`, `modify_index`).
 - `writ.overview/v0`: authorized per-environment counts (`envs`; when `plans_more` is true, the plan counts are lower bounds), up to 200 stacks (`stacks`, `stacks_more`), active/pending plans (`applying`, `pending`, `planning`), `alerts` (`alerts_more`), and `repos`.
 - `writ.state-adopt-request/v0` / `writ.state-adopt/v0`: request (`env`, `stack`, `reason`, `version` or `serial`); response (`stack`, `env`, `backend`, `version`, `serial`, `lineage`, `repo`, `commit`, `resources`, `indexed`, plus warning diagnostic).
+- `writ.state-migrate-request/v0` / `writ.state-migrate/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, the state version on the `http` backend, always `1`; `serial`, `lineage`, `repo`, `commit`, `resources`, plus the adoption's warning diagnostic).
+- `writ.state-pull-request/v0` / `writ.state-pull/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, `serial`, `lineage`, `state`, the state JSON unsealed with every secret it holds). With `--out`, `writ state pull --json` prints the response with `state: null` and writes the state to the file.
 - `writ.tofu-apply/v0`: `format`, `ok`, `applied`, `status` (`applied`/`apply-failed`), `summary` (`add`, `change`, `import`, `remove`), masked `events` (`type`, `address`, `action`, `elapsed_seconds`), masked `diagnostics`.
 
 ## Notification payload (`writ.notification/v0`)
@@ -194,7 +200,9 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `plan`, `run` | Plan ID (or ref if failed before save) and run ID. |
 | `counts` | Non-zero event counts (`changes`/`need` for `approval-needed`; `changes` for `rejected`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
 | `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `usage` (omitted when it has none). |
-| `risks` | Risk words of a plan that needs approval, such as `create` and `replace` (`approval-needed` only). |
+| `risks` | Risk words of a plan that needs approval, such as `create` and `replace` (`approval-needed` only). An import adds `create`. |
+| `resources` | What the plan does, counted from its masked plan (`approval-needed`, `rejected`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
+| `source` | The commit the plan was made from (`approval-needed`, `rejected`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when a merge request pipeline or pull request run made the plan. Omitted for a plan of sources a client sent. |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
 ## On-disk JSON files

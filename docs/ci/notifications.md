@@ -2,7 +2,7 @@
 
 Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a plan needs approval. Add one `notify` block per destination to `/etc/writ/serve`.
 
-Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), and a link to the control UI page.
+Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), up to five resource addresses from the [masked plan](../concepts/glossary.md), the repository name, commit, and merge request a plan came from, and a link to the control UI page.
 
 ## Before you begin
 
@@ -44,16 +44,27 @@ Each message is one attachment, which both Slack and Mattermost render:
   | --- | --- |
   | `outside-write` | The serial, that plans for this stack can't be approved until someone [adopts the state](../use/adopt-state.md), and the `writ state adopt` command to run. |
   | `drift` | How many changes were made outside OpenTofu and how many the code would make, or that the state matches the code again. |
-  | `approval-needed` | Who made the plan and how many approvals it needs. |
+  | `approval-needed` | A headline of what the plan does, who made the plan, how many approvals it needs, and its first resource changes. |
+  | `applied` | A headline of what the apply did and its first resource changes. |
   | `plan-failed`, `apply-failed` | The first error's class, such as `provider`, and that the details are on the plan or run page. |
-  | `rejected` | Who rejected the plan. The reason stays on the plan page. |
+  | `rejected` | A headline of what the plan does, who rejected it, and its first resource changes. The reason stays on the plan page. |
 
-- Short fields for the facts the event has: stack, environment, who started it, the plan and run as 8-character IDs, the changes (`+2 ~1 -0` for an apply), and a plan's risks.
+- For a plan, approval, or apply, a headline counted from the plan, such as "Adds 3, changes 1, replaces 1, destroys 2." An import is named as one: "Imports 22 existing objects; adds, changes and destroys nothing." The message then lists up to five resource addresses with their action (`create`, `update`, `replace`, `delete`, `forget`, or `import`), and "and N more" for the rest.
+
+- Short fields for the facts the event has: stack, environment, who started it, the plan and run as 8-character IDs, a plan's risks, the repository and short commit it was made from, and its merge request or pull request, linked when Writ knows the repository's web address. An import adds the `create` [risk class](../concepts/how-writ-works.md), so a plan that only imports shows `import` in the Risks field; approval rules still match it as `create`.
 - A footer of "Writ" and the host of the server's `url`, with the event's time.
 
 The attachment's `fallback`, such as `Apply failed: app@prod`, is the text of push and desktop notifications. The message has no top-level `text`, so Mattermost doesn't print the same line twice.
 
-Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and puts stack, environment, and display names in inline code, so an untrusted name can't add a link, a mention, or formatting. An `outside-write` message:
+Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and puts stack, environment, display, repository names, and resource addresses in inline code, so an untrusted name can't add a link, a mention, or formatting. An `approval-needed` message for a plan that only imports:
+
+```json
+{"attachments":[{"fallback":"Plan waiting for approval: infra/buckets@prod","color":"#d4a72c","title":"Plan waiting for approval","title_link":"https://writ.example.com/ui/plans/931d8c00a1b2c3d4","text":"Imports 22 existing objects; adds, changes and destroys nothing.\n`karan` made this plan. It needs 1 approval.\n• import `aws_s3_bucket.logs[\"bucket-0\"]`\n• import `aws_s3_bucket.logs[\"bucket-1\"]`\n• import `aws_s3_bucket.logs[\"bucket-2\"]`\n• import `aws_s3_bucket.logs[\"bucket-3\"]`\n• import `aws_s3_bucket.logs[\"bucket-4\"]`\nand 17 more.","fields":[{"title":"Stack","value":"`infra/buckets`","short":true},{"title":"Env","value":"`prod`","short":true},{"title":"Plan","value":"`931d8c00`","short":true},{"title":"Risks","value":"`import`","short":true},{"title":"Commit","value":"`infra` at `e125a7d9`","short":true},{"title":"Merge request","value":"<https://gitlab.example.com/acme/infra/-/merge_requests/42|!42>","short":true}],"footer":"Writ · writ.example.com","ts":1796117400,"mrkdwn_in":["text","fields"]}]}
+```
+
+Output of `TestFormatSlack/approval-needed-import` (`internal/notify/testdata/slack/approval-needed-import.json`), 2026-12-03.
+
+An `outside-write` message:
 
 ```json
 {"attachments":[{"fallback":"State written outside Writ: payments/api@prod","color":"#d1242f","title":"State written outside Writ","title_link":"https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift","text":"Serial 577 was written outside Writ. Plans for this stack can't be approved until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`","fields":[{"title":"Stack","value":"`payments/api`","short":true},{"title":"Env","value":"`prod`","short":true}],"footer":"Writ · writ.example.com","ts":1796117907,"mrkdwn_in":["text","fields"]}]}
@@ -116,10 +127,10 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 
 | Event | Trigger |
 | --- | --- |
-| `drift` | Stack transitions from clean/unchecked to drifted, or from drifted back to clean. Set `drift_mode = "every-check"` to alert on every drifted check (failed checks don't flip state, and applies between two drifted checks don't reset the default `on-change` mode). |
+| `drift` | Stack transitions from clean/unchecked to drifted, or from drifted back to clean. Set `drift_mode = "every-check"` to alert on every drifted check (failed checks don't flip state, and applies between two drifted checks don't reset the default `on-change` mode). A notifier gets "Drift cleared" for a stack@env only if it was sent "Drift found" for it since the last "Drift cleared". After a restart, Writ counts every stack@env whose newest drift check found drift as sent. |
 | `plan-failed` | Plan ends `failed` or `refused` (summary includes the first error class). |
 | `apply-failed` | Apply ends `failed` (summary includes the first error class). |
-| `applied` | Apply succeeds (includes add, change, destroy, and import counts). |
+| `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
 | `approval-needed` | Plan ends `pending` and requires at least one approval. |
 | `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. The reason is left out, since it's free text: the plan's page shows it. |
@@ -135,7 +146,7 @@ Each notifier has its own 128-event in-memory queue and background sender, so sl
 - **Bounds:** 10-second per-attempt timeout, 16 KiB max request body, 4 KiB max response read (discarded).
 - **Target rules:** URLs must be `https://` (or loopback `http://` for tests) with no embedded credentials. Redirects (`3xx`) fail.
 - **Queue overflow:** When all 128 slots are full, new events drop with a log warning and count as failed on the next flush.
-- **Restarts:** `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts.
+- **Restarts:** `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts. Which notifier was sent "Drift found" is kept in memory, so after a restart Writ assumes each notifier that matches a drifted stack@env was sent it.
 
 `writ serve --check` verifies that `provider_uids` can't read `url_file` or `secret_file`. Notifications come from `writ serve` itself (not OpenTofu runs), so environment `egress` lists don't apply and `HTTPS_PROXY` is honored.
 

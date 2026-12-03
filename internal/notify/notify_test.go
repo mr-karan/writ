@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -780,5 +781,141 @@ func TestHTTPSOnNonTLSListenerIsPermanent(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("delivery did not finish")
+	}
+}
+
+// A target hears Drift cleared for a stack@env only after it was sent
+// Drift found for it since the last Drift cleared, or when the stack@env
+// was drifted as the dispatcher started.
+func TestDriftClearedOnlyAfterFound(t *testing.T) {
+	found := func(env string) notify.Event {
+		return notify.Event{Event: notify.EventDrift, Stack: "app", Env: env, Status: "drifted", DriftStateChanged: true}
+	}
+	cleared := notify.Event{Event: notify.EventDrift, Stack: "app", Env: "prod", Status: "clean", DriftStateChanged: true}
+	for _, tc := range []struct {
+		name    string
+		drifted []notify.StackEnv
+		refuse  bool // the receiver refuses Drift found
+		events  []notify.Event
+		want    []string
+	}{
+		{"found then cleared", nil, false, []notify.Event{found("prod"), cleared}, []string{"drifted@prod", "clean@prod"}},
+		{"cleared with no found", nil, false, []notify.Event{cleared}, nil},
+		{"cleared twice", nil, false, []notify.Event{found("prod"), cleared, cleared}, []string{"drifted@prod", "clean@prod"}},
+		{"found for another env", nil, false, []notify.Event{found("staging"), cleared}, []string{"drifted@staging"}},
+		{"found did not arrive", nil, true, []notify.Event{found("prod"), cleared}, nil},
+		{"drifted at start", []notify.StackEnv{{Stack: "app", Env: "prod"}}, false, []notify.Event{cleared}, []string{"clean@prod"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var got []string
+			end := make(chan struct{}, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var ev notify.Event
+				_ = json.NewDecoder(r.Body).Decode(&ev)
+				if ev.Event == notify.EventApplied {
+					end <- struct{}{}
+					return
+				}
+				if tc.refuse && ev.Status == "drifted" {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				mu.Lock()
+				got = append(got, ev.Status+"@"+ev.Env)
+				mu.Unlock()
+			}))
+			defer srv.Close()
+			d := notify.New(notify.Options{
+				Targets: []notify.Target{{Name: "ops", Kind: notify.KindWebhook, URL: srv.URL, Events: []notify.EventKind{notify.EventDrift, notify.EventApplied}}},
+				Drifted: tc.drifted,
+			})
+			defer d.Close()
+			for _, ev := range tc.events {
+				d.Emit(ev)
+			}
+			d.Emit(notify.Event{Event: notify.EventApplied, Stack: "app", Env: "prod"})
+			select {
+			case <-end:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the last event never came")
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the receiver heard %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResourcesHeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		r             notify.Resources
+		present, past string
+	}{
+		{"imports only", notify.Resources{Import: 22},
+			"Imports 22 existing objects; adds, changes and destroys nothing.", "Imported 22 existing objects; added, changed and destroyed nothing."},
+		{"one import", notify.Resources{Import: 1, Update: 1},
+			"Imports 1 existing object; changes 1.", "Imported 1 existing object; changed 1."},
+		{"mixed", notify.Resources{Create: 3, Update: 1, Replace: 1, Delete: 2},
+			"Adds 3, changes 1, replaces 1, destroys 2.", "Added 3, changed 1, replaced 1, destroyed 2."},
+		{"forget", notify.Resources{Forget: 1}, "Forgets 1.", "Forgot 1."},
+		{"nothing", notify.Resources{}, "Adds, changes and destroys nothing.", "Added, changed and destroyed nothing."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.r.Headline(false); got != tc.present {
+				t.Errorf("Headline(false) = %q, want %q", got, tc.present)
+			}
+			if got := tc.r.Headline(true); got != tc.past {
+				t.Errorf("Headline(true) = %q, want %q", got, tc.past)
+			}
+		})
+	}
+}
+
+// An import adds the create risk class. A plan that only imports shows
+// import in its place; one that also creates or replaces keeps create.
+func TestRiskWords(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		risks []string
+		r     *notify.Resources
+		want  []string
+	}{
+		{"import only", []string{"create"}, &notify.Resources{Import: 22}, []string{"import"}},
+		{"import and update", []string{"create", "update"}, &notify.Resources{Import: 1, Update: 2}, []string{"import", "update"}},
+		{"import and create", []string{"create"}, &notify.Resources{Import: 1, Create: 1}, []string{"create"}},
+		{"import and replace", []string{"create", "replace"}, &notify.Resources{Import: 1, Replace: 1}, []string{"create", "replace"}},
+		{"no resources", []string{"create"}, nil, []string{"create"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := notify.RiskWords(tc.risks, tc.r); !slices.Equal(got, tc.want) {
+				t.Errorf("RiskWords = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The webhook payload carries resources and source beside every field it
+// had before.
+func TestWebhookResourcesAndSource(t *testing.T) {
+	ev := notify.Event{ID: "01X", Event: notify.EventApprovalNeeded, At: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC), Server: "https://writ.example.com",
+		Stack: "app", Env: "prod", Status: "pending", Summary: "plan needs 1 approval: 22 changes, risks import", Plan: "abc",
+		Counts: &notify.Counts{Changes: 22, Need: 1}, Risks: []string{"create"},
+		Resources: &notify.Resources{Import: 22, More: 21, Changes: []notify.ResourceChange{{Address: "aws_s3_bucket.logs", Action: "import"}}},
+		Source:    &notify.Source{Repo: "infra", Commit: "e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9", Forge: "gitlab", MergeRequest: 42}}
+	b, err := notify.FormatWebhook(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"format":"writ.notification/v0","id":"01X","event":"approval-needed","at":"2026-12-03T09:00:00Z","server":"https://writ.example.com",` +
+		`"stack":"app","env":"prod","status":"pending","summary":"plan needs 1 approval: 22 changes, risks import","started_by":{"kind":"","display":""},` +
+		`"plan":"abc","counts":{"changes":22,"need":1},"risks":["create"],` +
+		`"resources":{"create":0,"update":0,"replace":0,"delete":0,"forget":0,"import":22,"changes":[{"address":"aws_s3_bucket.logs","action":"import"}],"more":21},` +
+		`"source":{"repo":"infra","commit":"e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9","forge":"gitlab","merge_request":42}}`
+	if string(b) != want {
+		t.Errorf("payload\n%s\nwant\n%s", b, want)
 	}
 }

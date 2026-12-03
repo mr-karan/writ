@@ -26,6 +26,8 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] <command> [flags] [args]
 | `writ runs --remote` | List apply runs in `--env` newest first (`--stack`, `--limit`). |
 | `writ audit --remote` | Query audit rows newest first (`--plan`, `--run`, `--env` + `--stack`, `--person`, `--op`, `--changes`, `--since`, `--until`, `--limit`, `--cursor`) ([Audit log](../use/audit-log.md)). |
 | `writ state adopt STACK --env ENV --version N\|--serial N --reason TEXT` | Seal a secret set for the newest HTTP version or S3 serial lacking one (requires human session + `adopt`) ([Adopt existing state](../use/adopt-state.md)). |
+| `writ state migrate STACK --env ENV --reason TEXT` | Copy a stack's newest S3 state into Writ's `http` backend as state version 1; afterwards plans of `backend "s3"` code are refused (requires human session + `adopt`) ([Move a stack's state from S3 to Writ](../use/migrate-state.md)). |
+| `writ state pull STACK --env ENV --reason TEXT [--out FILE]` | Print, or write to a new `0600` file, the newest `http` backend state unsealed, with every secret it holds (requires human session + `admin`; audited) ([Get the state back out](../use/migrate-state.md#get-the-state-back-out)). |
 | `writ repo add NAME FORGE/PROJECT` | Register a GitHub or GitLab repository (`--path`, `--prefix`; requires global `admin`) ([Repositories](../server/repositories.md)). |
 | `writ repo add [NAME] DIR` | Under `writ serve --dev`, register a local Git repository (such as `.`). |
 | `writ repo list`, `writ repo show NAME` | List registered repositories or inspect one repository's discovered stacks. |
@@ -66,6 +68,8 @@ Running `plan`, `apply`, `plans`, `runs`, or `audit` without `--remote` exits 2 
 | `--withdraw`, `--pipeline` | `approve --remote` | Revoke your approval (`--withdraw`) or approve all live plans in the CI pipeline (`--pipeline`). |
 | `--request KEY` | `show --remote` | Query or close an apply request idempotency key. |
 | `--version N`, `--serial N`, `--reason TEXT` | `state adopt` | Target HTTP state version or S3 serial and 10 to 500 character adoption reason. |
+| `--reason TEXT` | `state migrate`, `state pull` | Why, 10 to 500 characters (required), recorded in the audit row. |
+| `--out FILE` | `state pull` | Write the state to this new file with mode `0600` instead of stdout; an existing file is never replaced. |
 | `--device`, `--browser`, `--issuer NAME` | `login` | Force device or PKCE browser flow, or choose among multiple `people` issuers. |
 | `--path DIR`, `--prefix PREFIX` | `repo add` | Subdirectory for stack discovery and prefix prepended to stack names. |
 | `--repo NAME`, `--envs a,b`, `--writ-version V`, `--runs-on LABEL` | `ci github` | Repository name, environments, the Writ release the workflow installs (`v0.1.9` or later; default: the CLI's version when it is such a release), and the runner label (default `ubuntu-24.04` at github.com; required for GitHub Enterprise Server). |

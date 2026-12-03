@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -189,20 +191,35 @@ func (s *Server) adoptState(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, http.StatusOK, doc)
 }
 
-// adoption is the state of a stack@env that a person adopts.
+// adoption is the state of a stack@env that a person adopts, or, with
+// migrate, moves from S3 to the http backend.
 type adoption struct {
 	env, stack, backend string
 	want                control.NewestState
 	p                   *principal
+	migrate             bool
+}
+
+// verb is what the person does, for the errors that say to do it again.
+func (a adoption) verb() string {
+	if a.migrate {
+		return "migrate"
+	}
+	return "adopt"
 }
 
 // adopted is what an adoption's run read: the sealed secret set, the
-// rows of the state index, and on S3 the place of the read.
+// rows of the state index, and on S3 the place of the read. A migration
+// also gets the state as the bucket held it, sealed as the first state
+// version on the http backend, with its SHA-256, and seals the set for
+// that version.
 type adopted struct {
 	sealed       []byte
 	rows         []control.IndexRow
 	seq          int64
 	repo, commit string
+	state        []byte
+	sha256       string
 }
 
 // adoptRun reads the state a names in a run, with the files of the stack
@@ -237,6 +254,10 @@ func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
 		return adopted{}, err
 	}
 	if kind != a.backend {
+		if a.migrate {
+			return adopted{}, &classedError{diag.State, fmt.Errorf("stack %s keeps its state on backend %s at the head of %s, and writ state migrate reads the S3 object that the head's backend \"s3\" block points to: "+
+				"migrate before the default branch switches to backend \"http\" {}, or revert that switch, migrate, and switch again", a.stack, kind, rp.Name)}
+		}
 		return adopted{}, tofuRefused("stack %s keeps its state on backend %s at the head of %s, not on %s", a.stack, kind, rp.Name, a.backend)
 	}
 	key, err := s.stateKey(a.env)
@@ -248,7 +269,15 @@ func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
 	var state tofu.State
 	var m *mask.Mask
 	if a.backend == control.BackendS3 {
-		if state, m, out.seq, err = s.adoptPull(ctx, a, spec); err != nil {
+		// A migration carries the serial's secret set on, so the mask
+		// knows the past secrets that only the set names.
+		var known []string
+		if a.want.HasSet {
+			if known, err = s.stateSecrets(ctx, key, a.env, a.stack, true, tofu.Serial{Lineage: a.want.Lineage, Serial: a.want.Serial}); err != nil {
+				return adopted{}, err
+			}
+		}
+		if state, m, out.seq, err = s.adoptPull(ctx, a, spec, known); err != nil {
 			return adopted{}, err
 		}
 	} else if state, m, err = s.adoptShow(ctx, a, key, spec); err != nil {
@@ -258,7 +287,12 @@ func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
 		return adopted{}, fmt.Errorf("the mask refused the state of %s@%s, so writ serve kept nothing: %w", a.stack, a.env, err)
 	}
 	version := a.want.Version
-	if a.backend == control.BackendS3 {
+	switch {
+	case a.migrate:
+		version = control.MigratedVersion
+		sum := sha256.Sum256(state.Pulled)
+		out.state, out.sha256 = key.SealState(state.Pulled, a.env, a.stack, version), hex.EncodeToString(sum[:])
+	case a.backend == control.BackendS3:
 		version = a.want.Serial
 	}
 	out.sealed = key.SealIndexSecrets(m.Secrets(), a.env, a.stack, version)
@@ -306,9 +340,9 @@ func (s *Server) adoptShow(ctx context.Context, a adoption, key *tfstate.Key, sp
 
 // adoptPull pulls the state of a's stack on S3 with the plan role, as the
 // timer's refresh does, records the read, and returns the state, a mask
-// of the run, and the read's place. The pulled serial must be the one a
-// names.
-func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec) (tofu.State, *mask.Mask, int64, error) {
+// of the run that also knows known, and the read's place. The pulled
+// serial must be the one a names.
+func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec, known []string) (tofu.State, *mask.Mask, int64, error) {
 	if err := s.s3Role(a.env, a.stack, planRole); err != nil {
 		return tofu.State{}, nil, 0, err
 	}
@@ -319,7 +353,7 @@ func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec) (tofu.
 		return tofu.State{}, nil, 0, err
 	}
 	defer run.done()
-	m := run.mask()
+	m := run.mask(known)
 	out, err := run.run(ctx, ctx, run.job(runner.Pull), m)
 	if notStarted(err) {
 		return tofu.State{}, nil, 0, err
@@ -331,15 +365,22 @@ func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec) (tofu.
 	state := out.State
 	got := state.Serial
 	if got.Serial != a.want.Serial || got.Lineage != a.want.Lineage {
-		return tofu.State{}, nil, 0, &classedError{diag.State, fmt.Errorf("the bucket holds serial %d of lineage %s of the state of %s@%s, not serial %d of lineage %s, so writ serve kept nothing: adopt the newest",
-			got.Serial, got.Lineage, a.stack, a.env, a.want.Serial, a.want.Lineage)}
+		next := "adopt the newest"
+		if a.migrate {
+			next = "plan the stack, adopt the serial with writ state adopt if the plan says it has no secret set, and migrate again"
+		}
+		return tofu.State{}, nil, 0, &classedError{diag.State, fmt.Errorf("the bucket holds serial %d of lineage %s of the state of %s@%s, not serial %d of lineage %s, which writ serve read last, so writ serve kept nothing: %s",
+			got.Serial, got.Lineage, a.stack, a.env, a.want.Serial, a.want.Lineage, next)}
+	}
+	if a.migrate && len(state.Pulled) == 0 {
+		return tofu.State{}, nil, 0, fmt.Errorf("tofu state pull of %s@%s returned no state file, so writ serve kept nothing", a.stack, a.env)
 	}
 	_, seq, err := s.observeSerial(ctx, a.env, a.stack, spec.ts.Backend, got, started)
 	if err != nil {
 		return tofu.State{}, nil, 0, fmt.Errorf("record the serial of the state of %s@%s that the adoption read: %w", a.stack, a.env, err)
 	}
 	if seq == 0 {
-		return tofu.State{}, nil, 0, &classedError{diag.State, fmt.Errorf("an apply of %s@%s ran while the adoption read the state, so writ serve kept nothing: adopt after it ends", a.stack, a.env)}
+		return tofu.State{}, nil, 0, &classedError{diag.State, fmt.Errorf("an apply of %s@%s ran while writ serve read the state, so it kept nothing: %s after the apply ends", a.stack, a.env, a.verb())}
 	}
 	return state, m, seq, nil
 }

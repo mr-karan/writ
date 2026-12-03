@@ -33,8 +33,10 @@ func TestSavedPlanSeal(t *testing.T) {
 		"another env":   func() ([]byte, error) { return key.OpenPlan(sealed, "id1", "dev", "app") },
 		"another stack": func() ([]byte, error) { return key.OpenPlan(sealed, "id1", "prod", "net") },
 		"as a state":    func() ([]byte, error) { return key.OpenState(sealed, "prod", "app", 1) },
-		"a state":       func() ([]byte, error) { return key.OpenPlan(key.seal(saved, "prod", "app", 1), "id1", "prod", "app") },
-		"too short":     func() ([]byte, error) { return key.OpenPlan(sealed[:4], "id1", "prod", "app") },
+		"a state": func() ([]byte, error) {
+			return key.OpenPlan(key.SealState(saved, "prod", "app", 1), "id1", "prod", "app")
+		},
+		"too short": func() ([]byte, error) { return key.OpenPlan(sealed[:4], "id1", "prod", "app") },
 	} {
 		if got, err := open(); err == nil {
 			t.Errorf("%s opened: %q", name, got)
@@ -73,7 +75,7 @@ func TestIndexSecretsSeal(t *testing.T) {
 		"as a state":      func() (any, error) { return key.OpenState(sealed, "prod", "app", 3) },
 		"as a saved plan": func() (any, error) { return key.OpenPlan(sealed, "id1", "prod", "app") },
 		"a state": func() (any, error) {
-			return key.OpenIndexSecrets(key.seal([]byte("x"), "prod", "app", 3), "prod", "app", 3)
+			return key.OpenIndexSecrets(key.SealState([]byte("x"), "prod", "app", 3), "prod", "app", 3)
 		},
 		"too short": func() (any, error) { return key.OpenIndexSecrets(sealed[:4], "prod", "app", 3) },
 	} {

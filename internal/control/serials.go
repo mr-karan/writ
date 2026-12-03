@@ -264,7 +264,8 @@ type S3Stack struct {
 
 // S3Stacks returns up to limit stack@envs on S3 whose state an apply of
 // writ serve wrote, each with the newest such apply, leaving out those
-// with an apply running: its own read of the state follows it. Those
+// with an apply running, whose own read of the state follows it, and
+// those whose state writ state migrate moved to the http backend. Those
 // never checked come first, then those CheckedS3 recorded longest ago.
 func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.env, c.stack,
@@ -272,6 +273,7 @@ func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 		FROM state_s3_stacks c
 		WHERE EXISTS (SELECT 1 FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = c.env AND r.stack = c.stack AND r.ended_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM state_migrations m WHERE m.env = c.env AND m.stack = c.stack)
 		ORDER BY c.checked_at, c.env, c.stack LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

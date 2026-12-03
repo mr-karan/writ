@@ -90,6 +90,9 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	if err != nil {
 		return ApplyOutput{}, err
 	}
+	if err := s.stateHome(startCtx, plan.Env, plan.Stack, backend); err != nil {
+		return ApplyOutput{}, err
+	}
 	onS3 := backend == control.BackendS3
 	if onS3 {
 		if err := s.s3Role(plan.Env, plan.Stack, applyRole); err != nil {

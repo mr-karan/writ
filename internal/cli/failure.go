@@ -80,7 +80,11 @@ func failureReport(command string, args []string, diags diag.List) any {
 	case "apply":
 		return server.RemoteRun{Format: server.FormatRemoteRun, Document: json.RawMessage("null"), Diagnostics: serverDiags(d)}
 	case "state":
-		return errorReport{Format: server.FormatStateAdopt, Diagnostics: d}
+		format := server.FormatStateAdopt
+		if i := slices.IndexFunc(args, func(a string) bool { return a == "adopt" || a == "migrate" || a == "pull" }); i >= 0 {
+			format = map[string]string{"adopt": server.FormatStateAdopt, "migrate": server.FormatStateMigrate, "pull": server.FormatStatePull}[args[i]]
+		}
+		return errorReport{Format: format, Diagnostics: d}
 	case "plans":
 		return server.RemotePlans{Format: server.FormatRemotePlans, Plans: []server.PlanInfo{}, Diagnostics: serverDiags(d)}
 	case "runs":

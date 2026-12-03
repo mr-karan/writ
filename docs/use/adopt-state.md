@@ -8,6 +8,8 @@ When a stack's state wasn't written by `writ serve`, Writ has no [secret set](..
 - You imported a pre-existing S3 state before Writ ever planned the stack.
 - You upgraded from state versions written before secret sets existed.
 
+To move a stack off S3 for good, adopt its newest serial if it needs it, then [migrate its state to Writ](migrate-state.md).
+
 ## Before you begin
 
 - You're a signed-in person (not a CI job) with `adopt` on `stack@env`. `writ serve --check` and `POST /v1/state/adopt` refuse `adopt` for CI tokens.
@@ -75,3 +77,4 @@ Adoption can learn only values marked sensitive in state plus `provider_env`. An
 - [Secrets and the mask](../server/secrets.md): how secret sets protect future plans and drift checks.
 - [Migrate from Terraform](../server/migrate-from-terraform.md): move existing Terraform stacks onto Writ.
 - [Drift checks](drift.md): catch future outside writes on S3.
+- [Move a stack's state from S3 to Writ](migrate-state.md): keep the state in Writ's `http` backend instead of S3.

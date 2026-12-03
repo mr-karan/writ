@@ -120,6 +120,8 @@ var auditPhrases = map[string][]string{
 	"GET /v1/index":                         {"read the state index"},
 	"GET /v1/overview":                      {"read the overview"},
 	"GET /v1/audit":                         {"read the audit log"},
+	"POST /v1/state/migrate":                {"moved the state to Writ's http backend"},
+	"POST /v1/state/pull":                   {"pulled the unsealed state"},
 	"POST /ui/plans/{id}/approve":           {"approved", "{plan}"},
 	"POST /ui/plans/{id}/reject":            {"rejected", "{plan}"},
 	"POST /ui/plans/{id}/apply":             {"asked to apply", "{plan}"},
@@ -203,6 +205,12 @@ func auditSentence(r server.AuditRow) auditLine {
 		return l
 	case "state-adopt":
 		l.Parts = adopted(l)
+		return l
+	case "state-migrate":
+		l.Parts = sentence(r, "moved the state to Writ's http backend")
+		return l
+	case "state-pull":
+		l.Parts = sentence(r, "pulled the unsealed state")
 		return l
 	}
 	if r.Op == "hook" {

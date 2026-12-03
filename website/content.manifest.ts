@@ -88,6 +88,7 @@ const sections: Section[] = [
       page('docs/use/drift.md', 'Drift checks', 'Schedule drift checks and read their results.'),
       page('docs/use/audit-log.md', 'Audit log', 'Query who did what from the control UI, the CLI, or the API.'),
       page('docs/use/adopt-state.md', 'Adopt a state', 'Seal a secret set for a state that Writ didn’t write.'),
+      page('docs/use/migrate-state.md', 'Move state from S3', 'Copy a stack’s S3 state into Writ’s http backend, and get it back out.'),
       page('docs/use/import.md', 'Import existing objects', 'Generate resource and import blocks for existing infrastructure and accept the import plan.'),
     ],
   },
