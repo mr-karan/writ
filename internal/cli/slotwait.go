@@ -60,6 +60,7 @@ func (a *App) postPlan(ctx context.Context, r *remote, body []byte, wait time.Du
 			return status, resp, nil
 		}
 		fmt.Fprintf(a.opts.Stderr, "writ: writ serve refused the plan with %d, as its plan slots are busy or the forge limits calls; asking again in %s\n", status, pause.Round(time.Millisecond))
+		r.noteRetry(http.MethodPost, "/v1/plans", pause)
 		select {
 		case <-time.After(pause):
 		case <-ctx.Done():

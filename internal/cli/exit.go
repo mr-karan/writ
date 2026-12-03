@@ -8,13 +8,18 @@ import (
 // UsageError means the command line was wrong: an unknown flag value, a
 // malformed address, a missing argument. Exit 2.
 type UsageError struct {
-	Msg string
+	Msg  string
+	Hint string
 }
 
 func (e *UsageError) Error() string { return e.Msg }
 
 func usagef(format string, args ...any) error {
 	return &UsageError{Msg: fmt.Sprintf(format, args...)}
+}
+
+func usageHintf(hint, format string, args ...any) error {
+	return &UsageError{Msg: fmt.Sprintf(format, args...), Hint: hint}
 }
 
 // Exit codes.

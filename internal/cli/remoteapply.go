@@ -148,10 +148,11 @@ type RemoteApplyOptions struct {
 	Merged       bool
 	Stack        string
 	Repo, Commit string
-	// Yes plans the stack, as writ plan --remote does, and applies the plan
-	// when it needs no approval.
-	Yes  bool
-	Plan RemotePlanOptions
+	// Latest selects a saved default-branch plan for this directory.
+	// Yes confirms it. In the legacy mode Yes first creates a plan.
+	Latest bool
+	Yes    bool
+	Plan   RemotePlanOptions
 }
 
 // RemoteApply asks writ serve to apply a plan it keeps, and follows the
@@ -160,7 +161,7 @@ type RemoteApplyOptions struct {
 func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error) {
 	defer escapeError(&err, o.JSON)
 	n := 0
-	for _, set := range []bool{o.ID != "", o.Merged, o.Yes} {
+	for _, set := range []bool{o.ID != "", o.Merged, o.Latest || o.Yes && o.ID == ""} {
 		if set {
 			n++
 		}
@@ -188,7 +189,21 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 			return usagef("--merged needs --env")
 		}
 		req.Env, req.Stacks, req.Merged = a.opts.Env, []string{o.Stack}, &server.MergedRequest{Repo: o.Repo, Commit: o.Commit}
-	case o.Yes:
+	case o.Latest:
+		var doc []byte
+		var p *server.PlanInfo
+		if r, doc, p, err = a.selectApplyPlan(ctx, o); err != nil {
+			return err
+		}
+		if p.Status == "no-changes" {
+			return a.printRemotePlan(o.JSON, doc, true)
+		}
+		confirmed, err := a.confirmApply(o, p, doc)
+		if err != nil || !confirmed {
+			return err
+		}
+		req.Plan = p.ID
+	case o.Yes && o.ID == "":
 		var doc []byte
 		if r, doc, err = a.sendRemotePlan(ctx, o.Plan); err != nil {
 			return err
@@ -205,19 +220,21 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 		switch p.Plan.Status {
 		case "approved":
 		case "no-changes":
-			return a.printRemotePlan(o.JSON, doc)
+			return a.printRemotePlan(o.JSON, doc, true)
 		default:
-			return cmpOrFailed(a.printRemotePlan(o.JSON, doc))
+			return cmpOrFailed(a.printRemotePlan(o.JSON, doc, true))
 		}
 		if !o.JSON {
 			io.WriteString(a.humanOutput(), p.Text)
 			fmt.Fprintln(a.humanOutput())
 		}
 		req.Plan = p.Plan.ID
+		r.explain("Plan", req.Plan, "created by --yes")
 	default:
 		if r, err = a.remote(ctx); err != nil {
 			return err
 		}
+		r.explain("Plan", req.Plan, "specified on the command line")
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -236,6 +253,12 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 		_ = json.Unmarshal(nothing, &doc)
 		io.WriteString(a.humanOutput(), escapeHuman(doc.Text, true))
 		return nil
+	}
+	if o.Merged {
+		r.explain("Plan", run.Plan, "selected by the control plane for the merged commit")
+	}
+	if o.ID != "" || o.Merged {
+		r.explain("Env", run.Env, "environment of the saved plan")
 	}
 	if !o.JSON {
 		fmt.Fprintf(a.humanOutput(), "Run %s of plan %s for %s (%s), by %s%s%s.\n", run.ID, run.Plan, run.Env, escapeHuman(run.Stack, false),
@@ -293,7 +316,7 @@ func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key st
 	hdr := http.Header{server.ApplyKeyHeader: {key}}
 	var last []byte
 	for try := range remoteTries {
-		if try > 0 && !wait(ctx, try) {
+		if try > 0 && !r.waitRetry(ctx, http.MethodPost, "/v1/runs", try) {
 			run, err = a.askOutcome(ctx, r, key, asJSON)
 			return run, nil, err
 		}
@@ -366,18 +389,6 @@ func keyClosed(status int, doc []byte) bool {
 	return status == http.StatusConflict || status == http.StatusServiceUnavailable && head.Outcome == server.OutcomeNone
 }
 
-// wait waits before try, as call does, and reports false when ctx ended.
-func wait(ctx context.Context, try int) bool {
-	t := time.NewTimer(time.Duration(1<<try) * time.Second)
-	defer t.Stop()
-	select {
-	case <-t.C:
-		return true
-	case <-ctx.Done():
-		return false
-	}
-}
-
 // askOutcome asks the outcome route whether a key started a run, and asks
 // again after a transport error, a 503, or a 429, up to remoteTries times.
 // started returns the run. none prints that no run started. When the route
@@ -385,7 +396,7 @@ func wait(ctx context.Context, try int) bool {
 func (a *App) askOutcome(ctx context.Context, r *remote, key string, asJSON bool) (*server.RunInfo, error) {
 	path := "/v1/apply-requests/" + url.PathEscape(key) + "/outcome"
 	for try := range remoteTries {
-		if try > 0 && !wait(ctx, try) {
+		if try > 0 && !r.waitRetry(ctx, http.MethodPost, path, try) {
 			break
 		}
 		status, b, err := r.once(ctx, http.MethodPost, path, nil, remoteTimeout, nil)
@@ -581,7 +592,8 @@ func (a *App) follow(ctx context.Context, r *remote, path func() string, kind, i
 	start := time.Now()
 	deadline, noted, misses := start.Add(remoteDeadline), start, 0
 	for {
-		status, doc, err := r.call(ctx, http.MethodGet, path(), nil, remotePollWait+remoteTimeout)
+		requestPath := path()
+		status, doc, err := r.call(ctx, http.MethodGet, requestPath, nil, remotePollWait+remoteTimeout)
 		_, redirected := errors.AsType[*redirectError](err)
 		gateway := err == nil && (status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout) && !json.Valid(doc)
 		switch {
@@ -601,6 +613,7 @@ func (a *App) follow(ctx context.Context, r *remote, path func() string, kind, i
 			pause := pollPause(misses)
 			misses++
 			fmt.Fprintf(a.opts.Stderr, "%s; following %s again in %s.\n", escapeHuman(why, false), what, pause)
+			r.noteRetry(http.MethodGet, requestPath, pause)
 			t := time.NewTimer(pause)
 			select {
 			case <-t.C:
@@ -653,7 +666,10 @@ func (a *App) printRemoteRun(asJSON bool, doc []byte) error {
 			}
 		}
 	}
-	if !run.OK || run.Run == nil || run.Run.Status != "applied" {
+	if !run.OK || run.Run == nil || run.Run.Status != server.RunApplied {
+		if r := run.Run; !asJSON && r != nil && r.Status == "failed" {
+			a.try(fmt.Sprintf("writ plan --default-branch --env %s --stack %s", r.Env, r.Stack))
+		}
 		return ErrFailed
 	}
 	return nil

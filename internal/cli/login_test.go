@@ -226,7 +226,8 @@ func TestLoginWhoamiLogout(t *testing.T) {
 	if err := l.app(dir, out).Whoami(ctx, false); err != nil {
 		t.Fatalf("whoami: %v\n%s", err, out)
 	}
-	if want := tm.url + " (from your session), session of bob ("; !strings.HasPrefix(out.String(), want) || !strings.Contains(out.String(), "teams: platform") {
+	if want := "Signed in as bob (gitlab/user/2002)."; !strings.HasPrefix(out.String(), want) || !strings.Contains(out.String(), "Teams: platform") ||
+		!strings.Contains(out.String(), "Control plane "+tm.url) {
 		t.Fatalf("whoami:\n%s\nwant it to start %q", out, want)
 	}
 	outs = append(outs, out.String())

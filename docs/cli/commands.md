@@ -3,7 +3,7 @@
 Reference for every `writ` subcommand, flag, and `install.sh` option. For day-to-day usage, server and token lookup, environment variables, and version skew, see [Use the CLI](using-the-cli.md).
 
 ```sh
-writ [--dir DIR] [--env ENV] [--server URL] [--verbose] <command> [flags] [args]
+writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [flags] [args]
 ```
 
 ## Commands
@@ -12,18 +12,20 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] <command> [flags] [args]
 | --- | --- |
 | `writ serve --config FILE` | Run a team control plane. `--check` validates config, policies, isolation, and notifiers without serving; `--check --notify-test` sends a test event to each notifier ([Deploy a server](../server/deploy.md)). |
 | `writ serve --dev` | Run a single-user loopback control plane backed by SQLite (`$XDG_DATA_HOME/writ/dev`). `--data`, `--listen`, and `--database` override storage/address; `--config FILE` accepts `forge`, `repo`, `poll_every`, `poll_every_with_hook`, `tofu`, and `policy` ([Deploy a server](../server/deploy.md)). |
-| `writ plan --remote` | Plan the current commit of a clean working tree on `writ serve`, wait, and print the masked plan (`--env` required outside `--dev`). |
+| `writ plan` | In a stack directory, plan the current commit of a clean working tree. Infer the environment when exactly one holds readable state for the stack. |
 | `writ plan --remote --stack NAME --commit SHA` | Plan a commit without a local checkout (CI mode; `--repo NAME` optional in GitLab CI). |
-| `writ plan --remote --stack NAME --default-branch` | Plan the newest commit of the repository's default branch, which `writ serve` reads from the Git host itself (`--repo NAME` optional when one repository has the stack). The plan records the branch, so it applies under `apply_from = "default-branch"`. Not for CI jobs. |
+| `writ plan --default-branch` | Plan the newest commit of the repository's default branch, which `writ serve` reads from the Git host itself. In a stack directory, Writ infers the repo and stack. From elsewhere, pass `--stack NAME` and, if needed, `--repo NAME`. The plan records the branch, so it applies under `apply_from = "default-branch"`. Not for CI jobs. |
 | `writ approve --remote ID` | Approve another person's plan (`--withdraw` revokes your approval before apply starts) ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ approve --remote --pipeline` | In CI, approve all live plans in the current pipeline atomically (passes with no-op if all plans are `no-changes`). |
 | `writ reject --remote ID --reason TEXT` | End a pending or approved plan so it is never approved or applied; for its author or a person who may approve it. Prints `Rejected plan ID for ENV (STACK): REASON.`, or the `writ.remote-plan/v0` document with `--json` ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)). |
-| `writ apply --remote ID` | Apply an approved plan and follow it (`--override REASON` skips approval rules for a person with `override`). First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
+| `writ apply` | In a stack directory, show the latest applicable default-branch plan, ask for confirmation, and follow the run. Pass `--yes` to skip confirmation. |
+| `writ apply ID` | Apply an approved plan and follow it (`--override REASON` skips approval rules for a person with `override`). First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ apply --remote --merged --env ENV --stack NAME` | Apply the approved plan whose sources match the merged default-branch commit (CI token `sha`, or `--repo` + `--commit`). Exits 0 if a current `no-changes` plan matches. |
 | `writ apply --remote --yes` | Plan and immediately apply when the plan needs no approval (exits 0 with no run on `no-changes`). |
 | `writ show --remote ID` | Print a stored plan (by ID or ref) or apply run (by ID). |
 | `writ show --remote --request KEY` | Query the outcome of an apply idempotency `KEY` and close it if no run started. |
-| `writ plans --remote` | List plans in `--env` newest first (`--stack`, `--status`, `--started-by`, `--limit`, `--cursor`). |
+| `writ status` | List readable stacks with state or live plans, including default-branch plans that need approval or apply, and drift. Use `--env ENV` to scope the view. |
+| `writ plans` | List plans newest first. Filter by `--env`, `--stack`, `--status`, `--started-by`, `--repo`, `--commit SHA`, or `--mr NUMBER`. |
 | `writ runs --remote` | List apply runs in `--env` newest first (`--stack`, `--limit`). |
 | `writ audit --remote` | Query audit rows newest first (`--plan`, `--run`, `--env` + `--stack`, `--person`, `--op`, `--changes`, `--since`, `--until`, `--limit`, `--cursor`) ([Audit log](../use/audit-log.md)). |
 | `writ state adopt STACK --env ENV --version N\|--serial N --reason TEXT` | Seal a secret set for the newest HTTP version or S3 serial lacking one (requires human session + `adopt`) ([Adopt existing state](../use/adopt-state.md)). |
@@ -45,7 +47,7 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] <command> [flags] [args]
 | `writ version` | Print the version. |
 | `writ help [COMMAND]` | Print usage text. |
 
-Running `plan`, `apply`, `plans`, `runs`, or `audit` without `--remote` exits 2 with a message showing the `--remote` form.
+Remote commands use the selected control plane by default. Scripts can continue to pass `--remote`.
 
 ## Flags
 
@@ -62,7 +64,7 @@ Running `plan`, `apply`, `plans`, `runs`, or `audit` without `--remote` exits 2 
 | `--max-objects N`, `--max-bytes N` | `import bulk` | Cap read objects (default `500`) and formatted output size (default `1 MiB`). |
 | `--print`, `--force` | `agent init` | Preview files without writing (`--print`) or overwrite modified skill files (`--force`). |
 | `--allow-providers` | `mcp` | Enable `import_bulk` and allow `schema` to download uncached providers. |
-| `--yes` | `apply --remote` | Plan and apply immediately if the plan needs no approval. |
+| `--yes` | `apply` | Skip confirmation for the selected plan. The explicit `apply --remote --yes` and `apply --server URL --yes` forms still plan before applying. |
 | `--merged` | `apply --remote` | Apply the approved plan matching the merged default-branch commit's sources. |
 | `--reason TEXT` | `reject --remote` | Why the plan should not apply, 10 to 500 characters (required). |
 | `--override REASON` | `apply --remote` | Skip approval rules with a 10 to 500 character reason (requires `override`; never bypasses mandatory policy). |
@@ -97,7 +99,8 @@ Accepted before or after the subcommand:
 | `--dir DIR` | Stack directory (default `.`). |
 | `--env ENV` | Target environment (same as `WRIT_ENV`). |
 | `--server URL` | Control plane URL or `dev` (implies `--remote`; takes precedence over `WRIT_SERVER` and sessions). |
-| `--verbose` | Debug logging to stderr. |
+| `--verbose` | Explain how Writ selected the server, repository, stack, environment, and plan on stderr. |
+| `--debug` | Add control-plane HTTP methods, routes, status, timing, and retries to the verbose output. |
 
 ## install.sh flags
 

@@ -632,7 +632,9 @@ func (s *Store) SavedPlan(ctx context.Context, id string) (saved []byte, err err
 
 // PlanFilter narrows Plans. Empty fields match every plan.
 type PlanFilter struct {
-	Env, Stack string
+	Env, Stack   string
+	Repo, Commit string
+	MergeRequest int64
 	// Status matches the status each plan shows: a live plan's is the
 	// status Rules tally from its approvals, which a change of config can
 	// move with no write, and any other plan's is the stored one.
@@ -709,6 +711,15 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	}
 	if f.Stack != "" {
 		add("stack = ?", f.Stack)
+	}
+	if f.Repo != "" {
+		add("repo = ?", f.Repo)
+	}
+	if f.Commit != "" {
+		add("source_commit = ?", f.Commit)
+	}
+	if f.MergeRequest != 0 {
+		add("origin_merge_request = ?", f.MergeRequest)
 	}
 	if f.Readable != nil {
 		cond, v := s.readableWhere(f.Readable)

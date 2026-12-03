@@ -479,17 +479,30 @@ func (s *Server) BrowserStackAccess(session *Session, stack, env string, risks [
 	return StackAccess{Plan: why(authz.Plan, nil), Approve: why(authz.Approve, nil), Apply: why(authz.Apply, risks)}
 }
 
-// listPlans is GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=.
+// listPlans is GET /v1/plans. It filters by environment, stack, status,
+// initiator, source, and policy set.
 // It lists only the plans the principal may read, of env, or of every
 // environment with no env. With policy_set it lists the plans that set
 // denied or warned on at the plan point, each with the set's outcome.
 func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Rules: s.rules(), Cursor: q.Get("cursor"), Limit: 50}
+	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Repo: q.Get("repo"), Commit: q.Get("commit"), Rules: s.rules(), Cursor: q.Get("cursor"), Limit: 50}
 	set := q.Get("policy_set")
-	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "") {
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status or started_by")
+	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request")) {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, or merge_request")
 		return
+	}
+	if q.Has("commit") && !forge.IsSHA(f.Commit) {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "commit must be a full commit SHA")
+		return
+	}
+	if q.Has("merge_request") {
+		n, err := strconv.ParseInt(q.Get("merge_request"), 10, 64)
+		if err != nil || n < 1 {
+			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "merge_request must be a positive number")
+			return
+		}
+		f.MergeRequest = n
 	}
 	switch f.StartedBy {
 	case "", StartedByPerson, StartedByCI, StartedByWrit:

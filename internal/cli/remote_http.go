@@ -39,7 +39,9 @@ type remote struct {
 	dev  bool
 	http *http.Client
 	// seen takes writ serve's version from each answer that names it.
-	seen func(version string)
+	seen  func(version string)
+	trace io.Writer
+	debug bool
 	// refresh asks for a new token where the token came from GitHub
 	// Actions, whose ID tokens expire while a long plan runs; nil
 	// otherwise.
@@ -55,7 +57,12 @@ const (
 
 // remote finds the control plane and the token. A token goes only over
 // HTTPS, or over HTTP to a loopback address.
-func (a *App) remote(ctx context.Context) (*remote, error) {
+func (a *App) remote(ctx context.Context) (r *remote, err error) {
+	defer func() {
+		if r != nil {
+			r.explainServer(r.from)
+		}
+	}()
 	base, from, err := a.serverURL()
 	if err != nil {
 		return nil, err
@@ -71,13 +78,13 @@ func (a *App) remote(ctx context.Context) (*remote, error) {
 		c, err := readDevClient(clientPath)
 		switch {
 		case errors.Is(err, fs.ErrNotExist) && base == "":
-			return nil, usagef("no control plane: start one with writ serve --dev, or sign in to your team's with writ login URL")
+			return nil, usageHintf("writ login URL", "no control plane: start one with writ serve --dev, or sign in to your team's with writ login URL")
 		case errors.Is(err, fs.ErrNotExist):
-			return nil, usagef("--server dev: no dev control plane runs: %s is missing; start one with writ serve --dev", clientPath)
+			return nil, usageHintf("writ serve --dev", "--server dev: no dev control plane runs: %s is missing; start one with writ serve --dev", clientPath)
 		case err != nil:
 			return nil, usagef("%v", err)
 		case !answersDev(ctx, c):
-			return nil, usagef("the dev control plane in %s does not answer at %s: start it with writ serve --dev", dir, c.URL)
+			return nil, usageHintf("writ serve --dev", "the dev control plane in %s does not answer at %s: start it with writ serve --dev", dir, c.URL)
 		}
 		r := a.newRemote(strings.TrimSuffix(c.URL, "/"))
 		r.token, r.from, r.tokenFrom, r.dev = c.Token, "the dev control plane", tokenDev, true
@@ -92,7 +99,7 @@ func (a *App) remote(ctx context.Context) (*remote, error) {
 	if base, err = checkServer(base, from); err != nil {
 		return nil, err
 	}
-	r := a.newRemote(base)
+	r = a.newRemote(base)
 	r.from = from
 	if ciToken != "" {
 		r.token, r.tokenFrom = ciToken, tokenCI
@@ -132,7 +139,29 @@ func (a *App) remote(ctx context.Context) (*remote, error) {
 // newRemote is a client of the control plane at base, with no token, that
 // tells the App writ serve's version.
 func (a *App) newRemote(base string) *remote {
-	return &remote{base: base, http: apiClient(), seen: a.noteServerVersion}
+	r := &remote{base: base, http: apiClient(), seen: a.noteServerVersion, debug: a.opts.Debug}
+	if a.opts.Verbose || a.opts.Debug {
+		r.trace = a.opts.Stderr
+	}
+	return r
+}
+
+func (r *remote) explainServer(from string) {
+	if from == "your session" {
+		from = "saved sign-in"
+	}
+	r.explain("Server", r.base, from)
+}
+
+func (r *remote) explain(label, value, reason string) {
+	if r.trace == nil {
+		return
+	}
+	if r.token != "" {
+		value = strings.ReplaceAll(value, r.token, "[redacted]")
+		reason = strings.ReplaceAll(reason, r.token, "[redacted]")
+	}
+	humanOut(r.trace).line(txt(fmt.Sprintf("%s %s (%s)", label, value, reason)))
 }
 
 // apiClient is the HTTP client of every request to a control plane. It
@@ -166,12 +195,8 @@ func (e *remoteError) Error() string { return fmt.Sprintf("writ serve answered %
 func (r *remote) call(ctx context.Context, method, path string, body []byte, timeout time.Duration) (int, []byte, error) {
 	var lastErr error
 	for try := range remoteTries {
-		if try > 0 {
-			select {
-			case <-time.After(time.Duration(1<<try) * time.Second):
-			case <-ctx.Done():
-				return 0, nil, ctx.Err()
-			}
+		if try > 0 && !r.waitRetry(ctx, method, path, try) {
+			return 0, nil, ctx.Err()
 		}
 		status, b, err := r.once(ctx, method, path, body, timeout, nil)
 		if err == nil && status == http.StatusUnauthorized && method == http.MethodGet && r.refresh != nil {
@@ -182,6 +207,7 @@ func (r *remote) call(ctx context.Context, method, path string, body []byte, tim
 				return 0, nil, rerr
 			}
 			r.token = tok
+			r.noteRetry(method, path, 0)
 			status, b, err = r.once(ctx, method, path, body, timeout, nil)
 		}
 		_, redirected := errors.AsType[*redirectError](err)
@@ -210,6 +236,11 @@ func (r *remote) once(ctx context.Context, method, path string, body []byte, tim
 
 // send is once, which also returns the answer's headers.
 func (r *remote) send(ctx context.Context, method, path string, body []byte, timeout time.Duration, hdr http.Header) (int, http.Header, []byte, error) {
+	var httpStatus int
+	if r.debug {
+		start := time.Now()
+		defer func() { r.noteHTTP(method, path, httpStatus, time.Since(start)) }()
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var rd io.Reader
@@ -233,6 +264,9 @@ func (r *remote) send(ctx context.Context, method, path string, body []byte, tim
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := r.http.Do(req)
+	if resp != nil {
+		httpStatus = resp.StatusCode
+	}
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("%s %s: %w", method, r.base+path, errors.Unwrap(err))
 	}

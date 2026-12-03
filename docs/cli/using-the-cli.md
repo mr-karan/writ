@@ -22,37 +22,37 @@ Excerpt of a real run against a local test issuer, 2026-11-11.
 
 `writ login` uses the OAuth device flow when the identity provider publishes a device endpoint, and otherwise opens a browser on your machine with a loopback callback. Pass `--device`, `--browser`, or `--issuer` to override ([Commands](commands.md#flags)). How sessions last, where they're saved, and how to revoke one are in [Sign-in and access](../server/sign-in-and-access.md#sessions-and-revoking-access).
 
-Check which control plane, token, teams, and grants `writ` uses, and sign out when finished:
+Check who you are, which control plane you are using, and what your grants allow. Sign out when finished.
 
-```
-$ writ whoami --remote
-http://127.0.0.1:44701 (from your session), session of bob (gitlab/user/2002, issuer sso), ends 2026-11-11T22:36:29Z
-$ writ logout
-Signed out of http://127.0.0.1:44701: session 3VGMLAJ2CWONYGAD3SG56GEP4S of bob ended.
+```sh
+writ whoami
+writ logout
 ```
 
-Excerpt of a real run against a local test issuer, 2026-11-11. See [Sign-in and access](../server/sign-in-and-access.md) for how sessions, teams, and grants work.
+See [Sign-in and access](../server/sign-in-and-access.md) for sessions, teams, and grants.
 
 ## Everyday commands
 
-Remote commands execute on `writ serve` and take `--remote` (or `--server URL`, which implies `--remote`).
+Remote commands run on the control plane you signed in to. Use `--server URL` to select a different control plane.
 
 ### 1. Plan a commit
 
-From a clean Git working tree of a registered repository, run:
+Run this from the stack directory in a clean checkout of a registered repository.
 
 ```sh
-writ plan --remote --env prod
+writ plan
 ```
 
-Under `writ serve --dev`, `--env` defaults to `dev`. Without a local checkout (such as in CI), pass `--stack`, `--commit`, and optionally `--repo` and `--slot-wait`. To plan what is merged from anywhere, pass `--stack` and `--default-branch`: `writ serve` reads the default branch's newest commit itself. See [Commands](commands.md#flags).
+Writ uses the Git remote and current directory to find the stack. It picks the environment when exactly one has state you can read for that stack. If there is no state or you see several environments, pass `--env prod` with the target environment.
+
+Run `writ plan --default-branch` to plan the newest commit of the default branch. In CI, pass `--repo`, `--commit`, `--env`, and `--stack` explicitly.
 
 ### 2. Approve a teammate's plan
 
 Approve a plan by its plan ID:
 
 ```sh
-writ approve --remote PLAN_ID
+writ approve PLAN_ID
 ```
 
 Where an approval rule applies, the plan's author can't approve it. Pass `--withdraw` to revoke your approval before an apply starts, or `--pipeline` in GitLab CI to approve all live plans of the current pipeline atomically. See [Plan and apply](../use/plan-and-apply.md).
@@ -60,31 +60,38 @@ Where an approval rule applies, the plan's author can't approve it. Pass `--with
 If the plan should not apply at all, reject it with a reason of 10 to 500 characters. Its author or anyone who may approve it can do this while it is `pending` or `approved`, and no one can approve or apply it after ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)):
 
 ```sh
-writ reject --remote PLAN_ID --reason "TEXT"
+writ reject PLAN_ID --reason "TEXT"
 ```
 
 ### 3. Apply an approved plan
 
-Apply a saved plan by ID and follow its progress:
+Run this from the stack directory.
 
 ```sh
-writ apply --remote PLAN_ID
+writ apply
 ```
 
-Pressing Ctrl-C once detaches without stopping the apply on `writ serve`; inspect it later with `writ show --remote RUN_ID`. Common modes:
+Writ shows the latest applicable default-branch plan and asks `Apply? [y/N]`.
+If the stack is new or has state in several environments, pass `--env ENV`.
+Use `--yes` to skip confirmation in a script or when you have already checked the plan.
 
-- `writ apply --remote --merged --env ENV --stack NAME --repo REPO --commit SHA`: apply the approved plan matching a merged default-branch commit's sources.
-- `writ apply --remote --yes`: plan and apply in one step when the plan needs no approval.
-- `writ apply --remote PLAN_ID --override "REASON"`: skip approval rules with a 10 to 500 character reason (requires `override`; never bypasses mandatory Rego policy).
+Use `writ apply PLAN_ID` when you need a specific plan.
+If a run fails, plan the default branch again and apply the new plan.
 
-If a network error drops the reply, `writ apply --remote` prints a request key and `writ show --remote --request KEY`. Always check that key before retrying ([Plan and apply](../use/plan-and-apply.md)).
+Press Ctrl-C while following a run to detach. Inspect the run later with `writ show RUN_ID`.
+If the network drops the reply to the apply request, use the `writ show --request KEY` command that Writ prints to check whether a run started before you retry.
+See [Plan and apply](../use/plan-and-apply.md) for the apply modes and approval rules.
 
 ### 4. List plans, runs, and audit rows
 
+Run `writ status` to see which stacks have pending plans, a default-branch plan ready to apply, or drift.
+
 ```sh
-writ plans --remote --env prod
-writ runs --remote --env prod
-writ audit --remote --changes
+writ plans --env prod
+writ plans --repo infra --mr 42
+writ plans --commit "$(git rev-parse HEAD)"
+writ runs --env prod
+writ audit --changes
 ```
 
 Each command's filters and paging flags are in [Commands](commands.md#flags). Reading the audit log is covered in [Audit log](../use/audit-log.md).
@@ -92,11 +99,11 @@ Each command's filters and paging flags are in [Commands](commands.md#flags). Re
 ### 5. Inspect a plan, run, or apply request
 
 ```sh
-writ show --remote ID
-writ show --remote --request KEY
+writ show ID
+writ show --request KEY
 ```
 
-`writ show --remote ID` prints a stored plan (by plan ID or ref) or apply run (by run ID). `writ show --remote --request KEY` queries whether an interrupted apply request started a run and closes an unused key.
+`writ show ID` prints a stored plan (by plan ID or ref) or apply run (by run ID). `writ show --request KEY` queries whether an interrupted apply request started a run and closes an unused key.
 
 ### 6. Open the control UI
 
@@ -108,14 +115,16 @@ Prints the control UI URL (and a one-time 10-minute sign-in link under `writ ser
 
 ## Output for people and scripts
 
-Without `--json`, `writ plan --remote` and `writ apply --remote` print plain text formatted by the control plane (control characters escaped). Output is colored on a terminal and plain when piped or when `NO_COLOR` is set:
+In human output, `writ plan` and `writ apply` print the control plane's masked results. Writ uses color on a terminal. It prints plain text in a pipe or when `NO_COLOR` is set.
 
 - **Plans:** one line per changed resource (`+` create, `~` update, `-` delete, `-/+` replace with replace paths, `<-` import), summary counts, changed outputs, policy decision, and warnings.
-- **Applies:** per-resource outcomes and summary on completion, re-printable with `writ show --remote RUN`.
+- **Applies:** per-resource outcomes and summary on completion, re-printable with `writ show RUN`.
 
-Pass `--json` on any command except `serve`, `mcp`, `ci`, and `help` to get one JSON document on stdout on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
+Pass `--json` on any command except `serve`, `mcp`, `ci`, `status`, and `help` to get one JSON document on stdout on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
 
 ## How the CLI picks a server and token
+
+Run `writ plan --verbose` to see how Writ picked the control plane, repository, stack, and environment. Apply also reports the plan it selected. Add `--debug` to see HTTP methods, routes, statuses, timings, and retries. The trace omits headers, query strings, request and response bodies, and IDs in routes. Diagnostics go to stderr, so you can use either flag with `--json`.
 
 Remote commands, `writ login`, and `writ logout` pick the first control plane found:
 

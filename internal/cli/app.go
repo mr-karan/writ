@@ -53,12 +53,17 @@ type Options struct {
 	Server string
 	// Color colors human output; main sets it from ColorFor(os.Stdout).
 	Color bool
+	// Verbose explains control-plane and target selection on Stderr.
+	Verbose bool
+	// Debug adds HTTP metadata and retries to the selection trace.
+	Debug bool
 }
 
 // App runs commands for one stack directory.
 type App struct {
-	opts Options
-	seen serverSeen
+	opts    Options
+	envFrom string
+	seen    serverSeen
 }
 
 // New returns an App, filling unset options with the process defaults.
@@ -84,10 +89,11 @@ func New(opts Options) *App {
 	if opts.LookupEnv == nil {
 		opts.LookupEnv = os.LookupEnv
 	}
+	envFrom := "--env"
 	if env, ok := opts.LookupEnv("WRIT_ENV"); ok && opts.Env == "" {
-		opts.Env = env
+		opts.Env, envFrom = env, "WRIT_ENV"
 	}
-	return &App{opts: opts}
+	return &App{opts: opts, envFrom: envFrom}
 }
 
 func (a *App) dirs() (provider.Dirs, error) {

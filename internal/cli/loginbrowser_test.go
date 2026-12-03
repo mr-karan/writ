@@ -109,7 +109,7 @@ func TestBrowserLogin(t *testing.T) {
 		t.Fatalf("the loopback listener still answers after the sign-in: %d", resp.StatusCode)
 	}
 	who := &syncBuffer{}
-	if err := l.app(dir, who).Whoami(context.Background(), false); err != nil || !strings.Contains(who.String(), "session of bob (gitlab/user/2002, issuer sso)") {
+	if err := l.app(dir, who).Whoami(context.Background(), false); err != nil || !strings.Contains(who.String(), "Signed in as bob (gitlab/user/2002).") {
 		t.Fatalf("whoami after a browser sign-in: %v\n%s", err, who)
 	}
 }

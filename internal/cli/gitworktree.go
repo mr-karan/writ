@@ -184,35 +184,9 @@ func (a *App) findWorkTree(ctx context.Context, r *remote, dir string) workTree 
 		return workTree{why: why}
 	}
 	defer git.close()
-	top := git.top
-	doc, err := r.get(ctx, "/v1/repos", remoteTimeout)
-	var repos server.ReposDoc
-	if err != nil || json.Unmarshal(doc, &repos) != nil {
-		return workTree{why: "writ serve did not list its repositories"}
-	}
-	var remotes []string
-	if out, err := git.output(ctx, "config", "--get-regexp", `^remote\..*\.url$`); err == nil {
-		for line := range strings.SplitSeq(out, "\n") {
-			if _, u, ok := strings.Cut(line, " "); ok {
-				remotes = append(remotes, u)
-			}
-		}
-	}
-	var wt workTree
-	for i := range repos.Repos {
-		rp := &repos.Repos[i]
-		root := filepath.Join(top, filepath.FromSlash(rp.Path))
-		rel, err := filepath.Rel(root, dir)
-		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		if rp.Kind == "dir" && git.is(rp.ProjectID) || rp.Kind != "dir" && remoteIs(remotes, rp) {
-			wt = workTree{repo: rp, top: top, root: root, name: rp.Prefix + filepath.ToSlash(rel)}
-			break
-		}
-	}
+	wt := matchWorkTree(ctx, r, git, dir)
 	if wt.repo == nil {
-		return workTree{why: "the work tree " + top + " is not a repository of this control plane; add it with writ repo add"}
+		return wt
 	}
 	head, err := git.output(ctx, "rev-parse", "HEAD")
 	if err != nil {
@@ -237,6 +211,85 @@ func (a *App) findWorkTree(ctx context.Context, r *remote, dir string) workTree 
 	ref, _ := git.output(ctx, "symbolic-ref", "-q", "HEAD")
 	wt.source = &server.SourceRequest{Repo: wt.repo.Name, Ref: ref, Commit: head}
 	return wt
+}
+
+// matchWorkTree finds the repository that contains dir by its Git remote
+// and the directory within that repository. It does not inspect HEAD.
+func matchWorkTree(ctx context.Context, r *remote, git gitTree, dir string) workTree {
+	top := git.top
+	repos, err := r.repositories(ctx)
+	if err != nil {
+		return workTree{why: "writ serve did not list its repositories"}
+	}
+	var remotes []string
+	if out, err := git.output(ctx, "config", "--get-regexp", `^remote\..*\.url$`); err == nil {
+		for line := range strings.SplitSeq(out, "\n") {
+			if _, u, ok := strings.Cut(line, " "); ok {
+				remotes = append(remotes, u)
+			}
+		}
+	}
+	var wt workTree
+	for i := range repos {
+		rp := &repos[i]
+		root := filepath.Join(top, filepath.FromSlash(rp.Path))
+		rel, err := filepath.Rel(root, dir)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			continue
+		}
+		if rp.Kind == "dir" && git.is(rp.ProjectID) || rp.Kind != "dir" && remoteIs(remotes, rp) {
+			if wt.repo == nil || len(root) > len(wt.root) {
+				wt = workTree{repo: rp, top: top, root: root, name: rp.Prefix + filepath.ToSlash(rel)}
+			}
+		}
+	}
+	if wt.repo == nil {
+		return workTree{why: "the work tree " + top + " is not a repository of this control plane; add it with writ repo add"}
+	}
+	return wt
+}
+
+func (a *App) stackWorkTree(ctx context.Context, r *remote) (workTree, error) {
+	if !a.tofuStack() {
+		return workTree{}, usageHintf("writ --dir STACK_DIRECTORY plan", "%s holds no .tf or .tofu file", a.path("."))
+	}
+	dir, err := filepath.Abs(a.opts.Dir)
+	if err != nil {
+		return workTree{}, err
+	}
+	git, why := a.openGitTree(ctx, dir)
+	if why != "" {
+		return workTree{}, usagef("%s", why)
+	}
+	defer git.close()
+	wt := matchWorkTree(ctx, r, git, dir)
+	if wt.repo == nil {
+		return wt, usagef("%s", wt.why)
+	}
+	wt.explain(r)
+	return wt, nil
+}
+
+func (wt workTree) explain(r *remote) {
+	from := "matched the Git remote"
+	if wt.repo.Kind == "dir" {
+		from = "matched the local Git checkout"
+	}
+	r.explain("Repo", wt.repo.Name, from)
+	dir := filepath.ToSlash(filepath.Join(wt.repo.Path, strings.TrimPrefix(wt.name, wt.repo.Prefix)))
+	r.explain("Stack", wt.name, "from directory "+dir)
+}
+
+func (r *remote) repositories(ctx context.Context) ([]server.RepoInfo, error) {
+	doc, err := r.get(ctx, "/v1/repos", remoteTimeout)
+	if err != nil {
+		return nil, err
+	}
+	var repos server.ReposDoc
+	if err := json.Unmarshal(doc, &repos); err != nil || repos.Format != server.FormatRepos || !repos.OK {
+		return nil, fmt.Errorf("writ serve sent a body that is not %s", server.FormatRepos)
+	}
+	return repos.Repos, nil
 }
 
 // status says how the work tree differs from commit head under the

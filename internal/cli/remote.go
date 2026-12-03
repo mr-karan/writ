@@ -120,6 +120,9 @@ type RemotePlanOptions struct {
 	// none, and the plan is of the branch: a control plane that applies
 	// only its default branch's plans applies it. No file is read.
 	DefaultBranch bool
+	// InferEnv uses the server's state to choose the environment when
+	// neither a flag nor WRIT_ENV names one.
+	InferEnv bool
 	// SlotWait is how long to keep asking while writ serve refuses the
 	// plan with 429 because its plan slots are busy; 0 asks as a command
 	// always does, a few times over about 30 seconds.
@@ -135,7 +138,7 @@ func (a *App) RemotePlan(ctx context.Context, o RemotePlanOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(o.JSON, doc)
+	return a.printRemotePlan(o.JSON, doc, true)
 }
 
 // sendRemotePlan sends a plan to writ serve and waits for it to end. A
@@ -164,32 +167,44 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 	if err != nil {
 		return nil, nil, err
 	}
-	if a.opts.Env == "" && !r.dev {
-		return nil, nil, usagef("--remote needs --env: writ serve plans in its environments")
-	}
 	req := server.PlanRequest{Format: server.FormatPlanRequest, Env: a.opts.Env, Hints: server.Hints{MergeRequest: o.HintMergeRequest}}
-	env := cmp.Or(a.opts.Env, server.DevEnv)
-	var line string
+	var source string
 	switch {
 	case o.DefaultBranch:
 		if o.Stack == "" {
-			return nil, nil, usagef("--default-branch plans a commit writ serve reads, and no file is read, so name the stack with --stack")
+			wt, err := a.stackWorkTree(rctx, r)
+			if err != nil {
+				return nil, nil, usageHintf("writ plan --default-branch --stack STACK", "cannot infer the stack: %v, so name the stack with --stack", err)
+			}
+			if o.Repo != "" && o.Repo != wt.repo.Name {
+				return nil, nil, usageHintf("writ plan --default-branch --repo REPO --stack STACK", "--repo %s does not match %s in this directory", o.Repo, wt.repo.Name)
+			}
+			o.Repo, o.Stack = wt.repo.Name, wt.name
+		} else {
+			r.explain("Stack", o.Stack, "--stack")
+			if o.Repo != "" {
+				r.explain("Repo", o.Repo, "--repo")
+			}
 		}
 		req.Stacks, req.Source = []string{o.Stack}, &server.SourceRequest{Repo: o.Repo, DefaultBranch: true}
 		of := "its repository"
 		if o.Repo != "" {
 			of = "repository " + o.Repo
 		}
-		line = fmt.Sprintf("commit plan of %s@%s: the newest commit of the default branch of %s, sent to %s\n", o.Stack, env, of, r.base)
+		source = "the newest commit of the default branch of " + of
 	case o.Commit != "" || o.Repo != "":
 		if o.Stack == "" {
 			return nil, nil, usagef("--commit and --repo name a commit to plan, and no file is read, so name the stack with --stack")
 		}
 		req.Stacks, req.Source = []string{o.Stack}, &server.SourceRequest{Repo: o.Repo, Commit: o.Commit}
-		line = fmt.Sprintf("commit plan of %s@%s: %s, sent to %s\n", o.Stack, env, cmp.Or(forge.Short(o.Commit), "the job's commit"), r.base)
+		r.explain("Stack", o.Stack, "--stack")
+		if o.Repo != "" {
+			r.explain("Repo", o.Repo, "--repo")
+		}
+		source = cmp.Or(forge.Short(o.Commit), "the job's commit")
 	default:
 		if !a.tofuStack() {
-			return nil, nil, usagef("%s holds no .tf or .tofu file: writ serve plans OpenTofu stacks only", a.path("."))
+			return nil, nil, usageHintf("writ --dir STACK_DIRECTORY plan", "%s holds no .tf or .tofu file: writ serve plans OpenTofu stacks only", a.path("."))
 		}
 		dir, err := filepath.Abs(a.opts.Dir)
 		if err != nil {
@@ -206,14 +221,26 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 			return nil, nil, usagef("%s is an OpenTofu stack, which writ serve plans only by commit, and this plan cannot be of a commit: %s", a.path("."), wt.why)
 		}
 		req.Stacks, req.Source = []string{wt.name}, wt.source
-		line = fmt.Sprintf("commit plan of %s@%s: repository %s at %s%s, sent to %s\n", wt.name, env, wt.repo.Name, forge.Short(wt.source.Commit), refWords(wt.source.Ref), r.base)
+		wt.explain(r)
+		source = fmt.Sprintf("repository %s at %s%s", wt.repo.Name, forge.Short(wt.source.Commit), refWords(wt.source.Ref))
+	}
+	stack := req.Stacks[0]
+	switch {
+	case req.Env != "" || o.InferEnv:
+		if req.Env, err = a.stackEnvironment(rctx, r, stack, "plan"); err != nil {
+			return nil, nil, err
+		}
+	case r.dev:
+		r.explain("Env", server.DevEnv, "dev default")
+	default:
+		return nil, nil, usageHintf("writ plan --env ENV", "writ serve needs --env to plan this stack")
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !o.JSON {
-		io.WriteString(a.humanOutput(), line)
+		fmt.Fprintf(humanOut(a.opts.Stderr), "commit plan of %s@%s: %s, sent to %s\n", stack, cmp.Or(req.Env, server.DevEnv), source, r.base)
 	}
 	status, resp, err := a.postPlan(ctx, r, body, o.SlotWait, deadline)
 	if err != nil {
@@ -263,7 +290,7 @@ func (a *App) waitPlan(ctx context.Context, r *remote, ref string) ([]byte, erro
 
 // printRemotePlan prints a writ.remote-plan/v0 document: as is with --json,
 // else the plan's text and a line that names the plan.
-func (a *App) printRemotePlan(asJSON bool, doc []byte) error {
+func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error {
 	var p server.RemotePlan
 	if err := json.Unmarshal(doc, &p); err != nil {
 		return fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
@@ -277,15 +304,26 @@ func (a *App) printRemotePlan(asJSON bool, doc []byte) error {
 		}
 	} else {
 		out := a.humanOutput()
+		if summaryFirst && p.Plan != nil {
+			printPlanLine(out, p.Plan)
+		}
 		for _, d := range p.Diagnostics {
 			fmt.Fprintf(out, "%s: %s: %s\n", d.Severity, d.Class, escapeHuman(d.Message, false))
 		}
 		io.WriteString(out, p.Text)
-		if p.Plan != nil {
+		if !summaryFirst && p.Plan != nil {
 			printPlanLine(out, p.Plan)
 		}
 	}
-	if !p.OK || p.Plan == nil || p.Plan.Status == "refused" || p.Plan.Status == "failed" {
+	if !p.OK || p.Plan == nil || p.Plan.Status == server.PlanRefused || p.Plan.Status == server.PlanFailed {
+		if !asJSON && summaryFirst && p.Plan != nil && len(p.Plan.Stacks) == 1 {
+			plan := p.Plan
+			command := fmt.Sprintf("writ plan --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
+			if plan.Source.Repo != "" && plan.Source.Commit != "" {
+				command += " --repo " + plan.Source.Repo + " --commit " + plan.Source.Commit
+			}
+			a.try(command)
+		}
 		return ErrFailed
 	}
 	return nil
@@ -303,7 +341,7 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 	}
 	switch p.Status {
 	case "pending", "approved":
-		fmt.Fprintf(w, "Plan %s for %s (%s), by %s, expires %s.\nIt is a %s plan %s.\n", p.ID, p.Env, strings.Join(stacks, ", "), who, p.ExpiresAt, p.Source.Kind, from)
+		fmt.Fprintf(w, "Plan %s for %s (%s) is %s.\nMade by %s, %s. Expires %s.\n", p.ID, p.Env, strings.Join(stacks, ", "), p.Status, who, from, p.ExpiresAt)
 		printApprovals(w, p)
 	case "planning":
 		fmt.Fprintf(w, "Plan %s for %s (%s), by %s, is still planning.\n", p.Ref, p.Env, strings.Join(stacks, ", "), who)
@@ -389,12 +427,15 @@ func (a *App) Show(ctx context.Context, o ShowOptions) (err error) {
 		}
 	}
 	if re, ok := errors.AsType[*remoteError](err); ok {
+		if re.status == http.StatusBadRequest || re.status == http.StatusNotFound {
+			a.try("writ plans")
+		}
 		return a.remoteFailed(o.JSON, re.doc)
 	}
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(o.JSON, doc)
+	return a.printRemotePlan(o.JSON, doc, true)
 }
 
 // RemoteRuns is `writ runs --remote`: the runs writ serve started in
@@ -468,18 +509,23 @@ func (a *App) Whoami(ctx context.Context, asJSON bool) (err error) {
 	}
 	out := a.humanOutput()
 	p := w.Principal
-	var token string
-	switch {
-	case r.tokenFrom == tokenSession:
-		token = fmt.Sprintf("session of %s (%s, issuer %s), ends %s", escapeHuman(p.Display, false), escapeHuman(dash(p.Person), false), p.Issuer, dash(p.Expires))
-	case r.tokenFrom == tokenDev:
-		token = "dev token of " + escapeHuman(p.Display, false)
+	switch r.tokenFrom {
+	case tokenSession:
+		fmt.Fprintf(out, "Signed in as %s (%s).\n", escapeHuman(p.Display, false), escapeHuman(dash(p.Person), false))
+		fmt.Fprintf(out, "Control plane %s (%s). Issuer %s. Sign-in expires %s.\n", r.base, r.from, p.Issuer, dash(p.Expires))
+	case tokenDev:
+		fmt.Fprintf(out, "%s (%s), dev token of %s\n", r.base, r.from, escapeHuman(p.Display, false))
 	default:
-		token = fmt.Sprintf("%s token of %s in %s: %s, person %s, expires %s", p.Kind, p.Issuer, r.tokenFrom, escapeHuman(p.Display, false), escapeHuman(dash(p.Person), false), dash(p.Expires))
+		fmt.Fprintf(out, "%s (%s), %s token of %s in %s: %s, person %s, expires %s\n", r.base, r.from, p.Kind, p.Issuer, r.tokenFrom,
+			escapeHuman(p.Display, false), escapeHuman(dash(p.Person), false), dash(p.Expires))
 	}
-	fmt.Fprintf(out, "%s (from %s), %s\n", r.base, r.from, token)
-	fmt.Fprintf(out, "teams: %s\n", dash(strings.Join(w.Teams, ", ")))
+	fmt.Fprintf(out, "Teams: %s\n", dash(strings.Join(w.Teams, ", ")))
+	if len(w.Grants) == 0 {
+		fmt.Fprintln(out, "No grants.")
+		return nil
+	}
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ENVIRONMENT\tSTACK\tCAN\tRISKS")
 	for _, g := range w.Grants {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", strings.Join(g.Envs, ","), strings.Join(g.Stacks, ","), strings.Join(g.Can, " "), dash(strings.Join(g.Risks, " ")))
 	}

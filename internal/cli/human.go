@@ -53,3 +53,7 @@ func plural(n int, noun string) string {
 	}
 	return strconv.Itoa(n) + " " + noun + "s"
 }
+
+func (a *App) try(command string) {
+	humanOut(a.opts.Stderr).line(txt("Try: " + command))
+}

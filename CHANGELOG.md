@@ -2,6 +2,25 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.23 - 2026-12-03
+
+### Added
+
+- `--debug` adds control-plane HTTP timings, statuses, and retries to verbose output.
+- Filter `writ plans` by commit, merge request number, or repository.
+- `writ status` lists stacks with state or live plans and highlights default-branch plans that need approval or apply, and stacks with drift.
+
+### Changed
+
+- `--verbose` explains how Writ selected the control plane, repository, stack, environment, and plan on stderr.
+- `writ whoami` starts with your identity and labels the columns in the grants table.
+- `writ apply` shows the stack's latest applicable default-branch plan, asks for confirmation, and follows the run. `--yes` skips the prompt.
+- `writ plan` infers the repository, stack, and the only environment with readable state. `--default-branch` works from the same stack directory.
+- CLI plan output starts with the plan ID, stack, environment, and status. Request progress goes to stderr.
+- Usage errors, missing plans, and failed plans or applies suggest a next command on stderr.
+- Command help lists the purpose, common flags, and examples for each command. Running `writ` shows five everyday commands.
+- Remote commands use the selected control plane by default. Existing scripts can still pass `--remote`.
+
 ## 0.1.22 - 2026-12-03
 
 ### Added
@@ -17,7 +36,6 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 - Failed run pages lead with completed, failed, and unstarted resources and explain the failure from masked diagnostics. **Retry** plans the default branch from the current state.
 - Plan pages and merge request comments lead with deletes and replacements, the attributes that force replacement, and how many of the stack's resources the plan destroys.
 - Plan pages identify default-branch plans started by Writ and show the merge request number when available.
-
 ## 0.1.21 - 2026-12-03
 
 ### Added

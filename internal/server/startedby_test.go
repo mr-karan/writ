@@ -44,6 +44,11 @@ func TestPlansStartedBy(t *testing.T) {
 			{"&started_by=ci", ci.Plan.ID},
 			{"&started_by=person", person.Plan.ID},
 			{"&started_by=person&status=pending", person.Plan.ID},
+			{"&commit=" + sha, ci.Plan.ID},
+			{"&commit=" + mine + "&repo=infra", person.Plan.ID},
+			{"&commit=" + mine + "&repo=missing", ""},
+			{"&merge_request=42&limit=1", ci.Plan.ID},
+			{"&merge_request=42&commit=" + mine, ""},
 			{"&started_by=ci&status=applied", ""},
 		} {
 			r := f.do("GET", "/v1/plans?env=prod"+c.query, tok, nil)

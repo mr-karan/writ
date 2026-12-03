@@ -110,7 +110,7 @@ func wantColor(w io.Writer, lookupEnv func(string) (string, bool)) bool {
 	return term != "dumb"
 }
 
-func isTerminal(w io.Writer) bool {
+func isTerminal(w any) bool {
 	f, ok := w.(*os.File)
 	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }

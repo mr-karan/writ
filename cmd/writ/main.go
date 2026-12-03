@@ -29,114 +29,6 @@ import (
 // taken from the build info (version.go), and logged at startup.
 var version = "dev"
 
-const usage = `usage: writ [--dir DIR] [--env ENV] [--verbose] <command> [flags] [args]
-
-commands:
-  import   bulk SELECTION.json [--out FILE] [--max-objects N] [--max-bytes N] [--json]
-  import   bulk --type TYPE --id ID... [--provider ADDR] [--out FILE] [--max-objects N] [--max-bytes N] [--json]
-                                          take over many objects into an OpenTofu stack: write one file
-                                          of resource blocks and one of the imports, and plan nothing
-  import   accept --imports FILE PLAN [--json]
-                                          accept the plan of an OpenTofu stack after writ import
-                                          bulk: it imports exactly the objects FILE records;
-                                          PLAN is the file tofu plan -out saved, which tofu
-                                          show -json reads in FILE's directory or --dir; a
-                                          JSON plan passes only an import that plans no update
-  agent    init [--json] [--force] [--print]
-                                          write the writ skill and a section of AGENTS.md for coding
-                                          agents of an OpenTofu repository; --print writes nothing
-                                          and prints them
-  mcp      [--allow-providers]            serve MCP tools on stdio for the OpenTofu stacks under
-                                          --dir: plan a commit on the control plane, read plans, runs,
-                                          drift, and state indexes, look up provider schemas, and
-                                          accept an import's plan; nothing applies or approves;
-                                          --allow-providers adds import_bulk, which runs the stack's
-                                          providers with this process's environment and credentials
-  version  [--json]
-
-remote commands, against the first control plane of --server, WRIT_SERVER, the one you
-hold a session for, and the one writ serve --dev runs, with the CI token in
-WRIT_ID_TOKEN, else a GitHub Actions job's ID token, else your session from writ login,
-else the dev token:
-  login    [URL] [--issuer NAME] [--device | --browser] [--json]
-                                          sign in through the team's identity provider: with the
-                                          device flow when it offers one, else in a browser on this
-                                          computer; the session lasts 12 hours and is kept in
-                                          ~/.config/writ/sessions.json, readable by you alone
-  logout   [URL] [--json]                 end the session on the control plane and forget it
-  plan     --remote --env ENV [--stack NAME] [--hint-merge-request N] [--json]
-                                          plan the OpenTofu stack on writ serve, which keeps the plan:
-                                          in a clean work tree of a repository writ serve reads, the
-                                          commit you are on, which writ serve fetches
-  plan     --remote --env ENV --stack NAME --commit SHA [--repo NAME] [--slot-wait 15m]
-                                          plan a commit and read no file, as a CI job with no checkout
-  plan     --remote --env ENV --stack NAME --default-branch [--repo NAME]
-                                          plan the newest commit of the repository's default branch, which
-                                          writ serve reads itself; a person's way to a plan that applies
-                                          where writ serve applies only its default branch's plans
-  repo     add NAME FORGE/PROJECT [--path PATH] [--prefix PREFIX] [--json]
-                                          add a repository: writ serve reads its default branch with the
-                                          forge's read token and finds its stacks
-  repo     add [NAME] DIR [--json]        under writ serve --dev, add the local Git repository at DIR
-  repo     list [--json]                  list the repositories and the last commit read of each
-  repo     show NAME [--json]             print a repository and the stacks found at its head
-  ci       gitlab --repo NAME [--envs LIST] [--image IMAGE] [--component REF]
-                                          print the .gitlab-ci.yml lines and the config lines for a repository
-  ci       github --repo NAME [--envs LIST] [--writ-version V] [--runs-on LABEL]
-                                          print a GitHub Actions workflow that plans a repository's stacks,
-                                          and the config lines for it
-  ui       [--json]                       print the control UI's address; under --dev, a sign-in link
-  show     --remote ID [--json]           print a plan writ serve keeps, by id or ref, or a run, by id
-  show     --remote --request KEY [--json]
-                                          print the run an apply request started, or that none did;
-                                          asking closes a key with no run
-  approve  --remote ID [--withdraw] [--json]
-                                          approve a plan another person made, or take the approval back
-  approve  --remote --pipeline [--json]   in a CI job: approve every pending plan of the job's pipeline
-  reject   --remote ID --reason TEXT [--json]
-                                          end a pending or approved plan so it is never approved or
-                                          applied; for its author or a person who may approve it
-  apply    --remote ID [--override REASON] [--json]
-                                          apply a plan writ serve keeps, with its approvals, or with an
-                                          override's reason when you hold override
-  apply    --remote --merged --env ENV --stack NAME [--repo NAME --commit SHA] [--json]
-                                          after a merge: apply the approved plan whose sources equal the
-                                          merged commit's, the CI job's own commit on the default branch
-  apply    --remote --yes [--env ENV] [--stack NAME] [--json]
-                                          plan as plan --remote does, and apply the plan when no approval
-                                          rule needs one
-  state    adopt STACK --env ENV (--version N | --serial N) --reason TEXT [--json]
-                                          seal a secret set with the newest state of an OpenTofu
-                                          stack that no apply of writ serve sealed one with, such as
-                                          a state on S3 written outside Writ; needs adopt
-  plans    --remote --env ENV [--stack NAME] [--status STATUS] [--started-by person|ci]
-           [--limit N] [--cursor C] [--json]
-                                          list the plans writ serve keeps, newest first, with what
-                                          started each: a person or a CI job
-  runs     --remote --env ENV [--stack NAME] [--json] [--limit N]
-                                          list the runs writ serve started, newest first
-  audit    --remote [--env ENV [--stack NAME]] [--plan ID] [--run ID] [--person ID] [--op OP]
-           [--changes] [--since TIME] [--until TIME] [--limit N] [--cursor C] [--json]
-                                          list the rows of writ serve's audit log that the token may
-                                          see, newest first; --plan takes in its approvals, its run,
-                                          and the run's state writes; --changes leaves out reads;
-                                          TIME is RFC 3339
-  whoami   [--remote] [--json]            print the control plane, who the token speaks for, its
-                                          teams, and its grants
-  serve    --config FILE [--check [--notify-test]]
-                                          run the control plane; --check prints what the config
-                                          allows, --notify-test sends each notifier a test message
-  serve    --dev [--data DIR] [--listen 127.0.0.1:PORT] [--database URL] [--config FILE]
-                                          run a control plane for this user alone, on loopback;
-                                          the remote commands find it with no flag. --config adds
-                                          forge and repo blocks, and poll_every
-
---dir, --env, and --verbose work before or after the command.
-Output is colored on a terminal, and plain when piped or when NO_COLOR is set.
-Exit codes: 0 success, 1 failure, 2 usage error. With --json, stdout is one
-JSON document on every exit code.
-`
-
 func main() {
 	// writ serve --check runs writ as a provider's user to see what that
 	// user can reach. See cli.RunIsolationProbe.
@@ -168,6 +60,7 @@ type globals struct {
 	dir     string
 	env     string
 	verbose bool
+	debug   bool
 	server  string
 }
 
@@ -175,7 +68,8 @@ type globals struct {
 func (g *globals) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.dir, "dir", g.dir, "stack `directory`")
 	fs.StringVar(&g.env, "env", g.env, "the `environment` of the control plane to run in (WRIT_ENV)")
-	fs.BoolVar(&g.verbose, "verbose", g.verbose, "log at debug level")
+	fs.BoolVar(&g.verbose, "verbose", g.verbose, "explain how Writ selected the server, stack, environment, and plan")
+	fs.BoolVar(&g.debug, "debug", g.debug, "show verbose output, HTTP status and timing, and retries")
 	fs.StringVar(&g.server, "server", g.server, "run on the control plane at `URL`, or dev for the one writ serve --dev runs; implies --remote (WRIT_SERVER)")
 }
 
@@ -223,8 +117,15 @@ type invocation struct {
 // already wrote there.
 func (inv *invocation) stopped(err error) int {
 	fmt.Fprintln(inv.stderr, "writ: "+err.Error())
-	if cli.ExitCode(err) == cli.ExitUsage {
-		fmt.Fprintln(inv.stderr, "run writ help for usage")
+	if usage, ok := errors.AsType[*cli.UsageError](err); ok {
+		hint := usage.Hint
+		if hint == "" {
+			hint = "writ help"
+			if _, known := helpEntries[inv.command]; known {
+				hint += " " + inv.command
+			}
+		}
+		fmt.Fprintln(inv.stderr, "Try: "+hint)
 	}
 	if inv.asJSON && !inv.stdout.wrote {
 		if werr := cli.WriteFailure(inv.stdout, inv.command, inv.pos, err); werr != nil {
@@ -259,21 +160,30 @@ func (inv *invocation) run(args []string) int {
 	top.SetOutput(io.Discard)
 	g.register(top)
 	if err := top.Parse(args); errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(stdout, usage)
+		rootHelp(stdout)
 		return cli.ExitOK
 	} else if err != nil {
 		return inv.stopped(&cli.UsageError{Msg: err.Error()})
 	}
 	if top.NArg() == 0 {
-		fmt.Fprint(stderr, usage)
+		fmt.Fprint(stderr, shortHelp)
 		return cli.ExitUsage
 	}
 	name, rest := top.Arg(0), top.Args()[1:]
 	switch name {
 	case "help":
-		fmt.Fprint(stdout, usage)
-		return cli.ExitOK
+		if len(rest) == 0 {
+			rootHelp(stdout)
+			return cli.ExitOK
+		}
+		if rest[0] != "--help" && rest[0] != "-help" && rest[0] != "-h" {
+			name, rest = rest[0], rest[1:]
+		}
+		return inv.help(g, name, rest)
 	case "version":
+		if slices.Contains(rest, "--help") || slices.Contains(rest, "-help") || slices.Contains(rest, "-h") {
+			return inv.help(g, name, nil)
+		}
 		if inv.asJSON {
 			if err := cli.WriteVersion(stdout, version); err != nil {
 				return inv.stopped(err)
@@ -294,9 +204,7 @@ func (inv *invocation) run(args []string) int {
 	inv.command, inv.pos = name, rest
 	pos, err := parseInterleaved(fs, rest)
 	if errors.Is(err, flag.ErrHelp) {
-		fs.SetOutput(stdout)
-		fmt.Fprintf(stdout, "usage of writ %s:\n", name)
-		fs.PrintDefaults()
+		printHelp(stdout, name, pos, fs)
 		return cli.ExitOK
 	}
 	if err != nil {
@@ -311,12 +219,7 @@ func (inv *invocation) run(args []string) int {
 		_ = f.Value.Set("true")
 	}
 
-	level := slog.LevelWarn
-	if g.verbose {
-		level = slog.LevelDebug
-	}
-	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
-	log.Debug("writ starting", "version", version, "command", name)
+	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -325,12 +228,28 @@ func (inv *invocation) run(args []string) int {
 	defer stopSignals()
 
 	app := cli.New(cli.Options{Dir: g.dir, Stdout: stdout, Env: g.env, Stderr: stderr, Log: log, Drain: drain, Version: version, Server: g.server,
-		Color: cli.ColorFor(stdout.w)})
+		Color: cli.ColorFor(stdout.w), Verbose: g.verbose, Debug: g.debug})
 	err = call(ctx, app, pos)
 	if err != nil && !errors.Is(err, cli.ErrFailed) {
 		return inv.stopped(err)
 	}
 	return cli.ExitCode(err)
+}
+
+func (inv *invocation) help(g *globals, name string, pos []string) int {
+	fs := flag.NewFlagSet("writ "+name, flag.ContinueOnError)
+	g.register(fs)
+	switch name {
+	case "help":
+	case "version":
+		fs.Bool("json", false, "print the version as JSON")
+	default:
+		if _, err := command(name, fs); err != nil {
+			return inv.stopped(&cli.UsageError{Msg: err.Error()})
+		}
+	}
+	printHelp(inv.stdout, name, pos, fs)
+	return cli.ExitOK
 }
 
 // handleSignals stops a command in two steps. The first interrupt closes
@@ -377,7 +296,7 @@ func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
 	var pos []string
 	for {
 		if err := fs.Parse(args); err != nil {
-			return nil, err
+			return pos, err
 		}
 		args = fs.Args()
 		if len(args) == 0 {
@@ -398,6 +317,12 @@ func (m *moves) Set(s string) error {
 	return nil
 }
 
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 type call func(ctx context.Context, app *cli.App, pos []string) error
 
 // command registers the flags of one command on fs and returns the call that
@@ -405,12 +330,11 @@ type call func(ctx context.Context, app *cli.App, pos []string) error
 func command(name string, fs *flag.FlagSet) (call, error) {
 	asJSON := func() *bool { return fs.Bool("json", false, "print the result as JSON") }
 	remote := func() (*bool, *string) {
-		r := fs.Bool("remote", false, "run against writ serve at WRIT_SERVER, with the token in WRIT_ID_TOKEN")
-		st := fs.String("stack", "", "with --remote: the stack's `name` on writ serve; default: its path from the Git work tree")
+		r := fs.Bool("remote", true, "use the control plane (the default)")
+		st := fs.String("stack", "", "select a stack by `name`")
 		return r, st
 	}
-	// remoteOnly refuses a command line without --remote: the command has
-	// no local form.
+	// remoteOnly refuses --remote=false for commands that need a control plane.
 	remoteOnly := func(rem *bool) error {
 		if !*rem {
 			return &cli.UsageError{Msg: fmt.Sprintf("%s runs on the control plane: writ %s --remote", name, name)}
@@ -421,11 +345,11 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 	case "plan":
 		j := asJSON()
 		rem, stackName := remote()
-		mr := fs.Int("hint-merge-request", 0, "with --remote: the merge request `IID` the plan belongs to, for writ serve's records")
-		repo := fs.String("repo", "", "with --remote: the `repository` whose commit to plan, as writ repo list names it; a CI job's token names its own")
-		commit := fs.String("commit", "", "with --remote: the commit `SHA` to plan, which writ serve fetches; no file is read")
-		defaultBranch := fs.Bool("default-branch", false, "with --remote: plan the newest commit of the default branch of --repo, or of the repository that holds --stack, which writ serve reads itself; no file is read")
-		slotWait := fs.Duration("slot-wait", 0, "with --remote: how long to keep asking while writ serve's plan slots are busy, such as 15m; at most 1h")
+		mr := fs.Int("hint-merge-request", 0, "record the merge request `IID` in a merge-request pipeline")
+		repo := fs.String("repo", "", "select the `repository` by its name in writ repo list")
+		commit := fs.String("commit", "", "plan this full commit `SHA` from the Git host")
+		defaultBranch := fs.Bool("default-branch", false, "plan the newest commit of the repository's default branch")
+		slotWait := fs.Duration("slot-wait", 0, "wait for a plan slot or Git host rate limit, such as 15m, up to 1h")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if err := noArgs(name, pos); err != nil {
 				return err
@@ -433,12 +357,12 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			if err := remoteOnly(rem); err != nil {
 				return err
 			}
-			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, DefaultBranch: *defaultBranch, SlotWait: *slotWait})
+			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, DefaultBranch: *defaultBranch, SlotWait: *slotWait, InferEnv: !flagSet(fs, "remote") && fs.Lookup("server").Value.String() != "dev"})
 		}, nil
 	case "apply":
 		j := asJSON()
 		rem, stackName := remote()
-		yes := fs.Bool("yes", false, "with --remote: plan on writ serve and apply the plan when it needs no approval")
+		yes := fs.Bool("yes", false, "skip confirmation when applying the latest plan; with explicit --remote or --server, plan and apply")
 		override := fs.String("override", "", "with --remote ID: apply without the approvals the rules need, for this `reason` of at least 10 characters; needs override")
 		merged := fs.Bool("merged", false, "with --remote: apply the approved plan of --stack whose sources equal a merged commit's, the CI job's own or --commit")
 		repo := fs.String("repo", "", "with --remote: the `repository` of --merged or --yes, as writ repo list names it; a CI job's token names its own")
@@ -453,13 +377,16 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			o := cli.RemoteApplyOptions{JSON: *j, Override: *override, Merged: *merged, Stack: *stackName, Repo: *repo, Commit: *commit, Yes: *yes}
 			if len(pos) == 1 {
 				o.ID = pos[0]
+			} else if !o.Merged {
+				legacyYes := o.Yes && (flagSet(fs, "remote") || fs.Lookup("server").Value.String() != "" || o.Repo != "" || o.Commit != "")
+				o.Latest = !legacyYes
 			}
 			o.Plan = cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, Repo: *repo, Commit: *commit}
 			return app.RemoteApply(ctx, o)
 		}, nil
 	case "approve":
 		j := asJSON()
-		rem := fs.Bool("remote", false, "approve on writ serve; approve has no local form")
+		rem := fs.Bool("remote", true, "approve on writ serve; approve has no local form")
 		pipeline := fs.Bool("pipeline", false, "in a CI job: approve every pending plan of the job's own pipeline, all or none")
 		withdraw := fs.Bool("withdraw", false, "take back your approval of the plan, until it starts applying")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
@@ -477,7 +404,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		}, nil
 	case "reject":
 		j := asJSON()
-		rem := fs.Bool("remote", false, "reject on writ serve; reject has no local form")
+		rem := fs.Bool("remote", true, "reject on writ serve; reject has no local form")
 		reason := fs.String("reason", "", "why the plan should not apply, `10 to 500 characters`")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if !*rem {
@@ -566,11 +493,25 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			}
 			return app.MCP(ctx, cli.MCPOptions{AllowProviders: *allow})
 		}, nil
+	case "status":
+		rem := fs.Bool("remote", true, "ask the control plane")
+		return func(ctx context.Context, app *cli.App, pos []string) error {
+			if err := noArgs(name, pos); err != nil {
+				return err
+			}
+			if err := remoteOnly(rem); err != nil {
+				return err
+			}
+			return app.Status(ctx)
+		}, nil
 	case "plans":
 		j := asJSON()
 		limit := fs.Int("limit", cli.DefaultPlansLimit, "list the newest `N` plans, 1 to 200")
 		rem, stackName := remote()
 		o := cli.PlansOptions{}
+		fs.StringVar(&o.Repo, "repo", "", "plans from this repository")
+		fs.StringVar(&o.Commit, "commit", "", "plans from this full commit SHA")
+		fs.Int64Var(&o.MergeRequest, "mr", 0, "plans from this merge request number")
 		fs.StringVar(&o.Status, "status", "", "the plans of this `status`, such as pending or applied")
 		fs.StringVar(&o.StartedBy, "started-by", "", "the plans that `person` or `ci` started: a person's session or a CI job's token")
 		fs.StringVar(&o.Cursor, "cursor", "", "the `cursor` of the next page, as the last page printed it")
@@ -580,6 +521,9 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			}
 			if err := remoteOnly(rem); err != nil {
 				return err
+			}
+			if flagSet(fs, "mr") && o.MergeRequest < 1 {
+				return &cli.UsageError{Msg: "--mr must be a positive merge request number", Hint: "writ plans --mr 42"}
 			}
 			o.Stack, o.Limit, o.JSON = *stackName, *limit, *j
 			return app.RemotePlans(ctx, o)
@@ -622,7 +566,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		}, nil
 	case "show":
 		j := asJSON()
-		rem := fs.Bool("remote", false, "show a plan writ serve keeps; show has no local form")
+		rem := fs.Bool("remote", true, "show a plan writ serve keeps; show has no local form")
 		request := fs.String("request", "", "with --remote: the `key` of an apply request, as writ apply --remote prints it; prints the run it started, or that none did, and closes a key with no run")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if *request != "" {

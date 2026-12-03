@@ -299,7 +299,7 @@ func remotePlanText(app *App, buf *bytes.Buffer, err error) (mcp.Result, error) 
 	switch head.Format {
 	case server.FormatRemotePlan:
 		if doc, err = policyFirst(buf, doc); err == nil {
-			err = app.printRemotePlan(false, doc)
+			err = app.printRemotePlan(false, doc, false)
 		}
 	case server.FormatRemoteRun:
 		err = app.printRemoteRun(false, doc)

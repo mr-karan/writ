@@ -81,7 +81,11 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	}
 	for _, c := range []string{"plan", "apply", "state", "plans", "runs", "audit"} {
 		add(c+": an unknown flag", c, 2, "usage", "--dir", good, c, "--remote", "--no-such-flag")
-		add(c+": no --remote", c, 2, "usage", "--dir", good, c)
+		if c == "state" {
+			add(c+": no subcommand", c, 2, "usage", "--dir", good, c)
+		} else {
+			add(c+": remote disabled", c, 2, "usage", "--dir", good, c, "--remote=false")
+		}
 	}
 	add("plans: --started-by drift", "plans", 2, "usage", "--dir", good, "plans", "--remote", "--started-by", "drift")
 	add("audit: --stack without --env", "audit", 2, "usage", "--dir", good, "audit", "--remote", "--stack", "network")

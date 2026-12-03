@@ -288,6 +288,7 @@ func (a *App) Login(ctx context.Context, o LoginOptions) (err error) {
 		return err
 	}
 	r := a.newRemote(base)
+	r.explainServer(from)
 	prompt := a.humanOutput()
 	if o.JSON {
 		prompt = humanOut(a.opts.Stderr)
@@ -427,10 +428,12 @@ func (a *App) pollLogin(ctx context.Context, r *remote, dev server.Device, expir
 				return nil, err
 			}
 			a.opts.Log.Warn("poll the sign-in", "err", err)
+			r.noteRetry(http.MethodPost, "/v1/auth/device/token", interval)
 			continue
 		}
 		if status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable {
 			interval += 5 * time.Second
+			r.noteRetry(http.MethodPost, "/v1/auth/device/token", interval)
 			continue
 		}
 		if status != http.StatusOK {
