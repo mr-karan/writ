@@ -139,6 +139,7 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `provider_uids` | Unused UID range `"FIRST-LAST"` (`1000 <= first <= last < 2^31`, at most `65,536` UIDs, at least `limits.plans` UIDs). Required when any `env` sets a role or `tofu` is configured ([Run isolation and egress](run-isolation.md)). |
 | `aws` | Block: `region`, optional `sts_endpoint`, optional `session` (`15m` to `12h`, default `15m`), optional `session_tags` (`true` or `false`, default `false`; `true` tags each role session with `writ:stack`, `writ:env`, `writ:run-kind`, and `writ:plan`, and needs `sts:TagSession` in each role's trust policy). Required when any `env` sets an AWS role ([AWS roles, credentials, and S3 state](aws-credentials.md)). |
 | `plan_ttl` | Positive duration a plan stays live before expiring. Default `"24h"`. |
+| `data_loss_types` | Resource types whose deletion or replacement adds the `data-loss` risk class. See [Data loss resource types](#data-loss-resource-types) for the built-in list. |
 | `session_ttl` | Positive duration for human sessions with no refresh. Default `"12h"` ([Sign in and access](sign-in-and-access.md)). |
 | `ui` | Optional block: `enabled` (`true` or `false`). Defaults to `true` when a `people` issuer exists; `enabled = true` is refused without one. |
 | `limits` | Concurrency, size, timeout, and per-step run caps. See [limits](#limits). |
@@ -153,6 +154,7 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
 | `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
 | `apply_from` | Which plans `writ serve` applies: `"any"` (any approved plan of a commit) or `"default-branch"` (only a plan of the repository's default branch whose stack sources are still the branch head's). A `repo` block's own `apply_from` wins. Default `"any"`. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
+| `plan_default_branch` | Save a plan in each served environment when the default branch changes a stack's sources. Default `false`. A `repo` block can override it. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
 | `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
 | `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
 | `drift` | Optional scheduled drift check block. Without one, drift checks run every `24h` when `tofu` is set and `limits.plans >= 2`. See [tofu and drift](#tofu-and-drift). |
@@ -160,6 +162,14 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `provider_registries` | Allowed provider registry hostnames during cache fills under `report`/`enforce`. Default `["registry.opentofu.org", "registry.terraform.io"]`. |
 | `notify "NAME"` | Optional Slack or webhook notifier. See [notify](#notify). |
 | `policy` | Optional Rego policy sets block. See [policy](#policy). |
+
+## Data loss resource types
+
+`data_loss_types` accepts exact resource types and prefixes ending in `*`. Set the list to replace the defaults. To classify no resource types, set `data_loss_types = []`.
+
+The default list covers `aws_db_instance`, `aws_rds_cluster`, `aws_ebs_volume`, `aws_s3_bucket`, `aws_dynamodb_table`, `aws_efs_file_system`, `aws_elasticache_*`, `aws_fsx_*`, `nomad_csi_volume`, `nomad_dynamic_host_volume`, `nomad_external_volume`, and `nomad_volume`.
+
+Writ adds `data-loss` to a new plan when OpenTofu will delete a matching resource, including during replacement. Approval rules can match `data-loss` and an apply needs a grant for it. The plan and the merge request comment show the risk. Plan again to classify changes in a saved plan under a different list.
 
 ## limits
 
@@ -249,6 +259,7 @@ See [Add a repository](repositories.md) and [Set up webhooks](../ci/webhooks.md)
 | `repo` | `path` | Optional subdirectory limiting stack discovery. |
 | `repo` | `prefix` | Optional stack name prefix ending in `/`. |
 | `repo` | `apply_from` | Optional `"any"` or `"default-branch"` for this repository, in place of the top-level `apply_from`. A repository added with `POST /v1/repos` takes the top-level value. |
+| `repo` | `plan_default_branch` | Optional `true` or `false` for this repository. Omit it to inherit the top-level value. A repository added through the API takes the top-level value. |
 | `repo` | `webhook_secret_file` | Optional webhook secret file (GitHub HMAC secret, GitLab plain token, or GitLab 19.1+ `whsec_` signing token; re-read per delivery). |
 | `repo` | `write_token_file` | Optional write token for this repository only, such as a GitLab project access token. Replaces the forge's `write_token_file`. |
 
@@ -274,7 +285,8 @@ See [Configure notifications](../ci/notifications.md) for payload formats, signi
 | `kind` | `"slack"` (a Slack or Mattermost incoming webhook) or `"webhook"`. Required. |
 | `url_file` | File containing an `https://` (or loopback `http://`) URL with no embedded credentials (read at startup). Required. |
 | `secret_file` | Optional HMAC-SHA256 signing key file (`kind = "webhook"` only; read at startup). |
-| `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`. |
+| `mentions` | Optional map of stable person IDs to Slack user IDs or Mattermost `@username` handles. Used for `ready-to-apply` with `kind = "slack"`. |
+| `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`, `ready-to-apply`. |
 | `envs` | Optional environment names or `["*"]` (default: all). |
 | `stacks` | Optional [stack patterns](#stack-patterns) (default: all). |
 | `drift_mode` | Optional `"on-change"` (default) or `"every-check"` (valid only when `events` includes `drift`). |

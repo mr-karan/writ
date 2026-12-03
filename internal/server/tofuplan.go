@@ -165,14 +165,21 @@ func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planIn
 	if err != nil {
 		return res, err
 	}
-	res.Changes, res.Risks, err = tofuChanges(doc)
+	res.Changes, res.Risks, err = tofuChanges(doc, s.cfg.dataLossTypes())
 	if err != nil {
 		return res, tofuRefused("stack %s: %w; plan with a version of writ serve that knows it", stack, err)
 	}
 	res.Document, res.Text = body, tofuText(stack, env, doc, append(movedNotes(ts.Moved), tofuEvents(m, raw.Log, "warning")...))
+	if slices.Contains(res.Risks, authz.RiskDataLoss) {
+		res.Text += "\nRisk: data-loss. This plan deletes or replaces a stateful resource.\n"
+	}
 	res.Status = control.RefusedPlan
 	if !doc.Errored {
-		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env), control.Pending
+		var automaticRef string
+		if p == defaultPlanPrincipal {
+			automaticRef = ref
+		}
+		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(automaticRef, res.Risks)...), control.Pending
 		res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 		res.Tofu = &control.TofuPlan{StateVersion: version}
 	}
@@ -538,15 +545,33 @@ func tofuEvents(m *mask.Mask, log []byte, severity string) []string {
 // tofuPlanID is a plan's id: the SHA-256 of the masked document, of the
 // saved plan's digest, of the commit, of the stack, and of the
 // environment, cut to the 32 hex digits a plan id has.
-func tofuPlanID(doc, saved []byte, commit, stack, env string) string {
+func tofuPlanID(doc, saved []byte, commit, stack, env string, bindings ...string) string {
 	sum := sha256.Sum256(saved)
 	h := sha256.New()
-	for _, part := range [][]byte{[]byte("writ opentofu plan v1"), doc, sum[:], []byte(commit), []byte(stack), []byte(env)} {
+	parts := [][]byte{[]byte("writ opentofu plan v1"), doc, sum[:], []byte(commit), []byte(stack), []byte(env)}
+	for _, binding := range bindings {
+		parts = append(parts, []byte(binding))
+	}
+	for _, part := range parts {
 		h.Write(strconv.AppendInt(nil, int64(len(part)), 10))
 		h.Write([]byte{0})
 		h.Write(part)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:32]
+}
+
+// Bind the automatic request to distinguish identical attempts after expiry.
+// Bind data-loss to keep a newly classified plan from deduplicating
+// against the same saved bytes with a different risk class.
+func planBindings(automaticRef string, risks []string) []string {
+	var bindings []string
+	if automaticRef != "" {
+		bindings = append(bindings, automaticRef)
+	}
+	if slices.Contains(risks, authz.RiskDataLoss) {
+		bindings = append(bindings, authz.RiskDataLoss)
+	}
+	return bindings
 }
 
 // tofuAction is what Writ calls one action list of a resource change, the
@@ -601,7 +626,7 @@ func TofuChange(c mask.ResourceChange) (string, []string, error) {
 
 // tofuChanges counts the resource changes that change something, and
 // lists the risk classes among them in authz.Risks order.
-func tofuChanges(p *mask.Plan) (int, []string, error) {
+func tofuChanges(p *mask.Plan, dataLossTypes []string) (int, []string, error) {
 	n := 0
 	seen := map[string]bool{}
 	for _, c := range p.ResourceChanges {
@@ -614,6 +639,9 @@ func tofuChanges(p *mask.Plan) (int, []string, error) {
 		}
 		for _, r := range rs {
 			seen[r] = true
+		}
+		if c.Mode != "data" && slices.Contains(c.Change.Actions, "delete") && isDataLossType(c.Type, dataLossTypes) {
+			seen[authz.RiskDataLoss] = true
 		}
 	}
 	risks := []string{}

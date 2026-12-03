@@ -97,6 +97,9 @@ func TestNoScriptWalk(t *testing.T) {
 	// with no secret set, or a failure reaches.
 	if p := b.post("/ui/plans/"+id+"/approve", url.Values{}, "same-origin"); p.status != 200 || !strings.Contains(text(p.doc), "Approved by") {
 		t.Fatalf("approve: %d %s", p.status, text(p.doc))
+	} else if strings.Contains(p.body, `/apply" data-once>`) || !strings.Contains(p.body, `disabled aria-describedby="apply-grant"`) ||
+		!strings.Contains(text(p.doc), "infra_mr can apply network@prod.") {
+		t.Fatalf("Apply without the grant is not disabled with its reason: %s", text(p.doc))
 	}
 	run := f.apply(id)
 	if p := b.post("/ui/plans/"+id+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}}, "same-origin"); p.status != http.StatusConflict || !strings.Contains(text(p.doc), "only a pending or approved plan can be rejected") {
@@ -327,6 +330,7 @@ func TestPlanReview(t *testing.T) {
 	body := text(p.doc)
 	for _, want := range []string{
 		"Changes 2", "tls_private_key.ca_key", "<script>alert(1)</script>",
+		"Destroys 1 of 1 resource", "replaced because of ecdsa_curve",
 		"gitlab acme/infra #1849213 (alice)", "acme/infra !42",
 	} {
 		if !strings.Contains(body, want) {

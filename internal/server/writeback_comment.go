@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/mask"
@@ -51,8 +53,11 @@ type stackView struct {
 	// Resources are its counts and first changes, nil for a plan that
 	// has none.
 	Resources *notify.Resources
+	Removals  PlanRemovals
+	Moves     []PlanMove
 	Policy    string
 	Warnings  int
+	DataLoss  bool
 	Run       *runView
 	// NewerURL links the plan that replaced a superseded plan, "" when
 	// none did.
@@ -142,12 +147,15 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 		}
 		seen[k] = true
 		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
-			Branch: strings.TrimPrefix(p.Source.Ref, "refs/heads/"), Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text)}
+			Branch: strings.TrimPrefix(p.Source.Ref, "refs/heads/"), Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss)}
 		if v.Branch == p.Source.Ref {
 			v.Branch = ""
 		}
 		if p.Tofu != nil {
 			v.Resources = planResources(p.Document)
+			if doc, ok := readPlanGuidance(p.Document); ok {
+				v.Removals, v.Moves = TofuRemovals(doc), TofuMoves(doc)
+			}
 		}
 		if r, ok := runs[p.ID]; ok && p.ID != "" {
 			by := r.Actor.Display
@@ -243,10 +251,25 @@ func renderComment(v commentView) string {
 	var b strings.Builder
 	b.WriteString(commentMarker + "\n")
 	b.WriteString("### Writ plans\n\n")
+	for _, st := range v.Merged {
+		writeRemovals(&b, st, " after merge")
+	}
+	for _, st := range v.Stacks {
+		writeRemovals(&b, st, "")
+	}
+	for _, st := range v.Merged {
+		writeMoves(&b, st, " after merge")
+	}
+	for _, st := range v.Stacks {
+		writeMoves(&b, st, "")
+	}
 	if len(v.Merged) > 0 {
 		b.WriteString("**Merged.**\n\n")
 		for _, m := range v.Merged {
 			line := fmt.Sprintf("- %s in %s: %s", code(m.Stack), code(m.Env), mergedWords(m, v.TTL))
+			if m.DataLoss {
+				line += " Risk: `data-loss`."
+			}
 			if m.Compare != "" && m.Run == nil && (m.Status == control.Pending || m.Status == control.Approved || m.Status == control.NoChanges) {
 				line += " " + m.Compare
 			}
@@ -267,6 +290,9 @@ func renderComment(v commentView) string {
 		if r := st.Resources; r != nil {
 			facts = append(facts, fmt.Sprintf("%d to add, %d to change, %d to replace, %d to destroy, %d to import.", r.Create, r.Update, r.Replace, r.Delete, r.Import))
 		}
+		if st.DataLoss {
+			facts = append(facts, "Risk: `data-loss`.")
+		}
 		if st.Policy != "" {
 			facts = append(facts, "Policy "+st.Policy+".")
 		}
@@ -280,11 +306,16 @@ func renderComment(v commentView) string {
 		}
 		b.WriteString(plan + "\n\n")
 		if r := st.Resources; r != nil && len(r.Changes) > 0 {
+			extra := r.More - len(st.Removals.Changes)
 			for _, c := range r.Changes {
+				if len(st.Removals.Changes) > 0 && (c.Action == "delete" || c.Action == "replace") {
+					extra++
+					continue
+				}
 				fmt.Fprintf(&b, "- %s %s\n", c.Action, code(clip(c.Address, maxCommentAddress)))
 			}
-			if r.More > 0 {
-				fmt.Fprintf(&b, "- and %d more\n", r.More)
+			if extra > 0 {
+				fmt.Fprintf(&b, "- and %d more\n", extra)
 			}
 			b.WriteString("\n")
 		}
@@ -302,6 +333,40 @@ func renderComment(v commentView) string {
 		b.WriteString("_" + n + "_\n\n")
 	}
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+func writeMoves(b *strings.Builder, st stackView, source string) {
+	for _, move := range st.Moves {
+		fmt.Fprintf(b, "**Looks like a rename in %s in %s%s.** Add this moved block and plan again.\n\n", code(st.Stack), code(st.Env), source)
+		for line := range strings.SplitSeq(move.Block(), "\n") {
+			fmt.Fprintf(b, "    %s\n", line)
+		}
+		b.WriteByte('\n')
+	}
+}
+
+func writeRemovals(b *strings.Builder, st stackView, source string) {
+	r := st.Removals
+	if len(r.Changes) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "**%s in %s%s**\n\n", code(st.Stack), code(st.Env), source)
+	if r.Destroyed > 0 {
+		fmt.Fprintf(b, "**Destroys %d of %d resources.**\n\n", r.Destroyed, r.Existing)
+	}
+	for _, change := range r.Changes {
+		fmt.Fprintf(b, "- %s %s", change.Kind, code(change.Address))
+		for i, path := range change.ReplacePaths {
+			if i == 0 {
+				b.WriteString(" because of ")
+			} else {
+				b.WriteString(", ")
+			}
+			b.WriteString(code(path))
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteByte('\n')
 }
 
 // markdownLink is text linked to u, or text alone when u is "".

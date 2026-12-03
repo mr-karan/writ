@@ -185,3 +185,38 @@ func TestWriterFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeOfCommitWithReadToken(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "example/infra", "main")
+			head := tc.host.Commit(4242, "topic", map[string]forgetest.File{"a.tf": {Content: "old"}})
+			merge := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "new"}})
+			tc.host.Merge(4242, 42, merge, head)
+			var reader interface {
+				MergeOfCommit(context.Context, string, string) (forge.Merge, error)
+			}
+			if tc.name == "gitlab" {
+				f := tc.host.(*forgetest.GitLab)
+				c, err := forge.NewGitLab(forge.GitLabOptions{URL: f.URL, TokenFile: tokenFile(t, f.Token)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reader = c
+			} else {
+				f := tc.host.(*forgetest.GitHub)
+				c, err := forge.NewGitHub(forge.GitHubOptions{URL: f.URL, TokenFile: tokenFile(t, f.Token)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reader = c
+			}
+			got, err := reader.MergeOfCommit(ctx, "4242", merge)
+			if err != nil || got.Number != 42 || got.Branch != "main" || got.Title != "Update network" ||
+				got.UserID != "2002" || !strings.EqualFold(got.Display, "carol") || !strings.HasSuffix(got.URL, "/42") {
+				t.Fatalf("merge = %+v, %v", got, err)
+			}
+		})
+	}
+}

@@ -1,0 +1,190 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/mr-karan/writ/internal/sqldb"
+)
+
+// PlanMerge attributes a default-branch plan to the merge that changed its
+// stack. UserID is the forge's stable ID. Display is for people to read.
+type PlanMerge struct {
+	Number   int64  `json:"number,omitempty"`
+	Title    string `json:"title,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Display  string `json:"display,omitempty"`
+	UserID   string `json:"user_id,omitempty"`
+	ForgeURL string `json:"forge_url,omitempty"`
+}
+
+// DefaultPlanTarget remembers the last head that changed a stack, even if
+// the branch subsequently moves without changing that stack's sources.
+type DefaultPlanTarget struct {
+	Stack, Commit, Digest string
+	Merge                 PlanMerge
+}
+
+// DefaultPlanChanges is the set of targets a new head changes or removes.
+type DefaultPlanChanges struct {
+	Changed []DefaultPlanTarget
+	Removed []string
+}
+
+func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, changes *DefaultPlanChanges, now time.Time) error {
+	if changes == nil {
+		_, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ?", repo)
+		return err
+	}
+	for _, stack := range changes.Removed {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ? AND stack = ?", repo, stack); err != nil {
+			return err
+		}
+	}
+	for _, t := range changes.Changed {
+		merge, err := json.Marshal(t.Merge)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO default_plan_targets (repo, stack, source_commit, source_digest, merge_info, changed_at)
+			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (repo, stack) DO UPDATE SET source_commit = excluded.source_commit,
+			source_digest = excluded.source_digest, merge_info = excluded.merge_info, changed_at = excluded.changed_at`,
+			repo, t.Stack, t.Commit, t.Digest, string(merge), now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DefaultPlanMerge finds the merge last seen changing these sources. A
+// nonempty digest can match after a head that leaves the stack unchanged.
+func (s *Store) DefaultPlanMerge(ctx context.Context, repo, stack, commit, digest string) (PlanMerge, bool, error) {
+	var raw string
+	err := s.db.QueryRowContext(ctx, `SELECT merge_info FROM default_plan_targets WHERE repo = ? AND stack = ?
+		AND (source_commit = ? OR source_digest <> '' AND source_digest = ?)`, repo, stack, commit, digest).Scan(&raw)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return PlanMerge{}, false, nil
+	}
+	var merge PlanMerge
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &merge)
+	}
+	return merge, err == nil, err
+}
+
+// DefaultPlanWork is a stack and environment to plan at Head.
+type DefaultPlanWork struct {
+	Repo, Env, Stack, Head, Ref string
+	Merge                       PlanMerge
+}
+
+// A plan of unchanged sources can satisfy a target even after the head
+// moves. A rejected plan stays rejected until the sources or state change.
+const defaultPlanDue = `
+	AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.status = 'applying')
+	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
+		AND q.source_ref = 'refs/heads/' || r.default_branch AND q.status = 'planning')
+	AND NOT EXISTS (
+		SELECT 1 FROM plans q
+		JOIN plans p ON p.id = COALESCE(q.id, q.superseded_by)
+		WHERE q.ref = (SELECT n.ref FROM plans n WHERE n.repo = d.repo AND n.env = e.env AND n.stack = d.stack
+			AND n.source_ref = 'refs/heads/' || r.default_branch AND COALESCE(n.id, n.superseded_by) IS NOT NULL
+			ORDER BY n.seq DESC LIMIT 1)
+		AND (q.source_commit IN (r.head, d.source_commit) OR d.source_digest <> '' AND q.source_digest = d.source_digest AND q.requested_at >= d.changed_at)
+		AND (p.status IN ('no-changes', 'rejected') OR p.status IN ('pending', 'approved') AND p.expires_at > ? AND
+			(p.superseded_by IS NULL OR p.superseded_by = p.id))
+		AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.ended_at >= p.requested_at))
+	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
+		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch
+		AND (q.status = 'failed' AND q.id IS NULL OR q.status = 'refused') AND q.made_at > ?)`
+
+const defaultPlanFrom = ` FROM default_plan_targets d JOIN repos r ON r.name = d.repo `
+
+// DefaultPlansDue finds ready work for enabled repositories and served
+// environments. Oldest targets run first, while failed attempts back off.
+func (s *Store) DefaultPlansDue(ctx context.Context, repos, envs []string, now, retryBefore time.Time, limit int) ([]DefaultPlanWork, error) {
+	if len(repos) == 0 || len(envs) == 0 {
+		return nil, nil
+	}
+	var args []any
+	for _, env := range envs {
+		args = append(args, env)
+	}
+	for _, repo := range repos {
+		args = append(args, repo)
+	}
+	args = append(args, now.UnixMilli(), retryBefore.UnixMilli(), limit)
+	envQuery := "(SELECT CAST(? AS text) AS env" + strings.Repeat(" UNION ALL SELECT CAST(? AS text)", len(envs)-1) + ") e"
+	rows, err := s.db.QueryContext(ctx, `SELECT d.repo, e.env, d.stack, r.head, 'refs/heads/' || r.default_branch, d.merge_info`+
+		defaultPlanFrom+" CROSS JOIN "+envQuery+" WHERE d.repo IN ("+marks(len(repos))+")"+defaultPlanDue+
+		" ORDER BY d.changed_at, d.repo, d.stack, e.env LIMIT ?", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DefaultPlanWork
+	for rows.Next() {
+		var w DefaultPlanWork
+		var raw string
+		if err := rows.Scan(&w.Repo, &w.Env, &w.Stack, &w.Head, &w.Ref, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(raw), &w.Merge); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// ErrDefaultPlanNotDue means another request or a head move won the race
+// to plan the stack.
+var ErrDefaultPlanNotDue = errors.New("a default branch plan is no longer due")
+
+// CreateDefaultPlan rechecks the work while holding the sequence lock
+// shared with ordinary plan requests.
+func (s *Store) CreateDefaultPlan(ctx context.Context, p Plan, retryBefore time.Time, e Entry) error {
+	return s.createPlan(ctx, p, TokenUse{}, e, func(tx *sqldb.Tx) error {
+		var due int
+		err := tx.QueryRowContext(ctx, "SELECT 1"+defaultPlanFrom+
+			" CROSS JOIN (SELECT CAST(? AS text) AS env) e WHERE d.repo = ? AND d.stack = ? AND r.head = ? AND 'refs/heads/' || r.default_branch = ?"+defaultPlanDue,
+			p.Env, p.Source.Repo, p.Stack, p.Source.Commit, p.Source.Ref, p.RequestedAt.UnixMilli(), retryBefore.UnixMilli()).Scan(&due)
+		if errors.Is(err, sqldb.ErrNoRows) {
+			return ErrDefaultPlanNotDue
+		}
+		return err
+	})
+}
+
+// ClaimReadyNotification records the first notification of a current
+// approved plan. A later approval of the same plan does not notify again.
+func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now time.Time) (bool, error) {
+	var claimed bool
+	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		p, err := lockPlan(ctx, tx, id, now)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if p.Status != Approved || p.Tofu == nil || p.SupersededBy != "" && p.SupersededBy != p.ID {
+			return nil
+		}
+		newer, err := newerPlanID(ctx, tx, p, ref)
+		if err != nil || newer != "" {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, "UPDATE plans SET ready_notified_at = ? WHERE id = ? AND ready_notified_at IS NULL", now.UnixMilli(), id)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		claimed = n != 0
+		return err
+	})
+	return claimed, err
+}

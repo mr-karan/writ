@@ -993,7 +993,7 @@ approval {
 | A Rego policy | The question depends on resource types or attributes, the time, or the actor, or the answer must hold under `writ apply --remote --override`, which never bypasses a mandatory deny. |
 | Both | The approval rule collects the approvals; the policy checks them at apply so an override can't skip them, as in [Two approvals to destroy data](#two-approvals-to-destroy-data). |
 
-`data-loss` is a valid risk class for approval rules, but no OpenTofu change produces it today, so match `replace` and `delete` as well.
+`data-loss` matches deletes and replacements of resources listed under [Data loss resource types](../server/config.md#data-loss-resource-types). Keep `replace` and `delete` in the rule to cover other destructive changes.
 
 ## Writ-aware rules
 

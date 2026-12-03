@@ -326,6 +326,8 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	if tofu != nil {
 		v.Tofu, docErr = newTofuView(tofu, v)
+		v.Removals = server.TofuRemovals(tofu)
+		v.Moves = server.TofuMoves(tofu)
 		changes := "/ui/plans/" + planName(doc.Plan)
 		v.ActionPick = newPicker("Action", v.Filter.Action, v.Actions, func(a string) string {
 			return link(changes, "action", a, "risk", v.Filter.Risk)
@@ -367,6 +369,7 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if len(doc.Plan.Stacks) == 1 {
 		st := doc.Plan.Stacks[0].Stack
 		p.Here.Env, p.Here.Stack = doc.Plan.Env, st
+		p.Access = u.srv.BrowserStackAccess(s, st, doc.Plan.Env, doc.Plan.Risks)
 		p.Crumbs = append(p.Crumbs, crumb{st, link("/ui/stack", "stack", st, "env", doc.Plan.Env)})
 	}
 	p.Crumbs = append(p.Crumbs, crumb{Name: p.Title})

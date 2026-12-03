@@ -1,6 +1,7 @@
 package forge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -115,33 +116,88 @@ func mrPath(projectID string, number int64) string {
 	return projectPath(projectID) + "/merge_requests/" + strconv.FormatInt(number, 10)
 }
 
-// MergedRequest asks GitLab for the merge requests of a commit: one call.
-// The one merged as sha, by a merge commit, a squash commit, or a fast
-// forward to its head, is the one.
+// Merge is the request that merged a commit and the user who merged it.
+type Merge struct {
+	Number                              int64
+	Branch, Title, URL, UserID, Display string
+}
+
+type gitLabMergeUser struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Login string `json:"username"`
+}
+
+type gitLabMerge struct {
+	IID         int64           `json:"iid"`
+	State       string          `json:"state"`
+	SHA         string          `json:"sha"`
+	MergeCommit string          `json:"merge_commit_sha"`
+	Squash      string          `json:"squash_commit_sha"`
+	Branch      string          `json:"target_branch"`
+	Title       string          `json:"title"`
+	URL         string          `json:"web_url"`
+	MergeUser   gitLabMergeUser `json:"merge_user"`
+	MergedBy    gitLabMergeUser `json:"merged_by"`
+}
+
+func (m gitLabMerge) merger() gitLabMergeUser {
+	if m.MergeUser.ID > 0 {
+		return m.MergeUser
+	}
+	return m.MergedBy
+}
+
+// MergedRequest returns the GitLab merge request that made sha.
 func (g *GitLab) MergedRequest(ctx context.Context, projectID, sha string) (int64, error) {
+	m, err := g.mergedRequest(ctx, projectID, sha)
+	return m.IID, err
+}
+
+func (g *GitLab) mergedRequest(ctx context.Context, projectID, sha string) (gitLabMerge, error) {
 	if !IsSHA(sha) {
-		return 0, fmt.Errorf("commit %q is not a full SHA-1", trunc(sha))
+		return gitLabMerge{}, fmt.Errorf("commit %q is not a full SHA-1", trunc(sha))
 	}
-	var mrs []struct {
-		IID         int64  `json:"iid"`
-		State       string `json:"state"`
-		SHA         string `json:"sha"`
-		MergeCommit string `json:"merge_commit_sha"`
-		Squash      string `json:"squash_commit_sha"`
-	}
+	var mrs []gitLabMerge
 	err := g.rest.call(func(tok string) error {
 		_, err := g.rest.getJSON(ctx, tok, "read the merge requests of "+Short(sha), projectPath(projectID)+"/repository/commits/"+sha+"/merge_requests", nil, maxDoc, &mrs)
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return gitLabMerge{}, err
 	}
 	for _, m := range mrs {
 		if m.State == "merged" && m.IID > 0 && (m.MergeCommit == sha || m.Squash == sha || m.SHA == sha) {
-			return m.IID, nil
+			return m, nil
 		}
 	}
-	return 0, nil
+	return gitLabMerge{}, nil
+}
+
+// MergeOfCommit reads a merge request's detail for the merger when the
+// commit association only identifies the merge request.
+func (g *GitLab) MergeOfCommit(ctx context.Context, projectID, sha string) (Merge, error) {
+	m, err := g.mergedRequest(ctx, projectID, sha)
+	if err != nil || m.IID == 0 {
+		return Merge{}, err
+	}
+	out := Merge{Number: m.IID, Branch: m.Branch, Title: m.Title, URL: m.URL}
+	u := m.merger()
+	if u.ID <= 0 {
+		var detail gitLabMerge
+		err = g.rest.call(func(tok string) error {
+			_, err := g.rest.getJSON(ctx, tok, "read merge request "+strconv.FormatInt(m.IID, 10), mrPath(projectID, m.IID), nil, maxDoc, &detail)
+			return err
+		})
+		if err != nil {
+			return out, err
+		}
+		u = detail.merger()
+	}
+	if u.ID > 0 {
+		out.UserID, out.Display = strconv.FormatInt(u.ID, 10), cmp.Or(u.Name, u.Login)
+	}
+	return out, nil
 }
 
 // Comment finds the token's user, then reads the merge request's notes
@@ -232,33 +288,74 @@ func NewGitHubWriter(o GitHubOptions) (*GitHub, error) {
 	return g, nil
 }
 
-// MergedRequest asks GitHub for the pull requests of a commit: one call.
-// The one merged as sha, by its merge commit or its head, is the one.
+type githubMerge struct {
+	Number      int64   `json:"number"`
+	MergedAt    *string `json:"merged_at"`
+	MergeCommit string  `json:"merge_commit_sha"`
+	Head        struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
+	Title    string `json:"title"`
+	URL      string `json:"html_url"`
+	MergedBy struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+	} `json:"merged_by"`
+}
+
+// MergedRequest returns the GitHub pull request that made sha.
 func (g *GitHub) MergedRequest(ctx context.Context, projectID, sha string) (int64, error) {
+	p, err := g.mergedPull(ctx, projectID, sha)
+	return p.Number, err
+}
+
+func (g *GitHub) mergedPull(ctx context.Context, projectID, sha string) (githubMerge, error) {
 	if !IsSHA(sha) {
-		return 0, fmt.Errorf("commit %q is not a full SHA-1", trunc(sha))
+		return githubMerge{}, fmt.Errorf("commit %q is not a full SHA-1", trunc(sha))
 	}
-	var pulls []struct {
-		Number      int64   `json:"number"`
-		MergedAt    *string `json:"merged_at"`
-		MergeCommit string  `json:"merge_commit_sha"`
-		Head        struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	}
+	var pulls []githubMerge
 	err := g.rest.call(func(tok string) error {
 		_, err := g.rest.getJSON(ctx, tok, "read the pull requests of "+Short(sha), repoPath(projectID)+"/commits/"+sha+"/pulls", nil, maxDoc, &pulls)
 		return err
 	})
 	if err != nil {
-		return 0, err
+		return githubMerge{}, err
 	}
 	for _, p := range pulls {
 		if p.MergedAt != nil && p.Number > 0 && (p.MergeCommit == sha || p.Head.SHA == sha) {
-			return p.Number, nil
+			return p, nil
 		}
 	}
-	return 0, nil
+	return githubMerge{}, nil
+}
+
+// MergeOfCommit reads the full pull request for the merger, which the
+// commit's list of pull requests does not always include.
+func (g *GitHub) MergeOfCommit(ctx context.Context, projectID, sha string) (Merge, error) {
+	p, err := g.mergedPull(ctx, projectID, sha)
+	if err != nil || p.Number == 0 {
+		return Merge{}, err
+	}
+	out := Merge{Number: p.Number, Branch: p.Base.Ref, Title: p.Title, URL: p.URL}
+	if p.MergedBy.ID == 0 {
+		var detail githubMerge
+		n := strconv.FormatInt(p.Number, 10)
+		err = g.rest.call(func(tok string) error {
+			_, err := g.rest.getJSON(ctx, tok, "read pull request "+n, repoPath(projectID)+"/pulls/"+n, nil, maxDoc, &detail)
+			return err
+		})
+		if err != nil {
+			return out, err
+		}
+		p.MergedBy = detail.MergedBy
+	}
+	if p.MergedBy.ID > 0 {
+		out.UserID, out.Display = strconv.FormatInt(p.MergedBy.ID, 10), p.MergedBy.Login
+	}
+	return out, nil
 }
 
 // Comment finds the token's user, then reads the pull request's comments

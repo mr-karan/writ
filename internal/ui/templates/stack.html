@@ -126,7 +126,7 @@
 {{- with .Drift}}{{if .IndexedAt}}
 <p class="meta">{{template "counted" (of (exact .Resources) "resource" "resources")}} · {{if eq .Backend "s3"}}serial{{else}}version{{end}} <code>{{.IndexedVersion}}</code> · indexed {{template "when" .IndexedAt}}</p>
 {{- end}}{{end}}
-{{template "plan-again" $.Here}}
+{{template "plan-again" (planAgain $ "Plan again")}}
 </div>
 {{with .Drift}}{{with .OutsideWrite}}
 <div class="note note-warning"{{if $.Data.AdoptOutside}} id="adopt"{{end}} role="note">{{template "icon" "warn"}}<div>

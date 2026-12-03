@@ -77,26 +77,28 @@ func parseTemplates(u *UI) (*template.Template, error) {
 			}
 			return *p
 		},
-		"tone":       tone,
-		"shown":      shownStatus,
-		"live":       server.PlanLive,
-		"offer":      offerOf,
-		"vclass":     valueClass,
-		"val":        newValueView,
-		"planName":   planName,
-		"planRecord": planRecord,
-		"planDoc":    planDoc,
-		"sections":   func() []section { return sections },
-		"breaks":     breaks,
-		"provider":   shortProvider,
-		"sub":        func(a, b int) int { return a - b },
-		"none":       none,
-		"noun":       noun,
-		"exact":      exact,
-		"figure":     func(n int, floor bool) figure { return figure{n, floor} },
-		"of":         func(f figure, one, many string) part { return counted(f, noun(f, one, many)) },
-		"iso":        func(seconds int) string { return fmt.Sprintf("PT%dS", seconds) },
-		"hasMethod":  func(api string) bool { return strings.HasPrefix(api, "POST ") },
+		"tone":          tone,
+		"shown":         shownStatus,
+		"live":          server.PlanLive,
+		"offer":         offerOf,
+		"planAgain":     planAgainOf,
+		"vclass":        valueClass,
+		"val":           newValueView,
+		"planName":      planName,
+		"planRecord":    planRecord,
+		"planDoc":       planDoc,
+		"mergedRequest": mergedRequest,
+		"sections":      func() []section { return sections },
+		"breaks":        breaks,
+		"provider":      shortProvider,
+		"sub":           func(a, b int) int { return a - b },
+		"none":          none,
+		"noun":          noun,
+		"exact":         exact,
+		"figure":        func(n int, floor bool) figure { return figure{n, floor} },
+		"of":            func(f figure, one, many string) part { return counted(f, noun(f, one, many)) },
+		"iso":           func(seconds int) string { return fmt.Sprintf("PT%dS", seconds) },
+		"hasMethod":     func(api string) bool { return strings.HasPrefix(api, "POST ") },
 		"envs": func(base, env string, names []string, all bool) envFilter {
 			return envFilter{Base: base, Env: env, Envs: names, All: all}
 		},
@@ -266,6 +268,22 @@ func originOf(raw json.RawMessage) *origin {
 		return &origin{Where: str("repository"), Field: "repository", Kind: "run", ID: str("run")}
 	}
 	return nil
+}
+
+func mergedRequest(raw json.RawMessage) string {
+	var o struct {
+		MergedRequest int64 `json:"merged_request"`
+		MergeRequest  int64 `json:"merge_request"`
+	}
+	if json.Unmarshal(raw, &o) != nil {
+		return ""
+	}
+	for _, n := range []int64{o.MergedRequest, o.MergeRequest} {
+		if n > 0 {
+			return fmt.Sprintf("!%d", n)
+		}
+	}
+	return ""
 }
 
 // clock is the hour and minute of an RFC 3339 time, in UTC.

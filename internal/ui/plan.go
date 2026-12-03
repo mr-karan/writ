@@ -25,7 +25,9 @@ type planView struct {
 	ActionPick, RiskPick picker
 	Origin               map[string]any
 	// Tofu is the plan of an OpenTofu stack.
-	Tofu *tofuView
+	Tofu     *tofuView
+	Removals server.PlanRemovals
+	Moves    []server.PlanMove
 	// Diagnostics are the refusal of a plan that could not be made.
 	Diagnostics []docDiag
 	// Older is set for a plan an older Writ made of a stack of the Writ

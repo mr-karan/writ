@@ -9,11 +9,13 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/diag"
+	"github.com/mr-karan/writ/internal/forge"
 )
 
 // MaxWait bounds ?wait= on GET /v1/plans/{id}.
@@ -86,15 +88,19 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.audited = true
-	done := make(chan struct{})
-	s.mu.Lock()
-	s.done[ref] = done
-	s.mu.Unlock()
-	s.wg.Go(func() { s.runPlan(ref, env, stack, in, p, done) })
+	s.startPlan(plan, in, p)
 	s.log.Info("plan started", "request", req.id, "plan", ref, "env", env, "stack", stack, "author", p.info.Person, "repo", in.source.Repo, "commit", in.source.Commit)
 	w.Header().Set("Location", "/v1/plans/"+ref)
 	plan.Status = control.Planning
 	s.reply(w, http.StatusAccepted, s.remotePlan(plan, nil, nil))
+}
+
+func (s *Server) startPlan(plan control.Plan, in planInput, p *principal) {
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.done[plan.Ref] = done
+	s.mu.Unlock()
+	s.wg.Go(func() { s.runPlan(plan.Ref, plan.Env, plan.Stack, in, p, done) })
 }
 
 // claim counts a running plan for key, within the limits.
@@ -155,6 +161,12 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	} else {
 		res = text
 	}
+	res.Merge = in.merge
+	if res.ID != "" && p != defaultPlanPrincipal && in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && (s.cfg.planDefaultBranchOf(in.repo.Name) || s.wantReadyNotification(env, stack)) {
+		ctx, cancel := context.WithTimeout(s.ctx, forge.CallTimeout)
+		res.Merge = s.mergeOfPlan(ctx, in, stack, res.SourceDigest)
+		cancel()
+	}
 	res.MadeAt = s.now()
 	if res.ID != "" && res.Status == control.Pending {
 		res.ExpiresAt = res.MadeAt.Add(s.cfg.PlanTTL)
@@ -192,6 +204,9 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	}
 	s.log.Info("plan saved", "plan", ref, "id", res.ID, "status", res.Status, "env", env, "stack", stack, "author", p.info.Person, "changes", res.Changes, "risks", res.Risks)
 	s.notifyPlan(ref, env, stack, res, p)
+	if res.Status == control.Approved && s.wantReadyNotification(env, stack) {
+		s.notifyReadyPlan(res.ID)
+	}
 	s.postPlan(ref)
 }
 
@@ -234,6 +249,9 @@ func (s *Server) planInfo(p control.Plan, approvals []control.Approval) *PlanInf
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
 		Approvals: PlanApprovals{Need: t.Need, Rules: orEmptyInts(p.NeedRules), ApprovedBy: approvalInfos(t.Approvals), TeamsThatMayApprove: []string{}},
+	}
+	if info.StartedBy == StartedByWrit && p.Merge.Number > 0 {
+		info.Origin = fmt.Appendf(nil, `{"merged_request":%d}`, p.Merge.Number)
 	}
 	if info.Origin == nil {
 		info.Origin = json.RawMessage("{}")
@@ -318,7 +336,7 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	doc, err := s.planDoc(r.Context(), p)
+	doc, err := s.planDoc(r.Context(), p, reqOf(r).principal)
 	if err != nil {
 		s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 		return
@@ -328,7 +346,7 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 
 // planDoc is GET /v1/plans/{id}'s document: the plan, its approvals, its
 // history, and its run.
-func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error) {
+func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal) (RemotePlan, error) {
 	var approvals []control.Approval
 	if p.ID != "" {
 		got, err := s.store.Approvals(ctx, []string{p.ID})
@@ -338,6 +356,21 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 		approvals = got[p.ID]
 	}
 	doc := s.remotePlan(p, approvals, nil)
+	if p.Tofu != nil {
+		if plan, ok := readPlanGuidance(p.Document); ok {
+			doc.Text += moveText(TofuMoves(plan))
+		}
+	}
+	switch p.Status {
+	case control.Expired:
+		doc.Plan.ApplyBlocked = "this plan expired"
+	case control.Superseded:
+		doc.Plan.ApplyBlocked = cmpOr(p.SupersededWhy, "this plan was superseded")
+	case control.RefusedPlan:
+		if policyOutcome(p.Policy) == "denied" {
+			doc.Plan.ApplyBlocked = "a policy denied this plan"
+		}
+	}
 	if p.Status.Live() {
 		ref, err := s.staleRef(ctx, p)
 		if err != nil {
@@ -348,8 +381,10 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 			return RemotePlan{}, err
 		}
 		doc.Plan.NewerPlan = newer
-		if s.defaultBranchOnly(p) && p.ID != "" {
-			why, _, err := s.applyFromRefusal(ctx, p)
+		if newer != "" {
+			doc.Plan.ApplyBlocked = "a newer plan replaced this one"
+		} else if p.ID != "" && s.defaultBranchOnly(p) {
+			why, applyingRef, err := s.applyFromRefusal(ctx, p)
 			if re, ok := errors.AsType[*repoError](err); ok {
 				// The apply asks again, and refuses if it still cannot
 				// tell; the page says why it offers no apply.
@@ -359,6 +394,18 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 				return RemotePlan{}, err
 			}
 			doc.Plan.ApplyBlocked = why
+			p.Source.Ref = applyingRef
+		}
+		if p.ID != "" && doc.Plan.ApplyBlocked == "" {
+			why, err := s.store.StateMoved(ctx, p)
+			if err != nil {
+				return RemotePlan{}, err
+			}
+			doc.Plan.ApplyBlocked = why
+		}
+		if doc.Plan.ApplyBlocked == "" && doc.Plan.Status == string(control.Approved) && viewer != nil && viewer.sessionVia == viaBrowser &&
+			s.cfg.Policy.Decide(viewer.teams, authz.Apply, []string{p.Stack}, p.Env, p.Risks).Allowed {
+			doc.Plan.ApplyBlocked = s.browserApplyRefusal(ctx, p, viewer, approvals)
 		}
 	}
 	evs, err := s.store.PlanEvents(ctx, p.Ref)
@@ -380,6 +427,58 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 	return doc, nil
 }
 
+func (s *Server) browserApplyRefusal(ctx context.Context, p control.Plan, viewer *principal, approvals []control.Approval) string {
+	if p.Source.Ref != "" {
+		why, err := s.refMoved(ctx, p)
+		if err != nil {
+			return "Writ could not verify the plan's source. " + err.Error()
+		}
+		if why != "" {
+			return why
+		}
+	}
+	if s.policy != nil && p.Tofu != nil {
+		d, err := s.applyPolicy(ctx, p, viewer, approvals)
+		if err != nil {
+			return "Writ could not evaluate the apply policy"
+		}
+		if d.Outcome.Denies() {
+			for _, r := range d.Results {
+				if r.Outcome.Denies() && r.Message != "" {
+					return "A policy denies this apply. " + r.Message
+				}
+			}
+			return "A policy denies this apply"
+		}
+	}
+	return ""
+}
+
+// StackAccess holds the grant decisions that the control UI can act on.
+type StackAccess struct {
+	Plan, Approve, Apply string
+}
+
+// BrowserStackAccess returns the reasons each action is unavailable to
+// this session. An empty reason means the action has the required grants.
+func (s *Server) BrowserStackAccess(session *Session, stack, env string, risks []string) StackAccess {
+	why := func(op authz.Op, risks []string) string {
+		d := s.cfg.Policy.Decide(session.Teams, op, []string{stack}, env, risks)
+		if d.Allowed {
+			return ""
+		}
+		reason := "You need a grant to " + string(op) + " " + stack + "@" + env + "."
+		if op == authz.Apply && len(risks) > 0 && s.cfg.Policy.Decide(session.Teams, op, []string{stack}, env, nil).Allowed {
+			reason = "You need grants for every risk class in this plan."
+		}
+		if teams := s.cfg.Policy.TeamsWith(op, stack, env, risks); len(teams) > 0 {
+			reason += " " + strings.Join(teams, ", ") + " can " + string(op) + " " + stack + "@" + env + "."
+		}
+		return reason
+	}
+	return StackAccess{Plan: why(authz.Plan, nil), Approve: why(authz.Approve, nil), Apply: why(authz.Apply, risks)}
+}
+
 // listPlans is GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=.
 // It lists only the plans the principal may read, of env, or of every
 // environment with no env. With policy_set it lists the plans that set
@@ -393,12 +492,12 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch f.StartedBy {
-	case "", StartedByPerson, StartedByCI:
+	case "", StartedByPerson, StartedByCI, StartedByWrit:
 	case StartedByDrift:
 		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "no plan is started by drift: GET /v1/drift lists the drift checks")
 		return
 	default:
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "started_by must be person or ci, not %q", trunc(f.StartedBy))
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "started_by must be person, ci, or writ, not %q", trunc(f.StartedBy))
 		return
 	}
 	if l := q.Get("limit"); l != "" {

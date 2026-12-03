@@ -470,7 +470,8 @@ type tofuRunData struct {
 	// had none.
 	Network *networkView
 	// Log is the run's log, nil when its read failed.
-	Log *server.RunLog
+	Log     *server.RunLog
+	Failure *runFailure
 }
 
 // tofuRunResource is what the apply did to one resource, from its events.

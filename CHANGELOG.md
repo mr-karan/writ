@@ -2,6 +2,22 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.22 - 2026-12-03
+
+### Added
+
+- `plan_default_branch = true` saves a plan when the default branch changes a stack's sources. Writ refreshes the plan after expiry or an apply and records the merger when the forge identifies them.
+- The `ready-to-apply` notification links the default branch plan and its merge request. Slack and Mattermost notifiers can mention the merger using a `mentions` map.
+- Deleting or replacing a stateful resource adds `data-loss` to the plan and merge request comment. Approval rules and apply grants use the risk. Set `data_loss_types` to replace the built-in AWS and Nomad list.
+- A matching delete and create can suggest a `moved` block on the plan page, in merge request comments, and in `writ show --remote`.
+
+### Changed
+
+- The control UI disables actions your grants don't allow and shows which teams have the grants. Plan pages show known apply refusals before you press Apply.
+- Failed run pages lead with completed, failed, and unstarted resources and explain the failure from masked diagnostics. **Retry** plans the default branch from the current state.
+- Plan pages and merge request comments lead with deletes and replacements, the attributes that force replacement, and how many of the stack's resources the plan destroys.
+- Plan pages identify default-branch plans started by Writ and show the merge request number when available.
+
 ## 0.1.21 - 2026-12-03
 
 ### Added

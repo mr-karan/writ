@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -24,7 +25,7 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(blk.LabelRanges[0], "notify name %q must be lowercase letters, digits, _ and -", name)
 		}
 		what := "notify " + name
-		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode")
+		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode", "mentions")
 		n := Notifier{Name: name, DriftMode: notify.DriftOnChange}
 		if f, ok := r["kind"]; !ok {
 			d.errorf(blk, "%s needs kind, \"slack\" or \"webhook\"", what)
@@ -100,6 +101,22 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 				d.errorf(f.key, "%s sets drift_mode, and its events do not list drift", what)
 			}
 		}
+		if f, ok := r["mentions"]; ok {
+			if n.Kind != notify.KindSlack {
+				d.errorf(f.key, "%s: mentions needs kind slack", what)
+			}
+			n.Mentions = map[string]string{}
+			for person, ent := range d.object(f.value, what+" mentions") {
+				if identityOfPerson(person) == "" || strings.HasSuffix(person, "/user/") {
+					d.errorf(ent.key, "%s: mentions key %q must be a person id, such as gitlab/user/42", what, person)
+				}
+				handle := d.str(ent.value, what+" mentions handle")
+				if notify.ChatMention(handle) == "" {
+					d.errorf(ent.value, "%s: mentions values must be Slack user ids or Mattermost @usernames", what)
+				}
+				n.Mentions[person] = handle
+			}
+		}
 		cfg.Notifiers = append(cfg.Notifiers, n)
 	}
 	slices.SortFunc(cfg.Notifiers, func(a, b Notifier) int { return strings.Compare(a.Name, b.Name) })
@@ -148,7 +165,7 @@ func LoadNotifiers(cfg *Config) ([]notify.Target, error) {
 				return nil, fmt.Errorf("notify %s: secret_file %s is empty", n.Name, n.SecretFile)
 			}
 		}
-		out = append(out, notify.Target{Name: n.Name, Kind: n.Kind, URL: u, Secret: secret, Events: slices.Clone(n.Events), DriftMode: n.DriftMode, Match: n.matches})
+		out = append(out, notify.Target{Name: n.Name, Kind: n.Kind, URL: u, Secret: secret, Events: slices.Clone(n.Events), DriftMode: n.DriftMode, Mentions: maps.Clone(n.Mentions), Match: n.matches})
 	}
 	return out, nil
 }

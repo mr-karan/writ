@@ -60,6 +60,7 @@ const (
 	EventOutsideWrite   EventKind = "outside-write"
 	EventApprovalNeeded EventKind = "approval-needed"
 	EventRejected       EventKind = "rejected"
+	EventReadyToApply   EventKind = "ready-to-apply"
 	EventTest           EventKind = "test"
 )
 
@@ -72,6 +73,7 @@ var Events = []EventKind{
 	EventOutsideWrite,
 	EventApprovalNeeded,
 	EventRejected,
+	EventReadyToApply,
 }
 
 // ParseEvent parses a configurable event kind.
@@ -160,6 +162,7 @@ type Event struct {
 	Status    string    `json:"status"`
 	Summary   string    `json:"summary"`
 	StartedBy Actor     `json:"started_by"`
+	MergedBy  *Actor    `json:"merged_by,omitempty"`
 	Plan      string    `json:"plan,omitempty"`
 	Run       string    `json:"run,omitempty"`
 	Counts    *Counts   `json:"counts,omitempty"`
@@ -171,14 +174,14 @@ type Event struct {
 	Risks []string `json:"risks,omitempty"`
 	URL   string   `json:"url,omitempty"`
 	// Resources is what the plan does to its resources, counted from its
-	// masked plan, on approval-needed, rejected, and applied. nil on other
+	// masked plan, on approval-needed, rejected, ready-to-apply, and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.
 	Resources *Resources `json:"resources,omitempty"`
 	// Reason is why the person rejected the plan, on rejected: their own
 	// words, on one line and cut to MaxReasonRunes.
 	Reason string `json:"reason,omitempty"`
 	// Source is the commit the plan was made from, on approval-needed,
-	// rejected, and applied. nil on a plan of sources a client sent.
+	// rejected, ready-to-apply, and applied. nil on a plan of sources a client sent.
 	Source *Source `json:"source,omitempty"`
 	// DriftStateChanged reports whether a drift check changed state
 	// (clean->drifted or drifted->clean). It is omitted from the JSON wire
@@ -224,8 +227,9 @@ type Source struct {
 	// MergeRequest is the number of the merge request or pull request
 	// the plan's CI job ran for, 0 for none, and MergeRequestURL its page
 	// when Writ knows the repository's web address.
-	MergeRequest    int64  `json:"merge_request,omitempty"`
-	MergeRequestURL string `json:"merge_request_url,omitempty"`
+	MergeRequest      int64  `json:"merge_request,omitempty"`
+	MergeRequestURL   string `json:"merge_request_url,omitempty"`
+	MergeRequestTitle string `json:"merge_request_title,omitempty"`
 }
 
 // Headline says in one sentence what a plan does to its resources, in the
@@ -296,6 +300,8 @@ type Target struct {
 	Secret    []byte
 	Events    []EventKind
 	DriftMode DriftMode
+	// Mentions maps stable person IDs to Slack or Mattermost handles.
+	Mentions map[string]string
 	// Match filters by environment and stack when non-nil.
 	Match func(env, stack string) bool
 }
@@ -722,7 +728,7 @@ func sendOnce(ctx context.Context, client *http.Client, target Target, ev Event,
 	var err error
 	switch target.Kind {
 	case KindSlack:
-		body, err = FormatSlack(ev)
+		body, err = formatSlack(ev, target.Mentions)
 	case KindWebhook:
 		body, err = FormatWebhook(ev)
 	default:

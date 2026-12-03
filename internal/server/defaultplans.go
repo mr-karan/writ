@@ -1,0 +1,227 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/forge"
+	"github.com/mr-karan/writ/internal/oidc"
+	"github.com/mr-karan/writ/internal/repo"
+)
+
+const (
+	defaultPlanTick  = 10 * time.Second
+	defaultPlanRetry = time.Minute
+)
+
+var defaultPlanPrincipal = &principal{
+	info:       Principal{Kind: control.StartedByWrit, Person: "writ-serve", Display: "Writ"},
+	sessionVia: "default branch planner",
+}
+
+func (c *Config) planDefaultBranchOf(name string) bool {
+	for _, r := range c.Repos {
+		if r.Name == name && r.PlanDefaultBranch != nil {
+			return *r.PlanDefaultBranch
+		}
+	}
+	return c.PlanDefaultBranch
+}
+
+func (c *Config) hasDefaultBranchPlanning() bool {
+	if c.PlanDefaultBranch {
+		return true
+	}
+	for _, r := range c.Repos {
+		if r.PlanDefaultBranch != nil && *r.PlanDefaultBranch {
+			return true
+		}
+	}
+	return false
+}
+
+// defaultPlanChanges compares the same stack and local-module sources
+// that the apply gate uses to decide whether a saved plan is current.
+func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit) (*control.DefaultPlanChanges, error) {
+	before, old, err := s.readCommit(ctx, r, client, r.Head)
+	if err != nil {
+		return nil, err
+	}
+	oldDirs := map[string]bool{}
+	for _, st := range stacksOf(old) {
+		oldDirs[st.Dir] = true
+	}
+	var changes control.DefaultPlanChanges
+	for _, st := range stacksOf(commit) {
+		stack := r.Prefix + st.Dir
+		if err := CheckStackName(stack); err != nil {
+			continue
+		}
+		after, afterErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
+		if oldDirs[st.Dir] {
+			delete(oldDirs, st.Dir)
+			prev, prevErr := repo.TofuSources(ctx, client, r.ProjectID, before, st.Dir, s.store, repo.DefaultLimits)
+			if afterErr == nil && prevErr == nil && prev.Digest == after.Digest {
+				continue
+			}
+		}
+		// An unreadable stack gets a normal plan attempt too. Its plan
+		// page shows the error, and the next head can fix the sources.
+		changes.Changed = append(changes.Changed, control.DefaultPlanTarget{Stack: stack, Commit: commit.SHA, Digest: after.Digest})
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for dir := range oldDirs {
+		changes.Removed = append(changes.Removed, r.Prefix+dir)
+	}
+	if len(changes.Changed) > 0 {
+		merge := s.mergeOfCommit(ctx, r, client, commit.SHA)
+		for i := range changes.Changed {
+			changes.Changed[i].Merge = merge
+		}
+	}
+	return &changes, nil
+}
+
+func (s *Server) mergeOfCommit(ctx context.Context, r control.Repo, client forge.Client, commit string) control.PlanMerge {
+	reader, ok := client.(interface {
+		MergeOfCommit(context.Context, string, string) (forge.Merge, error)
+	})
+	if !ok {
+		return control.PlanMerge{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
+	defer cancel()
+	m, err := reader.MergeOfCommit(ctx, r.ProjectID, commit)
+	if err != nil && ctx.Err() == nil {
+		s.log.Warn("read who merged a default branch commit", "repo", r.Name, "commit", commit, "err", err)
+	}
+	if m.Branch != r.DefaultBranch {
+		return control.PlanMerge{}
+	}
+	return control.PlanMerge{Number: m.Number, Title: m.Title, URL: m.URL, Display: m.Display, UserID: m.UserID, ForgeURL: r.ForgeURL}
+}
+
+func (s *Server) mergeOfPlan(ctx context.Context, in planInput, stack, digest string) control.PlanMerge {
+	m, found, err := s.store.DefaultPlanMerge(ctx, in.repo.Name, stack, in.source.Commit, digest)
+	if err != nil {
+		s.log.Warn("read a stack's last merge", "repo", in.repo.Name, "stack", stack, "err", err)
+	}
+	if found && m.Number > 0 && m.UserID != "" {
+		return m
+	}
+	fromForge := s.mergeOfCommit(ctx, in.repo, in.client, in.source.Commit)
+	if fromForge.Number > 0 {
+		return fromForge
+	}
+	return m
+}
+
+// mergePeople maps a forge account to the identities trusted for that
+// forge. The stored ID keeps working if the config renames an identity.
+func (s *Server) mergePeople(m control.PlanMerge) []string {
+	if m.UserID == "" || m.ForgeURL == "" {
+		return nil
+	}
+	var people []string
+	for _, issuer := range s.cfg.Issuers {
+		at := issuer.URL
+		if issuer.Kind == oidc.GitHubActions {
+			at = githubForgeOf(at)
+		}
+		if issuer.Identity != "" && hostKey(at) == hostKey(m.ForgeURL) {
+			people = append(people, personID(issuer.Identity, m.UserID))
+		}
+	}
+	return people
+}
+
+func (s *Server) mergedBy(p control.Plan, person string) bool {
+	return slices.Contains(s.mergePeople(p.Merge), person)
+}
+
+func (s *Server) wakeDefaultPlans() {
+	select {
+	case s.defaultPlanWake <- struct{}{}:
+	default:
+	}
+}
+
+// planDefaultBranches reconciles stored targets at startup, when a head
+// moves or an apply ends, and on a timer for expiry and retries.
+func (s *Server) planDefaultBranches(ctx context.Context) {
+	tick := time.NewTicker(defaultPlanTick)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		if err := s.defaultPlanLook(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("schedule default branch plans", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.defaultPlanWake:
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Server) defaultPlanLook(ctx context.Context) error {
+	repos, err := s.store.Repos(ctx)
+	if err != nil {
+		return err
+	}
+	enabled := map[string]control.Repo{}
+	var names []string
+	for _, r := range repos {
+		if s.cfg.planDefaultBranchOf(r.Name) {
+			names = append(names, r.Name)
+			enabled[r.Name] = r
+		}
+	}
+	envs := s.envNames()
+	if s.cfg.Dev {
+		envs = []string{DevEnv}
+	}
+	now := s.now()
+	due, err := s.store.DefaultPlansDue(ctx, names, envs, now, now.Add(-defaultPlanRetry), s.cfg.Limits.PlansPerPrincipal)
+	if err != nil {
+		return err
+	}
+	p := defaultPlanPrincipal
+	for _, w := range due {
+		r := enabled[w.Repo]
+		dir, ok := stackDir(r, w.Stack)
+		if !ok {
+			continue
+		}
+		client, err := s.clientOf(r)
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil || !s.claimSpare(p.key(), min(1, s.cfg.Limits.Plans-1)) {
+			break
+		}
+		source := control.PlanSource{Repo: r.Name, Ref: w.Ref, Commit: w.Head, RefCheck: control.OnRef}
+		plan := control.Plan{
+			Ref: newID(), Env: w.Env, Stack: w.Stack, RequestedAt: now, ConfigID: s.configID, Source: source, Merge: w.Merge,
+			Author: control.Principal{Person: p.info.Person, Display: p.info.Display, Detail: p.detail()},
+		}
+		e := control.Entry{At: now, Request: plan.Ref, Kind: "plan-started", Status: http.StatusAccepted, Person: p.info.Person, Principal: p.info.Display,
+			PrincipalKind: p.info.Kind, Via: p.via(), ConfigID: s.configID, Op: "plan", Env: w.Env, Stacks: []string{w.Stack}, Plan: plan.Ref, Decision: control.Allowed}
+		if err := s.store.CreateDefaultPlan(ctx, plan, now.Add(-defaultPlanRetry), e); err != nil {
+			s.release(p.key())
+			if errors.Is(err, control.ErrDefaultPlanNotDue) {
+				continue
+			}
+			return fmt.Errorf("%s@%s: %w", w.Stack, w.Env, err)
+		}
+		s.startPlan(plan, planInput{repo: r, client: client, source: source, dir: dir, merge: w.Merge}, p)
+	}
+	return nil
+}

@@ -604,6 +604,8 @@ func TestTofuRunPages(t *testing.T) {
 	body = words(doc)
 	for _, want := range []string{
 		"Run " + failed.Run.ID[:8] + " failed",
+		"0 done, 1 failed, 0 not started",
+		"Retry Plans the default branch from the current state.",
 		"Diagnostics 2",
 		"error usage tofu apply exited with code 1",
 		"error usage main.tf:23:32: Create local file error",

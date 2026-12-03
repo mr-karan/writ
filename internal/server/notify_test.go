@@ -80,7 +80,7 @@ grant {
 notify "ops-slack" {
   kind     = "slack"
   url_file = "secrets/slack_url"
-  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed", "rejected"]
+  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed", "rejected", "ready-to-apply"]
   envs     = ["prod"]
   stacks   = ["payments/**"]
 }
@@ -230,6 +230,7 @@ var slackTitles = map[string]notify.EventKind{
 	"Drift found":                notify.EventDrift,
 	"Drift cleared":              notify.EventDrift,
 	"Plan waiting for approval":  notify.EventApprovalNeeded,
+	"Plan ready to apply":        notify.EventReadyToApply,
 	"Plan rejected":              notify.EventRejected,
 	"Apply succeeded":            notify.EventApplied,
 	"Apply failed":               notify.EventApplyFailed,
@@ -773,5 +774,75 @@ notify "ops" {
 	if ev := got.event; ev.Plan != p2.Plan.ID || !reflect.DeepEqual(ev.Resources, mixed) || ev.Source == nil || ev.Source.Commit != sha2 ||
 		ev.Counts == nil || ev.Counts.Added != 3 {
 		t.Errorf("applied: %s", got.raw)
+	}
+}
+
+func TestReadyToApplyNotification(t *testing.T) {
+	for _, requireApproval := range []bool{false, true} {
+		t.Run(fmt.Sprintf("approval=%t", requireApproval), func(t *testing.T) {
+			webhook, slack, mattermost, plain := newHookSink(t), newHookSink(t), newHookSink(t), newHookSink(t)
+			notifyHCL := func(name, kind string, sink *hookSink, mentions string) string {
+				return fmt.Sprintf(`
+notify %q {
+  kind = %q
+  url_file = %q
+  events = ["ready-to-apply"]
+  %s
+}
+`, name, kind, writeSecretFile(t, name+"-url", sink.srv.URL), mentions)
+			}
+			more := defaultPlanConfig + peopleUI(t) +
+				notifyHCL("ready", "webhook", webhook, "") +
+				notifyHCL("slack", "slack", slack, `mentions = {"gitlab/user/2002" = "U123ABC"}`) +
+				notifyHCL("mattermost", "slack", mattermost, `mentions = {"gitlab/user/2002" = "@carol"}`) +
+				notifyHCL("plain", "slack", plain, "")
+			edit := withForge(t, more)
+			if requireApproval {
+				edit = withApprovals(t, func(text string) string { return text + more })
+			}
+			f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), edit)
+			f.addInfra()
+			files := changed("resource \"random_pet\" \"ready\" {}\n")
+			branch := f.gitlab.Commit(4242, "topic", files)
+			f.mrPlan(branch, "topic", "network", "52")
+			webhook.quiet()
+			head := f.gitlab.Commit(4242, "main", files)
+			f.gitlab.Merge(4242, 42, head, branch)
+			status := server.PlanApproved
+			if requireApproval {
+				status = server.PlanPending
+			}
+			p := waitWritPlan(t, f, "", status)
+			approve := "/v1/plans/" + p.ID + "/approvals"
+			if requireApproval {
+				webhook.quiet()
+				if r := postAsPerson(f, approve, nil, "3003"); r.status != http.StatusOK {
+					t.Fatalf("approve: %d %s", r.status, r.body)
+				}
+			}
+			got := webhook.waitFor(notify.EventReadyToApply).event
+			if got.Plan != p.ID || got.Stack != "network" || got.Env != "prod" || got.Status != server.PlanApproved ||
+				got.StartedBy.Kind != server.StartedByWrit || got.MergedBy == nil || got.MergedBy.Person != "gitlab/user/2002" ||
+				got.Source == nil || got.Source.MergeRequest != 42 || got.Source.MergeRequestTitle != "Update network" ||
+				!strings.HasSuffix(got.Source.MergeRequestURL, "/-/merge_requests/42") || !strings.HasSuffix(got.URL, "/ui/plans/"+p.ID) ||
+				got.Resources == nil || got.Resources.Create != 1 || got.Counts.Changes != 1 {
+				t.Fatalf("ready event = %+v", got)
+			}
+			for _, tc := range []struct {
+				sink    *hookSink
+				mention string
+			}{{slack, "<@U123ABC>"}, {mattermost, "@carol"}, {plain, "`Carol`"}} {
+				rec := tc.sink.waitFor(notify.EventReadyToApply)
+				if !strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) {
+					t.Fatalf("want %s in %s", tc.mention, rec.raw)
+				}
+			}
+			if requireApproval {
+				if r := postAsPerson(f, approve, nil, "3003"); r.status != http.StatusOK {
+					t.Fatalf("approve again: %d %s", r.status, r.body)
+				}
+				webhook.quiet()
+			}
+		})
 	}
 }

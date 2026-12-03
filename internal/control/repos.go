@@ -282,6 +282,12 @@ func (s *Store) repos(ctx context.Context, q string, args ...any) ([]Repo, error
 // when set, may refuse the commit with an error, which RecordHead returns
 // as it is, and the head stays where it was.
 func (s *Store) RecordHead(ctx context.Context, c Commit, now time.Time, check RepoCheck) error {
+	return s.RecordHeadWithPlans(ctx, c, now, check, nil)
+}
+
+// RecordHeadWithPlans advances the branch and updates its planning targets
+// in the same transaction.
+func (s *Store) RecordHeadWithPlans(ctx context.Context, c Commit, now time.Time, check RepoCheck, changes *DefaultPlanChanges) error {
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		if check != nil {
 			r, err := scanRepo(tx.QueryRowContext(ctx, "SELECT "+repoColumns+" FROM repos WHERE name = ?", c.Repo))
@@ -306,7 +312,7 @@ func (s *Store) RecordHead(ctx context.Context, c Commit, now time.Time, check R
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return cmpErr(err, ErrNotFound)
 		}
-		return nil
+		return recordDefaultPlanChanges(ctx, tx, c.Repo, changes, now)
 	})
 }
 

@@ -408,6 +408,7 @@ tr:target > * { background: var(--chg-bg); }
 .reject > summary.button:hover { background: var(--err-bg); border-color: var(--del); color: var(--del); }
 .reject[open] > summary.button { background: var(--card); border-color: var(--del); color: var(--del); }
 .cmd { display: inline-block; max-width: 100%; padding: 0.3125rem 0.625rem; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--foreground); }
+.cmd.multiline { margin-top: var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Stations: plan, approve, apply. */
 .steps { display: flex; max-width: 42rem; }

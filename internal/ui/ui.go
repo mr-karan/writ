@@ -270,6 +270,7 @@ type page struct {
 	// is the stack@env the page is about.
 	Crumbs []crumb
 	Here   struct{ Env, Stack string }
+	Access server.StackAccess
 	// Shell is the sidebar's data, nil on a page that fetched nothing.
 	Shell *shell
 	// Now is when the page was rendered, as RFC 3339.

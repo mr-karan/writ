@@ -113,8 +113,7 @@ type offer struct {
 	// the plan has every approval it needs. Neither offers the approval.
 	Mine, Done bool
 	// Apply is set when the page offers to apply the plan: it has its
-	// approvals, no newer plan of its stack@env, and its repository's
-	// apply_from allows it. writ serve decides whether the reader may.
+	// approvals and both the grant and the plan allow it.
 	Apply bool
 	// Stale is set when a newer plan of the plan's stack@env exists, so
 	// the plan can no longer be approved, applied or rejected.
@@ -125,9 +124,9 @@ type offer struct {
 	// Speculative is set for a plan of files a client sent, which takes no
 	// approval.
 	Speculative bool
-	// Blocked says why the repository's apply_from refuses to apply the
-	// plan, "" when it does not. The page shows its apply disabled.
-	Blocked string
+	// Blocked is the plan's apply refusal. ApplyGrant and ApproveGrant
+	// explain what the signed-in person needs to perform each action.
+	Blocked, ApplyGrant, ApproveGrant string
 	// PlanAgain is set when the plan cannot apply and a new plan of its
 	// stack's default branch is the way on: it failed, in the plan or in
 	// its apply, it expired, writ serve superseded it, a newer plan
@@ -136,23 +135,31 @@ type offer struct {
 	PlanAgain bool
 }
 
-func offerOf(p *server.PlanInfo, s *server.Session) offer {
-	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative}
+func offerOf(p *server.PlanInfo, s *server.Session, access ...server.StackAccess) offer {
+	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative, Blocked: p.ApplyBlocked}
+	if len(access) > 0 {
+		o.ApplyGrant, o.ApproveGrant = access[0].Apply, access[0].Approve
+	}
 	if o.Live && p.NewerPlan != "" {
 		o.Live, o.Stale = false, true
 	}
-	o.Reject = o.Live && p.ID != ""
+	o.Reject = o.Live && p.ID != "" && (o.ApproveGrant == "" || p.Author.Person == s.Person)
 	ended := o.Stale || slices.Contains([]string{server.PlanFailed, server.PlanExpired, server.PlanSuperseded}, p.Status)
 	o.PlanAgain = len(p.Stacks) == 1 && !o.Speculative && (ended || p.ApplyBlocked != "" && p.Source.Ref == "")
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
 		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })
 		o.Done = p.Status == server.PlanApproved
-		o.Approve = !o.Own && !o.Mine && !o.Done
-		o.Blocked = p.ApplyBlocked
-		o.Apply = o.Done && o.Blocked == ""
+		o.Approve = !o.Own && !o.Mine && !o.Done && o.ApproveGrant == ""
+		o.Apply = o.Done && o.Blocked == "" && o.ApplyGrant == ""
 	}
 	return o
+}
+
+type planAgainAction struct{ Env, Stack, Label, Blocked string }
+
+func planAgainOf(p *page, label string) planAgainAction {
+	return planAgainAction{p.Here.Env, p.Here.Stack, label, p.Access.Plan}
 }
 
 // rulesAsked reports whether writ serve asked the approval rules of a

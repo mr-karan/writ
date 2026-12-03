@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,7 +55,9 @@ type slackField struct {
 // FormatSlack encodes ev as a Slack incoming webhook JSON payload of one
 // message attachment, escaping Slack mrkdwn control characters in every
 // untrusted text field.
-func FormatSlack(ev Event) ([]byte, error) {
+func FormatSlack(ev Event) ([]byte, error) { return formatSlack(ev, nil) }
+
+func formatSlack(ev Event, mentions map[string]string) ([]byte, error) {
 	ev.Stack, ev.Env, ev.Summary, ev.StartedBy.Display = oneLine(ev.Stack), oneLine(ev.Env), oneLine(ev.Summary), oneLine(ev.StartedBy.Display)
 	ev.ErrorClass = oneLine(ev.ErrorClass)
 	var c Counts
@@ -114,6 +117,22 @@ func FormatSlack(ev Event) ([]byte, error) {
 		}
 		if len(ev.Risks) > 0 {
 			f.add("Risks", code(oneLine(strings.Join(RiskWords(ev.Risks, ev.Resources), ", "))))
+		}
+		sourceFields(&f, ev.Source)
+	case EventReadyToApply:
+		a.Color, a.Title = colorGreen, "Plan ready to apply"
+		a.Text = planText(ev.Resources, false, "The default branch's plan is ready to apply.")
+		stackFields()
+		f.add("Plan", code(shortID(ev.Plan)))
+		if ev.Resources == nil {
+			f.add("Changes", strconv.Itoa(c.Changes))
+		}
+		if ev.MergedBy != nil {
+			who := ChatMention(mentions[ev.MergedBy.Person])
+			if who == "" {
+				who = code(oneLine(ev.MergedBy.Display))
+			}
+			f.add("Merged by", who)
 		}
 		sourceFields(&f, ev.Source)
 	case EventRejected:
@@ -176,8 +195,7 @@ func FormatSlack(ev Event) ([]byte, error) {
 	if t := target(ev.Stack, ev.Env); t != "" {
 		a.Fallback += ": " + escapeSlack(t)
 	}
-	// Every < and > of a value is escaped already, so the encoder need
-	// not write \u003c, and & reads as & in a link.
+	// Text is escaped before encoding. Leave links and mentions in mrkdwn.
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -245,7 +263,32 @@ func sourceFields(f *fieldList, src *Source) {
 	if u := linkURL(src.MergeRequestURL); u != "" {
 		name = "<" + u + "|" + name + ">"
 	}
+	if src.MergeRequestTitle != "" {
+		name += " " + code(oneLine(src.MergeRequestTitle))
+	}
 	f.add(title, name)
+}
+
+var (
+	slackHandle      = regexp.MustCompile(`^[UW][A-Z0-9]{2,31}$`)
+	mattermostHandle = regexp.MustCompile(`^@[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
+)
+
+// ChatMention is the syntax for a configured Slack user ID or Mattermost
+// username. Broadcast mentions and markup are refused.
+func ChatMention(handle string) string {
+	if slackHandle.MatchString(handle) {
+		return "<@" + handle + ">"
+	}
+	if mattermostHandle.MatchString(handle) {
+		switch strings.ToLower(handle) {
+		case "@all", "@channel", "@everyone", "@here":
+			return ""
+		default:
+			return handle
+		}
+	}
+	return ""
 }
 
 // fieldList collects short fields, leaving out any whose value is empty.

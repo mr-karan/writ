@@ -653,9 +653,20 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
 		fail(err)
 		return
 	}
-	if err := s.store.RecordHead(ctx, commit, s.now(), headRules); err != nil {
+	var changes *control.DefaultPlanChanges
+	if s.exec != nil && s.cfg.planDefaultBranchOf(r.Name) {
+		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit)
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
+	if err := s.store.RecordHeadWithPlans(ctx, commit, s.now(), headRules, changes); err != nil {
 		fail(err)
 		return
+	}
+	if changes != nil {
+		s.wakeDefaultPlans()
 	}
 	s.log.Info("repository read", "repo", r.Name, "branch", r.DefaultBranch, "commit", head, "files", commit.Files, "fetched", snap.Fetched, "stacks", len(stacksOf(commit)))
 }

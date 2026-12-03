@@ -36,6 +36,9 @@ type Config struct {
 	// Data is a directory for work files that only writ reads.
 	Data    string
 	PlanTTL time.Duration
+	// DataLossTypes names resource types whose deletion risks data loss.
+	// Nil uses the defaults, and an empty list matches no type.
+	DataLossTypes []string
 	// SessionTTL is how long a person's session lasts. There is no refresh.
 	SessionTTL time.Duration
 	// UI serves the control UI under /ui/. It needs a people issuer.
@@ -89,6 +92,8 @@ type Config struct {
 	// ApplyFrom is which plans writ serve applies, for a repository whose
 	// repo block sets none.
 	ApplyFrom ApplyFrom
+	// PlanDefaultBranch keeps a saved plan of changed stacks on the default branch.
+	PlanDefaultBranch bool
 }
 
 // ApplyFrom is apply_from: which plans writ serve may apply.
@@ -125,6 +130,7 @@ type Notifier struct {
 	Envs       []string
 	Stacks     []string
 	DriftMode  notify.DriftMode
+	Mentions   map[string]string
 }
 
 // defaultProviderRegistries is provider_registries when the config sets
@@ -198,6 +204,8 @@ type RepoSpec struct {
 	WebhookSecretFile string
 	// ApplyFrom is the repo block's apply_from, "" to take the config's.
 	ApplyFrom ApplyFrom
+	// PlanDefaultBranch overrides the top-level value when set.
+	PlanDefaultBranch *bool
 	// WriteTokenFile, set only on a repository the config pins, replaces
 	// its forge's write_token_file for it, such as a GitLab project
 	// access token of that project.

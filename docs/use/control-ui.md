@@ -40,7 +40,7 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 ### Stack pages
 
-A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status, resource count, HTTP state version or S3 serial, and last indexed time. **Plan again** plans the stack at the newest commit of its repository's default branch, as you, and opens the new plan. You need the `plan` grant on the stack; without it Writ refuses and the page shows why. The same button is on a plan that failed, expired, was superseded, or went stale, and on a failed run, so you don't have to retry a CI job to get a fresh plan. If state was written outside Writ or lacks a [secret set](../concepts/glossary.md), the top of the page shows a warning and the exact `writ state adopt` command to run ([Adopt a state](adopt-state.md)).
+A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status, resource count, HTTP state version or S3 serial, and last indexed time. **Plan again** plans the stack at the newest commit of its repository's default branch, as you, and opens the new plan. If you lack the `plan` grant on the stack, Writ disables the button and lists any teams with that grant. The same button is on a plan that failed, expired, was superseded, or went stale. If state was written outside Writ or lacks a [secret set](../concepts/glossary.md), the top of the page shows a warning and the exact `writ state adopt` command to run ([Adopt a state](adopt-state.md)).
 
 Four tabs inspect the stack:
 
@@ -65,7 +65,9 @@ In the two views by stack, search by stack, branch, merge request, author, commi
 
 A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/glossary.md):
 
-- **Decision card:** Progress steps, required approvals, list of approvers, the **Approve this plan** button, a **Reject this plan** form that takes a reason of 10 to 500 characters (for the plan's author and approvers, while the plan is `pending` or `approved`; see [Reject a plan](plan-and-apply.md#reject-a-plan)), a copyable `writ apply --remote ID` command, and an **Audit trail** link to `/ui/audit?plan=ID`. Approval is disabled if you authored the plan, if the plan is speculative, or if the plan document can't be parsed.
+- **Deletes and replacements** appear at the top with the attributes that force replacement and how many of the stack's resources the plan destroys.
+- **Possible renames** show a `moved` block when a delete and a create match unambiguously. Add it to the stack's code if you meant to rename the resource, then plan again.
+- **Decision card:** Progress steps, required approvals, list of approvers, the **Approve this plan** button, a **Reject this plan** form that takes a reason of 10 to 500 characters (for the plan's author and approvers, while the plan is `pending` or `approved`; see [Reject a plan](plan-and-apply.md#reject-a-plan)), a copyable `writ apply --remote ID` command, and an **Audit trail** link to `/ui/audit?plan=ID`. If your grants don't cover an action, Writ disables it and shows which teams have the required grants. Apply also shows known refusals, such as `apply_from`, stale or expired plans, and policy denies. You can't approve your own plan, a speculative plan, or a plan Writ can't read.
 - **Metadata:** Plan ID or ref, author and person ID, starter, Git commit/origin, timestamps, teams that can apply, risk classes, policy verdict, and OpenTofu version.
 - **Diagnostics and Policy:** Plan diagnostics and Rego policy results (`deny` and `warn` messages).
 - **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address with `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
@@ -76,6 +78,8 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 **Runs** (`/ui/runs`) lists apply runs newest first with an **All** tab across every readable environment (which adds an `Env` column) plus one tab per environment. When opened without `?env=`, it opens on the busiest environment (active applies, then recent failures, then live plans). Each row shows status, run ID, stack, plan ID, actor (with an `override` chip when approvals were skipped), start time, and duration.
 
 A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, approvers, override reason if any, start and end times, state version, a **Log** of what OpenTofu did to each resource, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
+
+A failed run opens with how many resources finished, failed to finish, or never started. Writ explains the cause from the run's masked diagnostics. **Retry** plans the newest commit of the default branch against the current state.
 
 ### Policies
 

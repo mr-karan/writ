@@ -60,6 +60,8 @@ type Rules struct {
 	// who has since approved again under the identity's new name, so it
 	// stops counting, and stays in the control database as history.
 	Counts func(person string) bool
+	// MergedBy reports whether the person merged the change a plan implements.
+	MergedBy func(p Plan, person string) bool
 	// Need is the approvals the current rules ask of a plan.
 	Need func(Plan) int
 	// Speculative is set on a dev server, which applies a speculative
@@ -98,7 +100,7 @@ func (t Tally) Enough() bool { return len(t.Approvals) >= t.Need }
 func (r Rules) Tally(p Plan, approvals []Approval) Tally {
 	t := Tally{Need: max(p.Need, r.Need(p)), Status: p.Status}
 	for _, a := range approvals {
-		if a.WithdrawnAt.IsZero() && r.Counts(a.Person) {
+		if a.WithdrawnAt.IsZero() && r.Counts(a.Person) && (r.MergedBy == nil || !r.MergedBy(p, a.Person)) {
 			t.Approvals = append(t.Approvals, a)
 		}
 	}
@@ -178,6 +180,9 @@ func (s *Store) Approve(ctx context.Context, approver Approval, ids []string, ru
 			}
 			if p.Author.Person == approver.Person {
 				return &ApprovalError{Plan: id, Status: p.Status, Self: true, Msg: fmt.Sprintf("%s made plan %s and cannot approve it: it needs %s from someone else", approver.Display, id, approvals(t.Need))}
+			}
+			if rules.MergedBy != nil && rules.MergedBy(p, approver.Person) {
+				return &ApprovalError{Plan: id, Status: p.Status, Self: true, Msg: fmt.Sprintf("%s merged the change in plan %s and cannot approve it: it needs %s from someone else", approver.Display, id, approvals(t.Need))}
 			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO approvals (plan_id, person, display, issuer, subject, via, approved_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,

@@ -113,7 +113,7 @@ Writ applies the newest approved plan whose stack sources match the merged commi
 Set `apply_from = "default-branch"` in `/etc/writ/serve`, or on one `repo` block ([Server config](../server/config.md#top-level-settings-and-blocks)), when your team's process is:
 
 1. Any branch, merge request, or CLI session plans, and reviewers approve.
-2. After the merge, CI plans the merged commit of the default branch. A person can plan it too, with `writ plan --remote --default-branch` or **Plan again** in the control UI, for example after an apply failed or the plan expired.
+2. After the merge, plan the default branch. Writ does this automatically with `plan_default_branch = true`. CI can also plan the merged commit, and a person can use `writ plan --remote --default-branch` or **Plan again** in the control UI.
 3. A person applies that plan with **Apply this plan** on its page in the [control UI](control-ui.md), or with `writ apply --remote ID`. CI never applies.
 
 Under the setting, `writ serve` applies a plan only when it was planned from the repository's default branch and its commit is the branch head Writ last read, or a later head whose sources of the stack are the same. Applies by ID, `--merged`, `--yes`, and the control UI's button all follow the rule. `--merged` then matches only plans of the default branch, never the merge request's plan of the same sources.
@@ -130,6 +130,12 @@ Writ refuses any other plan with `409` `state`, and the plan page shows **Apply 
 A plan from `writ plan --remote --commit SHA` is refused even when `SHA` is the default branch's head, because the plan records the commit and no branch. Plan with `--default-branch` instead: Writ reads the head itself and records the branch, so the plan applies.
 
 Under the setting, only a newer plan of the default branch makes a default branch plan stale. A merge request plan made after the merge leaves the merged commit's plan applicable. A branch's plan is still made stale by any newer plan of its `stack@env`.
+
+Set `plan_default_branch = true` at the top of the server config or in a `repo` block to enable automatic planning. It defaults to `false`. After a poll or a webhook sees a new default branch head, Writ saves a plan for each changed stack in each served environment. It uses the stack's plan role and records Writ as the starter. The comparison includes local modules the stack uses.
+
+Writ plans again when a tracked stack's live plan expires or an apply ends. When the result has no changes, Writ waits for another source change or apply. A newer CI plan for the default branch supersedes the automatic plan.
+
+When a plan needs approvals, the person who merged the change cannot approve it if Writ can identify them from the forge. Use the same issuer identity for sign-in and CI on that forge. On GitHub, give the forge's read token **Pull requests: read** to record the merger.
 
 Merged code that nobody applied shows up in the next [drift check](drift.md): the overview's drift alert and the `drift` notification say "merged code not applied yet: apply the default branch's plan".
 

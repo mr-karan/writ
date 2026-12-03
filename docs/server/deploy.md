@@ -46,7 +46,7 @@ At startup, `writ serve` runs schema migrations in a single transaction, fetches
 
 ### Run in a container
 
-The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.1.21`) has `writ` and OpenTofu 1.13.9, and no shell or `git`. Team servers fetch GitHub and GitLab repositories over HTTPS and need no `git` unless stacks clone `git::https://` modules.
+The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.1.22`) has `writ` and OpenTofu 1.13.9, and no shell or `git`. Team servers fetch GitHub and GitLab repositories over HTTPS and need no `git` unless stacks clone `git::https://` modules.
 
 Because it runs as non-root UID 65532, set `listen` above port 1024 (such as `"0.0.0.0:7340"`) and terminate TLS at a reverse proxy:
 
@@ -55,7 +55,7 @@ podman run -d --name writ \
   -v ./serve:/etc/writ/serve:ro \
   -v writ-data:/var/lib/writ \
   -p 7340:7340 \
-  ghcr.io/mr-karan/writ:0.1.21
+  ghcr.io/mr-karan/writ:0.1.22
 ```
 
 Validate a config with `serve --config /etc/writ/serve --check`.

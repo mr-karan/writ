@@ -338,8 +338,12 @@ func (s *Server) postPlan(ref string) {
 	if w == nil {
 		return
 	}
-	if n := mergeRequestOf(plan.Origin); n > 0 {
-		if err := s.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: repo.Name, Number: n, Ref: ref, Kind: control.MergeRequestPlanned, At: s.now()}); err != nil {
+	n, kind := mergeRequestOf(plan.Origin), control.MergeRequestPlanned
+	if plan.Merge.Number > 0 {
+		n, kind = plan.Merge.Number, control.MergeRequestMerged
+	}
+	if n > 0 {
+		if err := s.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: repo.Name, Number: n, Ref: ref, Kind: kind, At: s.now()}); err != nil {
 			s.log.Error("link a plan to its merge request", "plan", ref, "err", err)
 			return
 		}

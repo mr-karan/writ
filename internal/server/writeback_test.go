@@ -154,9 +154,10 @@ func TestWriteBack(t *testing.T) {
 				t.Fatalf("the plan's text has %d warnings, want 1:\n%s", n, p.Text)
 			}
 			body := f.waitNote(t, 42, "#### `app` in `prod`: approved: merge when ready, then apply the default branch's plan\n",
+				"**Destroys 1 of 1 resources.**\n\n- replace `module.cert.random_id.i` because of `byte_length`\n",
 				"[Plan]("+ui+"plans/"+p.Plan.ID+") of `"+sha[:8]+"`",
 				"1 to add, 0 to change, 1 to replace, 0 to destroy, 0 to import. 1 OpenTofu warning.",
-				"- create `random_pet.p`\n- replace `module.cert.random_id.i`\n")
+				"- create `random_pet.p`\n")
 			if !strings.HasPrefix(body, "<!-- writ:plans -->\n") {
 				t.Errorf("the comment does not start with its marker:\n%s", body)
 			}

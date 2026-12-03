@@ -183,6 +183,15 @@ func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sha": rest[2], "truncated": false, "tree": g.list(t, r.URL.Query().Get("recursive") != "")})
 	case len(rest) == 2 && rest[0] == "pulls":
+		for _, m := range g.merges[strconv.Itoa(p.id)] {
+			if strconv.FormatInt(m.number, 10) == rest[1] {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"number": m.number, "state": "closed", "merged": true,
+					"merged_by": map[string]any{"id": 2002, "login": "carol"},
+				})
+				return
+			}
+		}
 		head, ok := g.pulls[strconv.Itoa(p.id)+"/"+rest[1]]
 		if !ok {
 			notFound()
@@ -350,7 +359,7 @@ func (g *GitHub) write(w http.ResponseWriter, r *http.Request, p *project, rest 
 		for _, m := range g.merges[key] {
 			if m.mergeCommit == rest[1] || m.head == rest[1] {
 				list = append(list, map[string]any{"number": m.number, "state": "closed", "merged_at": "2026-12-03T09:00:00Z",
-					"merge_commit_sha": m.mergeCommit, "head": map[string]any{"sha": m.head}, "base": map[string]any{"ref": p.defaultBranch},
+					"title": "Update network", "merge_commit_sha": m.mergeCommit, "head": map[string]any{"sha": m.head}, "base": map[string]any{"ref": p.defaultBranch},
 					"html_url": g.URL + "/" + p.path + "/pull/" + strconv.FormatInt(m.number, 10)})
 			}
 		}

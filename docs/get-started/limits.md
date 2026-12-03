@@ -53,7 +53,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 ### Approvals, applies, and UI
 
 - Streaming plan events (`GET /v1/plans/{id}/events`), a push stream of run events, and run cancellation (`POST /v1/runs/{id}/cancel`). Clients follow a run by polling `GET /v1/runs/{id}/log`, which holds each request until a new line arrives. The log has one line per resource OpenTofu starts, completes, or fails; it does not carry OpenTofu's diagnostics or provider output, which stay in the run's document.
-- Starting applies, withdrawing approvals, or cancelling runs from the control UI (the UI reviews and approves plans; apply via CLI or CI).
+- Withdrawing approvals or cancelling runs from the control UI. The UI reviews, approves, plans again, and applies (**Apply this plan**); withdraw an approval with `writ approve --remote ID --withdraw`.
 - `tofu destroy` through the control plane.
 - Refusal reasons in `GET /v1/audit` or `/ui/audit` (withheld by design to prevent echoing untrusted request input; stored in Postgres and stderr logs).
 - Step-up hardware second-factor prompts at apply time beyond the caller's session or OIDC token.

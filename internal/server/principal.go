@@ -105,6 +105,7 @@ func (s *Server) rules() control.Rules {
 	return control.Rules{
 		Counts:      func(person string) bool { return s.cfg.Dev || s.knownIdentity(person) },
 		Speculative: s.cfg.Dev,
+		MergedBy:    s.mergedBy,
 		Need: func(p control.Plan) int {
 			n, _ := s.cfg.Policy.Need(p.Stack, p.Env, p.Risks, p.Changes)
 			return n

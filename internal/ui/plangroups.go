@@ -59,7 +59,7 @@ func sourceOf(p *server.PlanInfo, defaults map[string]string) planSource {
 	ref := p.Source.Ref
 	branch, onBranch := strings.CutPrefix(ref, "refs/heads/")
 	switch m := mergeRef.FindStringSubmatch(ref); {
-	case o.MergeRequest > 0:
+	case o.MergeRequest > 0 && p.StartedBy != "writ":
 		s := planSource{Kind: sourceMR, Name: "!" + strconv.FormatInt(o.MergeRequest, 10)}
 		if onBranch {
 			s.Branch = branch

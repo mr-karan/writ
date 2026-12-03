@@ -202,10 +202,12 @@ type PlanInfo struct {
 	Risks             []string    `json:"risks"`
 	TeamsThatMayApply []string    `json:"teams_that_may_apply"`
 	// StartedBy is what started the plan: StartedByPerson for a person's
-	// session or the dev user, StartedByCI for a CI job's token, which
-	// Origin then names.
-	StartedBy string          `json:"started_by"`
-	Origin    json.RawMessage `json:"origin"`
+	// session or the dev user, StartedByCI for a CI job, or StartedByWrit
+	// for automatic planning.
+	StartedBy string `json:"started_by"`
+	// Origin identifies a CI run when known. For a plan started by
+	// Writ after a merge, merged_request is the merge request number.
+	Origin json.RawMessage `json:"origin"`
 	// SupersededBy is the id of a newer pending plan of the same stack@env
 	// from the same merge request, "" when none.
 	SupersededBy string `json:"superseded_by"`
@@ -213,10 +215,8 @@ type PlanInfo struct {
 	// source, "" when none. A live plan with one can no longer apply: plan
 	// it again or apply the newer one. Only a live plan carries it.
 	NewerPlan string `json:"newer_plan,omitempty"`
-	// ApplyBlocked says why the plan's repository's apply_from refuses to
-	// apply it, "" when it does not. Only GET /v1/plans/{id} sets it, on a
-	// pending or approved plan whose repository applies only plans of its
-	// default branch.
+	// ApplyBlocked is a known apply refusal from GET /v1/plans/{id}.
+	// The control UI also checks the apply policy as the signed-in person.
 	ApplyBlocked string `json:"apply_blocked,omitempty"`
 	// Source is what the plan was made from.
 	Source PlanSourceInfo `json:"source"`

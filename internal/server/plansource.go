@@ -21,6 +21,7 @@ type planInput struct {
 	repo   control.Repo
 	client forge.Client
 	source control.PlanSource
+	merge  control.PlanMerge
 	dir    string
 }
 

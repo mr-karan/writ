@@ -136,12 +136,7 @@ func (s *Server) judgeApply(w http.ResponseWriter, r *http.Request, plan control
 		s.dbFailed(w, r, FormatRemoteRun, err)
 		return nil, "", false
 	}
-	have := s.rules().Tally(plan, approvals[plan.ID]).Approvals
-	var counted []policy.Approval
-	for _, a := range have {
-		counted = append(counted, policy.Approval{Person: a.Person, Display: a.Display, Via: a.Via})
-	}
-	m, err := s.applyPointMask(r.Context(), plan)
+	d, err := s.applyPolicy(r.Context(), plan, p, approvals[plan.ID])
 	if err != nil {
 		class, status := diag.Internal, http.StatusInternalServerError
 		if ce, ok := errors.AsType[*classedError](err); ok {
@@ -150,15 +145,28 @@ func (s *Server) judgeApply(w http.ResponseWriter, r *http.Request, plan control
 		s.refuse(w, r, FormatRemoteRun, class, status, "judge the policy of plan %s: %v", plan.ID, err)
 		return nil, "", false
 	}
-	d := s.judge(r.Context(), plan.Document, policy.Writ{Decision: policy.ApplyPoint, Now: s.now(), Environment: plan.Env, Stack: plan.Stack,
-		Actor: policyActor(p), Approvals: counted}, m)
 	if d.Outcome.Denies() {
 		s.refusePolicy(w, r, plan, d)
 		return nil, "", false
 	}
-	d.Approvals = control.ApprovalsDigest(have)
 	b, _ := json.Marshal(d)
 	return b, d.Approvals, true
+}
+
+func (s *Server) applyPolicy(ctx context.Context, plan control.Plan, p *principal, approvals []control.Approval) (policy.Decision, error) {
+	have := s.rules().Tally(plan, approvals).Approvals
+	var counted []policy.Approval
+	for _, a := range have {
+		counted = append(counted, policy.Approval{Person: a.Person, Display: a.Display, Via: a.Via})
+	}
+	m, err := s.applyPointMask(ctx, plan)
+	if err != nil {
+		return policy.Decision{}, err
+	}
+	d := s.judge(ctx, plan.Document, policy.Writ{Decision: policy.ApplyPoint, Now: s.now(), Environment: plan.Env, Stack: plan.Stack,
+		Actor: policyActor(p), Approvals: counted}, m)
+	d.Approvals = control.ApprovalsDigest(have)
+	return d, nil
 }
 
 // applyPointMask is the mask that sweeps the apply point's messages. It

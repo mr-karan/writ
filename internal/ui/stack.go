@@ -69,6 +69,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	p := &page{Title: d.Stack + " in " + d.Env, Section: "overview"}
 	p.Here.Env, p.Here.Stack = d.Env, d.Stack
+	p.Access = u.srv.BrowserStackAccess(s, d.Stack, d.Env, nil)
 	p.Crumbs = []crumb{{d.Env, link("/ui/", "env", d.Env)}, {d.Stack, ""}}
 	var drift server.DriftDoc
 	driftAt := link("/v1/drift", "env", d.Env, "stack", d.Stack)

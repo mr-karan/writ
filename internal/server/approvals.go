@@ -201,7 +201,7 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans, unchange
 			return
 		}
 		for _, p := range plans {
-			if p.Author.Person != "" && !s.knownIdentity(p.Author.Person) {
+			if p.Author.Person != "" && p.Author.Person != defaultPlanPrincipal.info.Person && !s.knownIdentity(p.Author.Person) {
 				s.refuse(w, r, FormatApprove, diag.State, http.StatusConflict, "plan %s was made by person %s, of no identity the config defines, so its author cannot be told from an approver: plan again", p.ID, trunc(p.Author.Person))
 				return
 			}
@@ -228,6 +228,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans, unchange
 		return
 	}
 	req.audited = true
+	for _, p := range out {
+		if p.Status == control.Approved && s.wantReadyNotification(p.Env, p.Stack) {
+			s.notifyReadyPlan(p.ID)
+		}
+	}
 	doc, err := s.approveDoc(r, append(out, unchanged...))
 	if err != nil {
 		s.dbFailed(w, r, FormatApprove, err)
@@ -384,7 +389,7 @@ func (s *Server) rejectPlan(w http.ResponseWriter, r *http.Request) {
 	req.audited = true
 	s.log.Info("rejected", "request", req.id, "plan", got.ID, "person", pr.info.Person, "via", pr.via(), "author", author)
 	s.notifyRejected(got, pr, body.Reason)
-	doc, err := s.planDoc(r.Context(), got)
+	doc, err := s.planDoc(r.Context(), got, nil)
 	if err != nil {
 		s.dbFailed(w, r, FormatRemotePlan, err)
 		return

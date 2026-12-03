@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/mr-karan/writ/internal/value"
 )
 
@@ -69,6 +71,9 @@ type ResourceChange struct {
 	Deposed         string `json:"deposed,omitempty"`
 	Change          Change `json:"change"`
 	ActionReason    string `json:"action_reason,omitempty" mask:"keep"`
+	// ComputedUnknown lists unknown top-level attributes absent from the
+	// resource's configuration. The move hint can ignore these values.
+	ComputedUnknown []string `json:"computed_unknown,omitempty"`
 }
 
 // Change is one change as OpenTofu writes it, with every value under a true
@@ -126,6 +131,10 @@ type rawPlan struct {
 }
 
 type rawModule struct {
+	Resources []struct {
+		Address     string              `json:"address"`
+		Expressions map[string]struct{} `json:"expressions"`
+	} `json:"resources"`
 	Variables map[string]struct {
 		Sensitive bool `json:"sensitive"`
 	} `json:"variables"`
@@ -158,7 +167,12 @@ func (m *Mask) Plan(raw []byte) (*Plan, error) {
 		changes []ResourceChange
 	}{{"resource_changes", in.ResourceChanges}, {"resource_drift", in.ResourceDrift}} {
 		for i := range list.changes {
-			c := &list.changes[i].Change
+			resource := &list.changes[i]
+			resource.ComputedUnknown = nil
+			c := &resource.Change
+			if slices.Equal(c.Actions, []string{"create"}) {
+				resource.ComputedUnknown = computedUnknown(in.Configuration.RootModule, *resource)
+			}
 			if err := m.applyMarks(c); err != nil {
 				return nil, fmt.Errorf("%s[%d]: %w", list.name, i, err)
 			}
@@ -210,6 +224,47 @@ func (m *Mask) Plan(raw []byte) (*Plan, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+func computedUnknown(mod rawModule, change ResourceChange) []string {
+	unknown, ok := change.Change.AfterUnknown.(map[string]any)
+	if !ok || len(unknown) == 0 {
+		return nil
+	}
+	if change.ModuleAddress != "" {
+		path, diags := hclsyntax.ParseTraversalAbs([]byte(change.ModuleAddress), "", hcl.InitialPos)
+		if diags.HasErrors() {
+			return nil
+		}
+		var names []string
+		for _, step := range path {
+			if attr, ok := step.(hcl.TraverseAttr); ok {
+				names = append(names, attr.Name)
+			}
+		}
+		// The first module keyword is the traversal root. Following
+		// module keywords alternate with the names of their calls.
+		for i := 0; i < len(names); i += 2 {
+			call, ok := mod.ModuleCalls[names[i]]
+			if !ok {
+				return nil
+			}
+			mod = call.Module
+		}
+	}
+	for _, r := range mod.Resources {
+		if r.Address != change.Type+"."+change.Name {
+			continue
+		}
+		var keys []string
+		for _, key := range slices.Sorted(maps.Keys(unknown)) {
+			if _, configured := r.Expressions[key]; !configured && unknown[key] == true {
+				keys = append(keys, key)
+			}
+		}
+		return keys
+	}
+	return nil
 }
 
 // applyMarks records which sensitive paths change, then replaces every

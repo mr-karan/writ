@@ -85,6 +85,11 @@ func TestPlanAgainNeedsThePlanGrant(t *testing.T) {
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/")
+	stack := b.get("/ui/stack?stack=network&env=prod")
+	if planAgainForm(stack.body, "network", "prod") || !strings.Contains(stack.body, `disabled aria-describedby="plan-again-why"`) ||
+		!strings.Contains(text(stack.doc), "infra_mr can plan network@prod.") {
+		t.Fatalf("Plan again without the grant is not disabled with its reason: %d %s", stack.status, text(stack.doc))
+	}
 	p := b.post("/ui/stack/plan", url.Values{"stack": {"network"}, "env": {"prod"}}, "same-origin")
 	if p.status != 403 || !strings.Contains(text(p.doc), "may not plan") {
 		t.Fatalf("Plan again without the grant: %d %s", p.status, text(p.doc))

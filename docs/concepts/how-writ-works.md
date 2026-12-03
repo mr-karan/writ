@@ -127,6 +127,7 @@ Writ seals the `tofu plan -out` file with AES-256-GCM under a key derived from t
 | `no-op` or `read` | nothing | none |
 
 - `forget` (`removed { lifecycle { destroy = false } }`) counts as `delete`, because the stack gives up control of the object.
+- Deleting a [stateful resource type](../server/config.md#data-loss-resource-types) adds `data-loss`, including when the delete is part of a replacement.
 - An import adds `create`, because it brings an unmanaged object into state.
 - Unknown actions are refused, so a new action type never bypasses approval.
 

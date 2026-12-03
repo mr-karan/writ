@@ -7,9 +7,27 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/notify"
 	"github.com/mr-karan/writ/internal/policy"
 )
+
+func TestCommentLeadsWithRemovals(t *testing.T) {
+	var plan mask.Plan
+	if err := json.Unmarshal([]byte(`{"resource_changes":[
+		{"address":"demo.a","change":{"actions":["delete"],"before":{}}},
+		{"address":"demo.b","change":{"actions":["create","delete"],"before":{},"replace_paths":[["settings",0,"size"]]}},
+		{"address":"demo.c","change":{"actions":["no-op"],"before":{}}},
+		{"address":"demo.d","change":{"actions":["create"],"after":{}}}
+	]}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	comment := renderComment(commentView{Stacks: []stackView{{Stack: "demo", Env: "prod", Status: control.Approved, Removals: TofuRemovals(&plan)}}})
+	want := "**Destroys 2 of 3 resources.**\n\n- delete `demo.a`\n- replace `demo.b` because of `settings[0].size`"
+	if at := strings.Index(comment, want); at < 0 || at > strings.Index(comment, "approved:") {
+		t.Fatalf("destructive changes do not lead the comment:\n%s", comment)
+	}
+}
 
 func TestCommentCode(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{

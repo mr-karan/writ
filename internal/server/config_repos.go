@@ -33,13 +33,16 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 	if f, ok := top["apply_from"]; ok {
 		cfg.ApplyFrom = d.applyFrom(f.value, "apply_from")
 	}
+	if f, ok := top["plan_default_branch"]; ok {
+		cfg.PlanDefaultBranch = d.boolean(f.value, "plan_default_branch")
+	}
 	if len(many["repo"]) == 0 {
 		return
 	}
 	cfg.PinRepos = true
 	seen := map[string]bool{}
 	for i, re := range many["repo"] {
-		r := d.attrs(re, fmt.Sprintf("repo %d", i+1), "name", "forge", "project", "path", "prefix", "webhook_secret_file", "apply_from", "write_token_file")
+		r := d.attrs(re, fmt.Sprintf("repo %d", i+1), "name", "forge", "project", "path", "prefix", "webhook_secret_file", "apply_from", "plan_default_branch", "write_token_file")
 		var spec RepoSpec
 		for _, k := range []string{"name", "forge", "project"} {
 			if _, ok := r[k]; !ok {
@@ -61,6 +64,10 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 		}
 		if x, ok := r["apply_from"]; ok {
 			spec.ApplyFrom = d.applyFrom(x.value, "repo "+spec.Name+" apply_from")
+		}
+		if x, ok := r["plan_default_branch"]; ok {
+			v := d.boolean(x.value, "repo "+spec.Name+" plan_default_branch")
+			spec.PlanDefaultBranch = &v
 		}
 		if x, ok := r["write_token_file"]; ok {
 			spec.WriteTokenFile = d.path(x.value, "write_token_file")

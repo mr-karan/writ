@@ -341,3 +341,23 @@ func TestSlackBodySizeCap(t *testing.T) {
 		})
 	}
 }
+
+func TestChatMention(t *testing.T) {
+	for _, tc := range []struct {
+		handle, want string
+	}{
+		{"U123ABC", "<@U123ABC>"},
+		{"@user.name", "@user.name"},
+		{"@here", ""},
+		{"@CHANNEL", ""},
+		{"<!everyone>", ""},
+		{"@user\n@all", ""},
+		{"@user|https://example.invalid", ""},
+	} {
+		t.Run(tc.handle, func(t *testing.T) {
+			if got := notify.ChatMention(tc.handle); got != tc.want {
+				t.Errorf("ChatMention(%q) = %q, want %q", tc.handle, got, tc.want)
+			}
+		})
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,58 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	s.emit(ev)
 }
 
+func (s *Server) wantReadyNotification(env, stack string) bool {
+	return s.notifier != nil && slices.ContainsFunc(s.cfg.Notifiers, func(n Notifier) bool {
+		return slices.Contains(n.Events, notify.EventReadyToApply) && n.matches(env, stack)
+	})
+}
+
+func (s *Server) notifyReadyPlan(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	p, err := s.store.Plan(ctx, id, s.now())
+	if err != nil {
+		s.log.Warn("read a ready plan for its notification", "plan", id, "err", err)
+		return
+	}
+	if p.Status != control.Approved || p.Tofu == nil {
+		return
+	}
+	why, ref, err := s.applyFromRefusal(ctx, p)
+	if err != nil {
+		s.log.Warn("check the default branch for a ready notification", "plan", id, "err", err)
+		return
+	}
+	if why != "" {
+		return
+	}
+	if !s.defaultBranchOnly(p) {
+		ref = ""
+	}
+	now := s.now()
+	claimed, err := s.store.ClaimReadyNotification(ctx, id, ref, now)
+	if err != nil {
+		s.log.Warn("record a ready notification", "plan", id, "err", err)
+		return
+	}
+	if !claimed {
+		return
+	}
+	var author Principal
+	_ = json.Unmarshal(p.Author.Detail, &author)
+	ev := notify.Event{Event: notify.EventReadyToApply, At: now, Stack: p.Stack, Env: p.Env, Status: string(p.Status), Plan: p.ID, URL: s.planLink(p.ID),
+		StartedBy: notify.Actor{Kind: control.StartedByOf(author.Kind), Display: p.Author.Display, Person: p.Author.Person},
+		Counts:    &notify.Counts{Changes: p.Changes}, Summary: "default branch plan ready to apply: " + changeWords(p.Changes)}
+	if p.Merge.Display != "" || p.Merge.UserID != "" {
+		ev.MergedBy = &notify.Actor{Kind: "person", Display: clip(cmpOr(p.Merge.Display, p.Merge.UserID), 200)}
+		if people := s.mergePeople(p.Merge); len(people) > 0 {
+			ev.MergedBy.Person = people[0]
+		}
+	}
+	s.planContext(ctx, &ev, p)
+	s.emit(ev)
+}
+
 // notifyRejected emits rejected for a plan p rejected, with the person's
 // reason on one line and cut short. The summary leaves the reason out.
 func (s *Server) notifyRejected(p control.Plan, pr *principal, reason string) {
@@ -238,6 +291,10 @@ func (s *Server) planContext(ctx context.Context, ev *notify.Event, plan control
 	}
 	src := &notify.Source{Repo: plan.Source.Repo, Commit: plan.Source.Commit, MergeRequest: mergeRequestOf(plan.Origin)}
 	ev.Source = src
+	if ev.Event == notify.EventReadyToApply {
+		src.MergeRequest = plan.Merge.Number
+		src.MergeRequestTitle = clip(plan.Merge.Title, 200)
+	}
 	rp, err := s.store.Repo(ctx, plan.Source.Repo)
 	if err != nil {
 		if !errors.Is(err, control.ErrNotFound) {

@@ -137,6 +137,7 @@ type Plan struct {
 	// Source is the commit the plan was made from. Its zero value is a
 	// plan of sources the client sent.
 	Source PlanSource
+	Merge  PlanMerge
 	// Need is how many approvals the rules asked for when the plan was
 	// made, and NeedRules the 1-based positions of those rules.
 	Need      int
@@ -196,7 +197,15 @@ type TokenUse struct {
 // and writes the audit row of the request, in one transaction. A token id
 // that already made a plan returns ErrReplay and stores nothing.
 func (s *Store) CreatePlan(ctx context.Context, p Plan, use TokenUse, e Entry) error {
+	return s.createPlan(ctx, p, use, e, nil)
+}
+
+func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, check func(*sqldb.Tx) error) error {
 	o, err := parseOrigin(p.Origin)
+	if err != nil {
+		return err
+	}
+	merge, err := json.Marshal(p.Merge)
 	if err != nil {
 		return err
 	}
@@ -210,12 +219,17 @@ func (s *Store) CreatePlan(ctx context.Context, p Plan, use TokenUse, e Entry) e
 		if err != nil {
 			return err
 		}
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO plans (ref, status, env, stack, seq, author_issuer, author_subject, author_person, author_display, author,
-				teams, origin, origin_issuer, origin_project_id, origin_pipeline, origin_merge_request, requested_at, source_digest, config_id, repo, source_ref, source_commit, source_ref_check)
-			VALUES (?, 'planning', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				teams, origin, origin_issuer, origin_project_id, origin_pipeline, origin_merge_request, requested_at, source_digest, config_id, repo, source_ref, source_commit, source_ref_check, merge_info)
+			VALUES (?, 'planning', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			p.Ref, p.Env, p.Stack, seq, p.Author.Issuer, p.Author.Subject, p.Author.Person, p.Author.Display, jsonOr(p.Author.Detail, "{}"),
 			list(p.Teams), jsonOr(p.Origin, "{}"), o.Issuer, o.ProjectID, o.Pipeline, o.mergeRequest(), p.RequestedAt.UnixMilli(), p.SourceDigest, p.ConfigID,
-			p.Source.Repo, p.Source.Ref, p.Source.Commit, string(p.Source.RefCheck))
+			p.Source.Repo, p.Source.Ref, p.Source.Commit, string(p.Source.RefCheck), string(merge))
 		if err != nil {
 			return err
 		}
@@ -319,6 +333,7 @@ func msOrNil(t time.Time) any {
 
 // PlanResult is how a plan ended.
 type PlanResult struct {
+	Merge PlanMerge
 	// ID is the saved plan's signature, "" for a plan that could not be
 	// saved.
 	ID string
@@ -374,6 +389,15 @@ func (s *Store) FinishPlan(ctx context.Context, ref string, r PlanResult, e Entr
 			return err
 		}
 		ev := event{At: r.MadeAt, Person: e.Person, Display: e.Principal}
+		merge, err := json.Marshal(r.Merge)
+		if err != nil {
+			return err
+		}
+		if r.Merge.Number > 0 {
+			if _, err := tx.ExecContext(ctx, "UPDATE plans SET merge_info = ? WHERE ref = ?", string(merge), ref); err != nil {
+				return err
+			}
+		}
 		var same string
 		if r.ID != "" {
 			err := tx.QueryRowContext(ctx, "SELECT ref FROM plans WHERE id = ?", r.ID).Scan(&same)
@@ -382,6 +406,11 @@ func (s *Store) FinishPlan(ctx context.Context, ref string, r PlanResult, e Entr
 			}
 		}
 		if same != "" {
+			if r.Merge.Number > 0 {
+				if _, err := tx.ExecContext(ctx, "UPDATE plans SET merge_info = ? WHERE ref = ? AND merge_info = '{}'", string(merge), same); err != nil {
+					return err
+				}
+			}
 			// OpenTofu wrote the same saved plan and document from the same
 			// commit as request same, so it is that plan: this request
 			// points at it, and its approvals and policy decision count for
@@ -503,7 +532,7 @@ const planColumns = `ref, coalesce(id, ''),
 	env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
 	requested_at, made_at, expires_at, risks, changes, source_digest, config_id, coalesce(document, 'null'), coalesce(text, ''),
 	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, need, need_rules, superseded_why, tofu_state,
-	coalesce(policy, 'null'), coalesce(network, 'null'), rejected_person, rejected_display, rejected_why`
+	coalesce(policy, 'null'), coalesce(network, 'null'), rejected_person, rejected_display, rejected_why, merge_info`
 
 // liveStatus is a plan's status as a reader sees it: a live plan past its
 // expiry reads as expired before Prune marks it. Its parameter is the time.
@@ -516,13 +545,16 @@ func scanPlan(r scanner) (Plan, error) {
 	var p Plan
 	var made, expires, tofuState sqldb.NullInt64
 	var requested int64
-	var author, teams, origin, risks, doc, needRules, policy, network string
+	var author, teams, origin, risks, doc, needRules, policy, network, merge string
 	var rej Rejection
 	err := r.Scan(&p.Ref, &p.ID, &p.Status, &p.Env, &p.Stack, &p.Author.Issuer, &p.Author.Subject, &p.Author.Person, &p.Author.Display,
 		&author, &teams, &origin, &requested, &made, &expires, &risks, &p.Changes, &p.SourceDigest, &p.ConfigID, &doc, &p.Text, &p.SupersededBy,
 		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.Need, &needRules, &p.SupersededWhy, &tofuState, &policy, &network,
-		&rej.Person, &rej.Display, &rej.Reason)
+		&rej.Person, &rej.Display, &rej.Reason, &merge)
 	if err != nil {
+		return Plan{}, err
+	}
+	if err := json.Unmarshal([]byte(merge), &p.Merge); err != nil {
 		return Plan{}, err
 	}
 	if p.Status == Rejected {
@@ -629,6 +661,8 @@ const (
 	StartedByPerson = "person"
 	// StartedByCI is a plan of a CI job's token.
 	StartedByCI = "ci"
+	// StartedByWrit is a saved plan made by the default branch planner.
+	StartedByWrit = "writ"
 	// StartedByDrift is a drift check, which writ serve starts on a timer.
 	// No plan of the plans table is one.
 	StartedByDrift = "drift"
@@ -641,10 +675,14 @@ const CIJob = "ci-job"
 
 // StartedByOf is what started a plan whose author is a principal of kind.
 func StartedByOf(kind string) string {
-	if kind == CIJob {
+	switch kind {
+	case CIJob:
 		return StartedByCI
+	case StartedByWrit:
+		return StartedByWrit
+	default:
+		return StartedByPerson
 	}
-	return StartedByPerson
 }
 
 // authorKind is the kind of a plan's author, read from its author
@@ -680,10 +718,12 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	case "":
 	case StartedByCI:
 		add(authorKind(s.db.Postgres())+" = ?", CIJob)
+	case StartedByWrit:
+		add(authorKind(s.db.Postgres())+" = ?", StartedByWrit)
 	case StartedByPerson:
-		add(authorKind(s.db.Postgres())+" <> ?", CIJob)
+		add(authorKind(s.db.Postgres())+" NOT IN (?, ?)", CIJob, StartedByWrit)
 	default:
-		return nil, "", fmt.Errorf("a list of plans started by %q: plans are started by %s or %s", f.StartedBy, StartedByPerson, StartedByCI)
+		return nil, "", fmt.Errorf("a list of plans started by %q: plans are started by %s, %s, or %s", f.StartedBy, StartedByPerson, StartedByCI, StartedByWrit)
 	}
 	tally := PlanStatus(f.Status).Live()
 	switch {
@@ -796,8 +836,8 @@ func (s *Store) planPass(ctx context.Context, where string, args []any, n int, t
 	q := "SELECT ref, requested_at, env, stack FROM plans WHERE " + where + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	args = append(slices.Clip(args), n)
 	if tally {
-		q = "SELECT p.ref, p.requested_at, p.env, p.stack, p.live, p.need, p.source_commit, p.risks, p.changes, approvals.person FROM (" +
-			"SELECT ref, id, requested_at, env, stack, " + liveStatus + " AS live, need, source_commit, risks, changes FROM plans WHERE " + where +
+		q = "SELECT p.ref, p.requested_at, p.env, p.stack, p.live, p.need, p.source_commit, p.risks, p.changes, p.merge_info, approvals.person FROM (" +
+			"SELECT ref, id, requested_at, env, stack, " + liveStatus + " AS live, need, source_commit, risks, changes, merge_info FROM plans WHERE " + where +
 			" ORDER BY requested_at DESC, ref DESC LIMIT ?) p LEFT JOIN approvals ON approvals.plan_id = p.id AND approvals.withdrawn_at IS NULL" +
 			" ORDER BY p.requested_at DESC, p.ref DESC"
 		args = append([]any{now.UnixMilli()}, args...)
@@ -811,11 +851,11 @@ func (s *Store) planPass(ctx context.Context, where string, args []any, n int, t
 	for rows.Next() {
 		var row Plan
 		var at int64
-		var risks string
+		var risks, merge string
 		var person sqldb.NullString
 		dest := []any{&row.Ref, &at, &row.Env, &row.Stack}
 		if tally {
-			dest = append(dest, &row.Status, &row.Need, &row.Source.Commit, &risks, &row.Changes, &person)
+			dest = append(dest, &row.Status, &row.Need, &row.Source.Commit, &risks, &row.Changes, &merge, &person)
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, s.db.Error(err)
@@ -828,6 +868,9 @@ func (s *Store) planPass(ctx context.Context, where string, args []any, n int, t
 		c := candidate{p: row}
 		if tally {
 			if c.p.Risks, err = unlist[string](risks); err != nil {
+				return nil, err
+			}
+			if err := json.Unmarshal([]byte(merge), &c.p.Merge); err != nil {
 				return nil, err
 			}
 			if person.Valid {

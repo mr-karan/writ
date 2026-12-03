@@ -74,7 +74,7 @@ A `writ import` command line that fails before the command reports prints `writ.
 
 ## `writ plans --remote --json` (`writ.remote-plans/v0`)
 
-Returns `GET /v1/plans` (`plans` with `started_by` `person` or `ci`, plus `next` cursor). With `policy_set`, each plan also has `policy_outcome`: `deny` or `warn`, the worst result that set gave the plan at the plan point.
+Returns `GET /v1/plans` (`plans` with `started_by` `person`, `ci`, or `writ`, plus `next` cursor). With `policy_set`, each plan also has `policy_outcome`: `deny` or `warn`, the worst result that set gave the plan at the plan point.
 
 ## `writ runs --remote --json` (`writ.remote-runs/v0`)
 
@@ -166,6 +166,7 @@ Key document fields:
 - `writ.policy/v0`: `sets` (`name`, `level`, `files` with relative `name` and `.rego` `text`; no host paths).
 - `writ.plan-request/v1`: `env`, `stacks` (one stack), `hints`, `source` (`repo`, `ref`, `commit`; `{}` allowed in CI; or `default_branch: true` from a person, with an optional `repo`, for the newest commit of the repository's default branch). Unknown fields are refused.
 - `writ.remote-plan/v0`: `plan` (`ref`, `id`, `status`, `started_by`, `env`, `stacks`, `author`, `origin`, `source` with `ref_check`, `risks`, `superseded_by`, `superseded_why`, `newer_plan` (while the plan is pending or approved, when a newer plan of its stack@env makes it stale; also on each plan of `writ.remote-plans/v0` and `writ.overview/v0`), `apply_blocked` (on `GET /v1/plans/{id}` while the plan is pending or approved, when its repository's `apply_from = "default-branch"` refuses to apply it: the reason), `rejection` (`person`, `display`, `reason`; only when `status` is `rejected`), `approvals`, `run`, `history` on `GET /v1/plans/{id}`), `document`, `text`, `policy` (`writ.policy-decision/v1` or `null`), `network` (`writ.network/v1` or `null`), `diagnostics`.
+  On a plan started by Writ, `origin.merged_request` is the merge request or pull request number when known. A CI plan from a merge request pipeline uses `origin.merge_request`.
 - `writ.policy-decision/v1`: `format`, `point` (`plan`/`apply`), `outcome` (`pass`/`warn`/`deny`), `at`, `input` (SHA-256), `approvals` (SHA-256 at apply point), `results` (`set`, `level`, `rule`, `outcome`, masked `message` <= 1,000 bytes).
 - `writ.network/v1`: `format`, `mode` (`report`/`enforce`), `egress`, `destinations` (`step`, masked `host` or `(withheld)`, `port`, `verdict` `allowed`/`unlisted`/`refused`/`unresolved`, `reason`, `count`), `unrecorded` (overflow past 256 per phase).
 - `writ.approve-request/v0` / `writ.approve/v0`: `pipeline` bool on request; `plans` (`id`, `env`, `stack`, `status`, `need`, `approved_by`) on response.
@@ -196,15 +197,16 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `at` | Event timestamp (UTC). |
 | `server` | Server config's `url`. |
 | `stack`, `env` | Target `stack@env`. |
-| `status` | `pending`, `failed`, `refused`, `applied`, `drifted`, `clean`, or `outside-write`. |
+| `status` | `pending`, `approved`, `failed`, `refused`, `applied`, `drifted`, `clean`, or `outside-write`. |
 | `summary` | One-line Writ summary. |
-| `started_by` | `kind` (`person`, `ci`, `drift`, or `outside`), plus `display` and `person`. |
+| `started_by` | `kind` (`person`, `ci`, `writ`, `drift`, or `outside`), plus `display` and `person`. |
+| `merged_by` | The merger's `display` and, when an issuer identifies them, `person`. Present on `ready-to-apply` when the forge names the merger. |
 | `plan`, `run` | Plan ID (or ref if failed before save) and run ID. |
-| `counts` | Non-zero event counts (`changes`/`need` for `approval-needed`; `changes` for `rejected`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
+| `counts` | Non-zero event counts (`changes`/`need` for `approval-needed`; `changes` for `rejected` and `ready-to-apply`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
 | `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `usage` (omitted when it has none). |
 | `risks` | Risk words of a plan that needs approval, such as `create` and `replace` (`approval-needed` only). An import adds `create`. |
-| `resources` | What the plan does, counted from its masked plan (`approval-needed`, `rejected`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
-| `source` | The commit the plan was made from (`approval-needed`, `rejected`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when a merge request pipeline or pull request run made the plan. Omitted for a plan of sources a client sent. |
+| `resources` | What the plan does, counted from its masked plan (`approval-needed`, `rejected`, `ready-to-apply`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
+| `source` | The commit the plan was made from (`approval-needed`, `rejected`, `ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. On `ready-to-apply`, `merge_request_title` is present when the forge provides the title. Omitted for a plan of sources a client sent. |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
 ## On-disk JSON files

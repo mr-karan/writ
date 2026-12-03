@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -143,6 +144,14 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		}
 		if err := json.Unmarshal(p.body, &plan); err != nil || plan.Plan.Status != "approved" || plan.Policy.Outcome != policy.Pass {
 			t.Fatalf("the plan point passes the rule, which reads only the apply point: %s", p.body)
+		}
+		browser := &server.Session{Display: "bob", Person: "gitlab/user/2002", Teams: []string{"reviewers"}}
+		body := mustCall(t, f, httptest.NewRequest("GET", "/ui/", nil), browser, "/v1/plans/"+id)
+		var viewed server.RemotePlan
+		if err := json.Unmarshal([]byte(body), &viewed); err != nil || viewed.Plan == nil ||
+			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply. app applied by bob with 1 approvals, near (sensitive)") ||
+			strings.Contains(body, tofuEnvSecret) {
+			t.Fatalf("the browser's apply refusal: %s", body)
 		}
 		r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id}))
 		if r.status != http.StatusForbidden || r.class() != "policy" {

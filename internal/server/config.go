@@ -54,7 +54,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		Envs: map[string]Env{},
 	}
 	s := shape{
-		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "session_ttl", "poll_every", "poll_every_with_hook", "apply_from", "trusted_proxies", "egress_mode", "provider_registries"},
+		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "apply_from", "plan_default_branch", "trusted_proxies", "egress_mode", "provider_registries"},
 		blocks: []string{"tls", "limits", "retention", "ui", "aws", "tofu", "drift", "policy"},
 		lists:  []string{"grant", "approval", "repo"},
 		named:  []string{"issuer", "team", "env", "forge", "notify"},
@@ -147,6 +147,16 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 			case "run_scratch":
 				cfg.Limits.RunScratch = d.sizeWithin(lf.value, "limits."+name, minRunScratch, maxRunSize)
 			}
+		}
+	}
+	if f, ok := top["data_loss_types"]; ok {
+		cfg.DataLossTypes = []string{}
+		for _, item := range d.list(f.value, "data_loss_types") {
+			pattern := d.str(item, "data_loss_types element")
+			if !dataLossTypeRE.MatchString(pattern) {
+				d.errorf(item, "data_loss_types element %q must be a resource type or a resource type prefix ending in *", pattern)
+			}
+			cfg.DataLossTypes = append(cfg.DataLossTypes, pattern)
 		}
 	}
 	if f, ok := top["trusted_proxies"]; ok {

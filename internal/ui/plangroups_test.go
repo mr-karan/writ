@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -10,6 +11,44 @@ import (
 
 	"github.com/mr-karan/writ/internal/server"
 )
+
+func TestWritStartedPlan(t *testing.T) {
+	assets, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: assets, now: time.Now}
+	tmpl, err := parseTemplates(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, origin, want string }{
+		{"known merge", `{"merged_request":42}`, `Writ after the merge of <code>!42</code>`},
+		{"unknown merge", `{}`, "Writ from the default branch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := testPlan("abcdef0123456789abcdef0123456789", "app", server.PlanApproved, "refs/heads/main", 10)
+			p.StartedBy, p.Author = "writ", server.Principal{Display: "Writ", Person: "writ-serve"}
+			p.Origin = json.RawMessage(tc.origin)
+			for _, view := range []struct {
+				template string
+				data     any
+			}{
+				{"plan", &page{Session: &server.Session{Person: "viewer"}, Data: newPlanView(&p, "", 1)}},
+				{"plan-row", planRow{Plan: &p, Status: p.Status}},
+			} {
+				var b bytes.Buffer
+				if err := tmpl.ExecuteTemplate(&b, view.template, view.data); err != nil {
+					t.Fatal(err)
+				}
+				body := b.String()
+				if !strings.Contains(body, tc.want) || strings.Contains(body, "from the CLI") || strings.Contains(body, "signed in</dd>") {
+					t.Errorf("%s did not show the automatic plan's source:\n%s", view.template, body)
+				}
+			}
+		})
+	}
+}
 
 func TestSourceOf(t *testing.T) {
 	defaults := map[string]string{"infra": "main", "apps": "trunk"}

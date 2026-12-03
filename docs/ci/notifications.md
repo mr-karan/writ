@@ -1,8 +1,8 @@
 # Configure notifications
 
-Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a plan needs approval. Add one `notify` block per destination to `/etc/writ/serve`.
+Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, a plan needs approval, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
 
-Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), up to five resource addresses from the [masked plan](../concepts/glossary.md), the repository name, commit, and merge request a plan came from, and a link to the control UI page.
+Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), up to five resource addresses from the [masked plan](../concepts/glossary.md), the repository name, commit, and merge request a plan came from, and a link to the control UI page. A ready-to-apply message includes the merge request title and the merger when the forge provides them.
 
 ## Before you begin
 
@@ -32,11 +32,24 @@ Notifications never include secrets, plan diffs, diagnostic text, or credentials
 
 A `slack` notifier works with Slack and Mattermost incoming webhooks. In Mattermost, paste the incoming webhook's URL into the same `url_file`.
 
+### Mention the person who merged
+
+Subscribe to `ready-to-apply` and map the merger's [person ID](../concepts/glossary.md) in the notifier's `mentions` object. Use a Slack user ID for Slack or an `@username` for Mattermost. With no matching entry, Writ shows the person's name in inline code.
+
+```hcl
+notify "ready" {
+  kind     = "slack"
+  url_file = "/etc/writ/ready.url"
+  events   = ["ready-to-apply"]
+  mentions = { "gitlab/user/42" = "U012EXAMPLE" }
+}
+```
+
 ### What a Slack or Mattermost message shows
 
 Each message is one attachment, which both Slack and Mattermost render:
 
-- A colored bar: red for a failed plan or apply and a state written outside Writ, amber for drift and a plan waiting for approval, green for an apply that succeeded and drift that cleared, grey for a rejected plan and a test message.
+- A colored bar: red for a failed plan or apply and a state written outside Writ, amber for drift and a plan waiting for approval, green for a plan ready to apply, an apply that succeeded, and drift that cleared, grey for a rejected plan and a test message.
 - A title such as "Apply failed" or "Plan waiting for approval", linked to the event's page in the control UI. Without the control UI, the title has no link.
 - A sentence or two of context:
 
@@ -45,6 +58,7 @@ Each message is one attachment, which both Slack and Mattermost render:
   | `outside-write` | The serial, that plans for this stack can't be approved until someone [adopts the state](../use/adopt-state.md), and the `writ state adopt` command to run. |
   | `drift` | How many changes were made outside OpenTofu, and, for changes the default branch's code would make, "Merged code not applied yet: apply the default branch's plan, which makes N changes." Or that the state matches the code again. |
   | `approval-needed` | A headline of what the plan does, who made the plan, how many approvals it needs, and its first resource changes. |
+  | `ready-to-apply` | The default branch plan's resource counts, who merged the change, and a link to the merge request or pull request. |
   | `applied` | A headline of what the apply did and its first resource changes. |
   | `plan-failed`, `apply-failed` | The first error's class, such as `provider`, and that the details are on the plan or run page. |
   | `rejected` | A headline of what the plan does, who rejected it and why, and its first resource changes. |
@@ -133,6 +147,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
 | `approval-needed` | Plan ends `pending` and requires at least one approval. |
+| `ready-to-apply` | A saved default branch plan is ready when it needs no approvals or receives its last approval. Writ queues this event once per current plan. |
 | `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. `reason` is the person's reason on one line, cut to 300 characters. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.

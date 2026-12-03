@@ -121,7 +121,8 @@ type Server struct {
 	stateOnly  http.Handler
 	runClients *limiter
 	// forges are the config's forges with their clients, by name.
-	forges map[string]forgeClient
+	forges          map[string]forgeClient
+	defaultPlanWake chan struct{}
 	// hooks is what the webhook route keeps between deliveries.
 	hooks *hookState
 	// tfstate is the http state backend of the OpenTofu stacks, which
@@ -204,7 +205,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
 		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, runLogs: map[string]*runLog{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
 		pending: map[string]struct{}{}, boot: newID(), settleEvery: settleEvery, settleFor: settleFor,
-		hooks: newHookState(opts.Now),
+		hooks: newHookState(opts.Now), defaultPlanWake: make(chan struct{}, 1),
 	}
 	s.closeKey = s.store.CloseKey
 	var err error
@@ -278,6 +279,9 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	s.wg.Go(func() { s.sweepRuns(s.ctx) })
 	if s.exec != nil {
 		s.wg.Go(func() { s.refreshIndexes(s.ctx) })
+	}
+	if s.exec != nil && s.cfg.hasDefaultBranchPlanning() {
+		s.wg.Go(func() { s.planDefaultBranches(s.ctx) })
 	}
 	if s.exec != nil && s.cfg.DriftEvery > 0 {
 		s.wg.Go(func() { s.checkDrift(s.ctx) })

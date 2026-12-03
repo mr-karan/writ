@@ -62,7 +62,7 @@ func TestPlansStartedBy(t *testing.T) {
 				t.Errorf("GET /v1/plans?env=prod%s: %q, want %q", c.query, got, c.want)
 			}
 		}
-		for value, says := range map[string]string{"drift": "GET /v1/drift", "robot": "person or ci"} {
+		for value, says := range map[string]string{"drift": "GET /v1/drift", "robot": "person, ci, or writ"} {
 			if r := f.do("GET", "/v1/plans?env=prod&started_by="+value, tok, nil); r.status != http.StatusBadRequest || r.class() != "usage" || !strings.Contains(string(r.body), says) {
 				t.Errorf("started_by=%s: %d %s", value, r.status, r.body)
 			}
