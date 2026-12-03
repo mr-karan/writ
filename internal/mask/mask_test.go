@@ -806,3 +806,21 @@ func TestFollow(t *testing.T) {
 		t.Fatalf("past the limit: %s", got)
 	}
 }
+
+// TestPlanComputedUnknownNestedBlock checks a resource whose configuration
+// has a nested block: OpenTofu writes that block's expressions as a list.
+func TestPlanComputedUnknownNestedBlock(t *testing.T) {
+	doc := `{"format_version":"1.2","terraform_version":"1.13.9",
+"resource_changes":[{"address":"aws_security_group.web","mode":"managed","type":"aws_security_group","name":"web",
+ "provider_name":"registry.opentofu.org/hashicorp/aws",
+ "change":{"actions":["create"],"before":null,"after":{"name":"web"},"after_unknown":{"arn":true,"id":true,"ingress":true}}}],
+"configuration":{"root_module":{"resources":[{"address":"aws_security_group.web","mode":"managed","type":"aws_security_group","name":"web",
+ "expressions":{"name":{"constant_value":"web"},"ingress":[{"from_port":{"constant_value":443}}]}}]}}}`
+	p, err := New(nil).Plan([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := p.ResourceChanges[0].ComputedUnknown, []string{"arn", "id"}; !slices.Equal(got, want) {
+		t.Errorf("computed unknown = %q, want %q", got, want)
+	}
+}

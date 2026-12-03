@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.24 - 2026-12-03
+
+### Fixed
+
+- Plans of any stack whose code has a nested block, such as a security group's `ingress` block, failed with "the document does not have the shape of tofu show -json output". 0.1.23 broke them.
+
 ## 0.1.23 - 2026-12-03
 
 ### Added

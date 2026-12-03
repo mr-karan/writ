@@ -1,6 +1,7 @@
 package mask
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"reflect"
@@ -132,8 +133,10 @@ type rawPlan struct {
 
 type rawModule struct {
 	Resources []struct {
-		Address     string              `json:"address"`
-		Expressions map[string]struct{} `json:"expressions"`
+		Address string `json:"address"`
+		// An expression is an object, or a list of objects for a nested block,
+		// so only the keys are read.
+		Expressions map[string]json.RawMessage `json:"expressions"`
 	} `json:"resources"`
 	Variables map[string]struct {
 		Sensitive bool `json:"sensitive"`
