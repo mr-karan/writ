@@ -128,7 +128,7 @@ try {
   if (stills)
     times.push(
       ...(await evaluate(
-        'shots.flatMap(s => (s.shot===6?[.26,.73,.89]:[4,9,11].includes(s.shot)?[.26,.89]:[.73]).map(p=>s.start+p*(s.end-s.start)))',
+        'shots.flatMap(s => (s.shot===7?[.26,.6,.95]:[6,8,9].includes(s.shot)?[.3,.9]:[.73]).map(p=>s.start+p*(s.end-s.start)))',
       )),
     );
   else for (let f = 0; f < Math.round(total * FPS); f++) times.push(f / FPS);

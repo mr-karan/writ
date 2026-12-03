@@ -1024,20 +1024,39 @@ func (s *Store) StateMoved(ctx context.Context, p Plan) (string, error) {
 	return stateVersionMoved(ctx, s.db, p)
 }
 
+// NewerPlan is the id of the newest plan of p's stack@env made after p,
+// "" when none: the plan that makes an OpenTofu plan p stale, as
+// BeginApply finds it.
+func (s *Store) NewerPlan(ctx context.Context, p Plan) (string, error) {
+	if p.Tofu == nil || p.ID == "" {
+		return "", nil
+	}
+	return newerPlanID(ctx, s.db, p)
+}
+
+// newerPlanID is the id of the newest plan of p's stack@env, by the order
+// of seq, which has no ties, made after p; "" when none.
+func newerPlanID(ctx context.Context, q rowQuerier, p Plan) (string, error) {
+	var newer string
+	err := q.QueryRowContext(ctx, `SELECT id FROM plans WHERE env = ? AND stack = ? AND ref <> ? AND id IS NOT NULL
+		AND seq > (SELECT seq FROM plans WHERE ref = ?) ORDER BY seq DESC LIMIT 1`, p.Env, p.Stack, p.Ref, p.Ref).Scan(&newer)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return "", nil
+	}
+	return newer, err
+}
+
 // staleTofu says why a plan of an OpenTofu stack may no longer apply, ""
 // when it may: a newer plan of its stack@env was made, by the order of
 // seq, which has no ties, or the newest version of the stack's state is
 // not the one the plan read. OpenTofu refuses a stale saved plan too, but
 // only after it starts.
 func staleTofu(ctx context.Context, tx *sqldb.Tx, p Plan) (string, error) {
-	var newer string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM plans WHERE env = ? AND stack = ? AND ref <> ? AND id IS NOT NULL
-		AND seq > (SELECT seq FROM plans WHERE ref = ?) ORDER BY seq DESC LIMIT 1`, p.Env, p.Stack, p.Ref, p.Ref).Scan(&newer)
-	switch {
-	case err == nil:
-		return newerPlan(p, newer), nil
-	case !errors.Is(err, sqldb.ErrNoRows):
+	switch newer, err := newerPlanID(ctx, tx, p); {
+	case err != nil:
 		return "", err
+	case newer != "":
+		return newerPlan(p, newer), nil
 	}
 	return stateVersionMoved(ctx, tx, p)
 }

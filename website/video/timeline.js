@@ -4,7 +4,7 @@ const images = {},
   square = W < 600;
 canvas.width = innerWidth;
 canvas.height = 1080;
-let transcript, toolsList, addLines, shots;
+let transcript, toolsList, addLines, shots, regoSource;
 window.ready = Promise.all([
   ...[
     'pending',
@@ -38,6 +38,9 @@ window.ready = Promise.all([
           .match(/^\$ claude mcp add.*\nAdded stdio.*$/m)[0]
           .split('\n')),
     ),
+  fetch('../../examples/policy/tls.rego')
+    .then((r) => r.text())
+    .then((s) => (regoSource = s.trim().split('\n'))),
   fetch('shots/witness.txt')
     .then((r) => r.text())
     .then((s) => (transcript = s.trim().split('\n'))),
@@ -95,17 +98,21 @@ function clipping(key, x, y, w, h, dx, dy, width) {
     (width * h) / w,
   );
 }
-function terminal(rows, x, y, w, size) {
+function terminal(rows, x, y, w, size, title = '') {
   ctx.font = size + 'px Plex';
   const lines = [];
   for (const row of rows) {
-    let current = '';
+    // Keep the row's indent, as the real output and source have it.
+    let current = row.match(/^\s*/)[0].replace(/\t/g, '  '),
+      empty = true;
     for (const word of row.trim().split(/\s+/)) {
-      if (current && ctx.measureText(current + ' ' + word).width > w - 30) {
+      if (!empty && ctx.measureText(current + ' ' + word).width > w - 30) {
         lines.push([current, row]);
-        current = '';
+        current = '  ';
+        empty = true;
       }
-      current += (current ? ' ' : '') + word;
+      current += (empty ? '' : ' ') + word;
+      empty = false;
     }
     lines.push([current, row]);
   }
@@ -121,10 +128,11 @@ function terminal(rows, x, y, w, size) {
       2.4,
       ['#d08470', '#edbc6b', '#9cafa5'][i],
     );
+  if (title) label(title, x + 44, y + 14, size * 0.72, '#9b9aa9', 'Plex');
   lines.forEach(([text, row], i) => {
     let pen = x + 14;
     for (const token of text.split(
-      /([a-f0-9]{32}|is superseded|cannot approve it|Policy: denied|plan the new commit|deny:)/g,
+      /([a-f0-9]{32}|is superseded|cannot approve it|Policy: denied|plan the new commit|deny:|warn:|needs 4096 bits|deletes nothing in prod|is never replaced by a plan|deny_rsa|rsa_bits < 4096)/g,
     )) {
       const identifier = /^[a-f0-9]{32}$/.test(token);
       const emphasized = [
@@ -133,17 +141,23 @@ function terminal(rows, x, y, w, size) {
         'Policy: denied',
         'plan the new commit',
         'deny:',
+        'warn:',
+        'needs 4096 bits',
+        'deletes nothing in prod',
+        'is never replaced by a plan',
+        'deny_rsa',
+        'rsa_bits < 4096',
       ].includes(token);
       label(
         token,
         pen,
         y + 24 + (i + 0.6) * leading,
         size,
-        identifier
+        identifier || row.trimStart().startsWith('# ')
           ? '#9b9aa9'
           : emphasized
             ? '#ffd383'
-            : row.startsWith('Approved')
+            : row.startsWith('Approved') || row.startsWith('Apply:')
               ? '#aff2c2'
               : ivory,
         'Plex',
@@ -166,7 +180,7 @@ function tag(text) {
   });
 }
 function scene(n, t, u) {
-  const warm = n >= 5,
+  const warm = n >= 4 && n !== 14,
     mid = W / 2;
   if (n === 15) {
     box(0, 0, W, H, '#0d1020');
@@ -182,7 +196,7 @@ function scene(n, t, u) {
       line('M-95 -3 Q-4 -1 107 -4', red, 2.5);
       if (square) {
         label(
-          'Plan, approve, and apply OpenTofu',
+          'Review every infrastructure',
           0,
           48,
           23,
@@ -190,10 +204,10 @@ function scene(n, t, u) {
           'Bricolage',
           'center',
         );
-        label('on your own server.', 0, 78, 23, ivory, 'Bricolage', 'center');
+        label('change before it happens.', 0, 78, 23, ivory, 'Bricolage', 'center');
       } else
         label(
-          'Plan, approve, and apply OpenTofu on your own server.',
+          'Review every infrastructure change before it happens.',
           0,
           60,
           27,
@@ -241,29 +255,38 @@ function scene(n, t, u) {
       );
       mug(W * 0.82, 346, 0.84, t, false);
     } else if (n === 2) {
-      ctx.save();
-      const swing = smooth((u - 0.28) * 16);
-      ctx.translate(
-        (square ? 14 : 60) * (1 - 2 * swing),
-        square ? 18 - 36 * swing : 0,
-      );
-      board(mid, 194, square ? 1.24 : 1.68, t);
-      const x1 = square ? mid - 52 : mid - 128,
-        x2 = square ? mid + 56 : mid + 128;
-      line(`M${x1} 110 Q${mid} 143 ${x2} ${square ? 222 : 158}`, red, 3);
-      evidenceCard(x1, 156, 1.18, -0.06, 'REVIEWED TUESDAY', '+1', '#236044');
-      if (u > 0.3)
-        evidenceCard(
-          x2,
-          square ? 265 : 212,
-          1.18,
-          0.055,
-          'RAN THURSDAY',
-          '-3',
-          red,
-        );
-      ctx.restore();
-      actor(square ? 73 : W * 0.18, 393, 1.25, 'take', t, u, false);
+      // Drawn: code goes in, OpenTofu changes the cloud.
+      const k = square ? 0.72 : 1,
+        cx = square ? mid - 120 : mid - 230,
+        sx = square ? mid + 120 : mid + 200,
+        cy = square ? 190 : 175;
+      group(cx, cy, k * 1.15, -0.04, () => {
+        box(-82, -98, 172, 204, '#00000040', 6);
+        box(-86, -102, 172, 204, '#f1ead8', 6);
+        label('main.tf', -66, -70, 22, ink, 'Plex');
+        [96, 70, 120, 84, 104, 58].forEach((len, i) => {
+          if (u > 0.05 + i * 0.05)
+            box(-66 + (i % 3 === 1 ? 16 : 0), -48 + i * 22, len, 9, i % 3 === 0 ? '#7d88c6' : '#a9a6b6', 4);
+        });
+        pin(0, -98);
+      });
+      const reach = smooth((u - 0.3) * 3);
+      const ax0 = cx + 115 * k,
+        ax1 = ax0 + (sx - 120 * k - ax0) * reach;
+      line(`M${ax0} ${cy} L${ax1} ${cy}`, amber, 4);
+      if (reach > 0.95) path(`M${ax1 + 14} ${cy} l-16 -11 v22Z`, amber);
+      label('OpenTofu', (ax0 + sx - 120 * k) / 2, cy - 16, square ? 17 : 22, amber, 'Bricolage', 'center');
+      group(sx, cy, k * 1.1, 0, () => {
+        for (const [ox, oy, r] of [[-62, 12, 46], [-10, -18, 60], [52, 6, 50], [0, 26, 52]])
+          oval(ox, oy, r, r * 0.82, '#2c3459');
+        for (let i = 0; i < 3; i++) {
+          const on = u > 0.62 + i * 0.08;
+          box(-58 + i * 42, -6, 32, 40, on ? '#3d4a86' : '#252b4a', 4);
+          for (let r = 0; r < 3; r++)
+            box(-52 + i * 42, 2 + r * 10, 20, 4, on ? amber : '#3a3f5c', 2);
+        }
+      });
+      actor(square ? 70 : W * 0.1, 400, square ? 0.9 : 1.25, 'take', t, u, false);
     } else if (n === 3) {
       board(mid, 188, 1.47, t);
       group(mid + 43, 192, 1.38, -0.05, () => {
@@ -278,100 +301,55 @@ function scene(n, t, u) {
         pin(0, -66);
       });
       actor(W * 0.16, 381, 1.3, 'palm', t, u, false);
-      if (u > 0.57)
+      if (u > 0.55)
         group(
           W * 0.72,
-          323 - 45 * (1 - spring((u - 0.57) * 9)),
+          323 - 45 * (1 - spring((u - 0.55) * 9)),
           1,
           0.07,
           () => {
             box(-88, -23, 176, 46, '#f4d77e');
-            label('WITNESSES: 0', 0, 8, 21, ink, 'Elite', 'center');
+            label('REVIEWS: 0', 0, 8, 21, ink, 'Elite', 'center');
           },
         );
     } else if (n === 4) {
-      board(mid, 160, 1.35, t);
-      for (let j = 0; j < 6; j++) {
-        const x = mid + cos((j * pi) / 3) * 160,
-          y = 157 + sin((j * pi) / 3) * 85;
-        line(`M${mid} 145 L${x} ${y}`, red, 2);
-        evidenceCard(x, y, 0.49, 0.1 * sin(j), '', '?', ink);
-      }
-      evidenceCard(
-        mid,
-        161,
-        0.86,
-        -0.04,
-        'WHO CHANGED THIS?',
-        u > 0.16 ? 'ME?' : '?',
-        ink,
-      );
-      const down = t >= timing.end - 1.3;
-      actor(
-        mid + (down ? 64 : -112),
-        down ? 365 : 392,
-        1.62,
-        down ? 'sleep' : 'me',
-        t,
-        u,
-        false,
-      );
-      if (!down)
-        group(mid - 37, 293, 0.64, -0.13, () => {
-          box(-39, -63, 78, 90, '#f4e9d5');
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(-33, -57, 66, 54);
-          ctx.clip();
-          box(-33, -57, 66, 54, '#9e988c');
-          actor(-3, 47, 0.68, 'me', t, u, false);
-          ctx.restore();
-          label('ME?', 0, 19, 16, ink, 'Elite', 'center');
+      // The lights come on, and Writ's four steps appear.
+      group(W * (square ? 0.74 : 0.76), square ? 118 : 150, square ? 0.7 : 1, 0, () => {
+        box(-96, -50, 226, 104, '#00000025', 10);
+        box(-100, -54, 226, 104, '#232a5c', 10);
+        group(-74, -24, 1.5, 0, () => {
+          box(0, 0, 32, 32, '#2a304c', 7);
+          for (let i = 0; i < 4; i++)
+            for (const side of [-1, 1])
+              box(13.5 + side * 3 * i, 7.5 + i * 4.4, 5, 3.2, amber);
         });
-      desk(t, false);
-      clock(W * 0.14, 311, '6:12');
-    } else if (n === 5) {
-      board(W * 0.78, 119, 0.82, t);
-      evidenceCard(W * 0.78, 126, 0.55, -0.05, 'WHO CHANGED THIS?', 'ME?', ink);
+        label('Writ', 4, 18, 46, ivory, 'Bricolage');
+      });
       lamp(W * 0.16, 344, t, true);
-      actor(mid, 346 + 68 * (1 - spring(age * 2)), 1.94, 'rule', t, u, true);
+      actor(square ? W * 0.36 : mid - 40, 346 + 68 * (1 - spring(age * 2)), square ? 1.6 : 1.94, 'rule', t, u, true);
       desk(t, true);
       mug(W * 0.73, 342, 0.9, t, true);
+      stepbar(-1, (u - 0.5) * 1.6);
     } else if (n <= 13) {
       reel(n, t, u, timing);
     } else if (n === 14) {
-      const dusk = grad(0, 0, 0, 345, [
-        [0, '#131a3e'],
-        [1, '#53516a'],
-      ]);
-      ctx.globalAlpha = smooth((u - 0.32) / 0.6) * 0.83;
-      box(-30, -30, W + 60, 380, dusk);
-      ctx.globalAlpha = 1;
-      const door = W * 0.74;
-      box(door - 71, 38, 146, 302, '#6d615c');
-      box(door - 62, 48, 128, 292, ink);
-      const closed = smooth((u - 0.72) / 0.22);
-      box(door - 62, 48, 12 + 116 * closed, 292, '#998475');
-      oval(door - 56 + 110 * closed, 190, 3, 3, amber);
-      group(W * 0.26, 107, 1, 0.11 * sin(u * 16) * Math.exp(-4 * u), () => {
-        path('M-12 0 L0 -12 12 0 29 22 24 91 -27 94 -32 28Z', '#9b795e');
-        path('M-19 11 L-8 -1 0 25 7 1 16 9 3 35 -1 79Z', '#705747');
-        path('M-23 11 L-29 54 -18 56 -13 24Z', '#b69871');
-        oval(0, -11, 4, 3, ink);
-      });
-      if (u < 0.85)
-        actor(
-          W * 0.35 + W * 0.41 * smooth(u / 0.85),
-          285,
-          1.1 - 0.28 * u,
-          'walk',
-          t,
-          u,
-          true,
-        );
-      desk(t, true, 347);
-      phone(mid - 26, 347, 0.88, false, t);
-      clock(mid + 71, 315, '6:00');
+      // 2 a.m. again: one look at the phone, then back to sleep.
+      lamp(W * 0.12, 345, t, false);
+      actor(W * 0.59, 361, 1.83, u < 0.55 ? 'phone' : 'doze', t, u, false);
+      if (u > 0.6)
+        for (let j = 0; j < 3; j++) {
+          const z = ((u - 0.6) * 2.4 - j * 0.28) % 1;
+          if (z > 0) {
+            ctx.globalAlpha = Math.sin(pi * z);
+            label('z', W * 0.66 + 30 * z + j * 6, 150 - 70 * z, 18 + 10 * z, ivory, 'Bricolage');
+            ctx.globalAlpha = 1;
+          }
+        }
+      desk(t, false);
+      clock(W * 0.14, 296, '2:07');
+      phone(W * 0.4, 349, square ? 0.8 : 1.05, u > 0.08 && u < 0.55, age);
+      mug(W * 0.82, 346, 0.84, t, false);
+      box(-50, -50, W + 100, H + 100, `rgba(4,6,18,${0.7 * smooth((u - 0.8) / 0.12)})`);
     }
   });
 }
@@ -439,9 +417,10 @@ window.seek = (t) => {
   const shot = shots.find((s) => t < s.end) || shots.at(-1);
   ctx.setTransform(2, 0, 0, 2, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  box(0, 0, W, H, shot.shot < 5 ? '#191d33' : '#eee7d9');
+  const noir = shot.shot < 4 || shot.shot === 14;
+  box(0, 0, W, H, noir ? '#191d33' : '#eee7d9');
   scene(shot.shot, t, clamp((t - shot.start) / (shot.end - shot.start)));
-  if (shot.shot < 5) {
+  if (noir) {
     const glow = ctx.createRadialGradient(
       W * 0.39,
       235,
@@ -482,6 +461,6 @@ window.seek = (t) => {
   const active = shots
     .flatMap((s) => s.lines)
     .findLast((l) => t >= l.start - 2 / 30 && t < l.end + 0.3);
-  if (active && !active.file.endsWith('VO10.ogg'))
+  if (active)
     caption(active.caption, t - active.start + 2 / 30);
 };

@@ -1,6 +1,6 @@
-# Who changed this?
+# Four steps
 
-A 15-shot OpenTofu detective story, rendered at 30 fps for widescreen and square. The first five shots use drawn props. The feature reel uses the terminal transcript, four Control UI captures and MCP tool list from one local Writ run. The drift beat uses the showcase UI captures from `../public/ui`.
+A 15-shot explainer told by alice, an infra engineer, rendered at 30 fps for widescreen and square. The first three shots use drawn props to say what OpenTofu does and why changes need review. Shot 4 introduces Writ and its four steps: plan, check, approve, change. The product shots use the terminal transcript, four Control UI captures, the MCP tool list and the source of `examples/policy/tls.rego` from one local Writ run. The drift beat uses the showcase UI captures from `../public/ui`.
 
 ## Render both cuts
 
@@ -21,17 +21,17 @@ Each stills command writes 20 frames and a contact sheet under `~/Videos/writ-la
 
 ## Picture and sound
 
-`timeline.js` stages the cold open, turn and close. `reel.js` stages the product shots. Both use the same character rig and room. The square sequence has its own crops, type sizes and blocking. Capture crop coordinates use a 640 px reference width. Inspect both sheets after recapturing the UI.
+`timeline.js` stages the cold open, turn and close. `reel.js` stages the product shots and the step bar. Both use the same character rig and room. The square sequence has its own crops, type sizes and blocking. Capture crop coordinates use a 640 px reference width. Inspect both sheets after recapturing the UI.
 
-`cues.json` lists the shots, captions, narration files, music and foley cues. The revised script uses 14 takes. S4 plays without narration. Bob speaks VO10 in a speech bubble. Bricolage Grotesque 700 carries the captions, Special Elite labels the evidence and IBM Plex Mono sets the transcript and install command. All three fonts load locally from the website dependencies.
+`cues.json` lists the shots, captions, narration files, music and foley cues. There is one take per shot from S1 to S14, all in Puck's voice. Bricolage Grotesque 700 carries the captions, Special Elite labels the evidence and IBM Plex Mono sets the transcript and install command. All three fonts load locally from the website dependencies.
 
-For retakes, use `vo.sh` with the voice and delivery in `vo/lines.tsv`. The two music cues come from `music.sh`. Both scripts store Opus files (`vo/*.ogg`, `music/*.ogg`) to keep the repository small. On every render, `audio.py` trims quiet heads and tails and measures the actual takes. It reserves time for the silent slump and install card and adjusts the gaps to target 60 seconds. A cut over 61.8 seconds asks for a shorter take. Missing files fail the render.
+For retakes, use `vo.sh` with the voice and delivery in `vo/lines.tsv`. The two music cues come from `music.sh`. Both scripts store Opus files (`vo/*.ogg`, `music/*.ogg`) to keep the repository small. On every render, `audio.py` trims quiet heads and tails and measures the actual takes. It reserves time for a beat before the lights and the install card and adjusts the gaps to target 60 seconds. A cut over 61.8 seconds asks for a shorter take. Missing files fail the render.
 
-Stakeout ends 1.3 seconds before the lights come on. Witness enters on its first downbeat with the policy shot. The mixer removes whole bars from the middle so the closing hit lands on the end card. A replacement music take may need new downbeat positions in `audio.py`. The music ducks by 9 dB during speech with an 80 ms attack and 250 ms release. The mixer generates the rain and foley locally and writes the resolved timing and stereo mix under `generated/`.
+Stakeout ends 0.4 seconds before the lights come on. Witness enters on its first downbeat with the lights, at shot 4. The mixer removes whole bars from the middle so the closing hit lands on the end card. A replacement music take may need new downbeat positions in `audio.py`. The music ducks by 9 dB during speech with an 80 ms attack and 250 ms release. The mixer generates the rain and foley locally and writes the resolved timing and stereo mix under `generated/`.
 
 ## Recapture Writ
 
-Use a provider cache containing `registry.opentofu.org/hashicorp/tls/4.4.2/linux_amd64/`. The repository's `just e2e` populates this layout in `TF_PLUGIN_CACHE_DIR`.
+Use a provider cache containing `registry.opentofu.org/hashicorp/tls/4.4.2/linux_amd64/` and `registry.opentofu.org/hashicorp/local/2.9.1/linux_amd64/`. The repository's `just e2e` populates this layout in `TF_PLUGIN_CACHE_DIR`.
 
 ```sh
 export TMPDIR=/var/tmp/writ-video
@@ -41,8 +41,8 @@ TF_PLUGIN_CACHE_DIR="$PROVIDERS" just e2e
 nix develop -c nix shell --inputs-from . nixpkgs#opentofu nixpkgs#bun nixpkgs#chromium nixpkgs#libwebp nixpkgs#bubblewrap -c website/video/capture-witness.sh
 ```
 
-The script archives HEAD and adds one required approval to the scratch dev configuration. The shipped dev server cannot configure this rule. The capture checks the patch anchor, builds Writ from the archive, and runs the server, clients, browser and provider with only loopback available. It copies the repository's TLS policy unchanged into a mandatory set.
+The script archives HEAD and adds one required approval to the scratch dev configuration. The shipped dev server cannot configure this rule. The capture checks the patch anchor, builds Writ from the archive, and runs the server, clients, browser and provider with only loopback available. It copies every example rule in `examples/policy`, unchanged and without the tests, into one mandatory set named `examples`. The example change-window rule denies prod applies from 09:00 to 16:00 Asia/Kolkata on weekdays, so the script refuses to start in those hours.
 
-Alice first plans a 2048-bit key. After the policy denial she commits a 4096-bit key and saves P1. Bob approves P1. Alice commits a rename, saves P2 and tries to apply P1. Writ refuses the older plan and refuses Alice's approval of P2. Bob then approves P2 and Alice applies it. The script checks the masked value, matching plan IDs, policy result and hit count, and the absence of the demo token. It publishes the transcript and screenshots together after the MCP check confirms a plan tool and no apply or approve tool.
+Alice first plans a 2048-bit key. After the policy denial she commits a 4096-bit key and saves P1. Bob approves P1. Alice commits a rename, saves P2 and tries to apply P1. Writ refuses the older plan and refuses Alice's approval of P2. Bob then approves P2 and Alice applies it. Last, Alice commits a change that deletes a resource in prod, replaces the protected key and adds a 0777 file, and Writ denies its plan. The script checks the masked value, matching plan IDs, the policy results, the rule titles on the Policies page, and the absence of the demo token. It publishes the transcript and screenshots together after the MCP check confirms a plan tool and no apply or approve tool.
 
 The two Claude Code setup lines are read from `docs/agents/agents.md`. The tool names come from the captured `writ mcp` initialization and tools/list exchange.

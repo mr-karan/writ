@@ -183,6 +183,27 @@ func (u *UI) reject(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	u.refusalPage(w, r, s, status, "rejection refused", format, diags, []string{"POST /v1/plans/" + id + "/reject"})
 }
 
+// apply asks writ serve to apply a plan for the signed-in person, as
+// writ apply --remote does, through POST /v1/runs, which decides whether
+// the person may and whether the plan still can. Started, the browser
+// goes to the run's page; refused, the page says why.
+func (u *UI) apply(w http.ResponseWriter, r *http.Request, s *server.Session) {
+	id := r.PathValue("id")
+	body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: id})
+	status, resp := u.api(r, s, http.MethodPost, "/v1/runs", body)
+	var started server.RemoteRun
+	if (status == http.StatusAccepted || status == http.StatusOK) && json.Unmarshal(resp, &started) == nil {
+		if started.Run != nil {
+			http.Redirect(w, r, "/ui/runs/"+url.PathEscape(started.Run.ID)+"?"+url.Values{"env": {started.Run.Env}, "stack": {started.Run.Stack}}.Encode(), http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(id), http.StatusSeeOther)
+		return
+	}
+	format, diags := refusalOf(resp)
+	u.refusalPage(w, r, s, status, "apply refused", format, diags, []string{"POST /v1/runs"})
+}
+
 type approvalsData struct {
 	listEnvs
 	Mine   []server.PlanInfo

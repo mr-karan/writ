@@ -405,7 +405,14 @@ func TestTofuStaleApply(t *testing.T) {
 		runner := &fakeTofu{}
 		f := tofuApplyFixture(t, runner)
 		older := approvedTofuPlan(t, f, "one")
+		if p := f.waitPlan(bob(f), older).Plan; p.NewerPlan != "" {
+			t.Fatalf("the newest plan names a newer one: %+v", p)
+		}
 		newer := approvedTofuPlan(t, f, "two")
+		// GET /v1/plans/{id} names the plan that makes the older one stale.
+		if p := f.waitPlan(bob(f), older).Plan; p.NewerPlan != newer {
+			t.Fatalf("plan %s names newer plan %q, want %s", older, p.NewerPlan, newer)
+		}
 		r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": older}))
 		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+newer+" of app@prod is newer") {
 			t.Fatalf("an apply of the older plan: %d %s", r.status, r.body)

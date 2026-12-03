@@ -122,6 +122,7 @@ var auditPhrases = map[string][]string{
 	"GET /v1/audit":                         {"read the audit log"},
 	"POST /ui/plans/{id}/approve":           {"approved", "{plan}"},
 	"POST /ui/plans/{id}/reject":            {"rejected", "{plan}"},
+	"POST /ui/plans/{id}/apply":             {"asked to apply", "{plan}"},
 	"POST /ui/repos/new":                    {"added a repository"},
 	"POST /ui/settings":                     {"changed their settings"},
 	"POST /ui/logout":                       {"signed out"},

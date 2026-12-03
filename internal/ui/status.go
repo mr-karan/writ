@@ -16,7 +16,7 @@ var tones = map[string]string{
 	server.PlanPending: "wait", server.DriftDrifted: "wait", "warned": "wait",
 	server.PlanApproved: "ok", server.PlanApplied: "ok", server.DriftClean: "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 	server.PlanRefused: "bad", server.PlanFailed: "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
-	server.PlanSuperseded: "void", server.PlanExpired: "void", server.PlanRejected: "void",
+	server.PlanSuperseded: "void", server.PlanExpired: "void", server.PlanRejected: "void", planStale: "void",
 	server.PlanNoChanges: "none",
 }
 
@@ -90,8 +90,15 @@ func planSteps(p *server.PlanInfo) []step {
 		approve.State, approve.Note = "void", "not needed"
 		apply.State, apply.Note = "void", "not needed"
 	}
+	if server.PlanLive(p.Status) && p.NewerPlan != "" {
+		apply.State, apply.Note = "void", planStale
+	}
 	return []step{plan, approve, apply}
 }
+
+// planStale is the status a plan page shows for a pending or approved
+// plan that a newer plan of its stack@env made stale.
+const planStale = "stale"
 
 // offer is what the plan page offers its reader toward approving and
 // applying the plan. writ serve decides an approval; the page only says
@@ -105,6 +112,13 @@ type offer struct {
 	// Mine is set when the reader's approval already counts, and Done when
 	// the plan has every approval it needs. Neither offers the approval.
 	Mine, Done bool
+	// Apply is set when the page offers to apply the plan: it has its
+	// approvals and no newer plan of its stack@env. writ serve decides
+	// whether the reader may.
+	Apply bool
+	// Stale is set when a newer plan of the plan's stack@env exists, so
+	// the plan can no longer be approved, applied or rejected.
+	Stale bool
 	// Reject is set while the plan may be rejected: writ serve lets its
 	// author and anyone who may approve it.
 	Reject bool
@@ -115,12 +129,16 @@ type offer struct {
 
 func offerOf(p *server.PlanInfo, s *server.Session) offer {
 	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative}
+	if o.Live && p.NewerPlan != "" {
+		o.Live, o.Stale = false, true
+	}
 	o.Reject = o.Live && p.ID != ""
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
 		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })
 		o.Done = p.Status == server.PlanApproved
 		o.Approve = !o.Own && !o.Mine && !o.Done
+		o.Apply = o.Done
 	}
 	return o
 }

@@ -1,210 +1,217 @@
-// The page crops use a 640 px reference width, independent of capture DPR.
+// The product shots, 5 to 13. Every terminal line comes from shots/witness.txt
+// and every page from a real capture. Page crops use a 640 px reference width,
+// independent of capture DPR.
+const STEPS = ['PLAN', 'CHECK', 'APPROVE', 'CHANGE'];
+// stepbar draws the four steps across the top, with step `active` lit.
+function stepbar(active, reveal = 1) {
+  const pw = square ? 116 : 150,
+    gap = square ? 7 : 12,
+    x0 = square ? (W - 4 * pw - 3 * gap) / 2 : 43;
+  STEPS.forEach((name, i) => {
+    const p = smooth((reveal - i * 0.2) * 5);
+    if (p <= 0) return;
+    const x = x0 + i * (pw + gap),
+      y = 30 - 12 * (1 - p);
+    ctx.globalAlpha = p;
+    const on = i === active,
+      done = i < active;
+    box(x + 3, y + 3, pw, 34, '#33251830', 6);
+    box(x, y, pw, 34, on ? amber : done ? '#1b6b4c' : '#e6e0d0', 6);
+    label(
+      i + 1 + '  ' + name,
+      x + pw / 2,
+      y + 23,
+      square ? 15 : 18,
+      done ? ivory : on ? ink : '#77735f',
+      'Elite',
+      'center',
+    );
+    ctx.globalAlpha = 1;
+  });
+}
+// find returns the first transcript line at or after `from` that starts with
+// `prefix` once trimmed, and fails loudly when the capture changed.
+function find(prefix, from = 0) {
+  const i = transcript.findIndex(
+    (l, j) => j >= from && l.trimStart().startsWith(prefix),
+  );
+  if (i < 0) throw Error('transcript has no line starting ' + prefix);
+  return i;
+}
+function stamp(word, x, y, k, angle, color = '#af3e30') {
+  group(x, y, k, angle, () => {
+    box(-62, -19, 124, 38, color);
+    label(word, 0, 10, 28, ivory, 'Elite', 'center');
+  });
+}
+function ring(cx, cy, rx, ry, p) {
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, -0.04, 0, 2 * pi * smooth(p));
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#b68119';
+  ctx.stroke();
+}
 function reel(n, t, u, shot) {
   const x = square ? 24 : W * 0.065,
     w = square ? W - 48 : W * 0.65;
-  const y = square ? 106 : 113,
+  const y = square ? 92 : 98,
     ax = W * (square ? 0.81 : 0.835);
   const pose = {
-    6: u < 0.62 ? 'caught' : 'delight',
-    7: 'smug',
-    8: u < 0.7 ? 'sneak' : 'caught',
-    9: 'pump',
-    10: 'wag',
+    5: 'smug',
+    6: 'smug',
+    7: u < 0.5 ? 'caught' : 'delight',
+    8: 'wag',
+    9: u < 0.55 ? 'sneak' : 'five',
+    10: 'pump',
     11: 'lens',
     12: 'smug',
     13: 'mug',
   }[n];
   const age = t - shot.start;
-  const evidenceY = y + 20 * (1 - spring(age * 3));
+  const top = (n <= 10 ? y + 14 : y) + 20 * (1 - spring(age * 3));
+  const size = square ? 13 : 15;
   if (n === 13) {
-    // The square cut centres its tag at the top, so the board sits lower.
     if (square) board(x + w * 0.5, 242, 1.3, t);
     else board(x + w * 0.5, 219, 1.82, t);
-    for (let j = 0; j < 6; j++) {
-      const drop = smooth((u - j * 0.018) * 4);
-      if (drop < 1)
-        evidenceCard(
-          x + w * (0.16 + (j % 3) * 0.32),
-          165 + Math.floor(j / 3) * 71 + 360 * drop,
-          0.51,
-          drop * 0.65,
-          '',
-          '?',
-          ink,
-        );
-    }
   }
   desk(t, true, 390);
   if (!square && n !== 9) actor(ax, 376, 1.69, pose, t, u, true);
-  const refusalIndex = transcript.findIndex((l) =>
-    l.includes('cannot approve it'),
-  );
-  const staleIndex = transcript.findIndex((l) =>
-    /is stale|is superseded/.test(l),
-  );
-  const approved = transcript.findLastIndex((l) =>
-    l.startsWith('Approved plan'),
-  );
-  const stamp = (word, x, y, k, angle) => {
-    group(x, y, k, angle, () => {
-      box(-59, -19, 118, 38, '#af3e30');
-      label(word, 0, 10, 28, ivory, 'Elite', 'center');
-    });
-  };
-  if (n === 6) {
-    const rows = [transcript[0]];
-    if (!square) rows.push(transcript[1].split(', sent to')[0]);
-    rows.push(
-      ...['Plan:', 'Policy: denied', 'deny:'].map((prefix) =>
-        transcript.find((l) => l.trimStart().startsWith(prefix)),
-      ),
+  const first = find('alice$ writ plan --remote');
+  const tidy = find('alice$ git commit -q -am "tidy up"');
+  if (n === 5) {
+    // Step one: the plan of alice's first commit.
+    const rows = [transcript[first]].concat(
+      transcript
+        .slice(first + 2, find('Plan:', first) + 1)
+        .filter((l) => /^\s+\+|^Plan:/.test(l)),
     );
-    if (u < 0.85) {
-      const height = terminal(
-        rows.slice(0, 1 + Math.ceil(Math.min(1, u * 3.3) * (rows.length - 1))),
-        x,
-        evidenceY,
-        w,
-        square ? 14 : 16,
-      );
-      if (u > 0.6) {
-        ctx.beginPath();
-        ctx.ellipse(
-          x + 44,
-          evidenceY + height - (square ? 32 : 36),
-          34,
-          12,
-          -0.06,
-          0,
-          2 * pi * smooth((u - 0.6) * 14),
-        );
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = amber;
-        ctx.stroke();
-      }
-      if (u > 0.66)
-        stamp(
-          'DENIED',
-          x + w * 0.8,
-          square ? 268 : 328,
-          0.96 + 0.14 * Math.exp(-18 * (u - 0.61)),
-          -0.11,
-        );
-    } else {
-      clipping('policies', 148, 143, 149, 18, x, evidenceY, w * 0.57);
-      clipping('policies', 165, 183, 132, 18, x, evidenceY + 63, w * 0.77);
-      clipping(
-        'policies',
-        513,
-        168,
-        55,
-        37,
-        x + w * 0.78,
-        evidenceY + 57,
-        w * 0.22,
-      );
+    const h = terminal(
+      rows.slice(0, 1 + Math.ceil(clamp(u * 2.6) * (rows.length - 1))),
+      x,
+      top,
+      w,
+      size,
+    );
+    if (u > 0.62) {
+      // The same plan page shows the token as (sensitive).
+      const cw = square ? w * 0.6 : w * 0.45,
+        cx = x + 6,
+        cy = top + h + 44 + 30 * (1 - spring((u - 0.62) * 6));
+      box(cx - 6, cy - 34, cw + 12, (cw * 61) / 193 + 40, '#fdfcf6', 8);
+      label('SECRETS STAY HIDDEN', cx + 2, cy - 12, square ? 13 : 15, '#9a6204');
+      clipping('pending', 160, 472, 193, 61, cx, cy, cw);
+      ring(cx + cw * (156 / 193), cy + cw * (47 / 193), cw * 0.15, 13, (u - 0.7) * 5);
+    }
+  } else if (n === 6) {
+    // Step two: the policy set, then a rule's real source.
+    if (u < 0.42) clipping('policies', 144, 73, 480, 56, x, top, w);
+    else {
+      const lift = 40 * (1 - spring((u - 0.42) * 4));
+      const lines = regoSource.filter((l) => !/^(package|import|# METADATA|# description)/.test(l) && l.trim());
+      terminal(lines, x, top + lift, w, square ? 13 : 15, 'examples/policy/tls.rego');
     }
   } else if (n === 7) {
-    clipping('pending', 160, 472, 193, 61, x, evidenceY, w);
-    if (u > 0.35) {
-      ctx.strokeStyle = '#b68119';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.ellipse(
-        x + w * (156 / 193),
-        evidenceY + w * (47 / 193),
-        w * 0.147,
-        14,
-        -0.035,
-        0,
-        2 * pi * smooth((u - 0.35) * 5),
+    // Three real denials: the first commit, then a commit that deletes a
+    // resource in prod and replaces the protected key.
+    const plan = find('alice$ writ plan --remote', tidy);
+    const rows = [];
+    if (u < 0.36) {
+      rows.push(
+        transcript[first],
+        transcript.find((l) => l.includes('tls_private_key.key (create)')),
+        transcript[find('deny:', first)],
       );
-      ctx.stroke();
+    } else {
+      rows.push(transcript[plan]);
+      if (!square)
+        rows.push(...transcript.slice(plan + 3, plan + 6));
+      const deny = find('deny:', plan);
+      rows.push(transcript[deny]);
+      if (u > 0.66) rows.push(transcript[deny + 1]);
+      if (u > 0.86) rows.push(transcript[deny + 2]);
     }
+    const h = terminal(rows, x, top, w, square ? 13 : 14);
+    const phase = u < 0.36 ? 0.18 : u < 0.66 ? 0.5 : 0.8;
+    if (u > phase - 0.04)
+      stamp(
+        'DENIED',
+        x + w * (square ? 0.74 : 0.86),
+        Math.min(top + h + 4, 362),
+        0.92 + 0.16 * Math.exp(-18 * (u - phase + 0.04)),
+        -0.1 + 0.07 * (phase > 0.4) - 0.05 * (phase > 0.7),
+      );
   } else if (n === 8) {
-    const command = transcript[refusalIndex - 1];
+    // A denied plan can't be approved, and the set holds 31 rules.
+    const plan = find('alice$ writ plan --remote', tidy);
     const h = terminal(
-      [
-        command.slice(0, Math.ceil(command.length * clamp(u * 2.7))),
-        ...(!square && u > 0.5 ? [transcript[refusalIndex]] : []),
-      ],
+      [transcript[find('Policy: denied', plan)], transcript[find('Plan ', plan + 2)]],
       x,
-      evidenceY,
+      top,
       w,
-      square ? 14 : 15,
+      size,
     );
-    if (u > 0.5)
-      clipping('pending', 149, 126, 175, 20, x, evidenceY + h + 12, w * 0.9);
+    const vy = top + h + 12,
+      vh = 372 - vy,
+      scale = w / 480,
+      refH = vh / scale,
+      from = 172 + (1180 - refH - 172) * smooth(clamp((u - 0.15) / 0.8));
+    const image = images.policies,
+      r = image.width / 640;
+    box(x - 2, vy - 2, w + 4, vh + 4, '#dcd6c6', 6);
+    ctx.drawImage(image, 144 * r, from * r, 480 * r, refH * r, x, vy, w, vh);
+    box(x, vy + vh - 24, w, 24, grad(0, vy + vh - 24, 0, vy + vh, [[0, '#f6f4ec00'], [1, '#f6f4ecff']]));
   } else if (n === 9) {
-    terminal(
-      [transcript[approved - 1], ...(u > 0.14 ? [transcript[approved]] : [])],
-      x,
-      evidenceY,
-      w,
-      square ? 14 : 16,
-    );
-    const stepY = evidenceY + 124;
-    clipping('pending', 146, 69, 350, 27, x, stepY, w);
-    if (u > 0.18) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x, stepY, w * (u > 0.54 ? 1 : 0.72), w * 0.25);
-      ctx.clip();
-      clipping('applied', 146, 69, 350, 27, x, stepY, w);
-      ctx.restore();
-      clipping('applied', 151, 115, 151, 16, x, stepY + w * 0.08, w * 0.46);
-      if (!square && u > 0.54)
-        clipping('applied', 151, 133, 188, 15, x, stepY + w * 0.14, w * 0.58);
-    }
-    const bx = W * (square ? 0.81 : 0.93) + 70 * (1 - spring(age * 3));
-    const handoff = smooth((u - 0.25) * 4);
-    const aliceX = square ? W * 0.55 + 38 * handoff : W * 0.76 + 20 * handoff;
+    // Step three: alice can't approve her own plan; bob can.
+    const refusal = transcript.findIndex((l) => l.includes('cannot approve it'));
+    const approved = transcript.findLastIndex((l) => l.startsWith('Approved plan'));
+    const rows = [transcript[refusal - 1]];
+    if (u > 0.26) rows.push(transcript[refusal]);
+    if (u > 0.55) rows.push(transcript[approved - 1]);
+    if (u > 0.66) rows.push(transcript[approved]);
+    terminal(rows, x, top, w, size);
+    const bx = W * (square ? 0.82 : 0.93) + 90 * (1 - spring((u - 0.5) * 3));
     actor(
-      aliceX,
+      square ? W * 0.58 : W * 0.75,
       square ? 411 : 383,
       square ? 0.88 : 1.23,
-      u < 0.49 ? 'five' : 'pump',
+      pose,
       t,
       u,
       true,
     );
-
-    actor(bx, square ? 405 : 375, square ? 0.92 : 1.18, 'bob', t, u, true);
-    if (t < shot.lines[0].end + 0.3) {
-      group(bx - 6, square ? 281 : 166, 1, -0.035, () => {
-        box(-62, -26, 124, 37, ivory, 12);
-        path('M12 10 l13 13 -2 -14Z', ivory);
-        label(shot.lines[0].caption, 0, 1, 23, ink, 'Bricolage', 'center');
-      });
-    }
+    if (u > 0.45)
+      actor(bx, square ? 405 : 375, square ? 0.92 : 1.18, 'bob', t, u, true);
   } else if (n === 10) {
-    const toss = smooth((u - 0.79) * 5);
-    evidenceCard(
-      x + 110 + W * toss,
-      107 - 132 * toss,
-      0.79,
-      -0.07 + 1.55 * toss,
-      'REVIEWED TUESDAY',
-      '+1',
-      '#216742',
+    // Step four: the apply of the approved plan, and the page's stepper.
+    const run = transcript.findLastIndex((l) => l.startsWith('alice$ writ apply --remote'));
+    const rows = [transcript[run]].concat(
+      transcript.slice(run + 2, find('Apply:', run) + 1),
     );
-    terminal(
-      [
-        transcript[staleIndex - 1],
-        ...(u > 0.22 ? [transcript[staleIndex]] : []),
-      ],
+    const h = terminal(
+      rows.slice(0, 1 + Math.ceil(clamp(u * 2.2) * (rows.length - 1))),
       x,
-      158,
+      top,
       w,
-      square ? 14 : 16,
+      size,
     );
+    const stepY = top + h + 16;
+    clipping('pending', 146, 69, 350, 27, x, stepY, w);
+    if (u > 0.4) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x, stepY, w * (u > 0.7 ? 1 : 0.72), w * 0.25);
+      ctx.clip();
+      clipping('applied', 146, 69, 350, 27, x, stepY, w);
+      ctx.restore();
+    }
+    if (!square && u > 0.75)
+      clipping('applied', 151, 133, 188, 15, x, stepY + w * 0.1, w * 0.58);
   } else if (n === 11) {
-    clipping('overview', 150, 154, 217, 29, x, evidenceY, w * 0.81);
-    if (u > 0.21)
-      clipping('stack', 151, 84, 141, 21, x, evidenceY + 62, w * 0.58);
-    if (u > 0.4) clipping('drift', 3, 1, 414, 109, x, evidenceY + 116, w);
+    clipping('overview', 150, 154, 217, 29, x, top, w * 0.81);
+    if (u > 0.21) clipping('stack', 151, 84, 141, 21, x, top + 62, w * 0.58);
+    if (u > 0.4) clipping('drift', 3, 1, 414, 109, x, top + 116, w);
   } else if (n === 12) {
-    const h = terminal(addLines, x, evidenceY, w, square ? 13 : 15);
+    const h = terminal(addLines, x, top, w, square ? 13 : 15);
     const columns = 3,
       cw = w / columns;
     const count = Math.min(
@@ -213,7 +220,7 @@ function reel(n, t, u, shot) {
     );
     toolsList.slice(0, count).forEach((name, i) => {
       const xx = x + (i % columns) * cw,
-        yy = evidenceY + h + 12 + Math.floor(i / columns) * 31;
+        yy = top + h + 12 + Math.floor(i / columns) * 31;
       box(xx, yy, cw - 5, 26, name === 'plan' ? '#f2c965' : '#eae6d8', 3);
       label(
         name,
@@ -234,12 +241,12 @@ function reel(n, t, u, shot) {
         oval(eye, -4, 4, Math.abs(u - 0.65) < 0.035 ? 1 : 5, ivory);
     });
   } else if (n === 13) {
-    box(x - 9, evidenceY - 10, w + 18, 202, '#f6ecd2');
-    clipping('audit', 142, 6, 113, 23, x, evidenceY, 170);
+    box(x - 9, top - 10, w + 18, 202, '#f6ecd2');
+    clipping('audit', 142, 6, 113, 23, x, top, 170);
     [302, 323, 214].forEach((sy, j) => {
-      const yy = evidenceY + 46 + j * 48;
+      const yy = top + 46 + j * 48;
       clipping('audit', 148, sy, 194, 17, x, yy, w);
-      if (u > [0.2, 0.43, 0.69][j]) {
+      if (u > [0.2, 0.43, 0.66][j]) {
         line(
           `M${x - 32} ${yy - 33} Q${x - 18} ${yy - 9} ${x + 3} ${yy + 5}`,
           red,
@@ -248,16 +255,6 @@ function reel(n, t, u, shot) {
         pin(x + 3, yy + 5);
       }
     });
-    clock(W * 0.08, 341, '5:55');
-    if (u > 0.8)
-      group(x + w * 0.54, 363, 1, -0.03, () => {
-        path('M-76 -18 h55 l6 6 h83 v29 h-146Z', '#c89752');
-        const fold = spring((u - 0.8) * 14);
-        path(
-          `M-78 17 l9 ${-65 + 37 * fold} h139 l-4 ${65 - 37 * fold}Z`,
-          '#efc27d',
-        );
-      });
     if (!square)
       group(W * 0.87, 127, 0.64, 0.09, () => {
         box(-55, -61, 110, 134, ivory);
@@ -272,6 +269,6 @@ function reel(n, t, u, shot) {
         pin(0, -54);
       });
   }
-  if (square && n !== 9)
-    actor(ax, 410, n === 6 ? 0.85 : 0.77, pose, t, u, true);
+  if (square && n !== 9) actor(ax, 410, 0.77, pose, t, u, true);
+  if (n <= 10) stepbar(n <= 5 ? 0 : n <= 8 ? 1 : n - 7);
 }

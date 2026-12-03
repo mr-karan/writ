@@ -229,42 +229,48 @@ func TestPlanOffer(t *testing.T) {
 	// approval that counts. The author, a reader whose approval already
 	// counts, and every reader of a plan that has its approvals see it
 	// disabled, beside the reason.
+	// A plan with its approvals offers its apply button, and a plan that a
+	// newer plan of its stack@env replaced offers nothing.
 	const approve, own, mine, done, speculative, apply = `<button type="submit" class="approve">`, "You made this plan, so someone else must approve it.",
 		"Your approval counts. It cannot count twice.", "It has the approvals it needs, so it can apply.", "A speculative plan, of files a client sent", "writ apply --remote"
+	const applyButton, stale = `/apply" data-once><button type="submit" class="primary">`, "A newer plan replaced this one:"
 	me, other := "gitlab/user/2002", "gitlab/user/1001"
 	byMe := []server.ApprovalInfo{{Person: me, Display: "bob"}}
 	for _, tc := range []struct {
 		status, kind, author string
 		approvedBy           []server.ApprovalInfo
 		want                 []string
+		newer                string
 	}{
-		{"pending", "commit", other, nil, []string{approve, apply}},
-		{"pending", "commit", other, byMe, []string{mine, apply}},
-		{"approved", "commit", other, nil, []string{done, apply}},
-		{"approved", "commit", other, byMe, []string{mine, apply}},
-		{"pending", "commit", me, nil, []string{own, apply}},
-		{"approved", "commit", me, nil, []string{done, apply}},
-		{"pending", "speculative", other, nil, []string{speculative, apply}},
-		{"applied", "speculative", other, nil, []string{speculative}},
-		{"planning", "commit", other, nil, nil},
-		{"applying", "commit", other, nil, nil},
-		{"applied", "commit", other, nil, nil},
-		{"refused", "commit", other, nil, nil},
-		{"failed", "commit", other, nil, nil},
-		{"expired", "commit", other, nil, nil},
-		{"superseded", "commit", other, nil, nil},
-		{"rejected", "commit", other, nil, nil},
-		{"no-changes", "commit", other, nil, nil},
-		{"no-changes", "commit", me, nil, nil},
+		{"pending", "commit", other, nil, []string{approve, apply}, ""},
+		{"pending", "commit", other, byMe, []string{mine, apply}, ""},
+		{"approved", "commit", other, nil, []string{done, applyButton, apply}, ""},
+		{"approved", "commit", other, byMe, []string{done, applyButton, apply}, ""},
+		{"pending", "commit", me, nil, []string{own, apply}, ""},
+		{"approved", "commit", me, nil, []string{done, applyButton, apply}, ""},
+		{"approved", "commit", me, nil, []string{stale}, strings.Repeat("b", 32)},
+		{"pending", "commit", other, nil, []string{stale}, strings.Repeat("b", 32)},
+		{"pending", "speculative", other, nil, []string{speculative, apply}, ""},
+		{"applied", "speculative", other, nil, []string{speculative}, ""},
+		{"planning", "commit", other, nil, nil, ""},
+		{"applying", "commit", other, nil, nil, ""},
+		{"applied", "commit", other, nil, nil, ""},
+		{"refused", "commit", other, nil, nil, ""},
+		{"failed", "commit", other, nil, nil, ""},
+		{"expired", "commit", other, nil, nil, ""},
+		{"superseded", "commit", other, nil, nil, ""},
+		{"rejected", "commit", other, nil, nil, ""},
+		{"no-changes", "commit", other, nil, nil, ""},
+		{"no-changes", "commit", me, nil, nil, ""},
 	} {
 		t.Run(fmt.Sprint(tc.status, " ", tc.kind, " ", tc.author, " ", len(tc.approvedBy)), func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref1", Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, Origin: json.RawMessage(`{}`),
-				Author: server.Principal{Person: tc.author, Display: "alice"}, Source: server.PlanSourceInfo{Kind: tc.kind}, Approvals: server.PlanApprovals{Need: 2, ApprovedBy: tc.approvedBy}}
+				Author: server.Principal{Person: tc.author, Display: "alice"}, Source: server.PlanSourceInfo{Kind: tc.kind}, Approvals: server.PlanApprovals{Need: 2, ApprovedBy: tc.approvedBy}, NewerPlan: tc.newer}
 			var b bytes.Buffer
 			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: me}, Data: newPlanView(&p, "", 1)}); err != nil {
 				t.Fatal(err)
 			}
-			for _, line := range []string{approve, own, mine, done, speculative, apply} {
+			for _, line := range []string{approve, own, mine, done, speculative, apply, applyButton, stale} {
 				if got, want := strings.Contains(b.String(), line), slices.Contains(tc.want, line); got != want {
 					t.Errorf("the page shows %q: %v, want %v", line, got, want)
 				}

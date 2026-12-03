@@ -42,7 +42,7 @@ export const workflow = {
 
 export const film = {
   title: 'Writ in 60 seconds',
-  label: 'A 60-second animated story: an infra engineer uses Writ to see who changed production, then plans, gets a teammate to approve, and applies. Captions are in the video.',
+  label: 'A 60-second animated story: an infra engineer explains how Writ plans each change, checks it against Rego rules, gets a teammate to approve it, and applies exactly that plan. Captions are in the video.',
 } as const;
 
 export const showcase = {

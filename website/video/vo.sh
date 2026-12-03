@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 
 base_for() {
 	case "$1" in
-	Puck) echo "An infra engineer telling a hilarious war story to friends at a bar. Expressive, animated, big swings in energy, real comic timing, smiling through the words. A natural person, not an announcer. Quick and punchy: keep pauses short and never drag a word out." ;;
+	Puck) echo "An infra engineer explaining their favourite tool to a friend. Warm, clear and friendly, with a light smile and a little comic timing. A natural person, not an announcer. Quick and punchy: keep pauses short and never drag a word out." ;;
 	Charon) echo "A calm senior engineer who has seen everything. Deep, dry, unbothered, with a hint of a smile. Not an announcer." ;;
 	*) echo "vo.sh: no base style for voice $1" >&2; exit 1 ;;
 	esac

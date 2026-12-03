@@ -104,6 +104,13 @@ func TestNoScriptWalk(t *testing.T) {
 	} else {
 		checkPage(t, p, cookieValue)
 	}
+	// No grant lets bob apply, so writ serve refuses the apply form and the
+	// page says why.
+	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "bob may not apply plan "+id) {
+		t.Fatalf("apply without a grant: %d %s", p.status, text(p.doc))
+	} else {
+		checkPage(t, p, cookieValue)
+	}
 	f.driftCheck()
 	driftStacks, _, err := f.store.DriftStacks(context.Background(), "prod", "network", 1, func(string, string) bool { return true })
 	if err != nil || len(driftStacks) != 1 || driftStacks[0].Last == nil {
@@ -341,10 +348,10 @@ func TestSupersededAndPlanning(t *testing.T) {
 	newer := f.plan(nil)
 	b := f.browser()
 	p := b.signIn("/ui/plans/" + old)
-	if !strings.Contains(text(p.doc), "A newer plan exists.") || !strings.Contains(p.body, `href="/ui/plans/`+newer+`"`) {
+	if !strings.Contains(text(p.doc), "A newer plan replaced this one:") || !strings.Contains(p.body, `href="/ui/plans/`+newer+`"`) || !strings.Contains(p.body, "status-stale") {
 		t.Fatal("the older plan does not point to the newer one")
 	}
-	if p := b.get("/ui/plans/" + newer); strings.Contains(text(p.doc), "A newer plan exists.") {
+	if p := b.get("/ui/plans/" + newer); strings.Contains(text(p.doc), "A newer plan replaced this one:") {
 		t.Fatal("the newest plan says a newer one exists")
 	}
 }

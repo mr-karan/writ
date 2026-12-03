@@ -34,7 +34,7 @@ Install [`minisign`](https://jedisct1.github.io/minisign/). Without it, the scri
 curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 ```
 
-It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.17`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
+It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.18`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
 
 ```
 installed writ v0.1.15 to /home/dev/.local/bin/writ (SHA-256 checked, signature checked)
@@ -63,10 +63,10 @@ On macOS, replace `sha256sum` with `shasum -a 256`.
 
 ## The container image
 
-`ghcr.io/mr-karan/writ:0.1.17` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
+`ghcr.io/mr-karan/writ:0.1.18` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
 
 ```sh
-podman pull ghcr.io/mr-karan/writ:0.1.17
+podman pull ghcr.io/mr-karan/writ:0.1.18
 ```
 
 To build and load the image locally with Nix:
@@ -78,7 +78,7 @@ nix build .#image && podman load -i result
 The container runs `writ serve --config /etc/writ/serve` in `/var/lib/writ`. To run it as a team server, see [Run in a container](../server/deploy.md#run-in-a-container). Dev mode runs on the host network:
 
 ```sh
-podman run --rm --network host ghcr.io/mr-karan/writ:0.1.17 serve --dev
+podman run --rm --network host ghcr.io/mr-karan/writ:0.1.18 serve --dev
 ```
 
 ```

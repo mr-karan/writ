@@ -2,7 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
-## Unreleased
+## 0.1.18 - 2026-12-03
+
+### Added
+
+- A plan's page has an **Apply this plan** button once the plan has its approvals. It sends the same request as `writ apply --remote` and opens the run's page; writ serve still decides who may apply.
+- `GET /v1/plans/{id}` carries `newer_plan` on a pending or approved plan when a newer plan of its stack@env exists. The plan's page then shows the plan as **stale**, links to the newer plan, and offers no approval or apply, since writ serve refuses to apply it.
 
 ## 0.1.17 - 2026-12-02
 

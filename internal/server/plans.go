@@ -334,6 +334,13 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 		approvals = got[p.ID]
 	}
 	doc := s.remotePlan(p, approvals, nil)
+	if p.Status.Live() {
+		newer, err := s.store.NewerPlan(ctx, p)
+		if err != nil {
+			return RemotePlan{}, err
+		}
+		doc.Plan.NewerPlan = newer
+	}
 	evs, err := s.store.PlanEvents(ctx, p.Ref)
 	if err != nil {
 		return RemotePlan{}, err

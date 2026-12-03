@@ -1,15 +1,15 @@
 # id	text sent to the voice	line direction (added after the voice's base style)	voice
-VO01	Two oh seven a.m. A text from Bob. Who changed this?	Panicked. Start as a groggy croak on the time, waking up mid-line. "Who changed this?" comes out as a rising, strangled yelp, like reading a horror story aloud.	Puck
-VO02	The plan said plus one. The apply did minus three.	Incredulous. First sentence calm and reasonable, setting up the joke. Second sentence slower, the voice climbing in disbelief, hitting "minus three" hard.	Puck
-VO03	Someone applied from their laptop. Nobody saw it.	Exasperated, hands in the air. Say "their laptop" like naming a crime scene. "Nobody saw it" fast and flat, a thrown-away punchline.	Puck
-VO05	New rule. Nothing goes to prod without a witness.	Fired up. Slam "New rule" like a fist on a table. Then a rally cry: punch "nothing", land "witness" loud and proud, grinning.	Puck
-VO06	Writ plans every commit. My first one? Denied.	Delighted. Brisk and proud on the first sentence. "My first one?" bright, then a tiny pause, then "Denied" bursts out as a laugh, thrilled to have been caught. Say "Writ" to rhyme with "bit".	Puck
-VO07	My token in the plan? Masked.	Smug. A teasing question, then "Masked" drawn out and satisfied, like the reveal of a magic trick.	Puck
-VO08	I tried approving my own plan. Nope.	Mischievous. Conspiratorial and quick, confessing to stealing a biscuit. A beat. "Nope" short and popped, laughing at themself. Say "approving" clearly.	Puck
-VO10	Approved.	Deadpan. One word, low and final, like a stamp coming down. A half smile.	Charon
-VO11	Writ applied exactly that one.	Triumphant. Punch "exactly". End on a rise, a fist pump in the voice. Say "Writ" to rhyme with "bit". Say "applied exactly that one" as one phrase, with no pause after "applied".	Puck
-VO12	Tuesday's plan on Thursday? Refused. Plan again.	Gleeful, a mock prosecutor. The question theatrical and outraged. "Refused" like a gavel. "Plan again" sing-song, with a wagging finger.	Puck
-VO13	Someone changes it by hand? The drift check catches it.	Gleeful. Playful suspicion on the question, one eyebrow up. "Catches it" snaps shut like a trap.	Puck
-VO14	My coding agent can plan. It can't apply.	Smug and relaxed. Generous on the first sentence. The second slow and delicious, each word placed, a small chuckle after it.	Puck
-VO15	Who changed it? Me. Bob approved it. Case closed.	Triumphant. Throw the question out like a challenge. "Me." proud, chest out. "Bob approved it." easy, obvious. "Case closed." big, slow, final, grinning.	Puck
-VO16	Home by six.	Content. Soft and warm, a happy exhale, a little sing-song. Falling tone.	Puck
+VO01	Two a.m. Production changed, and nobody knows who did it.	Groggy and alarmed. Wake up on "Two a.m.", then rising worry, a little comic panic on "nobody knows".	Puck
+VO02	OpenTofu reads our code and changes our cloud.	Clear and friendly, explaining to a friend. Say "OpenTofu" as "open tofu".	Puck
+VO03	But anyone could run it from a laptop. Nobody reviewed it.	Exasperated, a little guilty. "Nobody reviewed it" flat and fast, a thrown-away punchline.	Puck
+VO04	So now we use Writ. It runs OpenTofu for the whole team, on our own server.	Relieved and bright, the lights coming on. Say "Writ" to rhyme with "bit".	Puck
+VO05	Step one. I push code. Writ shows the plan: the exact list of changes.	Brisk and clear, a friendly guide. Small pause after "Step one". Stress "exact".	Puck
+VO06	Step two. Writ checks the plan against our rules, written in Rego.	Proud and clear. Small pause after "Step two". Say "Rego" as "ray-go".	Puck
+VO07	No small keys. No deletes in prod. No replacing protected keys.	Playful and rhythmic, three quick stamps, each "No" punched, grinning.	Puck
+VO08	If a plan breaks a rule, nobody can approve it.	Firm and satisfied, a gentle smile. Land "nobody".	Puck
+VO09	Step three. A teammate approves the plan. I can't approve my own.	Clear, then mischievous on the last sentence, laughing at themself.	Puck
+VO10	Step four. Writ makes exactly the changes in that plan.	Triumphant. Punch "exactly". Say "Writ" to rhyme with "bit".	Puck
+VO11	Someone changes a server by hand? Writ finds it.	Playful suspicion on the question, one eyebrow up. "Writ finds it" snaps shut.	Puck
+VO12	AI coding agents can ask for a plan. They can't approve or apply it.	Relaxed and smug. Generous on the first sentence, the second slow and certain.	Puck
+VO13	And Writ records who did what.	Warm and matter-of-fact.	Puck
+VO14	Two a.m. again? I know who changed it. Back to sleep.	Calm and content, a yawn in the voice. "Back to sleep" soft and warm, a happy exhale.	Puck

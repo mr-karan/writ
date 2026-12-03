@@ -128,7 +128,7 @@ Container max width is `1140px` (`24px` side gutters on desktop, `16px` on phone
 | --- | --- | --- |
 | Header | Sticky borderless 64 px bar | Wordmark, Docs, GitHub, search icon, theme switch, Quick start CTA. |
 | Hero | Tabbed control UI window (`Overview`, `Plan`, `Drift`) | Monumental headline ("The self-hosted control plane for OpenTofu"), one-line subhead, primary `Quick start` CTA paired with a copyable install bar, and real UI above the fold. |
-| Film | The 60 s launch video, 960 px, poster from its first shot | `public/video/writ-launch.mp4` (1280 px H.264, 4.3 MB) loads only on play; captions are burned in. |
+| Film | The 60 s launch video, 960 px, poster from its step one shot | `public/video/writ-launch.mp4` (1280 px H.264, 4.8 MB) loads only on play; captions are burned in. |
 | Workflow (`#how`) | Single open schematic frame (`Pull request -> Plan -> Policy -> Approve -> Apply -> Audit`) | Shows the dashed trust boundary between GitHub Actions or GitLab CI (OIDC only) and `writ serve` on your server, with one link to `/docs/concepts/how-writ-works`. |
 | Showcases (`#policy`) | One visual each, under a centred heading and one link | The plan's approval card (`approve` on desktop at 820 px, the top of native `plan-390` on phones), the policy refusal output from `content/landing.json` in a 760 px terminal, the drift table capture (`drift` on desktop, native `stack-390` on phones), and `claude mcp add` with the tool names of `writ mcp` from `docs/agents/agents.md`. |
 | Also in Writ | Eight short cards in a 4-column grid (2 under 900 px, 1 under 520 px) | A title, one line, and a docs link each, so a reader who skips the video still sees every feature. |

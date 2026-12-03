@@ -1,32 +1,59 @@
-// The shoulder and wrist determine the elbow with a two-link IK solve.
+// The shoulder and wrist determine the elbow with a two-link IK solve. A wrist
+// out of reach is pulled in, so the hand never leaves the sleeve, and the elbow
+// takes the solution that points away from the body and down.
+const REACH = 68;
 function sleeve(side, wx, wy, theme, hand) {
   const sx = side * 30,
-    sy = -53,
-    dx = wx - sx,
+    sy = -53;
+  let dx = wx - sx,
     dy = wy - sy,
-    d = Math.max(0.01, Math.hypot(dx, dy)),
-    bend = Math.sqrt(Math.max(0, 35 ** 2 - (d / 2) ** 2));
-  const ex = (wx + sx) / 2 - (side * dy * bend) / d,
-    ey = (wy + sy) / 2 + (side * dx * bend) / d;
+    d = Math.max(0.01, Math.hypot(dx, dy));
+  if (d > REACH) {
+    wx = sx + (dx * REACH) / d;
+    wy = sy + (dy * REACH) / d;
+    dx = wx - sx;
+    dy = wy - sy;
+    d = REACH;
+  }
+  const bend = Math.sqrt(Math.max(0, 35 ** 2 - (d / 2) ** 2)),
+    mx = (wx + sx) / 2,
+    my = (wy + sy) / 2;
+  const a = [mx - (dy * bend) / d, my + (dx * bend) / d],
+    b = [mx + (dy * bend) / d, my - (dx * bend) / d];
+  const score = (e) => side * e[0] + 0.6 * e[1];
+  const [ex, ey] = score(a) >= score(b) ? a : b;
   line(`M${sx} ${sy} L${ex} ${ey} L${wx} ${wy}`, theme.shadow, 23);
-  line(
-    `M${sx - 2} ${sy - 2} L${ex - 2} ${ey - 2} L${wx - 1} ${wy - 4}`,
-    theme.coat,
-    19,
-  );
-  const forearm = Math.atan2(wy - ey, wx - ex);
-  group(wx - 6 * cos(forearm), wy - 6 * sin(forearm), 1, forearm, () => {
-    box(-5, -10, 8, 20, theme.shadow, 2);
-    oval(-1, -6, 1.5, 1.5, theme.light);
+  line(`M${sx - 2} ${sy - 2} L${ex - 2} ${ey - 2} L${wx - 1} ${wy - 3}`, theme.coat, 19);
+  palm(wx, wy, Math.atan2(wy - ey, wx - ex), theme, hand);
+}
+// palm draws a cuff and a mitten hand at the end of a forearm at angle fa.
+function palm(wx, wy, fa, theme, hand) {
+  group(wx, wy, 1, fa, () => box(-5, -11.5, 8, 23, theme.shadow, 4));
+  const hx = wx + 9 * cos(fa),
+    hy = wy + 9 * sin(fa);
+  group(hx, hy, 1, fa, () => {
+    if (hand === 'point') {
+      line('M2 -3 L17 -4', theme.skinDark, 7.5);
+      line('M2 -3 L17 -4', theme.skin, 5);
+    }
+    const open = hand === 'open';
+    oval(0, 0, open ? 10.5 : 8.8, open ? 8.6 : 8.3, theme.skinDark);
+    oval(-0.5, -0.5, open ? 9.3 : 7.6, open ? 7.4 : 7.1, theme.skin);
+    if (open) {
+      for (const fy of [-2.5, 1.5]) line(`M3 ${fy} L8 ${fy}`, theme.skinDark, 1.2);
+      oval(-2, -8, 4.2, 3, theme.skin);
+    } else if (hand !== 'thumb') oval(1, -5.5, 3.6, 2.6, theme.light);
   });
-  oval(wx, wy, hand === 'open' ? 10 : 8, hand === 'open' ? 7 : 10, theme.skin);
-  if (hand === 'point') line(`M${wx} ${wy} l5 -17`, theme.skin, 6);
-  if (hand === 'thumb') line(`M${wx - 4} ${wy} l-4 -11`, theme.skin, 5);
+  if (hand === 'thumb') {
+    line(`M${hx - 2} ${hy - 4} l0 -12`, theme.skinDark, 7.5);
+    line(`M${hx - 2} ${hy - 4} l0 -12`, theme.skin, 5);
+  }
 }
 function actor(x, y, k, pose, t, u, warm, beat = 0) {
   const bob = pose === 'bob',
     walk = pose === 'walk',
     down = pose === 'sleep',
+    doze = pose === 'doze',
     pin = pose === 'pin',
     rule = pose === 'rule',
     shrug = pose === 'shrug',
@@ -45,6 +72,7 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
     coat: warm ? '#c49454' : '#9b795e',
     shadow: warm ? '#8d623a' : '#635365',
     skin: warm ? '#dc9a70' : '#bb897b',
+    skinDark: warm ? '#b5764f' : '#936a62',
     light: warm ? '#f1b78b' : '#dba993',
     hood: warm ? '#778494' : '#696f8d',
   };
@@ -132,10 +160,10 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
                   ? [25, -50]
                   : walk
                     ? [30 + stride * 22, -1]
-                    : [43, -27 + sin(t * 13) * 2];
+                    : [40, 6 + sin(t * 2.5) * 1.5];
       let left = [
-        shrug ? -63 : walk ? -30 - stride * 20 : -36,
-        shrug ? -69 : walk ? -3 : -17,
+        shrug ? -63 : walk ? -30 - stride * 20 : -40,
+        shrug ? -69 : walk ? -3 : 6,
       ];
       if (startled) {
         left = pose === 'take' ? [-76, -60] : [-56, -85];
@@ -149,13 +177,27 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
       if (bob && u > 0.23 && u < 0.56) left = [-58, -103];
       if (pose === 'pump') {
         left = [-62, -50];
-        wrist = [47, -137];
+        wrist = [58, -118];
       }
       if (pose === 'delight') wrist = [76, -85];
       if (pose === 'wag') wrist = [57 + sin(u * 32) * 9, -87];
       if (pose === 'sneak') wrist = [66, -36 + 4 * sin(t * 20)];
       if (pose === 'lens') wrist = [39, -84];
+      if (pose === 'smug') {
+        // Crossed arms: the upper arms hang and the forearms fold over the chest.
+        for (const side of [-1, 1]) {
+          line(`M${side * 30} -53 L${side * 43} -22`, th.shadow, 23);
+          line(`M${side * 30 - 2} -55 L${side * 43 - 2} -24`, th.coat, 19);
+        }
+        line('M-43 -22 L22 -36', th.shadow, 22);
+        line('M-43 -24 L22 -38', th.coat, 18);
+        palm(22, -37, -0.2, th, 'hold');
+        line('M43 -18 L-22 -27', th.shadow, 23);
+        line('M43 -20 L-22 -29', th.coat, 19);
+        palm(-22, -28, pi + 0.14, th, 'hold');
+      } else {
       sleeve(-1, ...left, th, 'open');
+      if (pose !== 'palm')
       sleeve(
         1,
         ...wrist,
@@ -166,9 +208,10 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
             ? 'thumb'
             : 'hold',
       );
+      }
       group(
         0,
-        -101 + nod + breath,
+        -101 + nod + breath + (doze ? 12 : 0),
         1,
         pose === 'take'
           ? 0.36 * Math.tanh(5 * sin(u * 13))
@@ -176,6 +219,8 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
             ? 0.1 + 0.08 * sin(u * 7)
             : down
               ? 0.28
+              : doze
+              ? 0.32 + 0.03 * sin(t * 1.3)
               : shrug
                 ? -0.15
                 : pin
@@ -217,7 +262,7 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
             );
           const blink = Math.pow(Math.max(0, cos(t * 2.05 + 0.9)), 90);
           for (const [i, ex] of [-3, 23].entries()) {
-            const lid = down ? 0.9 : smug ? 0.57 : pose === 'mug' ? 0.55 : 0;
+            const lid = down || doze ? 0.92 : smug ? 0.57 : pose === 'mug' ? 0.55 : 0;
             const eyeH = Math.max(
                 0.8,
                 (1 - Math.max(blink, lid)) * (startled ? 8 : 4.1),
@@ -243,7 +288,7 @@ function actor(x, y, k, pose, t, u, warm, beat = 0) {
           } else if (laugh || startled) {
             oval(15, 20, laugh ? 12 : 9, laugh ? 8 : 5, '#633b40');
             box(7, 16, 16, startled ? 7 : 3, ivory, 2);
-          } else if (pose === 'me' || down)
+          } else if (pose === 'me' || down || doze)
             oval(17, 21, down ? 7 : 4, down ? 3 : 5, '#754c50');
           else
             line(

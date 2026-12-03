@@ -24,9 +24,9 @@ for shot in source["shots"]:
             raise ValueError(f"silent take: {file}")
         voices[str(file)] = samples[max(0,audible[0]-240):audible[-1]+720]
 
-# Reserve the silent fall and end card, then spend the remaining time on breaths.
+# Reserve the beat before the lights and the end card, then spend the remaining time on breaths.
 speech = sum(len(take)/RATE for take in voices.values())
-pause = max(0, min(.4, (60 - speech - 2.6 - 3.3 - .55) / (2*len(voices))))
+pause = max(0, min(.4, (60 - speech - .5 - 3.3 - .55) / (2*len(voices))))
 shots = copy.deepcopy(source["shots"])
 cursor = 0
 for shot in shots:
@@ -39,8 +39,8 @@ for shot in shots:
         cursor += len(voices[line["file"]])/RATE
         line["end"] = cursor
         cursor += pause
-    if shot["shot"] == 4:
-        cursor += max(2.4, min(4, 17 - cursor))
+    if shot["shot"] == 3:
+        cursor += .5
     if shot["shot"] == 15:
         cursor = max(60, cursor + 3.3)
     shot["end"] = cursor
@@ -85,7 +85,7 @@ for shot in shots:
             if name == "wah": tone = math.sin(2*math.pi*freq*(t-t*t))
             if name == "roll": noise = rng.uniform(-1,1)*(t/duration)*abs(math.sin(t*70))*8
             mix[round(start*RATE)+i] += loud*(tone+noise)*math.exp(-4*t/duration)*min(1,t/.005)
-rain_end=round(shots[3]["end"]*RATE)
+rain_end=round(shots[2]["end"]*RATE)
 smoothed=0
 line_index=0
 for i in range(rain_end):
@@ -105,8 +105,8 @@ with wave.open(str(scratch/"foley-voice.wav"),"wb") as output:
 print(f"{len(voices)} voice takes, {total:.2f} seconds")
 
 # Keep the music stereo. The envelope anticipates speech by 80 ms and releases over 250 ms.
-turn = shots[4]["start"]
-reel = shots[5]["start"]
+# The lights come on, and the second cue starts, at shot 4.
+turn = reel = shots[3]["start"]
 card = shots[-1]["start"]
 levels = [f"clip(min((t-{a/RATE-.08})/.08,({b/RATE+.25}-t)/.25),0,1)" for a,b in voice_ranges]
 duck = levels[0]
@@ -118,7 +118,7 @@ gain = f"0.26*pow(10,(-9*({duck})+3*gte(t,{card}))/20)"
 first_hit, last_hit = .94, 57
 removed = 2 * round((last_hit-first_hit-(card+.5-reel))/2)
 splice = first_hit+8
-fx = (f"[1:a]atrim=duration={turn-1.3-.6},asetpts=PTS-STARTPTS,adelay=600:all=1[a];"
+fx = (f"[1:a]atrim=duration={turn-.4-.6},asetpts=PTS-STARTPTS,adelay=600:all=1[a];"
       f"[2:a]asplit[head][tail];[head]atrim=start={first_hit}:end={splice+.04},asetpts=PTS-STARTPTS[h];"
       f"[tail]atrim=start={splice+removed},asetpts=PTS-STARTPTS[z];"
       f"[h][z]acrossfade=d=0.04,atrim=duration={total-reel},adelay={round(reel*1000)}:all=1[b];"

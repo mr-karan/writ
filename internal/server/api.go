@@ -203,6 +203,10 @@ type PlanInfo struct {
 	// SupersededBy is the id of a newer pending plan of the same stack@env
 	// from the same merge request, "" when none.
 	SupersededBy string `json:"superseded_by"`
+	// NewerPlan is the id of a newer plan of the same stack@env, from any
+	// source, "" when none. A live plan with one can no longer apply: plan
+	// it again or apply the newer one. Only GET /v1/plans/{id} sets it.
+	NewerPlan string `json:"newer_plan,omitempty"`
 	// Source is what the plan was made from.
 	Source PlanSourceInfo `json:"source"`
 	// SupersededWhy says why the plan was superseded.

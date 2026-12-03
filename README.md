@@ -51,7 +51,7 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 ## Install
 
 - **Install script:** `curl -fsSL https://writ.mrkaran.dev/install.sh | sh` (installs the latest release, verifies minisign and SHA-256, installs to `~/.local/bin/writ`).
-- **Container image:** `ghcr.io/mr-karan/writ:0.1.17` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
+- **Container image:** `ghcr.io/mr-karan/writ:0.1.18` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
 - **Nix:** `nix run github:mr-karan/writ -- version`, plus `nixosModules.writ-serve` for NixOS with Postgres.
 - **From source:** Go 1.27.3+ and `just` (`just build` writes `bin/writ`).
 

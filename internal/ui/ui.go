@@ -131,6 +131,7 @@ func (u *UI) routes() []route {
 		{"GET /ui/plans/{id}", u.authed(u.plan)},
 		{"POST /ui/plans/{id}/approve", u.authed(u.approve)},
 		{"POST /ui/plans/{id}/reject", u.authed(u.reject)},
+		{"POST /ui/plans/{id}/apply", u.authed(u.apply)},
 		{"GET /ui/drift/{id}", u.authed(u.driftCheck)},
 		{"GET /ui/approvals", u.authed(u.approvals)},
 		{"GET /ui/access", u.authed(u.access)},

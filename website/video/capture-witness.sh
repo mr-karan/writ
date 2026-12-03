@@ -13,6 +13,12 @@ export TMPDIR=${TMPDIR:-/var/tmp/writ-video}
 mkdir -p "$TMPDIR"
 
 listen=127.0.0.1:${PORT:-7391}
+# window.rego refuses prod applies from 09:00 to 16:00 Asia/Kolkata on
+# weekdays, which would stop the run before its apply.
+if [[ $(TZ=Asia/Kolkata date +%u) -le 5 ]] && ((10#$(TZ=Asia/Kolkata date +%H) >= 9 && 10#$(TZ=Asia/Kolkata date +%H) < 16)); then
+  echo "run outside 09:00 to 16:00 Asia/Kolkata on weekdays: the example window rule denies the apply" >&2
+  exit 1
+fi
 if [[ ${1:-} != --offline ]]; then
   work=$(mktemp -d "$TMPDIR/writ-video-witness-XXXXXX")
   writ=$work/writ
@@ -52,15 +58,18 @@ done
 
 mkdir -p "$work/plugins" "$work/scratch"
 printf 'tofu {\n  binary = "%s"\n  plugin_cache = "%s"\n  scratch_dir = "%s"\n}\n' "$(command -v tofu)" "$work/plugins" "$work/scratch" > "$work/dev.hcl"
-provider=registry.opentofu.org/hashicorp/tls/4.4.2/linux_amd64
-mkdir -p "$work/plugins/$provider"
-cp -L "$PROVIDERS/$provider/"* "$work/plugins/$provider/"
-rm -f "$work/plugins/$provider/"*.sum "$work/plugins/$provider/"*.verified
+for provider in tls/4.4.2 local/2.9.1; do
+  provider=registry.opentofu.org/hashicorp/$provider/linux_amd64
+  mkdir -p "$work/plugins/$provider"
+  cp -L "$PROVIDERS/$provider/"* "$work/plugins/$provider/"
+  rm -f "$work/plugins/$provider/"*.sum "$work/plugins/$provider/"*.verified
+done
 config=(--config "$work/dev.hcl")
 
 mkdir -p "$work/policy"
-cp "$work/src/examples/policy/tls.rego" "$work/policy/"
-printf 'policy {\n  set "tls" {\n    dir = "%s"\n    level = "mandatory"\n  }\n}\n' "$work/policy" >> "$work/dev.hcl"
+# Every example rule, so the Policies page lists the whole set.
+find "$work/src/examples/policy" -name '*.rego' ! -name '*_test.rego' -exec cp {} "$work/policy/" \;
+printf 'policy {\n  set "examples" {\n    dir = "%s"\n    level = "mandatory"\n  }\n}\n' "$work/policy" >> "$work/dev.hcl"
 
 # as NAME COMMAND...: run a command as the person NAME.
 as() {
@@ -104,6 +113,7 @@ terraform {
   backend "http" {}
   required_providers {
     tls = { source = "hashicorp/tls", version = "4.4.2" }
+    local = { source = "hashicorp/local", version = "2.9.1" }
   }
 }
 resource "tls_private_key" "key" {
@@ -139,7 +149,7 @@ refuse() {
 }
 refuse alice writ plan --remote
 grep -F 'Policy: denied' "$work/witness.txt"
-grep -E 'deny:.*tls_private_key.key' "$work/witness.txt"
+grep -E 'deny: \[examples\] tls_private_key.key' "$work/witness.txt"
 tf=$work/home/writ-demo/app/main.tf
 sed -i 's/rsa_bits = 2048/rsa_bits = 4096/' "$tf"
 say alice git commit -q -am "use a 4096-bit key"
@@ -169,7 +179,7 @@ shoot() {
 EOF
   bun "$here/../scripts/shoot.ts" "$work/pages.json" > "$work/$name.json"
   if [[ $name == witness-policies ]]; then
-    bun -e 'const {value}=await Bun.file(process.argv[1]).json(); if (!/Require 4096-bit RSA keys[\s\S]*?\b1\b/i.test(value)) throw Error(value)' "$work/$name.json"
+    bun -e 'const {value}=await Bun.file(process.argv[1]).json(); if (!/Require 4096-bit RSA keys/.test(value) || !/Block resource deletions in prod/.test(value)) throw Error(value)' "$work/$name.json"
   else
     bun -e 'const {value}=await Bun.file(process.argv[1]).json(); if (!value.includes(process.argv[2])) throw Error("plan ID absent from page text")' "$work/$name.json" "$id"
   fi
@@ -186,6 +196,23 @@ serve alice
 say alice writ apply --remote "$id"
 say alice writ audit --remote --plan "$id" --changes
 shoot witness-plan-applied "/ui/plans/$id"
+# One more commit that breaks three rules: it deletes a resource in prod,
+# replaces the protected key, and writes a world-readable file.
+python3 - "$tf" <<'EDIT'
+import sys
+path = sys.argv[1]
+s = open(path).read()
+s = s.replace('rsa_bits = 4096', 'rsa_bits = 8192')
+s = s.replace('resource "terraform_data" "name" {\n  input = "writ-demo-2"\n}\n', '')
+s = s.replace('output "name" {\n  value = terraform_data.name.output\n}\n', '')
+s += 'resource "local_file" "note" {\n  filename = "note.txt"\n  content = "hello"\n  file_permission = "0777"\n}\n'
+open(path, "w").write(s)
+EDIT
+say alice git commit -q -am "tidy up"
+refuse alice writ plan --remote
+for needle in 'deny: [examples] terraform_data.name: a plan deletes nothing in prod' 'deny: [examples] tls_private_key.key: a tls_private_key is never replaced' 'warn: [examples] local_file.note: file_permission is 0777'; do
+  grep -F "$needle" "$work/witness.txt"
+done
 serve alice
 shoot witness-audit "/ui/audit?plan=$id"
 serve alice

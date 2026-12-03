@@ -171,11 +171,11 @@ func TestDevAddRepository(t *testing.T) {
 	if status != http.StatusOK || !strings.Contains(body, `href="/ui/plans/`+finished.Plan.ID+`"`) || strings.Contains(body, "status-planning") {
 		t.Fatalf("the plan is not on the Plans page: %d %s", status, body)
 	}
-	// The plan's page says it needs no approval, so its approve button is
-	// disabled: it has the approvals it needs. The approve form's route
-	// still asks the API, which passes a plan that has its approvals.
+	// The plan's page says it needs no approval, so it offers the apply
+	// button and no approve button. The approve form's route still asks
+	// the API, which passes a plan that has its approvals.
 	_, at, body = visit(t, c, "GET", base+"/ui/plans/"+created.Plan.Ref, nil)
-	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `class="approve" disabled`) || !strings.Contains(body, "It has the approvals it needs") {
+	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `/apply" data-once>`) || !strings.Contains(body, "It has the approvals it needs") {
 		t.Fatalf("the plan's page: %s %s", at, body)
 	}
 	id := regexp.MustCompile(`/ui/plans/([0-9a-f]{32})`).FindStringSubmatch(at)
@@ -190,6 +190,11 @@ func TestDevAddRepository(t *testing.T) {
 	}
 	if status, _, body := visit(t, c, "POST", base+"/ui/plans/"+strings.Repeat("0", 32)+"/approve", url.Values{}); status != http.StatusNotFound || !strings.Contains(body, "no plan") {
 		t.Fatalf("approve an unknown plan: %d %s", status, body)
+	}
+	// The apply button starts a run as writ apply --remote does, and the
+	// browser lands on the run's page.
+	if status, at, body := visit(t, c, "POST", base+"/ui/plans/"+id[1]+"/apply", url.Values{}); status != 200 || !strings.HasPrefix(at, "/ui/runs/") || !strings.Contains(body, id[1]) {
+		t.Fatalf("apply: %d %s %s", status, at, body)
 	}
 }
 

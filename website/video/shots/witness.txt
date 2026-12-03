@@ -1,5 +1,5 @@
 alice$ writ plan --remote
-commit plan of app@prod: repository writ-demo at 770a2899 (main), sent to http://127.0.0.1:7391
+commit plan of app@prod: repository writ-demo at d206756c (main), sent to http://127.0.0.1:7391
 OpenTofu 1.13.9 plan of app@prod
 
   + terraform_data.name (create)
@@ -10,11 +10,11 @@ Plan: 3 to add, 0 to change, 0 to destroy.
 Outputs that change: name.
 
 Policy: denied, so this plan cannot be approved or applied.
-  deny: [tls] tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
-Plan c5719851f50a2cc34baf741aeb137497 for prod (app), by alice (dev), is refused.
+  deny: [examples] tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
+Plan e4722a73d8cc861a70c5d88f834deb94 for prod (app), by alice (dev), is refused.
 alice$ git commit -q -am "use a 4096-bit key"
 alice$ writ plan --remote
-commit plan of app@prod: repository writ-demo at 2e068a01 (main), sent to http://127.0.0.1:7391
+commit plan of app@prod: repository writ-demo at 974a83a4 (main), sent to http://127.0.0.1:7391
 OpenTofu 1.13.9 plan of app@prod
 
   + terraform_data.name (create)
@@ -25,14 +25,14 @@ Plan: 3 to add, 0 to change, 0 to destroy.
 Outputs that change: name.
 
 Policy: passed.
-Plan d596d6523780adfc68b6cc59ddb49e4a for prod (app), by alice (dev), expires 2026-12-03T07:33:05Z.
-It is a commit plan of writ-demo at 2e068a01.
-It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote d596d6523780adfc68b6cc59ddb49e4a
-bob$ writ approve --remote d596d6523780adfc68b6cc59ddb49e4a
-Approved plan d596d6523780adfc68b6cc59ddb49e4a for prod (app): 1 of 1 approvals (bob (dev)), approved.
+Plan a5953c2219f5596821324c122ef5f858 for prod (app), by alice (dev), expires 2026-12-03T13:36:36Z.
+It is a commit plan of writ-demo at 974a83a4.
+It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote a5953c2219f5596821324c122ef5f858
+bob$ writ approve --remote a5953c2219f5596821324c122ef5f858
+Approved plan a5953c2219f5596821324c122ef5f858 for prod (app): 1 of 1 approvals (bob (dev)), approved.
 alice$ git commit -q -am rename
 alice$ writ plan --remote
-commit plan of app@prod: repository writ-demo at 4d7f5010 (main), sent to http://127.0.0.1:7391
+commit plan of app@prod: repository writ-demo at 38fef81e (main), sent to http://127.0.0.1:7391
 OpenTofu 1.13.9 plan of app@prod
 
   + terraform_data.name (create)
@@ -43,32 +43,49 @@ Plan: 3 to add, 0 to change, 0 to destroy.
 Outputs that change: name.
 
 Policy: passed.
-Plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), expires 2026-12-03T07:33:06Z.
-It is a commit plan of writ-demo at 4d7f5010.
-It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
-alice$ writ apply --remote d596d6523780adfc68b6cc59ddb49e4a
-error: saved-plan: plan d596d6523780adfc68b6cc59ddb49e4a is superseded: refs/heads/main moved to 4d7f5010, whose sources of app differ from the plan's, made at 2e068a01; plan the new commit
-alice$ writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
-error: denied: alice (dev) made plan abf68ea967674a44f3d2e3beb7bf4ecf and cannot approve it: it needs 1 approval from someone else
-bob$ writ approve --remote abf68ea967674a44f3d2e3beb7bf4ecf
-Approved plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app): 1 of 1 approvals (bob (dev)), approved.
-alice$ writ apply --remote abf68ea967674a44f3d2e3beb7bf4ecf
-Run CGVCDAJQDUL2O5SFCPFQ2GV6XY of plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), approved by bob (dev).
+Plan ef9c6d3e20468b84758f4356eff194e8 for prod (app), by alice (dev), expires 2026-12-03T13:36:36Z.
+It is a commit plan of writ-demo at 38fef81e.
+It needs 1 approval from someone other than its author (rule 1). Approve it with: writ approve --remote ef9c6d3e20468b84758f4356eff194e8
+alice$ writ apply --remote a5953c2219f5596821324c122ef5f858
+error: saved-plan: plan a5953c2219f5596821324c122ef5f858 is superseded: refs/heads/main moved to 38fef81e, whose sources of app differ from the plan's, made at 974a83a4; plan the new commit
+alice$ writ approve --remote ef9c6d3e20468b84758f4356eff194e8
+error: denied: alice (dev) made plan ef9c6d3e20468b84758f4356eff194e8 and cannot approve it: it needs 1 approval from someone else
+bob$ writ approve --remote ef9c6d3e20468b84758f4356eff194e8
+Approved plan ef9c6d3e20468b84758f4356eff194e8 for prod (app): 1 of 1 approvals (bob (dev)), approved.
+alice$ writ apply --remote ef9c6d3e20468b84758f4356eff194e8
+Run NVU7ZYE6IABYGC2SZW3SSZY3ED of plan ef9c6d3e20468b84758f4356eff194e8 for prod (app), by alice (dev), approved by bob (dev).
 OpenTofu apply of app@prod
   terraform_data.secret: create complete
   terraform_data.name: create complete
   tls_private_key.key: create complete
 Apply: 3 added, 0 changed, 0 destroyed.
 State version 1 of app@prod.
-Run CGVCDAJQDUL2O5SFCPFQ2GV6XY of plan abf68ea967674a44f3d2e3beb7bf4ecf for prod (app), by alice (dev), approved by bob (dev): applied at 2026-12-02T07:33:11Z.
-alice$ writ audit --remote --plan abf68ea967674a44f3d2e3beb7bf4ecf --changes
+Run NVU7ZYE6IABYGC2SZW3SSZY3ED of plan ef9c6d3e20468b84758f4356eff194e8 for prod (app), by alice (dev), approved by bob (dev): applied at 2026-12-02T13:36:42Z.
+alice$ writ audit --remote --plan ef9c6d3e20468b84758f4356eff194e8 --changes
 AT                    BY           OP            ON        WHAT                                 DECISION  PLAN                              RUN                         REASON
-2026-12-02T07:33:11Z  alice (dev)  apply         app@prod  apply-finished                       none      abf68ea967674a44f3d2e3beb7bf4ecf  CGVCDAJQDUL2O5SFCPFQ2GV6XY  applied
-2026-12-02T07:33:11Z  -            state-unlock  app@prod  UNLOCK /v1/tfstate/{stack}/lock 200  allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
-2026-12-02T07:33:11Z  -            state-write   app@prod  POST /v1/tfstate/{stack} 200         allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  state version 1, serial 1, lineage 21f8b0f4-c0ec-f811-4e03-952b0a05f4fb
-2026-12-02T07:33:11Z  -            state-lock    app@prod  LOCK /v1/tfstate/{stack}/lock 200    allowed   -                                 CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
-2026-12-02T07:33:10Z  alice (dev)  apply         app@prod  POST /v1/runs 202                    allowed   abf68ea967674a44f3d2e3beb7bf4ecf  CGVCDAJQDUL2O5SFCPFQ2GV6XY  -
-2026-12-02T07:33:10Z  bob (dev)    approve       app@prod  POST /v1/plans/{id}/approvals 200    allowed   abf68ea967674a44f3d2e3beb7bf4ecf  -                           -
-2026-12-02T07:33:06Z  alice (dev)  approve       app@prod  POST /v1/plans/{id}/approvals 403    denied    abf68ea967674a44f3d2e3beb7bf4ecf  -                           (withheld)
-2026-12-02T07:33:06Z  alice (dev)  plan          app@prod  plan-finished                        none      abf68ea967674a44f3d2e3beb7bf4ecf  -                           pending
-2026-12-02T07:33:06Z  alice (dev)  plan          app@prod  POST /v1/plans 202                   allowed   SFF7S72QAOCVJDPAQEFTIOSTWY        -                           -
+2026-12-02T13:36:42Z  alice (dev)  apply         app@prod  apply-finished                       none      ef9c6d3e20468b84758f4356eff194e8  NVU7ZYE6IABYGC2SZW3SSZY3ED  applied
+2026-12-02T13:36:42Z  -            state-unlock  app@prod  UNLOCK /v1/tfstate/{stack}/lock 200  allowed   -                                 NVU7ZYE6IABYGC2SZW3SSZY3ED  -
+2026-12-02T13:36:42Z  -            state-write   app@prod  POST /v1/tfstate/{stack} 200         allowed   -                                 NVU7ZYE6IABYGC2SZW3SSZY3ED  state version 1, serial 1, lineage 8f3bd29b-a81d-b5cf-edf2-133a516b6783
+2026-12-02T13:36:41Z  -            state-lock    app@prod  LOCK /v1/tfstate/{stack}/lock 200    allowed   -                                 NVU7ZYE6IABYGC2SZW3SSZY3ED  -
+2026-12-02T13:36:41Z  alice (dev)  apply         app@prod  POST /v1/runs 202                    allowed   ef9c6d3e20468b84758f4356eff194e8  NVU7ZYE6IABYGC2SZW3SSZY3ED  -
+2026-12-02T13:36:40Z  bob (dev)    approve       app@prod  POST /v1/plans/{id}/approvals 200    allowed   ef9c6d3e20468b84758f4356eff194e8  -                           -
+2026-12-02T13:36:37Z  alice (dev)  approve       app@prod  POST /v1/plans/{id}/approvals 403    denied    ef9c6d3e20468b84758f4356eff194e8  -                           (withheld)
+2026-12-02T13:36:36Z  alice (dev)  plan          app@prod  plan-finished                        none      ef9c6d3e20468b84758f4356eff194e8  -                           pending
+2026-12-02T13:36:36Z  alice (dev)  plan          app@prod  POST /v1/plans 202                   allowed   JOQXVI75LZ6UBYAEJSBPOBX7Z7        -                           -
+alice$ git commit -q -am "tidy up"
+alice$ writ plan --remote
+commit plan of app@prod: repository writ-demo at 4b8ea97e (main), sent to http://127.0.0.1:7391
+OpenTofu 1.13.9 plan of app@prod
+
+  + local_file.note (create)
+  - terraform_data.name (delete)
+-/+ tls_private_key.key (replace, because of rsa_bits)
+
+Plan: 2 to add, 0 to change, 2 to destroy.
+Outputs that change: name.
+
+Policy: denied, so this plan cannot be approved or applied.
+  deny: [examples] terraform_data.name: a plan deletes nothing in prod; remove the object from the code in a change of its own, reviewed by the owning team
+  deny: [examples] tls_private_key.key: a tls_private_key is never replaced by a plan; change the code so OpenTofu updates it in place
+  warn: [examples] local_file.note: file_permission is 0777; set 0600, so only its owner reads it
+Plan 05ceb1ed117606c8a769444455d3bca8 for prod (app), by alice (dev), is refused.
