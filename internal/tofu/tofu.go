@@ -260,6 +260,21 @@ type Stack struct {
 	// Net, when set, gives every step of the run a network namespace of
 	// its own. Without it, every step shares writ's network.
 	Net *Net
+	// Progress, when set, follows an Apply as it runs.
+	Progress Progress
+}
+
+// Progress follows an apply as it runs, with what Applied holds once it
+// ends. Both are raw, and only the mask may read them.
+type Progress interface {
+	// Plan gets `tofu show -json` of the saved plan, which Applied.Plan
+	// holds, before the apply starts, so the mask learns the plan's
+	// secrets before it reads an event.
+	Plan(show []byte)
+	// Write gets what `tofu apply -json` writes to its stdout as it
+	// writes it, the event stream of Applied.Log, in pieces that need not
+	// end at a line. It must not block: tofu waits for it.
+	io.Writer
 }
 
 // Plan is a plan's raw result.
@@ -413,8 +428,13 @@ func (r *Runner) Apply(ctx context.Context, s Stack, plan []byte) (Applied, erro
 	if err != nil {
 		return Applied{}, err
 	}
+	if s.Progress != nil {
+		s.Progress.Plan(js)
+		sc.tee = s.Progress
+	}
 	sc.stop = ApplyStop
 	log, err := r.step(ctx, sc, true, "apply", "apply", "-input=false", "-json", saved)
+	sc.tee = nil
 	var se *StepError
 	if errors.As(err, &se) && hasError(se.Stdout, "Saved plan is stale") {
 		err = fmt.Errorf("%w: %w", ErrStale, err)

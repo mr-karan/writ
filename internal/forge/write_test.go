@@ -11,7 +11,7 @@ import (
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 )
 
-const writeToken = "glpat-write-forgetest-0123456789"
+const writeToken = "write-token-forgetest-0123456789"
 
 // writeHost is a stand-in with the calls the write tests make of it.
 type writeHost interface {

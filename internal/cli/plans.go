@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -68,15 +67,8 @@ func (a *App) RemotePlans(ctx context.Context, o PlansOptions) (err error) {
 			q.Set(k, v)
 		}
 	}
-	doc, err := r.get(ctx, "/v1/plans?"+q.Encode(), remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(o.JSON, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	if o.JSON {
-		_, err := a.opts.Stdout.Write(doc)
+	doc, err := a.readForDisplay(ctx, r, "/v1/plans?"+q.Encode(), o.JSON)
+	if doc == nil {
 		return err
 	}
 	var page server.RemotePlans

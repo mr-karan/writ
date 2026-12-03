@@ -45,7 +45,7 @@ From a clean Git working tree of a registered repository, run:
 writ plan --remote --env prod
 ```
 
-Under `writ serve --dev`, `--env` defaults to `dev`. Without a local checkout (such as in CI), pass `--stack`, `--commit`, and optionally `--repo` and `--slot-wait`. See [Commands](commands.md#flags).
+Under `writ serve --dev`, `--env` defaults to `dev`. Without a local checkout (such as in CI), pass `--stack`, `--commit`, and optionally `--repo` and `--slot-wait`. To plan what is merged from anywhere, pass `--stack` and `--default-branch`: `writ serve` reads the default branch's newest commit itself. See [Commands](commands.md#flags).
 
 ### 2. Approve a teammate's plan
 

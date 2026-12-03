@@ -200,6 +200,7 @@ main > section, main > .cols { margin-top: var(--gap); }
 .page-head h1 code { font-size: 0.9em; font-weight: 600; letter-spacing: -0.01em; }
 .meta { color: var(--muted-foreground); font-size: var(--fs-2); overflow-wrap: anywhere; }
 .page-head + .meta { margin-top: var(--space-1); }
+.page-head > .meta { margin-left: auto; }
 .meta a { color: var(--foreground); }
 
 /* A section's heading, with its count and what belongs beside it. */
@@ -442,13 +443,13 @@ tr:target > * { background: var(--chg-bg); }
 
 /* Disclosure: one chevron for everything that opens. */
 details > summary { cursor: pointer; }
-.group > summary, .change > summary, .res > summary, .rule > summary, .fold > summary, .same > summary, .foot summary { list-style: none; }
+.group > summary, .change > summary, .res > summary, .rule > summary, .pg > summary, .fold > summary, .same > summary, .foot summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
-.group > summary::before, .change > summary::before, .res > summary::before, .rule > summary::before, .fold > summary::before, .same > summary::before, .foot summary::before { content: ""; flex: none; width: 0.375rem; height: 0.375rem; margin: 0 0.25rem 0 0.125rem; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform var(--ease); }
-.group[open] > summary::before, .change[open] > summary::before, .res[open] > summary::before, .rule[open] > summary::before, .fold[open] > summary::before, .same[open] > summary::before, .foot [open] > summary::before { transform: rotate(45deg); }
+.group > summary::before, .change > summary::before, .res > summary::before, .rule > summary::before, .pg > summary::before, .fold > summary::before, .same > summary::before, .foot summary::before { content: ""; flex: none; width: 0.375rem; height: 0.375rem; margin: 0 0.25rem 0 0.125rem; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform var(--ease); }
+.group[open] > summary::before, .change[open] > summary::before, .res[open] > summary::before, .rule[open] > summary::before, .pg[open] > summary::before, .fold[open] > summary::before, .same[open] > summary::before, .foot [open] > summary::before { transform: rotate(45deg); }
 .same > summary::before, .foot summary::before { display: inline-block; margin: 0 0.5rem 0.125rem 0.125rem; }
 .fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.875rem; padding: var(--space-2) var(--inset); font-size: var(--fs-3); font-weight: 600; transition: background-color var(--ease); }
-.fold > summary:hover, .group > summary:hover, .change > summary:hover, .res > summary:hover, .rule > summary:hover { background: var(--faint); }
+.fold > summary:hover, .group > summary:hover, .change > summary:hover, .res > summary:hover, .rule > summary:hover, .pg > summary:hover { background: var(--faint); }
 .fold > summary h2 { font-size: inherit; }
 .fold[open] > summary { border-bottom: 1px solid var(--border); }
 .fold > pre { margin: 0; padding: var(--space-4) var(--inset); max-height: 32rem; overflow: auto; background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
@@ -724,4 +725,38 @@ pre.rego .ln { display: inline-block; min-width: 2rem; padding-right: var(--spac
   .rule-hits-word { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; font-weight: 400; color: var(--muted-foreground); }
   .rule-last { grid-column: 4; text-align: right; }
   .rule-body { padding-left: var(--inset); }
+}
+
+/* The Plans page by stack: one row a stack@env, which says where its
+   default branch's plan stands and names its other sources, and opens to
+   one lane a source, the newest plan of each over its older ones. */
+.seg .count { margin-left: 0.375rem; }
+.pg-head, .pg > summary { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) 13rem; gap: var(--space-1) var(--space-3); align-items: center; padding: 0.5625rem var(--inset); }
+.pg-head { padding-block: 0.5rem; border-bottom: 1px solid var(--border); background: var(--faint); color: var(--muted-foreground); font-size: var(--fs-1); font-weight: 500; }
+.pg-head > :last-child { text-align: right; }
+.pg + .pg { border-top: 1px solid var(--border); }
+.pg > summary { min-height: 3rem; transition: background-color var(--ease); }
+.pg > summary::before { justify-self: center; margin: 0; }
+.pg-main, .pg-others, .pg-when, .pl-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.pg-others { column-gap: var(--space-4); }
+.pg-when { justify-content: flex-end; }
+.pl-when { margin-left: auto; }
+.pg-when, .pl-when { color: var(--muted-foreground); font-size: var(--fs-1); white-space: nowrap; }
+.pg a.id { text-decoration: none; }
+.pg a.id:hover, .pg a.id:focus-visible { text-decoration: underline; }
+.pg-links { padding: 0 var(--inset) var(--space-2) 3.125rem; font-size: var(--fs-2); }
+.lane { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: 0.6875rem var(--inset) 0.6875rem 3.125rem; border-top: 1px dashed var(--border); }
+.lane-src { overflow-wrap: anywhere; }
+.lane-plans, .lane-plans .same { display: grid; gap: var(--space-2); }
+.lane-plans .same[open] { padding-left: var(--space-3); border-left: 2px solid var(--border); }
+.pl-by, .pl-changes, .pl-why { font-size: var(--fs-2); }
+.pl-by, .pl-changes { color: var(--muted-foreground); }
+.pl-by .by { color: var(--foreground); }
+@media (max-width: 40rem) {
+  .pg-head { display: none; }
+  .pg > summary { grid-template-columns: 1.25rem minmax(0, 1fr); }
+  .pg > summary > :not(.pg-stack) { grid-column: 2; }
+  .pg-when { justify-content: flex-start; }
+  .lane { grid-template-columns: minmax(0, 1fr); padding-left: var(--inset); }
+  .pg-links { padding-left: var(--inset); }
 }

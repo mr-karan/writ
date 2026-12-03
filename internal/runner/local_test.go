@@ -126,7 +126,7 @@ func TestLocalRunsEachKind(t *testing.T) {
 			defer slot.Release()
 			j := job(kind)
 			j.SavedPlan, j.State = []byte("the saved plan"), []byte("the state")
-			res, err := slot.Run(context.Background(), context.Background(), j)
+			res, err := slot.Run(context.Background(), context.Background(), j, nil)
 			switch kind {
 			case runner.Plan:
 				if err != nil || string(res.Plan.File) != "saved" {
@@ -174,7 +174,7 @@ func TestLocalFillFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer slot.Release()
-	_, err = slot.Run(context.Background(), context.Background(), job(runner.Plan))
+	_, err = slot.Run(context.Background(), context.Background(), job(runner.Plan), nil)
 	_, ok := errors.AsType[*runner.StartError](err)
 	if _, step := errors.AsType[*tofu.StepError](err); !ok || !step || err.Error() != "install the providers of .terraform.lock.hcl into the plugin cache: tofu init exited with code 1" {
 		t.Fatalf("err %v, want a StartError of the step", err)
@@ -204,7 +204,7 @@ func TestLocalEgress(t *testing.T) {
 	defer slot.Release()
 	j := job(runner.Plan)
 	j.Egress = runner.Egress{Mode: egress.Report, Registries: []string{"registry.opentofu.org"}}
-	res, err := slot.Run(context.Background(), context.Background(), j)
+	res, err := slot.Run(context.Background(), context.Background(), j, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestLocalEgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer slot2.Release()
-	if _, err := slot2.Run(context.Background(), context.Background(), j); err != nil {
+	if _, err := slot2.Run(context.Background(), context.Background(), j, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.stacks[1].Net; len(n.Ports) != 2 || n.Ports[3129] != nil {
@@ -248,7 +248,7 @@ func TestLocalRefusesUnlistedRegistry(t *testing.T) {
 	defer slot.Release()
 	j := job(runner.Plan)
 	j.Egress = runner.Egress{Mode: egress.Enforce, Registries: []string{"registry.example.com", "mirror.example.com"}}
-	res, err := slot.Run(context.Background(), context.Background(), j)
+	res, err := slot.Run(context.Background(), context.Background(), j, nil)
 	_, refused := errors.AsType[*runner.Refusal](err)
 	want := "install the providers of .terraform.lock.hcl into the plugin cache: provider registry.opentofu.org/hashicorp/random is from registry registry.opentofu.org, which provider_registries does not list: " +
 		"under egress_mode enforce, writ serve installs providers only from registry.example.com, mirror.example.com; add registry.opentofu.org to provider_registries to install from it"
@@ -299,7 +299,7 @@ func TestLocalUIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []runner.Slot{a, b} {
-		if _, err := s.Run(context.Background(), context.Background(), job(runner.Plan)); err != nil {
+		if _, err := s.Run(context.Background(), context.Background(), job(runner.Plan), nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -406,7 +406,7 @@ func TestLocalRefusesPathIDs(t *testing.T) {
 		}
 		j := job(runner.Plan)
 		j.ID = id
-		_, err = s.Run(context.Background(), context.Background(), j)
+		_, err = s.Run(context.Background(), context.Background(), j, nil)
 		s.Release()
 		if _, ok := errors.AsType[*runner.StartError](err); !ok {
 			t.Fatalf("job id %q: %v, want a StartError", id, err)

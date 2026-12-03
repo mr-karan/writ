@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -64,15 +63,8 @@ func (a *App) RemoteAudit(ctx context.Context, o AuditOptions) (err error) {
 			q.Set(k, v)
 		}
 	}
-	doc, err := r.get(ctx, "/v1/audit?"+q.Encode(), remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(o.JSON, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	if o.JSON {
-		_, err := a.opts.Stdout.Write(doc)
+	doc, err := a.readForDisplay(ctx, r, "/v1/audit?"+q.Encode(), o.JSON)
+	if doc == nil {
 		return err
 	}
 	var page server.AuditDoc

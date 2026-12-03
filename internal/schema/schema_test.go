@@ -211,15 +211,20 @@ func TestAnnotationReferencesNameFamilies(t *testing.T) {
 }
 
 func TestLazyProviderLoadsEachTypeOnce(t *testing.T) {
+	resourceErr := errors.New("resource unreadable")
+	dataErr := errors.New("data source unreadable")
 	var calls atomic.Int32
 	load := func(wire string) (RawResource, error) {
 		calls.Add(1)
 		if wire == "random_bytes" {
-			return RawResource{}, errors.New("unreadable")
+			return RawResource{}, resourceErr
 		}
 		return RawResource{Wire: wire, Block: Block{Attributes: []Attribute{{Name: "id", Type: types.TString, Computed: true}}}}, nil
 	}
-	p, err := NewLazy(Source{Namespace: "hashicorp", Type: "random"}, "3.9.1", Block{}, Types{Wires: []string{"random_pet", "random_id", "random_bytes"}, Load: load}, Types{})
+	p, err := NewLazy(Source{Namespace: "hashicorp", Type: "random"}, "3.9.1", Block{}, Types{Wires: []string{"random_pet", "random_id", "random_bytes"}, Load: load}, Types{
+		Wires: []string{"random_bytes"},
+		Load:  func(string) (RawResource, error) { return RawResource{}, dataErr },
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,11 +249,14 @@ func TestLazyProviderLoadsEachTypeOnce(t *testing.T) {
 	if _, ok := p.Resource("Bytes"); ok {
 		t.Fatal("a type that failed to load was found")
 	}
-	if _, err := p.ResourceByWire("random_bytes"); err == nil {
-		t.Error("ResourceByWire hid the load error")
+	if _, err := p.ResourceByWire("random_bytes"); !errors.Is(err, resourceErr) {
+		t.Errorf("ResourceByWire error = %v, want %v", err, resourceErr)
 	}
-	if err := p.Err(); err == nil {
-		t.Error("Err did not report the failed load")
+	if _, err := p.DataSourceByWire("random_bytes"); !errors.Is(err, dataErr) {
+		t.Errorf("DataSourceByWire error = %v, want %v", err, dataErr)
+	}
+	if err := p.Err(); !errors.Is(err, resourceErr) {
+		t.Errorf("Err = %v, want the first load error %v", err, resourceErr)
 	}
 	if _, ok := p.Resource("Id"); !ok {
 		t.Error("a failed load of one type hid another")

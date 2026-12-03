@@ -111,6 +111,13 @@ func TestNoScriptWalk(t *testing.T) {
 	} else {
 		checkPage(t, p, cookieValue)
 	}
+	// No grant lets bob plan either, so writ serve refuses the Plan again
+	// form of a stack's page the same way.
+	if p := b.post("/ui/stack/plan", url.Values{"stack": {"network"}, "env": {"prod"}}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "bob may not plan network@prod") {
+		t.Fatalf("plan again without a grant: %d %s", p.status, text(p.doc))
+	} else {
+		checkPage(t, p, cookieValue)
+	}
 	f.driftCheck()
 	driftStacks, _, err := f.store.DriftStacks(context.Background(), "prod", "network", 1, func(string, string) bool { return true })
 	if err != nil || len(driftStacks) != 1 || driftStacks[0].Last == nil {
@@ -165,6 +172,10 @@ func TestNoScriptWalk(t *testing.T) {
 		if p := b.get(path); p.status != 200 {
 			t.Errorf("%s: %d", path, p.status)
 		}
+	}
+	// The log a run's page follows, as its script asks for it.
+	if p := b.get("/ui/runs/" + run + "/log"); p.status != 200 || !strings.Contains(p.body, `"format":"writ.run-log/v0"`) || !strings.Contains(p.body, `"status":"`) {
+		t.Errorf("the log of run %s: %d %s", run, p.status, p.body)
 	}
 	if p := b.get("/"); p.status != 200 || p.url.Path != "/ui/" {
 		t.Errorf("GET / ended at %s with %d", p.url, p.status)

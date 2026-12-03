@@ -33,14 +33,56 @@ func fullRef(ref string) bool {
 	return refRE.MatchString(ref) && !strings.Contains(ref, "..") && !strings.HasSuffix(ref, "/")
 }
 
+// defaultBranchHead is req with what its default_branch stands for: the
+// repository, which is the one whose default branch holds stack when req
+// names none, that branch as the ref, and the branch's newest commit as
+// the forge shows it now, which a poll may not have read yet.
+func (s *Server) defaultBranchHead(ctx context.Context, p *principal, req *SourceRequest, env, stack string) (*SourceRequest, *repoError) {
+	switch {
+	case p.tok != nil:
+		return nil, refusedRepo(http.StatusBadRequest, "a CI job plans its own commit, so its plan takes no source.default_branch")
+	case req.Ref != "" || req.Commit != "":
+		return nil, refusedRepo(http.StatusBadRequest, "source.default_branch asks for the default branch's newest commit, so it takes no source.ref and no source.commit")
+	}
+	var rp control.Repo
+	var err error
+	if req.Repo == "" {
+		if rp, _, err = s.driftRepo(ctx, env, stack); err != nil {
+			return nil, refusedRepo(http.StatusNotFound, "%v; name the repository", err)
+		}
+	} else if rp, err = s.store.Repo(ctx, req.Repo); errors.Is(err, control.ErrNotFound) {
+		return nil, refusedRepo(http.StatusNotFound, "no repository %s: add it with writ repo add", trunc(req.Repo))
+	} else if err != nil {
+		return nil, &repoError{status: http.StatusServiceUnavailable, class: diag.StateIO, msg: "the control database failed"}
+	}
+	c, err := s.clientOf(rp)
+	if err != nil {
+		return nil, refusedRepo(http.StatusConflict, "%v", err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
+	defer cancel()
+	head, err := c.Head(cctx, rp.ProjectID, rp.DefaultBranch)
+	if err != nil {
+		return nil, forgeRefusal(err)
+	}
+	return &SourceRequest{Repo: rp.Name, Ref: "refs/heads/" + rp.DefaultBranch, Commit: head}, nil
+}
+
 // planSource finds the repository and commit a commit plan names, checks
 // the commit exists at the forge, and checks that it is on the ref the
 // plan names, refusing the plan when the forge cannot show it. A CI job's token names its own
 // project and commit: the job may not plan another's, and a pipeline of a
 // fork, whose project id matches no repository, is refused.
-func (s *Server) planSource(ctx context.Context, p *principal, req *SourceRequest, stack string) (planInput, *repoError) {
+func (s *Server) planSource(ctx context.Context, p *principal, req *SourceRequest, env, stack string) (planInput, *repoError) {
 	var in planInput
 	var commit string
+	if req.DefaultBranch {
+		head, rerr := s.defaultBranchHead(ctx, p, req, env, stack)
+		if rerr != nil {
+			return in, rerr
+		}
+		req = head
+	}
 	// check is the token's forge's check of its job, nil when it has none.
 	var check func(context.Context, forge.Client) *repoError
 	if p.tok != nil {

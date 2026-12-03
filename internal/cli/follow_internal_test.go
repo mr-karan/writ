@@ -180,3 +180,111 @@ func TestFollowThroughGateway(t *testing.T) {
 		})
 	}
 }
+
+// writ apply --remote writes a run's log to stderr as writ serve reads it
+// from OpenTofu: each poll reads the lines past those it has and holds
+// until the next, and stdout holds the run once it ended, as before. A
+// writ serve that keeps no log of a run is followed by the run alone.
+func TestApplyFollowsTheRunLog(t *testing.T) {
+	const plan = "d3f700d860a97483a7ad509c31fe9e28"
+	for _, c := range []struct {
+		name string
+		// logs is set for a writ serve that keeps a log of a run.
+		logs   bool
+		asJSON bool
+		// asked are the reads of the log, by their after, and seen the
+		// lines stderr holds, in order.
+		asked []string
+		seen  []string
+	}{
+		{"the lines as they arrive", true, false, []string{"0", "2", "3"}, []string{"random_pet.p: create started", "random_pet.p: create complete after 2s", `random_id.i["(sensitive)"]: create complete after 0s`}},
+		{"with --json, stdout keeps one document", true, true, []string{"0", "2", "3"}, []string{"random_pet.p: create started", "random_pet.p: create complete after 2s", `random_id.i["(sensitive)"]: create complete after 0s`}},
+		{"a writ serve with no run log", false, false, []string{"0"}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var asked []string
+			ended := false
+			reply := func(w http.ResponseWriter, status int, doc any) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(doc)
+			}
+			run := func(status string) server.RemoteRun {
+				info := &server.RunInfo{ID: standInRun, Plan: plan, Status: status, Env: "prod", Stack: "network", Actor: server.Principal{Display: "alice"},
+					ApprovedBy: []server.ApprovalInfo{}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
+				out := server.RemoteRun{Format: server.FormatRemoteRun, OK: true, Run: info, Document: json.RawMessage("null"), Diagnostics: []server.Diagnostic{}}
+				if status != "applying" {
+					info.EndedAt, out.Text = "2026-11-11T10:09:00Z", "OpenTofu apply of network@prod\n"
+				}
+				return out
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case r.Method == "POST" && r.URL.Path == "/v1/runs":
+					reply(w, http.StatusAccepted, run("applying"))
+				case r.URL.Path == "/v1/runs/"+standInRun+"/log":
+					asked = append(asked, r.URL.Query().Get("after"))
+					if !c.logs {
+						reply(w, http.StatusNotFound, map[string]any{"format": "writ.error/v0", "ok": false, "diagnostics": []server.Diagnostic{{Severity: "error", Class: "usage", Message: "no route"}}})
+						return
+					}
+					log := server.RunLog{Format: server.FormatRunLog, OK: true, Run: standInRun, Status: "applying", Lines: []string{}, Diagnostics: []server.Diagnostic{}}
+					switch r.URL.Query().Get("after") {
+					case "0":
+						log.Lines, log.Next = c.seen[:2], 2
+					case "2":
+						log.Lines, log.Next = c.seen[2:], 3
+					default:
+						log.Status, log.Next, ended = "applied", 3, true
+					}
+					reply(w, http.StatusOK, log)
+				case r.URL.Path == "/v1/runs/"+standInRun:
+					if c.logs && !ended {
+						t.Error("the run was read before its log said it ended")
+					}
+					reply(w, http.StatusOK, run("applied"))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			var out, errOut bytes.Buffer
+			data := t.TempDir()
+			a := New(Options{Dir: t.TempDir(), Server: srv.URL, Env: "prod", Stdout: &out, Stderr: &errOut, LookupEnv: func(name string) (string, bool) {
+				switch name {
+				case "WRIT_ID_TOKEN":
+					return "a-ci-token", true
+				case "XDG_CONFIG_HOME", "XDG_DATA_HOME":
+					return filepath.Join(data, name), true
+				}
+				return "", false
+			}})
+			if err := a.RemoteApply(context.Background(), RemoteApplyOptions{ID: plan, JSON: c.asJSON}); err != nil {
+				t.Fatalf("err %v\nstdout:\n%s\nstderr:\n%s", err, out.String(), errOut.String())
+			}
+			if got := strings.Join(asked, " "); got != strings.Join(c.asked, " ") {
+				t.Errorf("the log was read from lines %q, want %q", got, strings.Join(c.asked, " "))
+			}
+			if want := strings.Join(c.seen, "\n"); !strings.Contains(errOut.String(), want) || strings.Count(errOut.String(), "create started") != min(len(c.seen), 1) {
+				t.Errorf("stderr holds the log's lines once and in order: false, want\n%s\nin\n%s", want, errOut.String())
+			}
+			for _, line := range c.seen {
+				if strings.Contains(out.String(), line) {
+					t.Errorf("stdout holds the log's line %q:\n%s", line, out.String())
+				}
+			}
+			if c.asJSON {
+				dec := json.NewDecoder(&out)
+				var doc map[string]any
+				if err := dec.Decode(&doc); err != nil || dec.More() || doc["format"] != server.FormatRemoteRun {
+					t.Fatalf("stdout is not the run's one document: %v\n%s", err, out.String())
+				}
+			} else if !strings.Contains(out.String(), "OpenTofu apply of network@prod") || !strings.Contains(out.String(), "applied at") {
+				t.Errorf("stdout lacks the run:\n%s", out.String())
+			}
+		})
+	}
+}

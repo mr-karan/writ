@@ -49,6 +49,7 @@ var guards = map[string]func(c sayCtx) bool{
 	"no-others":        func(c sayCtx) bool { return c.zero("others") },
 	"no-mine":          func(c sayCtx) bool { return c.zero("mine") },
 	"no-plan":          func(c sayCtx) bool { return c.zero("plans") },
+	"no-apply":         func(c sayCtx) bool { return c.zero("needs-apply") },
 	"no-run":           func(c sayCtx) bool { return c.zero("runs") },
 	"no-stack-plan":    func(c sayCtx) bool { return c.zero("plans") },
 	"no-state":         func(c sayCtx) bool { return c.zero("state") },

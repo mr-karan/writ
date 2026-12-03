@@ -105,6 +105,7 @@ var auditPhrases = map[string][]string{
 	"POST /v1/plans/{id}/reject":            {"rejected", "{plan}"},
 	"POST /v1/approvals":                    {"approved the plans of a pipeline"},
 	"GET /v1/runs/{id}":                     {"read", "{run}"},
+	"GET /v1/runs/{id}/log":                 {"read the log of", "{run}"},
 	"GET /v1/applies":                       {"listed runs"},
 	"GET /v1/config":                        {"read the config"},
 	"GET /v1/policy":                        {"read the policy"},

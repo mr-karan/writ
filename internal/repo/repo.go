@@ -158,14 +158,14 @@ func (e *WritFilesError) Error() string {
 	if len(listed) > maxNamed {
 		listed, more = listed[:maxNamed], fmt.Sprintf(" and %d more", len(e.Names)-maxNamed)
 	}
-	return fmt.Sprintf("commit %s holds .writ files, the code of Writ's retired language, which writ serve no longer plans: %s%s; move those stacks to OpenTofu, or out of the repository's path", short(e.Commit), strings.Join(listed, ", "), more)
+	return fmt.Sprintf("commit %s holds .writ files, the code of Writ's retired language, which writ serve no longer plans: %s%s; move those stacks to OpenTofu, or out of the repository's path", forge.Short(e.Commit), strings.Join(listed, ", "), more)
 }
 
 // count refuses files that would take the snapshot over its limit on
 // files.
 func (s *Snapshot) count(files []forge.File, lim Limits) error {
 	if len(files) > 0 && len(s.Files)+len(files) > lim.Files {
-		return fmt.Errorf("commit %s has over %d lock files", short(s.Commit), lim.Files)
+		return fmt.Errorf("commit %s has over %d lock files", forge.Short(s.Commit), lim.Files)
 	}
 	return nil
 }
@@ -175,7 +175,7 @@ func (s *Snapshot) count(files []forge.File, lim Limits) error {
 func (s *Snapshot) countBytes(lim Limits) func(forge.File, int64) error {
 	return func(_ forge.File, n int64) error {
 		if s.Bytes += n; s.Bytes > lim.Bytes {
-			return fmt.Errorf("the lock files of commit %s are over %d bytes", short(s.Commit), lim.Bytes)
+			return fmt.Errorf("the lock files of commit %s are over %d bytes", forge.Short(s.Commit), lim.Bytes)
 		}
 		return nil
 	}
@@ -230,10 +230,10 @@ func (s *Snapshot) load(ctx context.Context, c forge.Client, projectID string, f
 				continue
 			}
 			if err != nil {
-				return fmt.Errorf("read %s of commit %s: %w", f.Path, short(s.Commit), err)
+				return fmt.Errorf("read %s of commit %s: %w", f.Path, forge.Short(s.Commit), err)
 			}
 			if got := forge.BlobID(b); got != f.Blob {
-				return fmt.Errorf("%s of commit %s does not match its blob id: the tree names %s and the content hashes to %s, so writ serve refuses the commit", f.Path, short(s.Commit), f.Blob, got)
+				return fmt.Errorf("%s of commit %s does not match its blob id: the tree names %s and the content hashes to %s, so writ serve refuses the commit", f.Path, forge.Short(s.Commit), f.Blob, got)
 			}
 			s.fresh[f.Blob] = b
 			s.Fetched++
@@ -263,7 +263,7 @@ func (s *Snapshot) load(ctx context.Context, c forge.Client, projectID string, f
 	for _, f := range held {
 		b, ok := content[f.Blob]
 		if !ok || int64(len(b)) != sizes[f.Blob] {
-			return fmt.Errorf("blob %s of %s changed in the control database while it was read", short(f.Blob), f.Path)
+			return fmt.Errorf("blob %s of %s changed in the control database while it was read", forge.Short(f.Blob), f.Path)
 		}
 		s.Files[f.Path] = b
 	}
@@ -289,7 +289,7 @@ type Provider struct {
 func Discover(snap *Snapshot) ([]Stack, diag.List, error) {
 	dirs := snap.tofuStackDirs()
 	if len(dirs) == 0 {
-		return nil, nil, fmt.Errorf("commit %s holds no OpenTofu stack, a directory with a committed %s and .tf or .tofu files, under the repository's path; run tofu providers lock in each stack and commit its lock file", short(snap.Commit), tofu.LockFile)
+		return nil, nil, fmt.Errorf("commit %s holds no OpenTofu stack, a directory with a committed %s and .tf or .tofu files, under the repository's path; run tofu providers lock in each stack and commit its lock file", forge.Short(snap.Commit), tofu.LockFile)
 	}
 	var diags diag.List
 	out := []Stack{}
@@ -313,15 +313,5 @@ func Discover(snap *Snapshot) ([]Stack, diag.List, error) {
 	return out, diags, nil
 }
 
-// root names the directory the snapshot's names start from in errors.
-func (snap *Snapshot) root() string { return "the repository's path" }
-
 // what names the snapshot in errors.
-func (snap *Snapshot) what() string { return "commit " + short(snap.Commit) }
-
-func short(sha string) string {
-	if len(sha) > 8 {
-		return sha[:8]
-	}
-	return sha
-}
+func (snap *Snapshot) what() string { return "commit " + forge.Short(snap.Commit) }

@@ -469,6 +469,8 @@ type tofuRunData struct {
 	// Network is what the run asked writ's egress proxy for, nil when it
 	// had none.
 	Network *networkView
+	// Log is the run's log, nil when its read failed.
+	Log *server.RunLog
 }
 
 // tofuRunResource is what the apply did to one resource, from its events.

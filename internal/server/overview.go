@@ -320,9 +320,15 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		s.dbFailed(w, r, FormatOverview, err)
 		return
 	}
+	newer, err := s.newerPlans(ctx, plans)
+	if err != nil {
+		s.dbFailed(w, r, FormatOverview, err)
+		return
+	}
 	live := map[string][]PlanInfo{}
 	for _, pl := range plans {
 		info := s.planInfo(pl, approvals[pl.ID])
+		info.NewerPlan = newer[pl.Ref]
 		live[info.Status] = append(live[info.Status], *info)
 		byEnv[pl.Env].Plans.add(info.Status)
 		if st := at(pl.Env, pl.Stack); st != nil {

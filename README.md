@@ -51,7 +51,7 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 ## Install
 
 - **Install script:** `curl -fsSL https://writ.mrkaran.dev/install.sh | sh` (installs the latest release, verifies minisign and SHA-256, installs to `~/.local/bin/writ`).
-- **Container image:** `ghcr.io/mr-karan/writ:0.1.20` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
+- **Container image:** `ghcr.io/mr-karan/writ:0.1.21` (multi-arch `amd64`/`arm64`, bundles `writ` and OpenTofu 1.13.9).
 - **Nix:** `nix run github:mr-karan/writ -- version`, plus `nixosModules.writ-serve` for NixOS with Postgres.
 - **Coding agents:** in Claude Code, `/plugin install writ --marketplace mr-karan/writ` adds the `writ` skill and the `writ mcp` server. Other agents can use [`skills/writ/`](skills/writ/SKILL.md), or run `writ agent init` in a repository.
 - **From source:** Go 1.27.3+ and `just` (`just build` writes `bin/writ`).

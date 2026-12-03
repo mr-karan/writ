@@ -394,3 +394,34 @@ func attrOf(n *html.Node, key string) string {
 	}
 	return ""
 }
+
+// A plan's page offers Plan again when the plan cannot apply and a plan
+// of the default branch is the way on, and never for a plan that still
+// can, or one whose next step is its merge.
+func TestPlanOfferPlanAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, ref, newer, blocked string
+		kind                              string
+		want                              bool
+	}{
+		{"a plan that waits", server.PlanPending, "refs/heads/main", "", "", server.SourceCommit, false},
+		{"an approved plan", server.PlanApproved, "refs/heads/main", "", "", server.SourceCommit, false},
+		{"an applied plan", server.PlanApplied, "refs/heads/main", "", "", server.SourceCommit, false},
+		{"a plan with no changes", server.PlanNoChanges, "refs/heads/main", "", "", server.SourceCommit, false},
+		{"a failed plan", server.PlanFailed, "refs/heads/main", "", "", server.SourceCommit, true},
+		{"an expired plan", server.PlanExpired, "refs/heads/feat", "", "", server.SourceCommit, true},
+		{"a superseded plan", server.PlanSuperseded, "", "", "", server.SourceCommit, true},
+		{"a stale plan", server.PlanApproved, "refs/heads/feat", strings.Repeat("b", 32), "", server.SourceCommit, true},
+		{"a plan of a commit with no branch that cannot apply", server.PlanApproved, "", "", "plan aaaa is of a commit with no branch", server.SourceCommit, true},
+		{"a branch's plan that waits for its merge", server.PlanApproved, "refs/heads/feat", "", "plan aaaa is of branch feat", server.SourceCommit, false},
+		{"a plan of files a client sent", server.PlanFailed, "", "", "", server.SourceSpeculative, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := server.PlanInfo{ID: strings.Repeat("a", 32), Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, NewerPlan: tc.newer, ApplyBlocked: tc.blocked,
+				Source: server.PlanSourceInfo{Kind: tc.kind, Ref: tc.ref}}
+			if got := offerOf(&p, &server.Session{Person: "gitlab/user/2002"}).PlanAgain; got != tc.want {
+				t.Errorf("the page offers Plan again: %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

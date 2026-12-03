@@ -9,7 +9,9 @@
 <link rel="stylesheet" href="{{asset "oat.min.css"}}">
 <link rel="stylesheet" href="{{asset "writ.css"}}">
 <script type="module" src="{{asset "writ.js"}}"></script>
-{{- if .Refresh}}
+{{- if .Follows}}
+<noscript><meta http-equiv="refresh" content="{{.Refresh}}"></noscript>
+{{- else if .Refresh}}
 <meta http-equiv="refresh" content="{{.Refresh}}">
 {{- end}}
 </head>
@@ -105,7 +107,7 @@
 </main>
 {{- if .Session}}
 <footer class="foot">
-<span>Loaded <time datetime="{{.Now}}" data-loaded>{{clock .Now}}</time>{{if .Refresh}} · reloads every {{.Refresh}} seconds{{end}}</span>
+<span>Loaded <time datetime="{{.Now}}" data-loaded>{{clock .Now}}</time>{{if .Follows}} · follows the run{{else if .Refresh}} · reloads every {{.Refresh}} seconds{{end}}</span>
 {{- if or .API .CLI}}
 <details><summary>API</summary>
 {{- if .API}}<p>{{range $i, $a := .API}}{{if $i}} {{end}}<code>{{if not (hasMethod $a)}}GET {{end}}{{$a}}</code>{{end}}</p>{{end}}
@@ -131,9 +133,11 @@
 
 {{define "risks"}}{{if .}}<span class="chips">{{range $i, $r := .}}{{if $i}} {{end}}<span class="chip risk-{{$r}}">{{$r}}</span>{{end}}</span>{{end}}{{end}}
 
-{{define "pick"}}<details class="pick" name="pick"><summary>{{.Label}} <b>{{.Value}}</b></summary><ul>
-{{- range .Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a></li>{{end -}}
+{{define "pick"}}<details class="pick" name="pick"><summary>{{.Label}} <b>{{template "pick-name" .Now}}</b></summary><ul>
+{{- range .Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="true"{{end}}>{{template "pick-name" .}}</a></li>{{end -}}
 </ul></details>{{end}}
+
+{{define "pick-name"}}{{if .Record}}<span class="ref" data-record="{{.Record}}" data-field="{{.Field}}">{{.Name}}</span>{{else if .Mono}}<code>{{.Name}}</code>{{else}}{{.Name}}{{end}}{{end}}
 
 {{define "steps"}}
 <ol class="steps" aria-label="Where this change is">

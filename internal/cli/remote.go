@@ -60,7 +60,23 @@ func (a *App) remoteFailed(asJSON bool, doc []byte) error {
 	return ErrFailed
 }
 
-// formatWords names a document's format and ok, for an error about it.
+// readForDisplay leaves a document for the caller's human formatter. A nil
+// document means the read failed or the output was already written.
+func (a *App) readForDisplay(ctx context.Context, r *remote, path string, asJSON bool) ([]byte, error) {
+	doc, err := r.get(ctx, path, remoteTimeout)
+	if re, ok := errors.AsType[*remoteError](err); ok {
+		return nil, a.remoteFailed(asJSON, re.doc)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if asJSON {
+		_, err := a.opts.Stdout.Write(doc)
+		return nil, err
+	}
+	return doc, nil
+}
+
 func formatWords(doc []byte) string {
 	var head struct {
 		Format string `json:"format"`
@@ -76,7 +92,6 @@ func formatWords(doc []byte) string {
 	return w + ")"
 }
 
-// tofuStack reports whether the stack directory holds OpenTofu code.
 func (a *App) tofuStack() bool {
 	ents, err := a.opts.Files.ReadDir(a.opts.Dir)
 	if err != nil {
@@ -99,6 +114,12 @@ type RemotePlanOptions struct {
 	// job with no checkout sends them. A CI job's token names its own
 	// repository, so Repo may be empty there.
 	Repo, Commit string
+	// DefaultBranch plans the newest commit of the default branch of Repo,
+	// or of the repository that holds the stack when Repo is empty. writ
+	// serve reads that commit from the forge itself, so the client sends
+	// none, and the plan is of the branch: a control plane that applies
+	// only its default branch's plans applies it. No file is read.
+	DefaultBranch bool
 	// SlotWait is how long to keep asking while writ serve refuses the
 	// plan with 429 because its plan slots are busy; 0 asks as a command
 	// always does, a few times over about 30 seconds.
@@ -122,6 +143,9 @@ func (a *App) RemotePlan(ctx context.Context, o RemotePlanOptions) (err error) {
 func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote, []byte, error) {
 	if o.Commit != "" && !forge.IsSHA(o.Commit) {
 		return nil, nil, usagef("--commit %q is not a commit's full id", o.Commit)
+	}
+	if o.DefaultBranch && o.Commit != "" {
+		return nil, nil, usagef("--default-branch plans the default branch's newest commit, which writ serve reads itself, so it takes no --commit")
 	}
 	if o.SlotWait < 0 || o.SlotWait > maxSlotWait {
 		return nil, nil, usagef("--slot-wait %s must be between 0 and %s", o.SlotWait, maxSlotWait)
@@ -147,6 +171,16 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 	env := cmp.Or(a.opts.Env, server.DevEnv)
 	var line string
 	switch {
+	case o.DefaultBranch:
+		if o.Stack == "" {
+			return nil, nil, usagef("--default-branch plans a commit writ serve reads, and no file is read, so name the stack with --stack")
+		}
+		req.Stacks, req.Source = []string{o.Stack}, &server.SourceRequest{Repo: o.Repo, DefaultBranch: true}
+		of := "its repository"
+		if o.Repo != "" {
+			of = "repository " + o.Repo
+		}
+		line = fmt.Sprintf("commit plan of %s@%s: the newest commit of the default branch of %s, sent to %s\n", o.Stack, env, of, r.base)
 	case o.Commit != "" || o.Repo != "":
 		if o.Stack == "" {
 			return nil, nil, usagef("--commit and --repo name a commit to plan, and no file is read, so name the stack with --stack")
@@ -212,7 +246,10 @@ func refWords(ref string) string {
 // document is the answer.
 func (a *App) waitPlan(ctx context.Context, r *remote, ref string) ([]byte, error) {
 	path := "/v1/plans/" + url.PathEscape(ref) + "?wait=" + remotePollWait.String()
-	return a.follow(ctx, r, path, "plan", ref, "planning", func(status int, doc []byte) (bool, error) {
+	return a.follow(ctx, r, func() string { return path }, "plan", ref, "planning", func(status int, doc []byte) (bool, error) {
+		if err := notJSON(status, doc, "plan", ref); err != nil {
+			return false, err
+		}
 		if status >= 300 {
 			return true, nil
 		}
@@ -385,15 +422,8 @@ func (a *App) RemoteRuns(ctx context.Context, o RemoteOptions, limit int, asJSON
 		}
 		q.Set("stack", o.Stack)
 	}
-	doc, err := r.get(ctx, "/v1/applies?"+q.Encode(), remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(asJSON, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		_, err := a.opts.Stdout.Write(doc)
+	doc, err := a.readForDisplay(ctx, r, "/v1/applies?"+q.Encode(), asJSON)
+	if doc == nil {
 		return err
 	}
 	var runs server.RemoteRuns
@@ -428,15 +458,8 @@ func (a *App) Whoami(ctx context.Context, asJSON bool) (err error) {
 	if err != nil {
 		return err
 	}
-	doc, err := r.get(ctx, "/v1/whoami", remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(asJSON, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		_, err := a.opts.Stdout.Write(doc)
+	doc, err := a.readForDisplay(ctx, r, "/v1/whoami", asJSON)
+	if doc == nil {
 		return err
 	}
 	var w server.Whoami

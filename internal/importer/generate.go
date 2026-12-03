@@ -124,11 +124,7 @@ func (g *gen) param(n *node, v value.Value, t types.Type, slotSecret bool, p val
 	}
 	typ := hclType(pt)
 	base := ident(strings.NewReplacer(".", "_", "[", "_", "]", "", `"`, "").Replace(n.addr.String() + "_" + p.String()))
-	name := base
-	for i := 2; g.names[name] || !validLet(name); i++ {
-		name = base + "_" + strconv.Itoa(i)
-	}
-	g.names[name] = true
+	name := reserveName(g.names, base)
 	g.params = append(g.params, Param{Name: name, Type: typ, From: n.tf, Attr: p.String()})
 	g.paramVals[name] = raw
 	return name

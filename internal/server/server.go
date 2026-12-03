@@ -145,6 +145,8 @@ type Server struct {
 	// run with that id does.
 	done    map[string]chan struct{}
 	runDone map[string]chan struct{}
+	// runLogs holds the log of each run that applies, by its id.
+	runLogs map[string]*runLog
 	// applies counts the running applies, and the starts that wait to be
 	// settled. pending holds the runs whose start is in progress.
 	applies int
@@ -200,7 +202,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		version: opts.Version, log: opts.Log, now: opts.Now, withTimeout: opts.WithTimeout,
 		limiter: newLimiter(cfg.Limits.RequestsPerSecond, maxBuckets, opts.Now),
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
-		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
+		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, runLogs: map[string]*runLog{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
 		pending: map[string]struct{}{}, boot: newID(), settleEvery: settleEvery, settleFor: settleFor,
 		hooks: newHookState(opts.Now),
 	}
@@ -578,6 +580,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/plans/{id}/reject", true, map[string]http.HandlerFunc{"POST": s.rejectPlan}},
 		{"/v1/approvals", true, map[string]http.HandlerFunc{"POST": s.approvePipeline}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
+		{"/v1/runs/{id}/log", true, map[string]http.HandlerFunc{"GET": s.getRunLog}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
 		{"/v1/config", true, map[string]http.HandlerFunc{"GET": s.configDoc}},
 		{"/v1/policy", true, map[string]http.HandlerFunc{"GET": s.policyDoc}},
@@ -869,6 +872,8 @@ func formatOf(route, method string) string {
 		return FormatApprove
 	case route == "/v1/runs/{id}" || route == "/v1/runs" && method == http.MethodPost:
 		return FormatRemoteRun
+	case route == "/v1/runs/{id}/log":
+		return FormatRunLog
 	case route == "/v1/applies":
 		return FormatRemoteRuns
 	case route == outcomeRoute:

@@ -124,7 +124,17 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	m := tr.mask(learned)
 	job := tr.job(runner.Apply)
 	job.SavedPlan = saved
-	out, err := tr.run(startCtx, ctx, job, m)
+	// The run's log follows the apply through the mask. An apply whose
+	// run has no log, as one a test starts, is followed by no one.
+	follow := &applyFollow{m: m}
+	s.mu.Lock()
+	follow.log = s.runLogs[run.ID]
+	s.mu.Unlock()
+	var progress tofu.Progress
+	if follow.log != nil {
+		progress = follow
+	}
+	out, err := tr.runFollowed(startCtx, ctx, job, m, progress)
 	if notStarted(err) {
 		return ApplyOutput{}, err
 	}
@@ -132,8 +142,13 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	doc := TofuApply{Format: FormatTofuApply, Status: "apply-failed", Events: []TofuApplyEvent{}, Diagnostics: []Diagnostic{}}
 	// The mask learns the plan's secrets, as it did when it masked the
 	// plan, before it reads the events: an address can hold a value that
-	// only the plan marks, as a for_each key of nonsensitive() does.
-	_, merr := m.Plan(res.Plan)
+	// only the plan marks, as a for_each key of nonsensitive() does. The
+	// run's log made it learn them before the apply began, when it
+	// followed the apply.
+	merr := follow.err
+	if !follow.learned {
+		_, merr = m.Plan(res.Plan)
+	}
 	withheld := len(res.Plan) > 0 && merr != nil
 	// The network document is made once the mask learned the plan's
 	// secrets, before the run's output is read, with every host withheld
@@ -219,19 +234,28 @@ func (s *Server) planSecrets(ctx context.Context, key *tfstate.Key, plan control
 func applyEvents(m *mask.Mask, log []byte) []TofuApplyEvent {
 	out := []TofuApplyEvent{}
 	for line := range bytes.Lines(log) {
-		ev, ok := decodeEvent(line)
-		if !ok {
-			continue
+		if ev, ok := applyEvent(m, line); ok {
+			out = append(out, ev)
 		}
-		switch ev.Type {
-		case "apply_start", "apply_complete", "apply_errored":
-		default:
-			continue
-		}
-		out = append(out, TofuApplyEvent{Type: ev.Type, Address: printable(string(m.Event([]byte(ev.Hook.Resource.Addr)))),
-			Action: printable(ev.Hook.Action), ElapsedSeconds: ev.Hook.Elapsed})
 	}
 	return out
+}
+
+// applyEvent is the apply_start, apply_complete, or apply_errored event
+// that one line of an `apply -json` stream holds, its address swept by
+// the mask. It reports false for any other line.
+func applyEvent(m *mask.Mask, line []byte) (TofuApplyEvent, bool) {
+	ev, ok := decodeEvent(line)
+	if !ok {
+		return TofuApplyEvent{}, false
+	}
+	switch ev.Type {
+	case "apply_start", "apply_complete", "apply_errored":
+	default:
+		return TofuApplyEvent{}, false
+	}
+	return TofuApplyEvent{Type: ev.Type, Address: printable(string(m.Event([]byte(ev.Hook.Resource.Addr)))),
+		Action: printable(ev.Hook.Action), ElapsedSeconds: ev.Hook.Elapsed}, true
 }
 
 // applySummary is the change_summary event of an `apply -json` stream,

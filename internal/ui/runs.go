@@ -105,12 +105,32 @@ func (u *UI) tofuRun(f *fetch, id string) bool {
 		f.main(target, &rr)
 		return true
 	}
-	p := &page{Title: "Run " + short(id), Section: "runs", CLI: "writ runs --remote --env " + rr.Run.Env + " --stack " + rr.Run.Stack, Data: newTofuRun(rr, plan.Plan)}
+	p := &page{Title: "Run " + short(id), Section: "runs", CLI: "writ runs --remote --env " + rr.Run.Env + " --stack " + rr.Run.Stack}
 	p.Here.Env, p.Here.Stack = rr.Run.Env, rr.Run.Stack
 	p.Crumbs = []crumb{{rr.Run.Env, link("/ui/", "env", rr.Run.Env)}, {rr.Run.Stack, link("/ui/stack", "stack", rr.Run.Stack, "env", rr.Run.Env)}, {"Run " + short(id), ""}}
+	d := newTofuRun(rr, plan.Plan)
+	// The log is the run's events so far while it applies, and all of
+	// them once it ended. A failed read shows as one.
+	var log server.RunLog
+	if f.also(target+"/log", &log) {
+		d.Log = &log
+	}
+	p.Data = d
 	if rr.Run.Status == server.RunApplying {
-		p.Refresh = 5
+		p.Refresh, p.Follows = 5, d.Log != nil
 	}
 	f.render("tofu-run", p)
 	return true
+}
+
+// runLog answers the script of a run's page with the lines of the run's
+// log past ?after=, as GET /v1/runs/{id}/log gives them. writ serve
+// holds the answer while the run applies and has no such line, so the
+// page shows the run as it goes with one request a batch of lines.
+func (u *UI) runLog(w http.ResponseWriter, r *http.Request, s *server.Session) {
+	target := link("/v1/runs/"+url.PathEscape(r.PathValue("run"))+"/log", "after", r.URL.Query().Get("after"), "wait", "20s")
+	status, body := u.api(r, s, http.MethodGet, target, nil)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }

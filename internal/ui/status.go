@@ -128,6 +128,12 @@ type offer struct {
 	// Blocked says why the repository's apply_from refuses to apply the
 	// plan, "" when it does not. The page shows its apply disabled.
 	Blocked string
+	// PlanAgain is set when the plan cannot apply and a new plan of its
+	// stack's default branch is the way on: it failed, in the plan or in
+	// its apply, it expired, writ serve superseded it, a newer plan
+	// replaced it, or it is of a commit that names no branch where writ
+	// serve applies only its default branch's plans.
+	PlanAgain bool
 }
 
 func offerOf(p *server.PlanInfo, s *server.Session) offer {
@@ -136,6 +142,8 @@ func offerOf(p *server.PlanInfo, s *server.Session) offer {
 		o.Live, o.Stale = false, true
 	}
 	o.Reject = o.Live && p.ID != ""
+	ended := o.Stale || slices.Contains([]string{server.PlanFailed, server.PlanExpired, server.PlanSuperseded}, p.Status)
+	o.PlanAgain = len(p.Stacks) == 1 && !o.Speculative && (ended || p.ApplyBlocked != "" && p.Source.Ref == "")
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
 		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })

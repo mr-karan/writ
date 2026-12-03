@@ -3,7 +3,8 @@
 // footer saying how long ago the page loaded, opens the sidebar's menu on
 // a wide screen, adds a copy button beside each command a reader runs
 // next, adds a button that opens or folds all the changes of a plan,
-// and closes an open picker on Escape or a click outside it.
+// follows the log of a run that applies, and closes an open picker on
+// Escape or a click outside it.
 const local = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 for (const el of document.querySelectorAll("time[datetime]")) {
   const at = new Date(el.dateTime);
@@ -97,6 +98,40 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+// A run that applies shows its log as it grows. The script asks for the
+// lines past those it has, which writ serve holds until one arrives or
+// the run ends, appends them, and keeps the log at its end unless the
+// reader scrolled up. When the run ends, or an answer fails, it reloads
+// the page, which shows what the run left. Without the script the page
+// reloads itself.
+const log = document.querySelector("pre[data-follow]");
+if (log) {
+  let next = Number(log.dataset.next) || 0;
+  log.scrollTop = log.scrollHeight;
+  const follow = async () => {
+    try {
+      const r = await fetch(log.dataset.follow + "?after=" + next, { credentials: "same-origin" });
+      const doc = await r.json();
+      if (!r.ok || doc.status !== "applying") {
+        location.reload();
+        return;
+      }
+      if (doc.lines.length) {
+        const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+        log.append(doc.lines.join("\n") + "\n");
+        next = doc.next;
+        if (atEnd) {
+          log.scrollTop = log.scrollHeight;
+        }
+      }
+      follow();
+    } catch {
+      setTimeout(() => location.reload(), 5000);
+    }
+  };
+  follow();
+}
 
 const loaded = document.querySelector("time[data-loaded]");
 if (loaded) {

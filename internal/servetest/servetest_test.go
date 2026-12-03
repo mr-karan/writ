@@ -188,3 +188,64 @@ func TestRepositoryAndCommitPlans(t *testing.T) {
 		t.Fatalf("ui: %v\n%s", err, out.String())
 	}
 }
+
+// writ plan --remote --default-branch plans the newest commit of a
+// repository's default branch from anywhere: it reads no file and sends
+// no commit, writ serve reads the branch's head itself, a commit made
+// since it last read the repository included, and the plan is of the
+// branch.
+func TestDefaultBranchPlan(t *testing.T) {
+	srv := servetest.Start(t, servetest.Options{})
+	ctx := context.Background()
+	dir := tofuGitInit(t)
+	var out bytes.Buffer
+	// The command runs outside the repository, in a directory with no
+	// stack.
+	app := cli.New(srv.Client(cli.Options{Dir: t.TempDir(), Stdout: &out, Stderr: &out}, nil))
+	if err := app.RepoAdd(ctx, cli.RepoAddOptions{Location: dir}); err != nil {
+		t.Fatalf("repo add: %v\n%s", err, out.String())
+	}
+	if err := os.WriteFile(filepath.Join(dir, "hello", "main.tf"), []byte("resource \"random_pet\" \"later\" {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "-q", "-am", "later")
+	head := git(t, dir, "rev-parse", "HEAD")
+
+	// The test control plane runs no OpenTofu, so the plan fails, and it
+	// is of the branch at the commit writ serve read.
+	for _, repo := range []string{"", "demo"} {
+		out.Reset()
+		err := app.RemotePlan(ctx, cli.RemotePlanOptions{JSON: true, Repo: repo, DefaultBranch: true, RemoteOptions: cli.RemoteOptions{Stack: "hello"}})
+		if !errors.Is(err, cli.ErrFailed) {
+			t.Fatalf("plan with --repo %q: %v\n%s", repo, err, out.String())
+		}
+		var doc server.RemotePlan
+		if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Plan == nil {
+			t.Fatalf("plan document %s: %v", out.String(), err)
+		}
+		if want := (server.PlanSourceInfo{Kind: "commit", Repo: "demo", Ref: "refs/heads/main", Commit: head, RefCheck: "on-ref"}); doc.Plan.Source != want || doc.Plan.Stacks[0].Stack != "hello" {
+			t.Errorf("with --repo %q the plan is of %+v, want %+v", repo, doc.Plan.Source, want)
+		}
+	}
+	out.Reset()
+	if err := app.RemotePlan(ctx, cli.RemotePlanOptions{Repo: "demo", DefaultBranch: true, RemoteOptions: cli.RemoteOptions{Stack: "hello"}}); !errors.Is(err, cli.ErrFailed) ||
+		!strings.Contains(out.String(), "commit plan of hello@dev: the newest commit of the default branch of repository demo, sent to "+srv.URL) {
+		t.Errorf("the plan's first line: %v\n%s", err, out.String())
+	}
+
+	for _, c := range []struct {
+		name string
+		o    cli.RemotePlanOptions
+		want string
+	}{
+		{"with a commit", cli.RemotePlanOptions{DefaultBranch: true, Commit: head, RemoteOptions: cli.RemoteOptions{Stack: "hello"}}, "--default-branch plans the default branch's newest commit, which writ serve reads itself, so it takes no --commit"},
+		{"with no stack", cli.RemotePlanOptions{DefaultBranch: true}, "so name the stack with --stack"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := app.RemotePlan(ctx, c.o)
+			if _, usage := errors.AsType[*cli.UsageError](err); !usage || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("got %v, want a usage error with %q", err, c.want)
+			}
+		})
+	}
+}

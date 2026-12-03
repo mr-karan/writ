@@ -825,7 +825,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/ui/plans/" + p.Plan.ID + "?risk=replace", "/ui/plans/" + p3.Plan.ID,
-		"/ui/runs/" + run.Run.ID, "/ui/runs/" + failed.Run.ID, "/ui/runs", "/ui/stacks", "/ui/stacks?find=app", "/ui/runs?env=dev&stack=app", "/ui/plans?env=dev",
+		"/ui/runs/" + run.Run.ID, "/ui/runs/" + failed.Run.ID, "/ui/runs", "/ui/stacks", "/ui/stacks?find=app", "/ui/runs?env=dev&stack=app", "/ui/plans?env=dev", "/ui/plans?env=dev&view=all",
 		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/approvals", "/ui/access", "/ui/policies", "/ui/policies?view=source", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
 		"/ui/repos/new", "/ui/settings",
 	} {
@@ -847,7 +847,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 		visit(t, x.c, "GET", x.base+path, nil)
 	}
 	for _, path := range []string{
-		"/ui/plans/" + p.Plan.ID + "?as=json", "/ui/runs/" + run.Run.ID + "?as=json", "/ui/runs/" + failed.Run.ID + "?as=json",
+		"/ui/plans/" + p.Plan.ID + "?as=json", "/ui/runs/" + run.Run.ID + "?as=json", "/ui/runs/" + failed.Run.ID + "?as=json", "/ui/runs/" + run.Run.ID + "/log", "/ui/runs/" + failed.Run.ID + "/log?after=1",
 		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/policies?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/?as=json", "/ui/no-such-page", "/",
 		"/ui/login/start?issuer=sso", "/ui/callback?state=s&code=c",
 	} {
@@ -856,6 +856,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/approve", url.Values{})
 	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}})
 	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/apply", url.Values{})
+	visit(t, x.c, "POST", x.base+"/ui/stack/plan", url.Values{"stack": {"app"}, "env": {server.DevEnv}})
 	visit(t, x.c, "POST", x.base+"/ui/repos/new", url.Values{"name": {"other"}, "forge": {"dir"}, "project": {"/nonexistent"}})
 	visit(t, x.c, "POST", x.base+"/ui/settings", url.Values{"theme": {"dark"}})
 	visit(t, x.c, "POST", x.base+"/ui/logout", url.Values{})

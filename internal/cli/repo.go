@@ -39,7 +39,6 @@ type RepoAddOptions struct {
 	Prefix string
 }
 
-// isDir reports whether a repo add location names a directory.
 func isDir(loc string) bool {
 	return loc == "." || loc == ".." || strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "./") || strings.HasPrefix(loc, "../")
 }
@@ -104,7 +103,11 @@ func (a *App) RepoAdd(ctx context.Context, o RepoAddOptions) (err error) {
 	if status != http.StatusCreated {
 		return a.remoteFailed(o.JSON, resp)
 	}
-	return a.printRepo(o.JSON, resp, true)
+	if o.JSON {
+		_, err := a.opts.Stdout.Write(resp)
+		return err
+	}
+	return a.printRepo(resp, true)
 }
 
 // RepoShow is `writ repo show NAME`: the repository and the stacks found at
@@ -115,21 +118,14 @@ func (a *App) RepoShow(ctx context.Context, name string, asJSON bool) (err error
 	if err != nil {
 		return err
 	}
-	doc, err := r.get(ctx, "/v1/repos/"+url.PathEscape(name), remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(asJSON, re.doc)
-	}
-	if err != nil {
+	doc, err := a.readForDisplay(ctx, r, "/v1/repos/"+url.PathEscape(name), asJSON)
+	if doc == nil {
 		return err
 	}
-	return a.printRepo(asJSON, doc, false)
+	return a.printRepo(doc, false)
 }
 
-func (a *App) printRepo(asJSON bool, doc []byte, added bool) error {
-	if asJSON {
-		_, err := a.opts.Stdout.Write(doc)
-		return err
-	}
+func (a *App) printRepo(doc []byte, added bool) error {
 	var d server.RepoDoc
 	if err := json.Unmarshal(doc, &d); err != nil || d.Format != server.FormatRepo {
 		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatRepo)
@@ -199,15 +195,8 @@ func (a *App) RepoList(ctx context.Context, asJSON bool) (err error) {
 	if err != nil {
 		return err
 	}
-	doc, err := r.get(ctx, "/v1/repos", remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(asJSON, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		_, err := a.opts.Stdout.Write(doc)
+	doc, err := a.readForDisplay(ctx, r, "/v1/repos", asJSON)
+	if doc == nil {
 		return err
 	}
 	var d server.ReposDoc

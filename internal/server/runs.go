@@ -620,6 +620,7 @@ func (s *Server) work(run control.Run, plan control.Plan, env Env, p *principal)
 	done := make(chan struct{})
 	s.mu.Lock()
 	s.runDone[run.ID] = done
+	s.runLogs[run.ID] = newRunLog()
 	delete(s.pending, run.ID)
 	s.mu.Unlock()
 	s.postRunStarted(run, plan)
@@ -633,8 +634,10 @@ func (s *Server) work(run control.Run, plan control.Plan, env Env, p *principal)
 func (s *Server) runApply(run control.Run, plan control.Plan, env Env, p *principal, done chan struct{}) {
 	defer func() {
 		s.releaseApply()
+		// The run's document, stored by now, keeps its log from here on.
 		s.mu.Lock()
 		delete(s.runDone, run.ID)
+		delete(s.runLogs, run.ID)
 		s.mu.Unlock()
 		close(done)
 	}()

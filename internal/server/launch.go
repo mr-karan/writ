@@ -18,6 +18,7 @@ import (
 	"github.com/mr-karan/writ/internal/repo"
 	"github.com/mr-karan/writ/internal/runner"
 	"github.com/mr-karan/writ/internal/tfstate"
+	"github.com/mr-karan/writ/internal/tofu"
 )
 
 // baseProviderEnv is every provider's environment before the run's own
@@ -261,7 +262,13 @@ func (r *tofuRun) job(kind runner.Kind) runner.Job {
 // before tofu ran, as a failed install, comes back with the output of the
 // failed step swept by m, and notStarted reports it.
 func (r *tofuRun) run(start, ctx context.Context, job runner.Job, m *mask.Mask) (runner.Result, error) {
-	res, err := r.slot.Run(start, ctx, job)
+	return r.runFollowed(start, ctx, job, m, nil)
+}
+
+// runFollowed is run with follow following the job as it runs, when
+// follow is not nil.
+func (r *tofuRun) runFollowed(start, ctx context.Context, job runner.Job, m *mask.Mask, follow tofu.Progress) (runner.Result, error) {
+	res, err := r.slot.Run(start, ctx, job, follow)
 	r.net = res.Network
 	if notStarted(err) {
 		err = fmt.Errorf("%w%s", err, stepLines(m, err))

@@ -72,7 +72,7 @@ func (s *localSlot) Release() {
 // Run writes the job's files into its work directory, which it removes
 // when it returns, installs the providers, and runs tofu as the slot's
 // uid.
-func (s *localSlot) Run(start, ctx context.Context, job Job) (Result, error) {
+func (s *localSlot) Run(start, ctx context.Context, job Job, follow tofu.Progress) (Result, error) {
 	switch job.Kind {
 	case Plan, Apply, Show, Pull:
 	default:
@@ -100,7 +100,7 @@ func (s *localSlot) Run(start, ctx context.Context, job Job) (Result, error) {
 	if err != nil {
 		return Result{Network: record(job.Egress.Mode, install, proxy)}, &StartError{fmt.Errorf("install the providers of %s into the plugin cache: %w", tofu.LockFile, err)}
 	}
-	stk := tofu.Stack{Files: os.DirFS(work), Dir: job.Dir, Lock: lock, Env: job.Env, Creds: job.Creds, StateCreds: job.StateCreds, User: s.user, Net: s.net(job.ID, proxy)}
+	stk := tofu.Stack{Files: os.DirFS(work), Dir: job.Dir, Lock: lock, Env: job.Env, Creds: job.Creds, StateCreds: job.StateCreds, User: s.user, Net: s.net(job.ID, proxy), Progress: follow}
 	var res Result
 	t := s.l.Tofu
 	switch job.Kind {

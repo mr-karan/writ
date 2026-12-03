@@ -350,36 +350,34 @@ func (p *Provider) typeName(wire, what string) (types.Name, error) {
 	return types.Name{Provider: p.Source.Type, Type: pascal(suffix)}, nil
 }
 
-// get loads and annotates the entry's resource type once.
 func (e *entry) get(p *Provider) (*Resource, error) {
 	e.once.Do(func() {
 		e.res, e.err = p.build(e)
 		if e.err != nil {
 			e.err = fmt.Errorf("provider %s %s: %s: %w", p.Source, p.Version, e.wire, e.err)
-			p.mu.Lock()
-			if p.loadErr == nil {
-				p.loadErr = e.err
-			}
-			p.mu.Unlock()
+			p.recordLoadError(e.err)
 		}
 	})
 	return e.res, e.err
 }
 
-// get loads and annotates the data source once.
 func (e *dataEntry) get(p *Provider) (*DataSource, error) {
 	e.once.Do(func() {
 		e.ds, e.err = p.buildData(e)
 		if e.err != nil {
 			e.err = fmt.Errorf("provider %s %s: data source %s: %w", p.Source, p.Version, e.wire, e.err)
-			p.mu.Lock()
-			if p.loadErr == nil {
-				p.loadErr = e.err
-			}
-			p.mu.Unlock()
+			p.recordLoadError(e.err)
 		}
 	})
 	return e.ds, e.err
+}
+
+func (p *Provider) recordLoadError(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loadErr == nil {
+		p.loadErr = err
+	}
 }
 
 func (p *Provider) buildData(e *dataEntry) (*DataSource, error) {

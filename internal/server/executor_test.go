@@ -45,11 +45,11 @@ type recordedSlot struct {
 	r *recorder
 }
 
-func (s recordedSlot) Run(start, ctx context.Context, job runner.Job) (runner.Result, error) {
+func (s recordedSlot) Run(start, ctx context.Context, job runner.Job, follow tofu.Progress) (runner.Result, error) {
 	s.r.mu.Lock()
 	s.r.jobs = append(s.r.jobs, job)
 	s.r.mu.Unlock()
-	return s.Slot.Run(start, ctx, job)
+	return s.Slot.Run(start, ctx, job, follow)
 }
 
 // recording is a setup that wraps the server's executor in rec.
@@ -155,7 +155,7 @@ type fakeExecutor struct{ plan tofu.Plan }
 
 func (e fakeExecutor) Reserve(context.Context) (runner.Slot, error) { return e, nil }
 func (e fakeExecutor) Release()                                     {}
-func (e fakeExecutor) Run(_, _ context.Context, job runner.Job) (runner.Result, error) {
+func (e fakeExecutor) Run(_, _ context.Context, job runner.Job, _ tofu.Progress) (runner.Result, error) {
 	if job.Kind != runner.Plan {
 		return runner.Result{}, errors.New("not a plan")
 	}

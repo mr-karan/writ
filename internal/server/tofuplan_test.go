@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -130,6 +131,12 @@ type fakeTofu struct {
 	// applyS3 stands for tofu in each apply of a stack whose state is on
 	// S3, with the state it pulled after.
 	applyS3 func() (tofu.Applied, error)
+	// wrote, when set, is called after an apply wrote the nth line of its
+	// events to who follows it, and may hold the apply there.
+	wrote func(n int)
+	// unreadable makes each apply's show of its saved plan one the mask
+	// cannot read.
+	unreadable bool
 }
 
 func (f *fakeTofu) Pull(_ context.Context, s tofu.Stack) (tofu.State, error) {
@@ -203,6 +210,9 @@ func (f *fakeTofu) Apply(ctx context.Context, s tofu.Stack, plan []byte) (tofu.A
 	state, showErr := f.stateJSON(), f.showErr
 	f.mu.Unlock()
 	applied := tofu.Applied{Plan: []byte(tofuPlanJSON), ShowErr: showErr}
+	if f.unreadable {
+		applied.Plan = []byte(`{"format_version":`)
+	}
 	if showErr == nil {
 		applied.State.Unmasked = []byte(state)
 	}
@@ -212,6 +222,23 @@ func (f *fakeTofu) Apply(ctx context.Context, s tofu.Stack, plan []byte) (tofu.A
 {"type":"apply_complete","hook":{"resource":{"addr":"random_id.k[\"` + tofuCanary + `\"]"},"action":"create","elapsed_seconds":0}}
 {"type":"change_summary","changes":{"add":3,"change":0,"import":0,"remove":0,"operation":"apply"}}
 `)
+	if s.Progress != nil {
+		// OpenTofu shows the saved plan before it applies it, and its
+		// writes end where they end, not at a line's end.
+		s.Progress.Plan(applied.Plan)
+		f.mu.Lock()
+		wrote := f.wrote
+		f.mu.Unlock()
+		n := 0
+		for line := range bytes.Lines(applied.Log) {
+			half := len(line) / 2
+			_, _ = s.Progress.Write(line[:half])
+			_, _ = s.Progress.Write(line[half:])
+			if n++; wrote != nil {
+				wrote(n)
+			}
+		}
+	}
 	return applied, nil
 }
 

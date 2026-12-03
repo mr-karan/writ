@@ -152,6 +152,12 @@ type SourceRequest struct {
 	Repo   string `json:"repo"`
 	Ref    string `json:"ref"`
 	Commit string `json:"commit"`
+	// DefaultBranch asks for the newest commit of the repository's default
+	// branch, as the forge shows it now, in place of Ref and Commit. Repo
+	// may then be left out too: writ serve plans the repository whose
+	// default branch holds the stack. A CI job plans its own commit, and
+	// may not set it.
+	DefaultBranch bool `json:"default_branch,omitempty"`
 }
 
 // Hints are what a job says about itself. They pick where a note goes and
@@ -205,7 +211,7 @@ type PlanInfo struct {
 	SupersededBy string `json:"superseded_by"`
 	// NewerPlan is the id of a newer plan of the same stack@env, from any
 	// source, "" when none. A live plan with one can no longer apply: plan
-	// it again or apply the newer one. Only GET /v1/plans/{id} sets it.
+	// it again or apply the newer one. Only a live plan carries it.
 	NewerPlan string `json:"newer_plan,omitempty"`
 	// ApplyBlocked says why the plan's repository's apply_from refuses to
 	// apply it, "" when it does not. Only GET /v1/plans/{id} sets it, on a

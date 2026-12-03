@@ -413,6 +413,17 @@ func TestTofuStaleApply(t *testing.T) {
 		if p := f.waitPlan(bob(f), older).Plan; p.NewerPlan != newer {
 			t.Fatalf("plan %s names newer plan %q, want %s", older, p.NewerPlan, newer)
 		}
+		// GET /v1/plans names it too, so a list tells a stale plan from one
+		// that can still apply.
+		var list server.RemotePlans
+		if r := f.do("GET", "/v1/plans?env=prod&stack=app", bob(f), nil); r.status != http.StatusOK || json.Unmarshal(r.body, &list) != nil {
+			t.Fatalf("the plans of app@prod: %d %s", r.status, r.body)
+		}
+		for _, p := range list.Plans {
+			if want := map[string]string{older: newer}[p.ID]; p.NewerPlan != want {
+				t.Errorf("the list's plan %s names newer plan %q, want %q", p.ID, p.NewerPlan, want)
+			}
+		}
 		r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": older}))
 		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+newer+" of app@prod is newer") {
 			t.Fatalf("an apply of the older plan: %d %s", r.status, r.body)

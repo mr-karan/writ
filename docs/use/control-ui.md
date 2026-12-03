@@ -40,20 +40,28 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 ### Stack pages
 
-A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status, resource count, HTTP state version or S3 serial, and last indexed time. If state was written outside Writ or lacks a [secret set](../concepts/glossary.md), the top of the page shows a warning and the exact `writ state adopt` command to run ([Adopt a state](adopt-state.md)).
+A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status, resource count, HTTP state version or S3 serial, and last indexed time. **Plan again** plans the stack at the newest commit of its repository's default branch, as you, and opens the new plan. You need the `plan` grant on the stack; without it Writ refuses and the page shows why. The same button is on a plan that failed, expired, was superseded, or went stale, and on a failed run, so you don't have to retry a CI job to get a fresh plan. If state was written outside Writ or lacks a [secret set](../concepts/glossary.md), the top of the page shows a warning and the exact `writ state adopt` command to run ([Adopt a state](adopt-state.md)).
 
 Four tabs inspect the stack:
 
 - **Resources:** Managed resources from the [state index](../concepts/glossary.md) (never raw state values). Includes a service category strip, search by address, type, or ID, grouping by **Service**, **Module**, or **Flat**, drift markers, and expandable rows showing `Address`, `Provider`, `ID`, `ARN`, `Identifier`, `Region`, `Namespace`, `Modify index`, and links to the latest drift check.
 - **Drift:** Latest drift check summary, outside vs code changes, failure details, and up to 20 kept checks linking to `/ui/drift/{ref}`.
 - **Runs:** Recent apply runs for the stack.
-- **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans`.
+- **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans` and a **By source** link to the stack's plans grouped by source.
 
 ### Approvals and Plans
 
 **Approvals** (`/ui/approvals`) shows pending plans waiting for approval across environment tabs (**All** and each environment, opening on the environment with the most pending plans and showing waiting counts on each tab). It separates **Plans by others** (plans you can review) from **Yours** (plans you authored and can't approve).
 
-**Plans** (`/ui/plans`) lists plans newest first across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Filter by stack name, status, and starter (`person` or `ci`), and page through older plans with cursors.
+**Plans** (`/ui/plans`) groups plans by stack across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Three views share the page:
+
+- **By stack** (the default) shows one row per `stack@env`, built from the newest 200 plans. The row shows where the default branch's newest plan stands (`needs apply` when it's approved and nothing replaced it, otherwise its status), the newest plan of each other source, and a **Review and apply** button when an apply is due. Open a row to see one lane per source: the default branch, each merge request or pull request, each other branch, and commits planned with no ref. Each lane shows its newest plan with its older plans folded under it.
+- **Needs apply** keeps only the stacks whose default branch's plan is waiting for its apply.
+- **All plans** lists every plan newest first. Filter by stack name, status, and starter (`person` or `ci`), and page through older plans with cursors.
+
+A plan that a newer plan replaced shows `stale` and says what replaced it, for example "Replaced by `9c41f0aa`, a newer plan of `main` made by karan from the CLI." The plan page says the same. `writ serve` decides which plan replaces which ([How Writ works](../concepts/how-writ-works.md)); the page reports it.
+
+In the two views by stack, search by stack, branch, merge request, author, commit, or plan ID, and filter by status, source (default branch, merge request, branch, or CLI for plans a person started), repository, author, and time. These filters apply to the newest 200 plans. When Writ has older ones, the page says so and links to them in **All plans**.
 
 A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/glossary.md):
 
@@ -67,7 +75,7 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 
 **Runs** (`/ui/runs`) lists apply runs newest first with an **All** tab across every readable environment (which adds an `Env` column) plus one tab per environment. When opened without `?env=`, it opens on the busiest environment (active applies, then recent failures, then live plans). Each row shows status, run ID, stack, plan ID, actor (with an `override` chip when approvals were skipped), start time, and duration.
 
-A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, approvers, override reason if any, start and end times, state version, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
+A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, approvers, override reason if any, start and end times, state version, a **Log** of what OpenTofu did to each resource, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
 
 ### Policies
 
@@ -111,7 +119,8 @@ Pages work with JavaScript disabled. JavaScript adds local-timezone tooltips, re
 
 ## Limits
 
-- Pages refresh instead of streaming live events: active plan pages reload every 3 seconds, active run and drift-check pages every 5 seconds, and overview, plans, and stack pages with active work every 30 seconds.
+- A run page follows its run's **Log** while the run is applying: new lines appear as OpenTofu starts, completes, or fails each resource, and the page reloads once when the run ends. The log shows only [masked](../concepts/glossary.md) resource addresses, and stays on the page after the run. With scripts off, the page reloads every 5 seconds instead.
+- Other pages refresh instead of streaming live events: active plan pages reload every 3 seconds, drift-check pages every 5 seconds, and overview, plans, and stack pages with active work every 30 seconds.
 - Overview and Stacks list the first 200 stacks with state (and inspect the newest 200 plans per status and 200 failed runs per environment).
 
 ## Next steps

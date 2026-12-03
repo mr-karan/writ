@@ -109,6 +109,10 @@ type planPart struct {
 	shows      string
 	expires    time.Duration
 	by         string
+	// ref is the ref the plans name as their source, with no merge
+	// request: "-" for a commit alone. With "" they are plans of the
+	// merge request the fixture's plan is of.
+	ref string
 }
 
 // overviewEstates hold more than 200 stacks, plans, drift alerts, and
@@ -500,6 +504,18 @@ func seedEstate(t *testing.T, f *fixture, raw *sqldb.DB, est estate) {
 			case "superseded_by":
 				if part.status == "superseded" {
 					return applied
+				}
+			case "source_ref":
+				if part.ref != "" {
+					return strings.TrimPrefix(part.ref, "-")
+				}
+			case "origin_merge_request":
+				if part.ref != "" {
+					return nil
+				}
+			case "origin":
+				if part.ref != "" {
+					return `{"kind":"gitlab-pipeline"}`
 				}
 			case "author_person", "author_subject", "author_display", "author":
 				if by != nil {

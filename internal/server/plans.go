@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -52,7 +53,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusBadRequest, "a plan needs source, the commit to plan")
 		return
 	}
-	in, rerr := s.planSource(r.Context(), p, body.Source, stack)
+	in, rerr := s.planSource(r.Context(), p, body.Source, env, stack)
 	if rerr != nil {
 		rerr.retry(w)
 		s.refuse(w, r, FormatRemotePlan, rerr.class, rerr.status, "%s", rerr.msg)
@@ -458,12 +459,30 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemotePlans, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 		return
 	}
+	newer, err := s.newerPlans(r.Context(), plans)
+	if err != nil {
+		s.refuse(w, r, FormatRemotePlans, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
+		return
+	}
 	for _, p := range plans {
 		info := s.planInfo(p, approvals[p.ID])
-		info.PolicyOutcome = outcomes[p.Ref]
+		info.PolicyOutcome, info.NewerPlan = outcomes[p.Ref], newer[p.Ref]
 		doc.Plans = append(doc.Plans, *info)
 	}
 	s.reply(w, http.StatusOK, doc)
+}
+
+// newerPlans names, for each pending or approved plan of plans by its
+// ref, the newer plan of its stack@env that makes it stale, as planDoc
+// names it for one plan. Every list of plans carries it, so a plan reads
+// the same in each.
+func (s *Server) newerPlans(ctx context.Context, plans []control.Plan) (map[string]string, error) {
+	live := slices.DeleteFunc(slices.Clone(plans), func(p control.Plan) bool { return !p.Status.Live() })
+	refs, err := s.staleRefs(ctx, live)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.NewerPlans(ctx, live, refs)
 }
 
 // listScope checks the env and stack of a list request and returns what

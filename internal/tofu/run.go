@@ -93,6 +93,7 @@ func (r *Runner) step(ctx context.Context, sc *scratch, creds bool, name string,
 		net:    sc.net,
 		max:    r.opts.MaxOutput,
 		stop:   sc.stop,
+		tee:    sc.tee,
 		plan:   sc.plan,
 		cgroup: cg,
 	}.run(ctx)
@@ -144,6 +145,8 @@ type command struct {
 	// cgroup, when set, is the step's cgroup, which the process starts in
 	// and which is killed when it exits.
 	cgroup *stepCgroup
+	// tee, when set, gets the stdout the command keeps, as it is written.
+	tee io.Writer
 }
 
 // view is what of a run a tofu process sees, besides its binary and the
@@ -178,7 +181,7 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	full := func() { cancel(ErrOutputLimit) }
-	out := &capped{max: c.max, full: full}
+	out := &capped{max: c.max, full: full, tee: c.tee}
 	errOut := &capped{max: c.max, full: full}
 	cmd := exec.CommandContext(ctx, c.binary, c.args...)
 	cmd.Env = c.env
@@ -242,12 +245,13 @@ func asUser(u *User, fn func() error) error {
 
 // capped keeps up to max bytes and calls full once when more arrive. It
 // accepts every write so the process never blocks on a full pipe before
-// it is killed.
+// it is killed. What it keeps goes to tee too, when set, as it arrives.
 type capped struct {
 	buf  []byte
 	max  int
 	over bool
 	full func()
+	tee  io.Writer
 }
 
 func (c *capped) Write(p []byte) (int, error) {
@@ -260,6 +264,11 @@ func (c *capped) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	c.buf = append(c.buf, p...)
+	if c.tee != nil {
+		// A follower that fails loses its view of the run and nothing of
+		// the run: what tofu wrote is kept above.
+		_, _ = c.tee.Write(p)
+	}
 	return len(p), nil
 }
 
@@ -282,6 +291,8 @@ type scratch struct {
 	// fill marks Fill's run, the one that may write the plugin cache.
 	fill bool
 	stop time.Duration
+	// tee, when set, gets the stdout a step keeps, as tofu writes it.
+	tee io.Writer
 	// plan is the saved plan that sealPlan sealed, which every later step
 	// is given.
 	plan *os.File

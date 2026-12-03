@@ -178,6 +178,12 @@ func (c *wordCheck) blocks(doc *html.Node) []wordBlock {
 			switch {
 			case slices.Contains([]string{"script", "style", "svg"}, n.Data):
 				return
+			case n.Data == "noscript" && up(n, isTag("head")) != nil:
+				// A noscript of the head holds a tag for a browser that
+				// runs no script, such as the reload of a page its script
+				// follows. This parser runs as a browser with scripts
+				// does and reads the tag as text, which no reader sees.
+				return
 			case hasClass(n, "n"):
 				if _, ok := readFig(n); !ok {
 					c.errorf("template n wrote %q", folded(n))
@@ -247,9 +253,9 @@ func (c *wordCheck) stripNames(s string) string {
 }
 
 // servedFields are the fields an element of servedText may render, by
-// its class: a message or an error for .msg, a display name or a project
-// for .ref.
-var servedFields = map[string][]string{"msg": {"message", "error", "reason", "title", "description"}, "ref": {"display", "project", "repository", "principal"}}
+// its class: a message, an error, or why writ serve superseded a plan for
+// .msg, a display name or a project for .ref.
+var servedFields = map[string][]string{"msg": {"message", "error", "reason", "title", "description", "superseded_why"}, "ref": {"display", "project", "repository", "principal"}}
 
 // servedText judges the text of an element of servedText. Its text
 // with a digit is never a number alone, and is a name, or the field its

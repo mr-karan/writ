@@ -1,6 +1,7 @@
 package ui_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -24,6 +25,25 @@ var pageEstates = append(slices.Clone(overviewEstates), estate{
 	plans: []planPart{
 		{env: "prod", stack: "web-old", n: 1, status: "pending", by: "platform"},
 		{env: "prod", stack: "web-new", n: 200, status: "pending", by: "web"},
+	},
+}, estate{
+	// Plans of each source, oldest first. web-app's default branch was
+	// applied, then planned again and approved, so it needs an apply, and
+	// the older plans of its merge request and its branch are stale.
+	// web-api's default branch was approved before a newer plan of its
+	// merge request, so it is stale and needs none. web-job has a plan
+	// of a commit alone, and web-db's default branch is applied.
+	name: "plans of every source",
+	plans: []planPart{
+		{env: "prod", stack: "web-app", n: 1, status: "applied", ref: "refs/heads/main"},
+		{env: "prod", stack: "web-app", n: 3, status: "pending"},
+		{env: "prod", stack: "web-app", n: 2, status: "approved", ref: "refs/heads/fix/params"},
+		{env: "prod", stack: "web-app", n: 1, status: "approved", ref: "refs/heads/main", by: "web"},
+		{env: "prod", stack: "web-api", n: 1, status: "approved", ref: "refs/heads/main"},
+		{env: "prod", stack: "web-api", n: 2, status: "pending"},
+		{env: "prod", stack: "web-job", n: 1, status: "approved", ref: "-"},
+		{env: "staging", stack: "web-db", n: 2, status: "applied", ref: "refs/heads/main"},
+		{env: "staging", stack: "web-db", n: 1, status: "expired", ref: "refs/pull/7/merge"},
 	},
 })
 
@@ -82,9 +102,12 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 							for _, status := range []string{"", "pending", "approved", "applied", "expired"} {
 								pc.plans(env, "", status)
 							}
+							pc.plansByStack(env, "", "")
+							pc.plansByStack(env, "", "apply")
 							pc.runs(env)
 							for _, stack := range pc.someStacks(env) {
 								pc.plans(env, stack, "")
+								pc.plansByStack(env, stack, "")
 								pc.stack(env, stack)
 							}
 						}
@@ -93,6 +116,8 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 						for _, status := range []string{"", "pending", "approved", "applied", "expired"} {
 							pc.plans("*", "", status)
 						}
+						pc.plansByStack("*", "", "")
+						pc.plansByStack("*", "", "apply")
 						pc.runs("*")
 						pc.opens()
 						pc.start()
@@ -111,13 +136,23 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 type planRow struct {
 	env, stack, status, person string
 	at                         int64
+	// ref and seq order the plans, id is "" for a request with no plan
+	// of its own, and source is the lane of the view by stack.
+	ref, id, source string
+	seq             int64
+	// tofu is set for a plan of an OpenTofu stack, the only kind a newer
+	// plan makes stale.
+	tofu bool
 }
 
 type runRow struct{ env, stack string }
 
 type estateRows struct {
-	plans []planRow
-	runs  []runRow
+	// plans are the plans the reader may read, newest first, and all
+	// every plan, which decides whether a plan is still its stack's
+	// newest.
+	plans, all []planRow
+	runs       []runRow
 	// indexed are the stacks whose state an index row names.
 	indexed map[stackKey]bool
 }
@@ -128,13 +163,23 @@ func readRows(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) est
 	t.Helper()
 	reads := func(env, stack string) bool { return slices.Contains(rd.envs, env) && rd.reads(env, stack) }
 	var out estateRows
-	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, requested_at, `+approvalsOf+` FROM plans`)
+	defaults := map[string]string{}
+	_, repos := selectRows(t, raw, `SELECT name, default_branch FROM repos`)
+	for _, r := range repos {
+		defaults[r[0].(string)] = r[1].(string)
+	}
+	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, requested_at, `+approvalsOf+`,
+		ref, coalesce(id, ''), seq, source_ref, origin_merge_request, repo, tofu_state IS NOT NULL FROM plans`)
 	for _, p := range plans {
-		r := planRow{env: p[0].(string), stack: p[1].(string), status: showsNow(p[2].(string), p[3], p[6].(int64), now), person: p[4].(string), at: p[5].(int64)}
+		r := planRow{env: p[0].(string), stack: p[1].(string), status: showsNow(p[2].(string), p[3], p[6].(int64), now), person: p[4].(string), at: p[5].(int64),
+			ref: p[7].(string), id: p[8].(string), seq: p[9].(int64), source: sourceTruth(p[10].(string), p[11], defaults[p[12].(string)]), tofu: truthy(p[13])}
+		out.all = append(out.all, r)
 		if reads(r.env, r.stack) {
 			out.plans = append(out.plans, r)
 		}
 	}
+	// Newest first, as writ serve lists them.
+	slices.SortFunc(out.plans, func(a, b planRow) int { return cmp.Or(cmp.Compare(b.at, a.at), strings.Compare(b.ref, a.ref)) })
 	_, runs := selectRows(t, raw, `SELECT env, stack FROM runs`)
 	for _, r := range runs {
 		if env, stack := r[0].(string), r[1].(string); reads(env, stack) {
@@ -149,6 +194,41 @@ func readRows(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) est
 		}
 	}
 	return out
+}
+
+// truthy reads a boolean column, which SQLite gives as an integer.
+func truthy(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return v
+	case int64:
+		return v != 0
+	}
+	return false
+}
+
+// sourceTruth is the lane of a plan in the view by stack, as its lane's
+// data-source and data-name spell it, by the rows' columns: the merge
+// request the plan's origin names, the pull request or merge request its
+// ref names, its repository's default branch, another branch or ref, or
+// a commit alone.
+func sourceTruth(ref string, mr any, defaultBranch string) string {
+	branch, onBranch := strings.CutPrefix(ref, "refs/heads/")
+	switch n, ok := mr.(int64); {
+	case ok && n > 0:
+		return fmt.Sprintf("mr !%d", n)
+	case strings.HasPrefix(ref, "refs/pull/"):
+		return "mr #" + strings.Split(ref, "/")[2]
+	case strings.HasPrefix(ref, "refs/merge-requests/"):
+		return "mr !" + strings.Split(ref, "/")[2]
+	case onBranch && branch == defaultBranch:
+		return "default " + branch
+	case onBranch:
+		return "branch " + branch
+	case ref != "":
+		return "branch " + ref
+	}
+	return "commit "
 }
 
 // inEnv reports whether a row of env shows on the tab of tab, which is
@@ -272,7 +352,7 @@ func (pc *pageCheck) approvals(env string) {
 
 func (pc *pageCheck) plans(env, stack, status string) {
 	count := pc.rows.countPlans(env, stack, status)
-	path := "/ui/plans?" + url.Values{"env": {env}, "stack": {stack}, "status": {status}}.Encode()
+	path := "/ui/plans?" + url.Values{"view": {"all"}, "env": {env}, "stack": {stack}, "status": {status}}.Encode()
 	view, facts := "plans that match", map[string]int{"plans": count}
 	if stack != "" && status == "" {
 		path = "/ui/stack?" + url.Values{"env": {env}, "stack": {stack}, "view": {"plans"}}.Encode()
@@ -299,6 +379,120 @@ func (pc *pageCheck) plans(env, stack, status string) {
 	more := slices.ContainsFunc(everyOf(main, isTag("a")), func(a *html.Node) bool { return folded(a) == "Older plans" })
 	if more != (count > plansPage) {
 		pc.t.Errorf("(p) %s: %d plans match and the page links older plans: %v", path, count, more)
+	}
+}
+
+// plansRead is how many plans a view by stack reads.
+const plansRead = 200
+
+// plansByStack holds a view by stack of env, of stack alone when stack is
+// not "", to the newest 200 plans the reader may read: one group a
+// stack@env, one lane a source with its older plans counted, the stacks
+// whose default branch's newest plan is approved and still the newest
+// plan of its stack counted as needing an apply, and, on view apply, only
+// those listed.
+func (pc *pageCheck) plansByStack(env, stack, view string) {
+	var window []planRow
+	held := map[string]bool{}
+	total := 0
+	for _, p := range pc.rows.plans {
+		if !inEnv(env, p.env) || stack != "" && p.stack != stack {
+			continue
+		}
+		if total++; len(window) < plansRead {
+			window = append(window, p)
+			held[p.id] = p.id != ""
+		}
+	}
+	cut := total > plansRead
+	type lane struct {
+		key    stackKey
+		source string
+	}
+	groups, lanes, heads := map[stackKey]int{}, map[lane]int{}, map[stackKey]planRow{}
+	needs := map[stackKey]bool{}
+	for _, p := range window {
+		k := stackKey{p.env, p.stack}
+		groups[k]++
+		lanes[lane{k, p.source}]++
+		if _, ok := heads[k]; !ok && strings.HasPrefix(p.source, "default ") {
+			heads[k] = p
+			// The newest plan of a default branch needs an apply while it
+			// is approved and writ serve holds no newer plan of its stack.
+			needs[k] = p.status == "approved" && !(p.tofu && slices.ContainsFunc(pc.rows.all, func(o planRow) bool {
+				return o.env == p.env && o.stack == p.stack && o.id != "" && o.ref != p.ref && o.seq > p.seq
+			}))
+		}
+	}
+	waiting := 0
+	for k := range groups {
+		if needs[k] {
+			waiting++
+		} else if view == "apply" {
+			for l, n := range lanes {
+				if l.key == k {
+					delete(lanes, l)
+					groups[k] -= n
+				}
+			}
+			delete(groups, k)
+		}
+	}
+	listed := 0
+	for _, n := range groups {
+		listed += n
+	}
+	path := "/ui/plans?" + url.Values{"env": {env}, "stack": {stack}, "view": {view}}.Encode()
+	main := pc.page(path, map[string]int{"plans": total, "needs-apply": waiting}, func(n *html.Node) (string, int, bool) {
+		if tab, ok := tabEnv(n); ok {
+			return "live plans in " + tab, pc.livePlans(tab), true
+		}
+		if up(n, classed("seg")) != nil {
+			return "stacks that need an apply", waiting, true
+		}
+		if up(n, classed("pl-changes")) != nil {
+			return "a plan's changes", field, true
+		}
+		if l := up(n, classed("lane")); l != nil && up(n, isTag("summary")) != nil {
+			g := up(l, classed("pg"))
+			genv, _ := attr(g, "data-env")
+			gstack, _ := attr(g, "data-stack")
+			kind, _ := attr(l, "data-source")
+			name, _ := attr(l, "data-name")
+			return "older plans of " + kind + " " + name + " of " + gstack + "@" + genv, lanes[lane{stackKey{genv, gstack}, kind + " " + name}] - 1, true
+		}
+		if up(n, classed("card-foot")) != nil {
+			if after := n.NextSibling; after != nil && strings.HasPrefix(strings.TrimSpace(after.Data), "stack") {
+				return "stacks the page lists", len(groups), true
+			}
+			return "plans the page lists", listed, true
+		}
+		return "", 0, false
+	})
+	if got := len(everyOf(main, classed("pg"))); got != len(groups) {
+		pc.t.Errorf("(p) %s: lists %d stacks of %d", path, got, len(groups))
+	}
+	if got := len(everyOf(main, classed("lane"))); got != len(lanes) {
+		pc.t.Errorf("(p) %s: lists %d sources of %d", path, got, len(lanes))
+	}
+	if got := len(everyOf(main, classed("pl"))); got != listed {
+		pc.t.Errorf("(p) %s: lists %d plans of %d", path, got, listed)
+	}
+	for _, g := range everyOf(main, classed("pg")) {
+		genv, _ := attr(g, "data-env")
+		gstack, _ := attr(g, "data-stack")
+		k := stackKey{genv, gstack}
+		says := first(g, classed("pg-main"))
+		if got := strings.Contains(folded(says), "needs apply"); got != needs[k] {
+			pc.t.Errorf("(p) %s: %s@%s says it needs an apply: %v, want %v: %q", path, gstack, genv, got, needs[k], folded(says))
+		}
+		if _, has := heads[k]; has != (first(says, classed("stamp")) != nil) {
+			pc.t.Errorf("(p) %s: %s@%s judges a default branch's plan: %v, and the reader may read one: %v", path, gstack, genv, !has, has)
+		}
+	}
+	more := slices.ContainsFunc(everyOf(main, isTag("a")), func(a *html.Node) bool { return folded(a) == "Older plans" })
+	if more != cut {
+		pc.t.Errorf("(p) %s: %d plans and the page links older plans: %v", path, total, more)
 	}
 }
 

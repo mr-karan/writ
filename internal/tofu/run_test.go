@@ -700,6 +700,42 @@ func TestApplyTimeoutInterrupts(t *testing.T) {
 	}
 }
 
+// progress records what an apply's follower gets.
+type progress struct {
+	plan []byte
+	log  bytes.Buffer
+	// early is set when an event came before the plan's show.
+	planned, early bool
+}
+
+func (p *progress) Plan(show []byte) { p.plan, p.planned = show, true }
+
+func (p *progress) Write(b []byte) (int, error) {
+	p.early = p.early || !p.planned
+	return p.log.Write(b)
+}
+
+// An apply's follower gets the show of the saved plan before the apply
+// starts, then what the apply writes as it writes it, and nothing init
+// or a show wrote.
+func TestApplyProgress(t *testing.T) {
+	r := fakeRunner(t, fakeTofu(t, "creds"), time.Minute, 1<<20)
+	s := fakeStack()
+	s.Env = []string{"TF_HTTP_ADDRESS=http://127.0.0.1/v1/tfstate/app"}
+	var p progress
+	s.Progress = &p
+	a, err := r.Apply(context.Background(), s, []byte("saved plan"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Plan) == 0 || string(p.plan) != string(a.Plan) {
+		t.Errorf("the follower got the plan %q, and the apply returned %q", p.plan, a.Plan)
+	}
+	if len(a.Log) == 0 || p.log.String() != string(a.Log) || p.early {
+		t.Errorf("the follower got the events %q, before the plan: %v, and the apply returned %q", p.log.String(), p.early, a.Log)
+	}
+}
+
 // The run's credentials reach plan, its show, and apply, and never init,
 // which runs every module source and provider download of the commit,
 // nor the show of the saved plan an apply runs, which needs none.

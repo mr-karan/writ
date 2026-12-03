@@ -49,6 +49,9 @@ type planView struct {
 	// Network is what the plan's run asked writ's egress proxy for, nil
 	// when it had none.
 	Network *networkView
+	// Newer is the newer plan that replaced this one, with its source,
+	// nil when none did or its read failed.
+	Newer *planRow
 }
 
 // newPlanView is the plan page of p before its document is read.

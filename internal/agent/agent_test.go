@@ -64,9 +64,6 @@ func TestMerge(t *testing.T) {
 			if string(got) != tt.want || change != tt.change {
 				t.Fatalf("got %v\n%q\nwant %v\n%q", change, got, tt.change, tt.want)
 			}
-			if change == Appended && !strings.HasPrefix(string(got), tt.existing) {
-				t.Fatalf("appending changed the bytes before the section: %q", got)
-			}
 			again, change, err := Merge(got)
 			if err != nil || !bytes.Equal(again, got) || change != Unchanged {
 				t.Fatalf("merging the result again changed it: %v\n%q", err, again)

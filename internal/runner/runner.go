@@ -111,8 +111,11 @@ type Slot interface {
 	// Run runs job: it installs the job's providers under start, and runs
 	// tofu under ctx. A job that failed before tofu ran is a *StartError.
 	// The result holds the network record even when Run fails, and what
-	// tofu wrote when tofu fails.
-	Run(start, ctx context.Context, job Job) (Result, error)
+	// tofu wrote when tofu fails. follow, when not nil, follows an Apply
+	// as it runs: it gets, raw, the plan and the events the result holds
+	// at the end, so it is writ serve's mask and nothing else. It is no
+	// part of the job, which stays plain data.
+	Run(start, ctx context.Context, job Job, follow tofu.Progress) (Result, error)
 	// Release ends what still runs in the slot and gives it back.
 	Release()
 }

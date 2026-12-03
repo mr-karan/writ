@@ -2,14 +2,16 @@
 {{- if .Envs}}
 <nav class="tabs" aria-label="Environment">
 {{- if .All}}
-<a href="{{link .Base "env" .AllEnv}}"{{if eq .Env .AllEnv}} aria-current="page"{{end}}>All{{with .AllCount}} <span class="count">{{template "n" .}}<span class="sr-only"> {{$.What}}</span></span>{{end}}</a>
+<a href="{{.Href .AllEnv}}"{{if eq .Env .AllEnv}} aria-current="page"{{end}}>All{{with .AllCount}} <span class="count">{{template "n" .}}<span class="sr-only"> {{$.What}}</span></span>{{end}}</a>
 {{- end}}
 {{- range .Envs}}
-<a href="{{link $.Base "env" .}}"{{if eq $.Env .}} aria-current="page"{{end}}>{{.}}{{with $.Tab .}} <span class="count">{{template "n" .}}<span class="sr-only"> {{$.What}}</span></span>{{end}}</a>
+<a href="{{$.Href .}}"{{if eq $.Env .}} aria-current="page"{{end}}>{{.}}{{with $.Tab .}} <span class="count">{{template "n" .}}<span class="sr-only"> {{$.What}}</span></span>{{end}}</a>
 {{- end}}
 </nav>
 {{- end}}
 {{end}}
+
+{{define "plan-again"}}<form method="post" action="/ui/stack/plan" data-once><input type="hidden" name="env" value="{{.Env}}"><input type="hidden" name="stack" value="{{.Stack}}"><button type="submit">{{template "icon" "plans"}}Plan again</button></form>{{end}}
 
 {{define "started-by"}}{{if eq . "ci"}}{{template "icon" "ci"}}<span class="sr-only">CI job </span>{{else}}{{template "icon" "person"}}<span class="sr-only">Person </span>{{end}}{{end}}
 
@@ -21,8 +23,8 @@
 <tbody>
 {{- range .Plans}}{{$p := .}}
 <tr>
-{{- if $.Status}}<td>{{template "status" .Status}}</td>{{end -}}
-<td><a class="id" href="/ui/plans/{{planName .}}">{{short (planName .)}}</a>{{if .SupersededBy}} <span class="chip">superseded</span>{{end}}</td>
+{{- if $.Status}}<td>{{template "status" (shown .)}}</td>{{end -}}
+<td><a class="id" href="/ui/plans/{{planName .}}">{{short (planName .)}}</a>{{if and (not $.Status) (eq (shown .) "stale")}} <span class="chip">stale</span>{{end}}</td>
 {{- if $.Stack}}<td>{{range $i, $s := .Stacks}}{{if $i}}, {{end}}<a class="stack" href="{{link "/ui/stack" "stack" $s.Stack "env" $p.Env}}">{{$s.Stack}}</a>{{end}}</td>{{end -}}
 {{- if $.Env}}<td data-label="Env"><span class="env-token">{{.Env}}</span></td>{{end -}}
 <td class="c-wide">{{if .ID}}{{range $i, $s := .Stacks}}{{if $i}}, {{end}}{{template "n" (exact $s.Changes)}}{{end}}{{end}} {{template "risks" .Risks}}</td>

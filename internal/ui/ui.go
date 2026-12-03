@@ -125,8 +125,10 @@ func (u *UI) routes() []route {
 		{"GET /ui/{$}", u.authed(u.overview)},
 		{"GET /ui/stacks", u.authed(u.stacks)},
 		{"GET /ui/stack", u.authed(u.stack)},
+		{"POST /ui/stack/plan", u.authed(u.planAgain)},
 		{"GET /ui/runs", u.authed(u.runs)},
 		{"GET /ui/runs/{run}", u.authed(u.run)},
+		{"GET /ui/runs/{run}/log", u.authed(u.runLog)},
 		{"GET /ui/plans", u.authed(u.plans)},
 		{"GET /ui/plans/{id}", u.authed(u.plan)},
 		{"POST /ui/plans/{id}/approve", u.authed(u.approve)},
@@ -258,8 +260,11 @@ type page struct {
 	CLI  string
 	JSON string
 	// Refresh reloads the page every so many seconds while something on
-	// it is in progress; 0 for never.
+	// it is in progress; 0 for never. Follows is set when the page's
+	// script follows what is in progress, so only a browser that runs no
+	// script reloads.
 	Refresh int
+	Follows bool
 	// Crumbs is the trail to this page: its ancestors, which render above
 	// the title as links, then the page itself, which the title names. Here
 	// is the stack@env the page is about.

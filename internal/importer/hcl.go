@@ -35,7 +35,6 @@ func hclShape(n *bnode) string {
 	return b.String()
 }
 
-// hclToken is one token of the punctuation an expression needs.
 func hclToken(t hclsyntax.TokenType, text string) *hclwrite.Token {
 	return &hclwrite.Token{Type: t, Bytes: []byte(text)}
 }
@@ -78,7 +77,6 @@ func objectKey(k string) hclwrite.Tokens {
 	return tfcode.String(k)
 }
 
-// hclAddr is the OpenTofu address of the object n.
 func hclAddr(n *bnode) addr.Addr {
 	a := addr.Root(n.schema.Wire).Field(n.group.let)
 	if n.group.many() {
@@ -113,7 +111,7 @@ func comment(body *hclwrite.Body, lines ...string) {
 
 // renderHCL writes every group as one resource block and one import block,
 // with a variable for each secret that no object of the run holds.
-func (b *bulkGen) renderHCL() []byte {
+func (b *bulkGen) renderHCL(groups []*bgroup) []byte {
 	taken := map[string]bool{}
 	for _, name := range b.opts.Taken {
 		taken[name] = true
@@ -124,7 +122,7 @@ func (b *bulkGen) renderHCL() []byte {
 	}
 	resources := hclwrite.NewEmptyFile()
 	body := resources.Body()
-	for _, g := range b.order() {
+	for _, g := range groups {
 		body.AppendNewline()
 		if g.many() {
 			comment(body, fmt.Sprintf("%d %s objects", len(g.members), g.members[0].schema.Wire))

@@ -41,6 +41,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `POST /v1/plans/{id}/reject` | `approve`, or the plan's author | `writ.remote-plan/v0` ([Approval routes](#approval-routes)) |
 | `POST /v1/runs` | `apply` + risk classes | `202` and `writ.remote-run/v0` (`applying`), or `200` with `run: null` when merged apply has nothing to apply |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
+| `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying holds until a new line arrives or the run ends |
 | `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first, across every environment the token can read when `env` is omitted |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | `writ.apply-outcome/v0`: `started` with run, or `none` (closes unused key) |
 | `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` ([Read the audit log](../use/audit-log.md)) |
@@ -71,7 +72,7 @@ Content-Length: 695
 
 Output under `writ serve --dev`, 2026-11-16 (responses also include `network`, `null` when `egress_mode = "off"`).
 
-`POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
+`POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A person can send `"source": {"default_branch": true}` in place of a ref and a commit: writ serve reads the default branch's newest commit from the Git host at that moment and plans it. It finds the repository by the stack, or takes `repo` when several repositories hold a stack of that name. A CI job always plans its own commit. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
 
 `superseded_by` links to a newer pending plan in the same merge request:
 
@@ -81,7 +82,7 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 {"id":"5f5963813d1e23e5d72d59f6d3570457","superseded_by":"03bd0af91430f472335c13a6cd274a61"}
 ```
 
-On `GET /v1/plans/{id}`, a pending or approved plan of an OpenTofu stack also carries `newer_plan`: the id of a newer plan of the same stack@env from any source, such as a later commit of the default branch. A plan with one is stale: writ serve refuses to apply it, and the control UI offers no approval of it. Approve and apply the newer plan. The field is left out when there is none.
+A pending or approved plan of an OpenTofu stack also carries `newer_plan`, on `GET /v1/plans/{id}`, in `GET /v1/plans`, and in the plans of `GET /v1/overview`: the id of a newer plan of the same stack@env from any source, such as a later commit of the default branch. A plan with one is stale: writ serve refuses to apply it, and the control UI offers no approval of it. Approve and apply the newer plan. The field is left out when there is none.
 
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
 
@@ -115,6 +116,7 @@ Output of a real run, 2026-11-10.
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate-request/v0` | `writ.state-migrate/v0` |
 | `POST /v1/state/pull` | `admin` (person) | `writ.state-pull-request/v0` | `writ.state-pull/v0` |
 | `GET /v1/runs/{id}?wait=` | `read` | none | `writ.remote-run/v0` |
+| `GET /v1/runs/{id}/log?after=&wait=` | `read` | none | `writ.run-log/v0` |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | none | `writ.apply-outcome/v0` ([Plan and apply](../use/plan-and-apply.md)) |
 
 `POST /v1/runs` accepts `Idempotency-Key` and either a plan ID or a merged-commit target:

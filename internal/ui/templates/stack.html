@@ -126,6 +126,7 @@
 {{- with .Drift}}{{if .IndexedAt}}
 <p class="meta">{{template "counted" (of (exact .Resources) "resource" "resources")}} · {{if eq .Backend "s3"}}serial{{else}}version{{end}} <code>{{.IndexedVersion}}</code> · indexed {{template "when" .IndexedAt}}</p>
 {{- end}}{{end}}
+{{template "plan-again" $.Here}}
 </div>
 {{with .Drift}}{{with .OutsideWrite}}
 <div class="note note-warning"{{if $.Data.AdoptOutside}} id="adopt"{{end}} role="note">{{template "icon" "warn"}}<div>
@@ -142,7 +143,8 @@
 {{else if eq .View "runs"}}
 <div class="card">{{if .Applies.Runs}}{{template "applies-table" .Applies}}{{else}}<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>{{end}}</div>
 {{else}}
-<div class="card">{{if .Plans.Plans}}{{template "plan-table" (plans (print "Plans of " .Stack " in " .Env) .Plans.Plans "status")}}
+<div class="card">{{if .Plans.Plans}}<div class="bar"><div class="end"><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack}}">By source</a></div></div>
+{{template "plan-table" (plans (print "Plans of " .Stack " in " .Env) .Plans.Plans "status")}}
 {{if .Plans.Next}}<p class="card-foot"><span class="muted">The newest {{template "n" (exact (len .Plans.Plans))}} plans of this stack</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "cursor" .Plans.Next}}">Older plans</a></p>{{end}}
 {{else}}<p class="empty">{{none "no-stack-plan" (exact (len .Plans.Plans))}}</p>{{end}}</div>
 {{end}}

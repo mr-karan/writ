@@ -2,6 +2,20 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.21 - 2026-12-03
+
+### Added
+
+- **Plan again** in the control UI, on a stack's page, on a plan that failed, expired, was superseded, or went stale, and on a failed run. It plans the stack at the newest commit of its repository's default branch, as the signed-in person, and opens the new plan, so a failed apply or an expired plan no longer needs a retried CI job. It needs the person's `plan` grant, and the page shows Writ's refusal without it.
+- A run's page shows a live **Log** while the run applies: a line when OpenTofu starts, completes, or fails each resource, added as it happens with no reload, and kept on the page after the run. `writ apply --remote` writes the same lines to stderr as it follows the run; stdout and `--json` are unchanged. `GET /v1/runs/{id}/log?after=N&wait=25s` (`writ.run-log/v0`) serves them, and holds a read until a new line arrives. The lines are the run's masked events, swept by a mask that learned the plan's secrets before the apply began; a plan the mask can't read gets no log.
+- `writ plan --remote --stack NAME --default-branch [--repo NAME]` plans the newest commit of a repository's default branch, which `writ serve` reads from the Git host itself. The plan records that branch, so a person can apply it under `apply_from = "default-branch"`, where a `--commit` plan is refused as "of a commit with no branch". A plan page now offers **Plan again** for such a refused plan too.
+- `POST /v1/plans` takes `"source": {"default_branch": true}` from a person: writ serve reads the default branch's newest commit from the Git host and plans it, and finds the repository by the stack when `repo` is left out.
+
+### Changed
+
+- The control UI's Plans page groups plans by `stack@env` and then by source: the default branch, each merge request or pull request, each other branch, and commits planned with no ref. A stack's row says where its default branch's newest plan stands, and opens to each source's newest plan with its older plans folded under it. A plan that a newer plan replaced shows `stale` in every list and says what replaced it, such as "Replaced by `9c41f0aa`, a newer plan of `main` made by karan from the CLI"; the plan page says the same. A **Needs apply** view lists the stacks whose default branch's plan waits for its apply, and the page searches and filters the newest 200 plans by status, source, repository, author, and time. The former list is the **All plans** view, `/ui/plans?view=all`; a link with a `cursor` or `started_by` still opens it.
+- `GET /v1/plans` and the plans of `GET /v1/overview` carry `newer_plan` on a pending or approved plan, as `GET /v1/plans/{id}` does, so a list tells a stale plan from one that can still apply.
+
 ## 0.1.20 - 2026-12-03
 
 ### Added

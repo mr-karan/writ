@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -471,9 +472,21 @@ func (a *App) showRequest(ctx context.Context, r *remote, o ShowOptions) error {
 // run, which goes on.
 var errDetached = errors.New("stopped following the run")
 
-// waitRun follows a run until it ends, or until the first interrupt.
+// waitRun follows a run until it ends, or until the first interrupt, and
+// returns the run's document. While the run applies it follows the run's
+// log, and writes each line to stderr as writ serve reads it from
+// OpenTofu, so stdout holds what it held before: the run once it ended.
+// A writ serve that keeps no log of a run is followed by the run alone.
 func (a *App) waitRun(ctx context.Context, r *remote, id string) ([]byte, error) {
-	path := "/v1/runs/" + url.PathEscape(id) + "?wait=" + remotePollWait.String()
+	base := "/v1/runs/" + url.PathEscape(id)
+	// logged is set while the polls read the run's log, from line next.
+	logged, next := true, 0
+	path := func() string {
+		if logged {
+			return base + "/log?after=" + strconv.Itoa(next) + "&wait=" + remotePollWait.String()
+		}
+		return base + "?wait=" + remotePollWait.String()
+	}
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	detached := make(chan struct{})
@@ -485,7 +498,10 @@ func (a *App) waitRun(ctx context.Context, r *remote, id string) ([]byte, error)
 		case <-wctx.Done():
 		}
 	}()
-	doc, err := a.follow(wctx, r, path, "run", id, "applying", func(status int, doc []byte) (bool, error) {
+	ended := func(status int, doc []byte) (bool, error) {
+		if err := notJSON(status, doc, "run", id); err != nil {
+			return false, err
+		}
 		if status >= 300 {
 			return true, nil
 		}
@@ -494,6 +510,28 @@ func (a *App) waitRun(ctx context.Context, r *remote, id string) ([]byte, error)
 			return false, a.unusable("a poll answer without a usable " + server.FormatRemoteRun + " for run " + id + formatWords(doc))
 		}
 		return run.Run.Status != "applying", nil
+	}
+	doc, err := a.follow(wctx, r, path, "run", id, "applying", func(status int, doc []byte) (bool, error) {
+		if !logged {
+			return ended(status, doc)
+		}
+		var log server.RunLog
+		switch {
+		case status >= 300:
+			// A writ serve that keeps no log of a run, or one that refuses
+			// this read: the run's own document says which.
+			logged = false
+			return false, nil
+		case json.Unmarshal(doc, &log) != nil || log.Format != server.FormatRunLog || log.Run != id:
+			logged = false
+			return ended(status, doc)
+		}
+		for _, line := range log.Lines {
+			fmt.Fprintln(a.opts.Stderr, escapeHuman(line, false))
+		}
+		// Once the run ended, the next poll reads its document.
+		next, logged = log.Next, log.Status == "applying"
+		return false, nil
 	})
 	select {
 	case <-detached:
@@ -501,6 +539,16 @@ func (a *App) waitRun(ctx context.Context, r *remote, id string) ([]byte, error)
 	default:
 	}
 	return doc, err
+}
+
+// notJSON is the error of an answer to a poll of the run or plan id that
+// refuses with a body that is not JSON, as a proxy's page is: it says
+// nothing of the run or plan, which goes on.
+func notJSON(status int, doc []byte, kind, id string) error {
+	if status < 300 || json.Valid(doc) {
+		return nil
+	}
+	return fmt.Errorf("writ serve, or a proxy before it, answered %d with a body that is not JSON; %s %s goes on: follow it with writ show --remote %s", status, kind, id, id)
 }
 
 // Bounds of following a run or a plan.
@@ -519,18 +567,21 @@ const pollMisses = 10
 
 // follow polls path, of the run or plan id, until ended says an answer
 // ends it, for remoteDeadline from its own start, and returns that answer.
+// It asks path before each poll, so a poll can read on from the last.
+// ended judges every answer that is not a gateway's, a refusal that is
+// not JSON included, which notJSON turns into an error.
 // Each poll asks writ serve to hold it for remotePollWait, which stays
 // under the 60 seconds after which a load balancer commonly ends a
 // request. A poll that gets no answer, or a gateway's 502, 503, or 504,
 // is sent again after pollPause, up to pollMisses in a row. While it waits it writes to stderr,
 // every pollNote, that it is still in state, so a CI job's log shows the
 // run goes on.
-func (a *App) follow(ctx context.Context, r *remote, path, kind, id, state string, ended func(status int, doc []byte) (bool, error)) ([]byte, error) {
+func (a *App) follow(ctx context.Context, r *remote, path func() string, kind, id, state string, ended func(status int, doc []byte) (bool, error)) ([]byte, error) {
 	what := kind + " " + id
 	start := time.Now()
 	deadline, noted, misses := start.Add(remoteDeadline), start, 0
 	for {
-		status, doc, err := r.call(ctx, http.MethodGet, path, nil, remotePollWait+remoteTimeout)
+		status, doc, err := r.call(ctx, http.MethodGet, path(), nil, remotePollWait+remoteTimeout)
 		_, redirected := errors.AsType[*redirectError](err)
 		gateway := err == nil && (status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout) && !json.Valid(doc)
 		switch {
@@ -558,8 +609,6 @@ func (a *App) follow(ctx context.Context, r *remote, path, kind, id, state strin
 				return nil, ctx.Err()
 			}
 			continue
-		case status >= 300 && !json.Valid(doc):
-			return nil, fmt.Errorf("writ serve, or a proxy before it, answered %d with a body that is not JSON; %s goes on: follow it with writ show --remote %s", status, what, id)
 		}
 		misses = 0
 		done, err := ended(status, doc)

@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,45 +14,288 @@ import (
 	"github.com/mr-karan/writ/internal/server"
 )
 
+// The views of the plans page.
+const (
+	viewStacks = ""      // one row a stack@env, its plans by source
+	viewApply  = "apply" // the stacks whose default branch's plan needs an apply
+	viewAll    = "all"   // every plan, newest first, a page at a time
+)
+
 type plansData struct {
 	listEnvs
-	Stack, Status, StartedBy string
-	// Cursor is the page's own cursor, "" on the newest page.
+	// View is the page's view, and Views the control that picks one.
+	View  string
+	Views []viewTab
+	// Stack and Status narrow every view. writ serve reads Stack, and the
+	// status of the view of every plan.
+	Stack, Status string
+	// The view of every plan: its filter, its page's own cursor, "" on
+	// the newest page, and its plans.
+	StartedBy     string
 	Cursor        string
 	StatusPick    picker
 	StartedByPick picker
 	Plans         []server.PlanInfo
 	Next          string
+	// By is the two views by stack, nil on the view of every plan.
+	By *plansByStack
+}
+
+// viewTab is one view of the plans page in its control, with the count
+// beside it, nil for none.
+type viewTab struct {
+	Name, Href string
+	Current    bool
+	Count      *figure
+}
+
+// Kept are the fields of the page's URL that its search form keeps: the
+// view, the stack, and each filter a picker set.
+func (d plansData) Kept() map[string]string {
+	kept := map[string]string{"view": d.View, "stack": d.Stack}
+	if d.By != nil {
+		fl := d.By.Filter
+		kept["status"], kept["source"], kept["repo"], kept["author"], kept["made"] = fl.Status, fl.Source, fl.Repo, fl.Author, fl.Made
+	}
+	maps.DeleteFunc(kept, func(_, v string) bool { return v == "" })
+	return kept
+}
+
+// EnvTabs are the environment tabs of the page, each of which keeps the
+// view.
+func (d plansData) EnvTabs() envFilter {
+	e := d.Tabs("/ui/plans", "live plans")
+	e.Keep = []string{"view", d.View}
+	return e
 }
 
 // plans lists the plans of one environment, or of every one on the All
-// tab, newest first, with filters in the URL.
+// tab: by stack and source, the stacks that need an apply, or every plan
+// newest first, with filters in the URL.
 func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
-	d := plansData{Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Cursor: q.Get("cursor")}
+	d := plansData{View: q.Get("view"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Cursor: q.Get("cursor")}
+	if !slices.Contains([]string{viewStacks, viewApply, viewAll}, d.View) {
+		f.badRequest("view must be apply or all, or left out")
+		return
+	}
+	// Only the view of every plan reads a cursor or what started a plan,
+	// so a link that names one and no view is of that view.
+	if d.View == viewStacks && (d.Cursor != "" || d.StartedBy != "") {
+		d.View = viewAll
+	}
 	var ok bool
 	if d.listEnvs, ok = f.listEnv(q.Get("env"), func(e server.OverviewEnv) []int { return []int{live(e.Plans)} }, func(e server.OverviewEnv) figure {
 		return figure{live(e.Plans), e.PlansMore}
 	}); !ok {
 		return
 	}
-	d.StatusPick = newPicker("Status", d.Status, server.PlanStatuses, func(s string) string {
-		return link("/ui/plans", "env", d.Env, "stack", d.Stack, "status", s, "started_by", d.StartedBy)
-	})
-	d.StartedByPick = newPicker("Started by", d.StartedBy, server.PlanStartedBy, func(by string) string {
-		return link("/ui/plans", "env", d.Env, "stack", d.Stack, "status", d.Status, "started_by", by)
-	})
-	var doc server.RemotePlans
-	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "cursor", d.Cursor), &doc) {
+	p := &page{Title: "Plans", Section: "plans", Crumbs: []crumb{{Name: "Plans"}}}
+	var listed []server.PlanInfo
+	if d.View == viewAll {
+		if !f.everyPlan(&d) {
+			return
+		}
+		listed = d.Plans
+	} else if listed, ok = f.plansByStack(&d); !ok {
 		return
 	}
-	d.Plans, d.Next = doc.Plans, doc.Next
-	p := &page{Title: "Plans", Section: "plans", Data: d, Crumbs: []crumb{{Name: "Plans"}}}
-	if slices.ContainsFunc(d.Plans, func(p server.PlanInfo) bool { return p.Status == server.PlanPlanning }) {
+	// The two views by stack share their filters, so a switch between
+	// them keeps each. The view of every plan reads none of them.
+	kept := []string{"env", d.Env, "stack", d.Stack}
+	for _, v := range []struct{ key, name string }{{viewApply, "Needs apply"}, {viewStacks, "By stack"}, {viewAll, "All plans"}} {
+		t := viewTab{Name: v.name, Href: link("/ui/plans", append(slices.Clone(kept), "view", v.key)...), Current: v.key == d.View}
+		if d.By != nil && v.key != viewAll {
+			t.Href = d.By.here("view", v.key)
+		}
+		if v.key == viewApply && d.By != nil {
+			t.Count = countOf(d.By.NeedsApply)
+		}
+		d.Views = append(d.Views, t)
+	}
+	p.Data = d
+	if slices.ContainsFunc(listed, func(p server.PlanInfo) bool { return p.Status == server.PlanPlanning }) {
 		p.Refresh = 30
 	}
 	f.render("plans", p)
+}
+
+// everyPlan reads a page of the view of every plan into d. It reports
+// false when it answered the request itself.
+func (f *fetch) everyPlan(d *plansData) bool {
+	all := func(kv ...string) string {
+		return link("/ui/plans", append([]string{"view", viewAll, "env", d.Env, "stack", d.Stack}, kv...)...)
+	}
+	d.StatusPick = newPicker("Status", d.Status, server.PlanStatuses, func(s string) string {
+		return all("status", s, "started_by", d.StartedBy)
+	})
+	d.StartedByPick = newPicker("Started by", d.StartedBy, server.PlanStartedBy, func(by string) string {
+		return all("status", d.Status, "started_by", by)
+	})
+	var doc server.RemotePlans
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "cursor", d.Cursor), &doc) {
+		return false
+	}
+	d.Plans, d.Next = doc.Plans, doc.Next
+	return true
+}
+
+// plansByStack is the two views by stack: the plans writ serve read, one
+// group a stack@env.
+type plansByStack struct {
+	Filter planFilter
+	Picks  []picker
+	Groups []planGroup
+	// Listed counts the plans the groups list. Cut is set when writ serve
+	// holds plans older than the newest 200 it read, so the page lists and
+	// counts only those, and Next is the cursor of the older ones.
+	Listed int
+	Cut    bool
+	Next   string
+	// Narrowed is set when a filter or the view leaves plans out.
+	Narrowed bool
+	// NeedsApply counts the stacks whose default branch's plan needs an
+	// apply, of every plan read.
+	NeedsApply figure
+	// ReposFailed is set when the repositories' read failed, so the page
+	// cannot tell which branch is a default branch.
+	ReposFailed bool
+	// Clear is the page with no filter, and here the page with its
+	// filters and the pairs of a key and a value given.
+	Clear string
+	here  func(kv ...string) string
+}
+
+// plansRead is how many plans a view by stack reads: the most writ serve
+// lists at once.
+const plansRead = 200
+
+// plansByStack reads the newest plans and the repositories into d.By,
+// and returns the plans. It reports false when it answered the request
+// itself.
+func (f *fetch) plansByStack(d *plansData) ([]server.PlanInfo, bool) {
+	q := f.r.URL.Query()
+	by := &plansByStack{Filter: planFilter{Q: q.Get("q"), Status: d.Status, Source: q.Get("source"), Repo: q.Get("repo"), Author: q.Get("author"), Made: q.Get("made")}}
+	switch fl := by.Filter; {
+	case fl.Source != "" && !slices.Contains(planSources, fl.Source):
+		f.badRequest("source must be one of " + strings.Join(planSources, ", "))
+		return nil, false
+	case fl.Made != "" && !slices.Contains(madeWindows, fl.Made):
+		f.badRequest("made must be one of " + strings.Join(madeWindows, ", "))
+		return nil, false
+	case fl.Status != "" && fl.Status != planStale && !slices.Contains(server.PlanStatuses, fl.Status):
+		f.badRequest("status must be stale or a status of a plan")
+		return nil, false
+	}
+	var doc server.RemotePlans
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "limit", strconv.Itoa(plansRead)), &doc) {
+		return nil, false
+	}
+	var repos server.ReposDoc
+	by.ReposFailed = !f.also("/v1/repos", &repos)
+	defaults := map[string]string{}
+	for _, rp := range repos.Repos {
+		defaults[rp.Name] = rp.DefaultBranch
+	}
+	rows := planRows(doc.Plans, defaults)
+	groups := groupPlans(rows)
+	by.Cut, by.Next = doc.Next != "", doc.Next
+	waits := func(g planGroup) bool { return g.Verdict == needsApply }
+	by.NeedsApply.Floor = by.Cut
+	for _, g := range groups {
+		if waits(g) {
+			by.NeedsApply.N++
+		}
+	}
+	by.Narrowed = by.Filter.Active() || d.View == viewApply
+	if d.View == viewApply {
+		groups = slices.DeleteFunc(groups, func(g planGroup) bool { return !waits(g) })
+	}
+	now := f.u.now()
+	by.Groups = narrow(groups, func(r *planRow) bool { return by.Filter.keep(r, now) })
+	for i := range by.Groups {
+		g := &by.Groups[i]
+		g.Open = g.rank() < 4 || by.Filter.Active() || d.Stack != ""
+		by.Listed += g.Plans()
+	}
+	here := func(kv ...string) string {
+		fl := by.Filter
+		return link("/ui/plans", append([]string{"env", d.Env, "view", d.View, "stack", d.Stack, "q", fl.Q, "status", fl.Status,
+			"source", fl.Source, "repo", fl.Repo, "author", fl.Author, "made", fl.Made}, kv...)...)
+	}
+	by.here = here
+	by.Clear = link("/ui/plans", "env", d.Env, "view", d.View, "stack", d.Stack)
+	by.Picks = []picker{
+		newPicker("Status", by.Filter.Status, append(slices.Clone(server.PlanStatuses), planStale), func(s string) string { return here("status", s) }),
+		wordPicker("Source", by.Filter.Source, planSources, sourceWords, func(s string) string { return here("source", s) }),
+	}
+	if pick := repoPicker(rows, by.Filter.Repo, func(s string) string { return here("repo", s) }); len(pick.Items) > 1 {
+		by.Picks = append(by.Picks, pick)
+	}
+	made := wordPicker("Made", by.Filter.Made, madeWindows, madeWords, func(s string) string { return here("made", s) })
+	made.Items[0].Name = "any time"
+	by.Picks = append(by.Picks, authorPicker(by.Groups, by.Filter.Author, func(s string) string { return here("author", s) }), made)
+	d.By = by
+	return doc.Plans, true
+}
+
+// wordPicker is newPicker over values that the picker names by words.
+func wordPicker(label, current string, values []string, words map[string]string, href func(string) string) picker {
+	p := newPicker(label, current, values, href)
+	for i, v := range values {
+		p.Items[i+1].Name = words[v]
+	}
+	return p
+}
+
+// repoPicker picks one of the repositories rows name, set as the
+// identifiers they are.
+func repoPicker(rows []*planRow, current string, href func(string) string) picker {
+	var names []string
+	for _, r := range rows {
+		if repo := r.Plan.Source.Repo; repo != "" && !slices.Contains(names, repo) {
+			names = append(names, repo)
+		}
+	}
+	if current != "" && !slices.Contains(names, current) {
+		names = append(names, current)
+	}
+	slices.Sort(names)
+	p := newPicker("Repo", current, names, href)
+	for i := range names {
+		p.Items[i+1].Mono = true
+	}
+	return p
+}
+
+// authorPicker picks one of the people behind the plans groups list,
+// each named by the display of the newest plan they started themselves,
+// or else of their newest plan, which names the CI job that made it for
+// them. It names only people of plans the page lists, since a name is a
+// field of a plan the page shows.
+func authorPicker(groups []planGroup, current string, href func(string) string) picker {
+	p := picker{Label: "Author", Value: current, Items: []pickItem{{Name: "all", Href: href(""), Current: current == ""}}}
+	at, own := map[string]int{}, map[string]bool{}
+	for _, g := range groups {
+		for _, l := range g.Lanes {
+			for _, r := range append([]planRow{l.Head}, l.Older...) {
+				key, person := authorKey(r.Plan), r.Plan.StartedBy == server.StartedByPerson
+				it := pickItem{Name: r.Plan.Author.Display, Href: href(key), Current: key == current, Record: planRecord(r.Plan), Field: "author.display"}
+				if i, ok := at[key]; !ok {
+					at[key] = len(p.Items)
+					p.Items = append(p.Items, it)
+				} else if person && !own[key] {
+					p.Items[i] = it
+				}
+				own[key] = own[key] || person
+			}
+		}
+	}
+	if _, ok := at[current]; current != "" && !ok {
+		p.Items = append(p.Items, pickItem{Name: current, Href: href(current), Current: true, Mono: true})
+	}
+	return p
 }
 
 // plan is plan review: the dangerous changes first, each with its cause
@@ -105,6 +349,13 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	if len(doc.Plan.Stacks) == 1 {
 		v.Adopt = f.adoptHint(v.Diagnostics, doc.Plan.Stacks[0].Stack, doc.Plan.Env)
+	}
+	// The page says what replaced a stale plan: the newer plan's source
+	// and who made it. A plan names its source by its ref, so the read
+	// needs no repository.
+	var newer server.RemotePlan
+	if id := doc.Plan.NewerPlan; id != "" && f.also("/v1/plans/"+url.PathEscape(id), &newer) && newer.Plan != nil {
+		v.Newer = &planRow{Plan: newer.Plan, Source: sourceOf(newer.Plan, nil)}
 	}
 	_ = json.Unmarshal(doc.Plan.Origin, &v.Origin)
 	name := doc.Plan.ID
@@ -181,6 +432,25 @@ func (u *UI) reject(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	format, diags := refusalOf(resp)
 	u.refusalPage(w, r, s, status, "rejection refused", format, diags, []string{"POST /v1/plans/" + id + "/reject"})
+}
+
+// planAgain asks writ serve for a new plan of a stack, of the newest
+// commit of its repository's default branch, for the signed-in person,
+// as writ plan --remote does with a commit, through POST /v1/plans, which
+// decides whether the person may plan the stack. Started, the browser
+// goes to the new plan's page, where its apply is; refused, the page says
+// why.
+func (u *UI) planAgain(w http.ResponseWriter, r *http.Request, s *server.Session) {
+	body, _ := json.Marshal(server.PlanRequest{Format: server.FormatPlanRequest, Env: r.PostFormValue("env"), Stacks: []string{r.PostFormValue("stack")},
+		Source: &server.SourceRequest{DefaultBranch: true}})
+	status, resp := u.api(r, s, http.MethodPost, "/v1/plans", body)
+	var started server.RemotePlan
+	if status == http.StatusAccepted && json.Unmarshal(resp, &started) == nil && started.Plan != nil {
+		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(started.Plan.Ref), http.StatusSeeOther)
+		return
+	}
+	format, diags := refusalOf(resp)
+	u.refusalPage(w, r, s, status, "plan refused", format, diags, []string{"POST /v1/plans"})
 }
 
 // apply asks writ serve to apply a plan for the signed-in person, as

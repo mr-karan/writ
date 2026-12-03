@@ -101,6 +101,7 @@ var nones = map[string]string{
 	"no-others":        "No plan by someone else waits here.",
 	"no-mine":          "No plan of yours waits here.",
 	"no-plan":          "No plan matches.",
+	"no-apply":         "No plan of a default branch waits for an apply here.",
 	"no-run":           "Writ has started no run here.",
 	"no-stack-plan":    "No plan of this stack.",
 	"no-state":         "Writ keeps or reads no state of this stack yet.",

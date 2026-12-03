@@ -70,6 +70,10 @@ else the dev token:
                                           commit you are on, which writ serve fetches
   plan     --remote --env ENV --stack NAME --commit SHA [--repo NAME] [--slot-wait 15m]
                                           plan a commit and read no file, as a CI job with no checkout
+  plan     --remote --env ENV --stack NAME --default-branch [--repo NAME]
+                                          plan the newest commit of the repository's default branch, which
+                                          writ serve reads itself; a person's way to a plan that applies
+                                          where writ serve applies only its default branch's plans
   repo     add NAME FORGE/PROJECT [--path PATH] [--prefix PREFIX] [--json]
                                           add a repository: writ serve reads its default branch with the
                                           forge's read token and finds its stacks
@@ -420,6 +424,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		mr := fs.Int("hint-merge-request", 0, "with --remote: the merge request `IID` the plan belongs to, for writ serve's records")
 		repo := fs.String("repo", "", "with --remote: the `repository` whose commit to plan, as writ repo list names it; a CI job's token names its own")
 		commit := fs.String("commit", "", "with --remote: the commit `SHA` to plan, which writ serve fetches; no file is read")
+		defaultBranch := fs.Bool("default-branch", false, "with --remote: plan the newest commit of the default branch of --repo, or of the repository that holds --stack, which writ serve reads itself; no file is read")
 		slotWait := fs.Duration("slot-wait", 0, "with --remote: how long to keep asking while writ serve's plan slots are busy, such as 15m; at most 1h")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if err := noArgs(name, pos); err != nil {
@@ -428,7 +433,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			if err := remoteOnly(rem); err != nil {
 				return err
 			}
-			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, SlotWait: *slotWait})
+			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, DefaultBranch: *defaultBranch, SlotWait: *slotWait})
 		}, nil
 	case "apply":
 		j := asJSON()

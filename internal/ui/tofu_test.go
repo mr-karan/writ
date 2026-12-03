@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -58,6 +59,9 @@ type recordedTofu struct {
 	rec tofuRecording
 	// gate, when set, holds each plan until it is closed.
 	gate chan struct{}
+	// hold, when set, holds each apply until it is closed, once who
+	// follows the apply has its plan and the first half of its events.
+	hold chan struct{}
 	// egress, when set, stands for what each plan's run does through its
 	// own network, and install for what its provider install does.
 	egress  func(tofu.Stack)
@@ -107,12 +111,27 @@ func (r *recordedTofu) Plan(ctx context.Context, s tofu.Stack) (tofu.Plan, error
 	return tofu.Plan{File: []byte("saved " + r.rec.plan), JSON: r.read(r.rec.plan)}, nil
 }
 
-func (r *recordedTofu) Apply(context.Context, tofu.Stack, []byte) (tofu.Applied, error) {
+func (r *recordedTofu) Apply(ctx context.Context, s tofu.Stack, _ []byte) (tofu.Applied, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	log := r.read(r.rec.apply)
-	out := tofu.Applied{Plan: r.read(r.rec.plan), Log: log}
-	if r.rec.failed {
+	rec, hold := r.rec, r.hold
+	r.mu.Unlock()
+	log := r.read(rec.apply)
+	out := tofu.Applied{Plan: r.read(rec.plan), Log: log}
+	if s.Progress != nil {
+		// OpenTofu shows the saved plan, then writes its events as it
+		// applies, in pieces that end where they end.
+		s.Progress.Plan(out.Plan)
+		half := len(log) / 2
+		_, _ = s.Progress.Write(log[:half])
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-ctx.Done():
+			}
+		}
+		_, _ = s.Progress.Write(log[half:])
+	}
+	if rec.failed {
 		return out, &tofu.StepError{Step: "apply", Code: 1, Stdout: log}
 	}
 	out.ShowErr = errNoState
@@ -626,7 +645,7 @@ func TestTofuRunPages(t *testing.T) {
 			}
 		}
 	}
-	_, doc = x.page("/ui/plans?env=dev")
+	_, doc = x.page("/ui/plans?env=dev&view=all")
 	if body := words(doc); !strings.Contains(body, p3.Plan.ID[:8]+" app") {
 		t.Errorf("the plans list of dev lacks the OpenTofu plan with its stack:\n%s", body)
 	}
@@ -755,7 +774,7 @@ func TestTofuAdoptHint(t *testing.T) {
 	if p.Plan.Status != "failed" {
 		t.Fatalf("the plan of a state with no secret set: %+v\n%s", p.Plan, p.Text)
 	}
-	_, list := x.page("/ui/plans?env=" + server.DevEnv)
+	_, list := x.page("/ui/plans?view=all&env=" + server.DevEnv)
 	if got := classTexts(byID(t, list, "main"), "c-wide"); !slices.Equal(got, []string{""}) {
 		t.Errorf("Changes for the plan that failed before producing a plan: %q, want a blank cell", got)
 	}
@@ -780,5 +799,87 @@ func TestTofuAdoptHint(t *testing.T) {
 	}
 	if got := words(byID(t, doc, "adopt")); !strings.HasSuffix(got, want) {
 		t.Errorf("the stack's page: %s", got)
+	}
+}
+
+// A run's page shows its log while the run applies: the events OpenTofu
+// wrote so far, masked, in a block its script follows through
+// /ui/runs/{run}/log, which a browser with no script reloads instead.
+// Once the run ends the page keeps the whole log and follows nothing.
+func TestTofuRunLogFollows(t *testing.T) {
+	x := newTofuUI(t)
+	p := x.plan(second)
+	hold := make(chan struct{})
+	x.tofu.mu.Lock()
+	x.tofu.hold = hold
+	x.tofu.mu.Unlock()
+	status, body := x.post("/v1/runs", map[string]any{"format": "writ.run-request/v1", "plan": p.Plan.ID})
+	var started server.RemoteRun
+	if err := json.Unmarshal(body, &started); status != http.StatusAccepted || err != nil || started.Run == nil {
+		t.Fatalf("apply: %d %s", status, body)
+	}
+	id := started.Run.ID
+	readLog := func(query string) server.RunLog {
+		t.Helper()
+		status, _, body := visit(t, x.c, "GET", x.base+"/ui/runs/"+id+"/log"+query, nil)
+		var log server.RunLog
+		if err := json.Unmarshal([]byte(body), &log); status != http.StatusOK || err != nil || log.Run != id {
+			t.Fatalf("the log of run %s%s: %d %s", id, query, status, body)
+		}
+		return log
+	}
+	// The route holds its answer until OpenTofu wrote a line.
+	live := readLog("")
+	if live.Status != "applying" || len(live.Lines) == 0 || live.Next != len(live.Lines) {
+		t.Fatalf("the log of the run that applies: %+v", live)
+	}
+	page, doc := x.page("/ui/runs/" + id)
+	pre := first(doc, func(n *html.Node) bool { got, _ := attr(n, "id"); return got == "run-log" })
+	if pre == nil {
+		t.Fatalf("the page of the run that applies shows no log:\n%s", words(doc))
+	}
+	if follow, _ := attr(pre, "data-follow"); follow != "/ui/runs/"+id+"/log" {
+		t.Errorf("the log follows %q", follow)
+	}
+	if next, _ := attr(pre, "data-next"); next != strconv.Itoa(live.Next) {
+		t.Errorf("the log follows from line %q, want %d", next, live.Next)
+	}
+	if got := strings.Split(strings.TrimSpace(text(pre)), "\n"); !slices.Equal(got, live.Lines) {
+		t.Errorf("the page's log: %q, want %q", got, live.Lines)
+	}
+	for _, want := range []string{`<noscript><meta http-equiv="refresh" content="5"></noscript>`, "follows the run", "as OpenTofu writes it"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page of the run that applies lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "reloads every") {
+		t.Error("the page of a run its script follows says it reloads")
+	}
+
+	close(hold)
+	var run server.RemoteRun
+	x.wait("/v1/runs/"+id, "run", "applying", &run)
+	kept := readLog("")
+	if kept.Status != "applied" || len(kept.Lines) <= len(live.Lines) || !slices.Equal(kept.Lines[:len(live.Lines)], live.Lines) {
+		t.Fatalf("the log the run keeps: %+v, want it to begin with %q", kept, live.Lines)
+	}
+	if rest := readLog("?after=" + strconv.Itoa(live.Next)); !slices.Equal(rest.Lines, kept.Lines[live.Next:]) {
+		t.Errorf("the log past line %d: %q, want %q", live.Next, rest.Lines, kept.Lines[live.Next:])
+	}
+	page, doc = x.page("/ui/runs/" + id)
+	pre = first(doc, func(n *html.Node) bool { got, _ := attr(n, "id"); return got == "run-log" })
+	if pre == nil || hasAttr(pre, "data-follow") {
+		t.Fatalf("the page of the run that ended follows its log, or shows none:\n%s", words(doc))
+	}
+	if got := strings.Split(strings.TrimSpace(text(pre)), "\n"); !slices.Equal(got, kept.Lines) {
+		t.Errorf("the ended run's log: %q, want %q", got, kept.Lines)
+	}
+	if strings.Contains(page, "http-equiv") {
+		t.Error("the page of a run that ended reloads")
+	}
+	for _, c := range []string{canaryFirst, canarySecond} {
+		if strings.Contains(strings.Join(kept.Lines, "\n"), c) {
+			t.Errorf("the run's log holds %s", c)
+		}
 	}
 }

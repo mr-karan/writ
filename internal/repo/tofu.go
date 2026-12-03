@@ -123,13 +123,13 @@ func (s *Snapshot) tofuDirs(dir string, read func(dir string) error) ([]string, 
 						return nil, fmt.Errorf("%s: module %q has source %q, which takes query parameter %q: writ serve allows only ref and depth, since go-getter reads others, such as checksum=file:URL, as orders that can read a file on the server", at, mc.name, src, p)
 					}
 					if !remoteModuleSource(src, dec) {
-						return nil, fmt.Errorf("%s: module %q has source %q, which leaves %s: writ serve takes a module from a path inside it that starts with ./ or ../, a registry address, or a remote address that names a network host", at, mc.name, src, s.root())
+						return nil, fmt.Errorf("%s: module %q has source %q, which leaves the repository's path: writ serve takes a module from a path inside it that starts with ./ or ../, a registry address, or a remote address that names a network host", at, mc.name, src)
 					}
 					continue
 				}
 				m := path.Join(d, src)
 				if m == ".." || strings.HasPrefix(m, "../") {
-					return nil, fmt.Errorf("%s: module %q calls %s, which leaves %s; writ serve reads only the files under it", at, mc.name, src, s.root())
+					return nil, fmt.Errorf("%s: module %q calls %s, which leaves the repository's path; writ serve reads only the files under it", at, mc.name, src)
 				}
 				if !seen[m] {
 					seen[m] = true

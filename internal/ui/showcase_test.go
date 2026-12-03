@@ -188,6 +188,12 @@ func (s *showTofu) Plan(ctx context.Context, st tofu.Stack) (tofu.Plan, error) {
 
 func (s *showTofu) Apply(ctx context.Context, st tofu.Stack, saved []byte) (tofu.Applied, error) {
 	if st.Dir == "slow" {
+		// The run that applies until the showcase ends wrote the first
+		// half of its events, so its page has a log to follow.
+		if log := s.read(second.apply); st.Progress != nil {
+			st.Progress.Plan(s.read(second.plan))
+			_, _ = st.Progress.Write(log[:len(log)/2])
+		}
 		return tofu.Applied{}, s.wait(ctx)
 	}
 	rec := second
@@ -282,13 +288,13 @@ deny contains sprintf("%s is forgotten in prod; remove it with a removed block r
 	return &showcase{t: t, srv: srv, store: store, cfg: cfg, base: base, tofu: st}
 }
 
-// showcaseRepo is a Git repository of four OpenTofu stacks on the http backend.
+// showcaseRepo is a Git repository of five OpenTofu stacks on the http backend.
 func showcaseRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	lock := "provider \"registry.opentofu.org/hashicorp/random\" {\n  version = \"3.9.1\"\n  hashes  = [\"h1:abc=\"]\n}\n\n" +
 		"provider \"registry.opentofu.org/hashicorp/local\" {\n  version = \"2.9.1\"\n  hashes  = [\"h1:def=\"]\n}\n"
-	for _, stack := range []string{"app", "network", "slow", "queue"} {
+	for _, stack := range []string{"app", "network", "slow", "queue", "edge"} {
 		if err := os.MkdirAll(filepath.Join(dir, stack), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -358,10 +364,17 @@ func (x *showcase) recommit(stack string) {
 // longer planning, unless wait is false.
 func (x *showcase) plan(srv *server.Server, stack, env string, wait bool) *server.PlanInfo {
 	x.t.Helper()
+	return x.planOf(srv, stack, env, "", wait)
+}
+
+// planOf is plan of the commit as the head of ref, "" for a commit that
+// names no ref.
+func (x *showcase) planOf(srv *server.Server, stack, env, ref string, wait bool) *server.PlanInfo {
+	x.t.Helper()
 	x.recommit(stack)
 	var created server.RemotePlan
 	if status := x.call(srv, http.MethodPost, "/v1/plans", map[string]any{"format": "writ.plan-request/v1", "env": env, "stacks": []string{stack},
-		"source": map[string]any{"repo": "demo", "commit": x.commit}}, &created); status != http.StatusAccepted {
+		"source": map[string]any{"repo": "demo", "ref": ref, "commit": x.commit}}, &created); status != http.StatusAccepted {
 		x.t.Fatalf("plan %s@%s: %d", stack, env, status)
 	}
 	if !wait {
@@ -463,6 +476,20 @@ func (x *showcase) seed() map[string]string {
 
 	slow := x.plan(x.srv, "slow", server.DevEnv, true)
 	x.approve(reviewer, slow.ID)
+
+	// The plans of one stack by source, as a team makes them: the default
+	// branch's plan applied, two plans of a merge request, then a plan of
+	// the default branch a person made from the CLI, which waits for its
+	// apply and made the merge request's plan stale.
+	merged := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
+	x.approve(reviewer, merged.ID)
+	x.apply(merged.ID, true)
+	x.recommit("edge")
+	x.ciPlanOf(merged, "GL1850001GL1850001GL185000", "7a10c4e95b3d4f02a6e8d1c35f9b2e47", "1850001", 57, "replica-count", true)
+	x.recommit("edge")
+	replaced := x.ciPlanOf(merged, "GL1850002GL1850002GL185000", "c93f5e1ab2d74c68905e3fa17d40b6e2", "1850002", 57, "replica-count", true)
+	waiting := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
+	x.approve(reviewer, waiting.ID)
 	reviewer.Close()
 
 	if _, err := x.store.ReplaceIndex(ctx, control.IndexWrite{Env: server.DevEnv, Stack: "app", Backend: control.BackendHTTP, Version: 1, At: time.Now(),
@@ -520,6 +547,12 @@ func (x *showcase) seed() map[string]string {
 		"start":           "/ui/start",
 		"plans":           "/ui/plans",
 		"plans-all":       "/ui/plans?env=*",
+		"plans-apply":     "/ui/plans?view=apply",
+		"plans-search":    "/ui/plans?env=*&q=replica",
+		"plans-source":    "/ui/plans?source=mr",
+		"plans-list":      "/ui/plans?view=all&env=*",
+		"plan-waiting":    "/ui/plans/" + waiting.ID,
+		"plan-replaced":   "/ui/plans/" + replaced,
 		"approvals":       "/ui/approvals",
 		"plans-failed":    "/ui/plans?env=" + showcaseEnv,
 		"plan-tags":       "/ui/plans/" + tags.ID,
@@ -573,20 +606,34 @@ func (x *showcase) seed() map[string]string {
 // plane verifies no CI token, so the plan is written to the store.
 func (x *showcase) ciPlan(from *server.PlanInfo) string {
 	x.t.Helper()
+	return x.ciPlanOf(from, "GL1849213GL1849213GL184921", "5be0c1d27f3a4e968b2d0a71c4f9e352", "1849213", 42, "add-subnet", false)
+}
+
+// ciPlanOf stores a pending plan with ref and id that pipeline of merge
+// request mr of acme/infra, on branch, started, as ciPlan does. With
+// onBranch the plan names the branch as its source's ref, as a CI job's
+// plan does; the showcase's repository has no such branch, so writ serve
+// would refuse to apply it.
+func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr int, branch string, onBranch bool) string {
+	x.t.Helper()
 	ctx := context.Background()
 	src, err := x.store.Plan(ctx, from.ID, time.Now())
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	const ref, id = "GL1849213GL1849213GL184921", "5be0c1d27f3a4e968b2d0a71c4f9e352"
 	now := time.Now()
-	p := control.Plan{Ref: ref, Env: src.Env, Stack: src.Stack, RequestedAt: now, SourceDigest: src.SourceDigest, ConfigID: src.ConfigID, Source: src.Source,
-		Author: control.Principal{Issuer: "gitlab", Subject: "project_path:acme/infra:ref_type:branch:ref:add-subnet", Person: "gitlab/user/1001",
-			Display: "gitlab acme/infra #1849213 (alice)", Detail: json.RawMessage(`{"kind":"ci-job","issuer":"gitlab","subject":"project_path:acme/infra:ref_type:branch:ref:add-subnet",` +
-				`"display":"gitlab acme/infra #1849213 (alice)","person":"gitlab/user/1001","teams":["infra_mr"],"matched":{}}`)},
+	subject, display := "project_path:acme/infra:ref_type:branch:ref:"+branch, "gitlab acme/infra #"+pipeline+" (alice)"
+	source := src.Source
+	if onBranch {
+		source.Ref, source.Commit = "refs/heads/"+branch, x.commit
+	}
+	p := control.Plan{Ref: ref, Env: src.Env, Stack: src.Stack, RequestedAt: now, SourceDigest: src.SourceDigest, ConfigID: src.ConfigID, Source: source,
+		Author: control.Principal{Issuer: "gitlab", Subject: subject, Person: "gitlab/user/1001",
+			Display: display, Detail: json.RawMessage(`{"kind":"ci-job","issuer":"gitlab","subject":"` + subject + `",` +
+				`"display":"` + display + `","person":"gitlab/user/1001","teams":["infra_mr"],"matched":{}}`)},
 		Teams: []string{"infra_mr"},
-		Origin: json.RawMessage(`{"kind":"gitlab-merge-request","issuer":"https://gitlab.example.com","project_id":"4242","project":"acme/infra",` +
-			`"pipeline":"1849213","job":"9922140","merge_request":42,"sha":"` + src.Source.Commit + `","ref":"refs/merge-requests/42/head"}`)}
+		Origin: json.RawMessage(fmt.Sprintf(`{"kind":"gitlab-merge-request","issuer":"https://gitlab.example.com","project_id":"4242","project":"acme/infra",`+
+			`"pipeline":%q,"job":"9922140","merge_request":%d,"sha":%q,"ref":"refs/merge-requests/%d/head"}`, pipeline, mr, source.Commit, mr))}
 	e := control.Entry{At: now, Request: ref, Kind: "request", Method: http.MethodPost, Route: "/v1/plans", Status: http.StatusAccepted,
 		Principal: p.Author.Display, PrincipalKind: "ci-job", Person: p.Author.Person, Issuer: p.Author.Issuer, Subject: p.Author.Subject,
 		Op: "plan", Env: p.Env, Stacks: []string{p.Stack}, Plan: ref, Decision: control.Allowed}

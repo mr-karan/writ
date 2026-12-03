@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -77,6 +78,7 @@ func parseTemplates(u *UI) (*template.Template, error) {
 			return *p
 		},
 		"tone":       tone,
+		"shown":      shownStatus,
 		"live":       server.PlanLive,
 		"offer":      offerOf,
 		"vclass":     valueClass,
@@ -114,6 +116,13 @@ type envFilter struct {
 	Counts    map[string]figure
 	AllCount  *figure
 	What      string
+	// Keep are pairs of a key and a value every tab's link keeps.
+	Keep []string
+}
+
+// Href links the tab of env.
+func (e envFilter) Href(env string) string {
+	return link(e.Base, append(slices.Clone(e.Keep), "env", env)...)
 }
 
 // Tab is the figure on env's tab, nil for none: a zero shows none.
@@ -188,6 +197,22 @@ type picker struct {
 type pickItem struct {
 	Name, Href string
 	Current    bool
+	// Mono sets Name as the identifier it is. Record and Field name the
+	// record and the field that hold a Name writ serve wrote, such as a
+	// person's display name.
+	Mono          bool
+	Record, Field string
+}
+
+// Now is the item the picker shows as its value: the current one, or
+// Value alone when no item is.
+func (p picker) Now() pickItem {
+	for _, it := range p.Items {
+		if it.Current {
+			return it
+		}
+	}
+	return pickItem{Name: p.Value}
 }
 
 // span is how long something took, as text and as an ISO 8601 duration

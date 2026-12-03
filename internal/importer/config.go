@@ -184,16 +184,20 @@ func prove(ctx context.Context, ask Validator, n *node, ss sources, writeOnly bo
 		why = "a plan leaves " + strings.Join(slices.Compact(names), ", ") + " unknown until the apply, so it cannot prove that leaving them out changes nothing"
 	case !value.Equal(without.Value, with.Value):
 		why = "a plan without them differs from a plan with them at " + strings.Join(differences(without.Value, with.Value), ", ") + ", as a default the provider fills in for an unset field does"
-	case !samePaths(without.RequiresReplace, with.RequiresReplace):
-		var ps []string
-		for _, p := range pathDiff(without.RequiresReplace, with.RequiresReplace) {
-			ps = append(ps, n.pathText(p))
-		}
-		why = "a plan without them replaces the object on other paths than a plan with them: " + strings.Join(ps, ", ")
-	case !bytes.Equal(without.Private, with.Private):
-		why = "the provider keeps other private data with a plan without them than with a plan with them"
 	default:
-		return nil, nil
+		paths := pathDiff(without.RequiresReplace, with.RequiresReplace)
+		switch {
+		case len(paths) != 0:
+			var ps []string
+			for _, p := range paths {
+				ps = append(ps, n.pathText(p))
+			}
+			why = "a plan without them replaces the object on other paths than a plan with them: " + strings.Join(ps, ", ")
+		case !bytes.Equal(without.Private, with.Private):
+			why = "the provider keeps other private data with a plan without them than with them"
+		default:
+			return nil, nil
+		}
 	}
 	var notes []Problem
 	if why != "" {
@@ -221,9 +225,6 @@ func unknownAttrs(v value.Value) []string {
 	}
 	return out
 }
-
-// samePaths reports whether a and b hold the same paths, in any order.
-func samePaths(a, b []value.Path) bool { return len(pathDiff(a, b)) == 0 }
 
 // pathDiff lists the paths that only one of a and b holds, in a stable
 // order.

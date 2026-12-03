@@ -24,22 +24,44 @@ func (s *Server) defaultBranchOnly(p control.Plan) bool {
 // p from it, so a branch's plan never replaces the plan that merged code
 // applies by. "" lets a newer plan of any source make p stale.
 func (s *Server) staleRef(ctx context.Context, p control.Plan) (string, error) {
-	if !s.defaultBranchOnly(p) || p.ID == "" || p.Source.Commit == "" {
-		return "", nil
+	refs, err := s.staleRefs(ctx, []control.Plan{p})
+	return refs[p.Ref], err
+}
+
+// staleRefs is staleRef of each plan of plans, by the plan's ref, read
+// once for each repository. A plan whose ref is "" is left out.
+func (s *Server) staleRefs(ctx context.Context, plans []control.Plan) (map[string]string, error) {
+	out := map[string]string{}
+	byRepo := map[string][]control.Plan{}
+	for _, p := range plans {
+		if s.defaultBranchOnly(p) && p.ID != "" && p.Source.Commit != "" {
+			byRepo[p.Source.Repo] = append(byRepo[p.Source.Repo], p)
+		}
 	}
-	rp, err := s.store.Repo(ctx, p.Source.Repo)
-	if errors.Is(err, control.ErrNotFound) {
-		return "", nil
+	for name, plans := range byRepo {
+		rp, err := s.store.Repo(ctx, name)
+		if errors.Is(err, control.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, len(plans))
+		for i, p := range plans {
+			ids[i] = p.ID
+		}
+		ref := "refs/heads/" + rp.DefaultBranch
+		made, err := s.store.PlansOfRef(ctx, ids, rp.Name, ref)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range plans {
+			if made[p.ID] {
+				out[p.Ref] = ref
+			}
+		}
 	}
-	if err != nil {
-		return "", err
-	}
-	ref := "refs/heads/" + rp.DefaultBranch
-	commits, err := s.store.RefCommits(ctx, p.ID, rp.Name, ref)
-	if err != nil || len(commits) == 0 {
-		return "", err
-	}
-	return ref, nil
+	return out, nil
 }
 
 // applyFromRefusal says why a live plan p may not apply under

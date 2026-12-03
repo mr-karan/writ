@@ -1,11 +1,16 @@
 package server_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/server"
@@ -204,6 +209,17 @@ func TestApplyFromStaleness(t *testing.T) {
 			if stale := page.Plan.NewerPlan != ""; stale != (c.status != http.StatusAccepted) || page.Plan.SupersededBy != "" {
 				t.Fatalf("newer_plan %q, superseded_by %q", page.Plan.NewerPlan, page.Plan.SupersededBy)
 			}
+			// A list of plans names the same newer plan as each plan's own
+			// document, so a list tells a stale plan from one that can apply.
+			var list server.RemotePlans
+			if r := f.do("GET", "/v1/plans?env=prod&stack=network", f.token(nil), nil); r.status != http.StatusOK || json.Unmarshal(r.body, &list) != nil || len(list.Plans) < 2 {
+				t.Fatalf("the plans of network@prod: %d %s", r.status, r.body)
+			}
+			for _, p := range list.Plans {
+				if own := f.waitPlan(f.token(nil), p.ID).Plan.NewerPlan; p.NewerPlan != own {
+					t.Errorf("the list's plan %s names newer plan %q, and its own document %q", p.ID, p.NewerPlan, own)
+				}
+			}
 			r := f.do("POST", "/v1/runs", f.token(map[string]any{"pipeline_id": "50"}), runRequest(map[string]any{"plan": main.Plan.ID}))
 			if r.status != c.status || !strings.Contains(string(r.body), c.want) {
 				t.Fatalf("apply: %d %s", r.status, r.body)
@@ -214,5 +230,61 @@ func TestApplyFromStaleness(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Under apply_from = "default-branch" a person's plan of a commit they
+// name, as writ plan --remote --commit sends, names no branch, so its
+// apply is refused. Their plan of the default branch's newest commit, as
+// writ plan --remote --default-branch and the control UI's Plan again
+// send, is of the branch at the commit writ serve read itself, and
+// applies.
+func TestApplyFromAPersonsPlans(t *testing.T) {
+	f, _ := applyFromFixture(t, `apply_from = "default-branch"`)
+	sess := &server.Session{ID: "S1", Display: "carol", Person: "gitlab/user/3003", Issuer: "sso", Subject: "3003", Teams: []string{"infra_mr"}, EndsAt: time.Now().Add(time.Hour)}
+	post := func(path string, body *bytes.Reader) (int, []byte) {
+		b, _ := io.ReadAll(body)
+		return f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, path, b)
+	}
+	plan := func(source map[string]any) *server.PlanInfo {
+		t.Helper()
+		status, out := post("/v1/plans", planRequest(func(m map[string]any) {
+			m["source"] = source
+			delete(m, "hints")
+		}))
+		var started server.RemotePlan
+		if err := json.Unmarshal(out, &started); status != http.StatusAccepted || err != nil || started.Plan == nil {
+			t.Fatalf("carol's plan of %v: %d %s", source, status, out)
+		}
+		p := f.waitPlan(f.token(nil), started.Plan.Ref)
+		if p.Plan.Status != "approved" {
+			t.Fatalf("carol's plan of %v is %s: %s", source, p.Plan.Status, p.Text)
+		}
+		return p.Plan
+	}
+
+	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"one\" {}\n"))
+	named := plan(map[string]any{"repo": "infra", "commit": head})
+	if named.Source.Ref != "" || named.Source.Commit != head {
+		t.Fatalf("the plan of a commit carol named is of %+v", named.Source)
+	}
+	status, out := post("/v1/runs", runRequest(map[string]any{"plan": named.ID}))
+	if want := "is of a commit with no branch; repository infra applies only plans of its default branch, main"; status != http.StatusConflict || !strings.Contains(string(out), want) {
+		t.Fatalf("an apply of the plan of a commit carol named: %d %s, want 409 with %q", status, out, want)
+	}
+
+	// The default branch moves on, which no poll has read.
+	next := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"two\" {}\n"))
+	branch := plan(map[string]any{"repo": "infra", "default_branch": true})
+	if want := (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/main", Commit: next, RefCheck: "on-ref"}); branch.Source != want {
+		t.Fatalf("carol's plan of the default branch is of %+v, want %+v", branch.Source, want)
+	}
+	status, out = post("/v1/runs", runRequest(map[string]any{"plan": branch.ID}))
+	var started server.RemoteRun
+	if err := json.Unmarshal(out, &started); status != http.StatusAccepted || err != nil || started.Run == nil {
+		t.Fatalf("an apply of carol's plan of the default branch: %d %s", status, out)
+	}
+	if run := f.waitRun(f.token(nil), started.Run.ID); run.Run.Status != "applied" || run.Run.Plan != branch.ID || run.Run.Actor.Display != "carol" {
+		t.Fatalf("run %+v: %s", run.Run, run.Text)
 	}
 }
