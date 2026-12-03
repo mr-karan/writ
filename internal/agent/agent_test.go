@@ -2,9 +2,11 @@ package agent
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -106,5 +108,48 @@ func TestSkillFiles(t *testing.T) {
 	text := string(SkillFiles(SkillDir)[0].Text)
 	if !strings.HasPrefix(text, "---\nname: writ\ndescription: ") || !strings.Contains(text, "\n---\n") {
 		t.Fatalf("SKILL.md does not start with the frontmatter agents read:\n%.200s", text)
+	}
+}
+
+// The plugin and the skill directory at the repository root publish the
+// skill on GitHub. They are copies, not links, and must equal what
+// writ agent init writes.
+func TestPublishedSkillCopies(t *testing.T) {
+	for _, dir := range []string{"plugin/skills/writ", "skills/writ"} {
+		for _, f := range SkillFiles(dir) {
+			got, err := os.ReadFile(path.Join("..", "..", f.Path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, f.Text) {
+				t.Errorf("%s differs from internal/agent/skill/%s: run cp internal/agent/skill/%s %s", f.Path, path.Base(f.Path), path.Base(f.Path), f.Path)
+			}
+		}
+	}
+}
+
+// The plugin's version is the newest release in CHANGELOG.md, so a release
+// bumps it and an installed plugin matches a writ of the same version.
+func TestPluginVersion(t *testing.T) {
+	manifest, err := os.ReadFile(path.Join("..", "..", "plugin", ".claude-plugin", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(manifest, &m); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(path.Join("..", "..", "CHANGELOG.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newest := regexp.MustCompile(`(?m)^## (\d+\.\d+\.\d+) `).FindSubmatch(log)
+	if newest == nil {
+		t.Fatal("CHANGELOG.md has no release heading")
+	}
+	if m.Version != string(newest[1]) {
+		t.Errorf("plugin/.claude-plugin/plugin.json has version %q, and CHANGELOG.md's newest release is %s", m.Version, newest[1])
 	}
 }

@@ -247,7 +247,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 				case DriftDrifted:
 					a := alert
 					a.Kind, a.Drift, a.At = AlertDrifted, c.Ref, cmp.Or(c.DriftedSince, c.CheckedAt)
-					a.Message = plural(c.Outside, "change") + " outside OpenTofu, " + plural(c.Code, "change") + " the code would make"
+					a.Message = driftWords(c.Outside, c.Code)
 					doc.Alerts = append(doc.Alerts, a)
 				case DriftFailed:
 					a := alert
@@ -422,6 +422,20 @@ func (s *Server) environments(ctx context.Context) ([]string, error) {
 		}
 	}
 	return envs, nil
+}
+
+// driftWords says what a drift check found: the changes made outside
+// OpenTofu, and, as merged code not applied yet, the changes the default
+// branch's code would make.
+func driftWords(outside, code int) string {
+	var parts []string
+	if outside > 0 || code == 0 {
+		parts = append(parts, plural(outside, "change")+" outside OpenTofu")
+	}
+	if code > 0 {
+		parts = append(parts, "merged code not applied yet: apply the default branch's plan, which makes "+plural(code, "change"))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func plural(n int, one string) string {

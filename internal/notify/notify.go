@@ -174,6 +174,9 @@ type Event struct {
 	// masked plan, on approval-needed, rejected, and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.
 	Resources *Resources `json:"resources,omitempty"`
+	// Reason is why the person rejected the plan, on rejected: their own
+	// words, on one line and cut to MaxReasonRunes.
+	Reason string `json:"reason,omitempty"`
 	// Source is the commit the plan was made from, on approval-needed,
 	// rejected, and applied. nil on a plan of sources a client sent.
 	Source *Source `json:"source,omitempty"`
@@ -847,6 +850,18 @@ func classifyClientErr(err error) (retryable bool, msg string) {
 // oneLine replaces every control character, and the line and paragraph
 // separators, with a space, so a field can't start a line of its own in
 // a message.
+// MaxReasonRunes is the most of a rejection's reason an event carries.
+const MaxReasonRunes = 300
+
+// ReasonText is reason on one line, cut to MaxReasonRunes with an ellipsis.
+func ReasonText(reason string) string {
+	r := []rune(strings.TrimSpace(oneLine(reason)))
+	if len(r) > MaxReasonRunes {
+		return string(r[:MaxReasonRunes-1]) + "…"
+	}
+	return string(r)
+}
+
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {

@@ -89,7 +89,9 @@ func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"message": "You have exceeded a secondary rate limit."})
 		return
 	}
-	if r.Header.Get("Authorization") != "Bearer "+g.Token {
+	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	writer := g.writer(tok)
+	if tok != g.Token && !writer {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest"})
 		return
 	}
@@ -97,7 +99,24 @@ func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found", "documentation_url": "https://docs.github.com/rest"})
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/api/v3/"), "/")
-	if r.Method != http.MethodGet || len(parts) < 2 {
+	if len(parts) == 1 && parts[0] == "user" && r.Method == http.MethodGet {
+		id, login := 77, "writ-reader"
+		if writer {
+			id, login = BotID, "writ-bot"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "login": login, "type": "User"})
+		return
+	}
+	if r.Method != http.MethodGet {
+		if !writer {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "Resource not accessible by personal access token", "documentation_url": "https://docs.github.com/rest"})
+			return
+		}
+		if g.failWrite(w) {
+			return
+		}
+	}
+	if len(parts) < 2 {
 		notFound()
 		return
 	}
@@ -116,6 +135,10 @@ func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == nil {
 		notFound()
+		return
+	}
+	if r.Method != http.MethodGet || len(rest) >= 3 && (rest[0] == "issues" || rest[0] == "commits") {
+		g.write(w, r, p, rest)
 		return
 	}
 	switch {
@@ -256,4 +279,88 @@ func joinPath(dir, name string) string {
 		return name
 	}
 	return dir + "/" + name
+}
+
+// write answers the write side of GitHub's API, and the reads that go
+// with it.
+func (g *GitHub) write(w http.ResponseWriter, r *http.Request, p *project, rest []string) {
+	key := strconv.Itoa(p.id)
+	notFound := func() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found", "documentation_url": "https://docs.github.com/rest"})
+	}
+	var body struct {
+		Body        string `json:"body"`
+		State       string `json:"state"`
+		Context     string `json:"context"`
+		Description string `json:"description"`
+		TargetURL   string `json:"target_url"`
+	}
+	switch {
+	case len(rest) == 3 && rest[0] == "issues" && rest[2] == "comments" && r.Method == http.MethodGet:
+		var list []map[string]any
+		for _, n := range g.notes[key+"/"+rest[1]] {
+			list = append(list, githubComment(n))
+		}
+		writeJSON(w, http.StatusOK, orEmpty(page(list, r)))
+	case len(rest) == 3 && rest[0] == "issues" && rest[2] == "comments" && r.Method == http.MethodPost:
+		number, _ := strconv.ParseInt(rest[1], 10, 64)
+		if !readBody(r, &body) || body.Body == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+			return
+		}
+		writeJSON(w, http.StatusCreated, githubComment(g.addNote(key, number, BotID, body.Body)))
+	case len(rest) == 3 && rest[0] == "issues" && rest[1] == "comments" && r.Method == http.MethodPatch:
+		id, _ := strconv.ParseInt(rest[2], 10, 64)
+		for k, notes := range g.notes {
+			if !strings.HasPrefix(k, key+"/") {
+				continue
+			}
+			for _, n := range notes {
+				if n.ID != id {
+					continue
+				}
+				if n.Author != BotID {
+					writeJSON(w, http.StatusForbidden, map[string]string{"message": "Must have admin rights to Repository."})
+					return
+				}
+				if !readBody(r, &body) || body.Body == "" {
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+					return
+				}
+				n.Body = body.Body
+				writeJSON(w, http.StatusOK, githubComment(n))
+				return
+			}
+		}
+		notFound()
+	case len(rest) == 2 && rest[0] == "statuses" && r.Method == http.MethodPost:
+		if _, ok := p.commits[rest[1]]; !ok {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "No commit found for SHA: " + rest[1]})
+			return
+		}
+		if !readBody(r, &body) || body.State == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+			return
+		}
+		g.statuses = append(g.statuses, Status{SHA: rest[1], State: body.State, Context: body.Context, Description: body.Description, TargetURL: body.TargetURL})
+		writeJSON(w, http.StatusCreated, map[string]any{"id": len(g.statuses), "state": body.State, "context": body.Context,
+			"description": body.Description, "target_url": body.TargetURL})
+	case len(rest) == 3 && rest[0] == "commits" && rest[2] == "pulls" && r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for _, m := range g.merges[key] {
+			if m.mergeCommit == rest[1] || m.head == rest[1] {
+				list = append(list, map[string]any{"number": m.number, "state": "closed", "merged_at": "2026-12-03T09:00:00Z",
+					"merge_commit_sha": m.mergeCommit, "head": map[string]any{"sha": m.head}, "base": map[string]any{"ref": p.defaultBranch},
+					"html_url": g.URL + "/" + p.path + "/pull/" + strconv.FormatInt(m.number, 10)})
+			}
+		}
+		writeJSON(w, http.StatusOK, list)
+	default:
+		notFound()
+	}
+}
+
+func githubComment(n *Note) map[string]any {
+	return map[string]any{"id": n.ID, "node_id": "IC_x", "body": n.Body, "user": map[string]any{"id": n.Author, "login": "user" + strconv.FormatInt(n.Author, 10)},
+		"created_at": "2026-12-03T09:00:00Z"}
 }

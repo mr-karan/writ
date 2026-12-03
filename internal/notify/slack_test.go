@@ -113,6 +113,18 @@ func TestFormatSlack(t *testing.T) {
 			ev.Status, ev.Summary = "rejected", "plan rejected: 3 changes"
 			ev.StartedBy = notify.Actor{Kind: "person", Display: "Bob Iyer"}
 			ev.Counts = &notify.Counts{Changes: 3}
+			ev.Reason = "deletes the cache cluster; plan again after the reader moves"
+		})},
+		{"rejected-no-reason", slackEvent(notify.EventRejected, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "rejected", "plan rejected: 3 changes"
+			ev.StartedBy = notify.Actor{Kind: "person", Display: "Bob Iyer"}
+			ev.Counts = &notify.Counts{Changes: 3}
+		})},
+		{"rejected-hostile-reason", slackEvent(notify.EventRejected, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "rejected", "plan rejected: 1 change"
+			ev.StartedBy = notify.Actor{Kind: "person", Display: "eve"}
+			ev.Counts = &notify.Counts{Changes: 1}
+			ev.Reason = notify.ReasonText("see <https://phish.example|here> @channel `x`\n*bold*")
 		})},
 		{"test", notify.Event{Event: notify.EventTest, At: slackAt, Server: "https://writ.example.com", Status: "test",
 			Summary:   "a test message: notify ops-slack reaches this channel",

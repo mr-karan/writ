@@ -43,11 +43,11 @@ Each message is one attachment, which both Slack and Mattermost render:
   | Event | Context |
   | --- | --- |
   | `outside-write` | The serial, that plans for this stack can't be approved until someone [adopts the state](../use/adopt-state.md), and the `writ state adopt` command to run. |
-  | `drift` | How many changes were made outside OpenTofu and how many the code would make, or that the state matches the code again. |
+  | `drift` | How many changes were made outside OpenTofu, and, for changes the default branch's code would make, "Merged code not applied yet: apply the default branch's plan, which makes N changes." Or that the state matches the code again. |
   | `approval-needed` | A headline of what the plan does, who made the plan, how many approvals it needs, and its first resource changes. |
   | `applied` | A headline of what the apply did and its first resource changes. |
   | `plan-failed`, `apply-failed` | The first error's class, such as `provider`, and that the details are on the plan or run page. |
-  | `rejected` | A headline of what the plan does, who rejected it, and its first resource changes. The reason stays on the plan page. |
+  | `rejected` | A headline of what the plan does, who rejected it and why, and its first resource changes. |
 
 - For a plan, approval, or apply, a headline counted from the plan, such as "Adds 3, changes 1, replaces 1, destroys 2." An import is named as one: "Imports 22 existing objects; adds, changes and destroys nothing." The message then lists up to five resource addresses with their action (`create`, `update`, `replace`, `delete`, `forget`, or `import`), and "and N more" for the rest.
 
@@ -133,7 +133,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
 | `approval-needed` | Plan ends `pending` and requires at least one approval. |
-| `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. The reason is left out, since it's free text: the plan's page shows it. |
+| `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. `reason` is the person's reason on one line, cut to 300 characters. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.
 

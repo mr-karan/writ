@@ -148,7 +148,7 @@ func TestSamePlanRequests(t *testing.T) {
 				t.Fatalf("%+v, which requested no plan, has %+v, owns %v: %v, %v", p, plans, has, err, herr)
 			}
 		}
-		if p, _, err := s.MergedPlan(ctx, "mirror", "prod", "network", "abc", need(1), now); err != nil || p.ID != x {
+		if p, _, err := s.MergedPlan(ctx, "mirror", "", "prod", "network", "abc", need(1), now); err != nil || p.ID != x {
 			t.Fatalf("the merged plan of the mirror's commit: %+v, %v", p, err)
 		}
 
@@ -717,7 +717,7 @@ func TestMergedPlanWeighsEveryPlan(t *testing.T) {
 			}
 			ids = append(ids, id)
 		}
-		p, tally, err := s.MergedPlan(ctx, "infra", "prod", "network", "same", rules, t0.Add(time.Minute))
+		p, tally, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "same", rules, t0.Add(time.Minute))
 		if err != nil || p.ID != ids[0] || tally.Status != control.Approved || len(tally.Approvals) != 1 {
 			t.Fatalf("the oldest plan, whose approval counts, is hidden: got %s, tally status=%s count=%d need=%d, err=%v", p.ID, tally.Status, len(tally.Approvals), tally.Need, err)
 		}
@@ -725,11 +725,11 @@ func TestMergedPlanWeighsEveryPlan(t *testing.T) {
 		// With no approval that counts, the newest plan is chosen, pending.
 		none := need(1)
 		none.Counts = func(string) bool { return false }
-		p, tally, err = s.MergedPlan(ctx, "infra", "prod", "network", "same", none, t0.Add(time.Minute))
+		p, tally, err = s.MergedPlan(ctx, "infra", "", "prod", "network", "same", none, t0.Add(time.Minute))
 		if err != nil || p.ID != ids[100] || tally.Status != control.Pending {
 			t.Fatalf("with no approval that counts: got %s, tally status=%s, err=%v", p.ID, tally.Status, err)
 		}
-		if _, _, err := s.MergedPlan(ctx, "infra", "prod", "network", "other", rules, t0.Add(time.Minute)); !errors.Is(err, control.ErrNotFound) {
+		if _, _, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "other", rules, t0.Add(time.Minute)); !errors.Is(err, control.ErrNotFound) {
 			t.Fatalf("a digest of no plan: %v", err)
 		}
 	})
@@ -782,7 +782,7 @@ func TestTallyDecidesApply(t *testing.T) {
 		if tally := rollback.Tally(p, stored[id]); tally.Status != control.Approved || len(tally.Approvals) != 1 {
 			t.Fatalf("bob's approval counts again, and the tally is %s with %d of %d", tally.Status, len(tally.Approvals), tally.Need)
 		}
-		merged, tally, err := s.MergedPlan(ctx, "infra", "prod", "network", "same", rollback, t0)
+		merged, tally, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "same", rollback, t0)
 		if err != nil || merged.ID != id || tally.Status != control.Approved {
 			t.Fatalf("the apply after a merge: %s, %s, %v", merged.ID, tally.Status, err)
 		}

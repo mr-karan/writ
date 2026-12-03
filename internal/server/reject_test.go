@@ -81,7 +81,7 @@ notify "rejects" {
 		}
 		got := sink.waitFor(notify.EventRejected)
 		if ev := got.event; ev.Plan != id || ev.Env != "prod" || ev.Stack != "app" || ev.Status != "rejected" || ev.StartedBy.Person != doc.Plan.Rejection.Person ||
-			!strings.HasPrefix(ev.Summary, "plan rejected") || strings.Contains(string(got.raw), why) || ev.URL != f.cfg.URL+"/ui/plans/"+id {
+			!strings.HasPrefix(ev.Summary, "plan rejected") || strings.Contains(ev.Summary, why) || ev.Reason != why || ev.URL != f.cfg.URL+"/ui/plans/"+id {
 			t.Errorf("the rejected notification: %s", got.raw)
 		}
 		if g := f.waitPlan(f.token(nil), id); g.Plan.Status != "rejected" || g.Plan.Rejection == nil || g.Plan.Rejection.Reason != why {

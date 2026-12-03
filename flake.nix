@@ -14,10 +14,11 @@
       # the release binary, which release/build.sh still builds.
       systems = linux ++ [ "aarch64-darwin" ];
       forAll = names: f: lib.genAttrs names (system: f nixpkgs.legacyPackages.${system});
-      # A build of a commit says its short hash; a build of a dirty tree
-      # says so too.
-      version = self.shortRev or self.dirtyShortRev or "dev";
-      writFor = pkgs: args: pkgs.callPackage ./deploy/nix/package.nix ({ inherit version; } // args);
+      writFor =
+        pkgs: args:
+        pkgs.callPackage ./deploy/nix/package.nix (
+          lib.optionalAttrs (self ? dirtyShortRev) { version = self.dirtyShortRev; } // args
+        );
     in
     {
       packages = lib.foldl' lib.recursiveUpdate { } [
@@ -26,7 +27,10 @@
           default = writ;
         }))
         (forAll linux (pkgs: {
-          image = pkgs.callPackage ./deploy/nix/image.nix { writ = writFor pkgs { withGit = false; }; };
+          image = pkgs.callPackage ./deploy/nix/image.nix rec {
+            writ = writFor pkgs { withGit = false; };
+            tag = lib.removePrefix "v" writ.version;
+          };
         }))
         # Test-only, for just e2e-aws-emulator; the vendor ships no other
         # system.
@@ -35,19 +39,46 @@
         }))
       ];
 
-      # The NixOS module of deploy/nixos, with this flake's writ as its
-      # default package.
-      nixosModules = rec {
-        writ-serve = { pkgs, lib, ... }: {
-          imports = [ ./deploy/nixos/writ-serve.nix ];
-          services.writ-serve.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.writ;
+      overlays.default = final: _prev: {
+        writ = self.packages.${final.stdenv.hostPlatform.system}.writ;
+      };
+
+      apps = forAll systems (pkgs: {
+        default = {
+          type = "app";
+          program = lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.writ;
+          meta.description = "Run the Writ CLI";
         };
-        default = writ-serve;
+      });
+
+      nixosModules = rec {
+        writ = { pkgs, lib, ... }: {
+          # The host can use a different nixpkgs. Writ requires this OpenTofu.
+          imports = [ ./deploy/nixos/writ-serve.nix ];
+          services.writ = {
+            package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.writ;
+            tofuPackage = lib.mkDefault nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.opentofu;
+          };
+        };
+        writ-serve = writ;
+        default = writ;
       };
 
       # Leaves out aws-emulator, a 187 MB download that only its e2e recipe
       # needs.
-      checks = forAll systems (pkgs: removeAttrs self.packages.${pkgs.stdenv.hostPlatform.system} [ "aws-emulator" ]);
+      checks = forAll systems (
+        pkgs:
+        let
+          system = pkgs.stdenv.hostPlatform.system;
+        in
+        removeAttrs self.packages.${system} [ "aws-emulator" ]
+        // lib.optionalAttrs (system == "x86_64-linux") {
+          nixos-serve = import ./deploy/nixos/test.nix {
+            inherit pkgs;
+            writModule = self.nixosModules.writ;
+          };
+        }
+      );
 
       devShells = forAll systems (pkgs: {
         default = pkgs.mkShell {

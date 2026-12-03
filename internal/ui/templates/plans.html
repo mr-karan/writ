@@ -73,6 +73,7 @@
 {{$ok := and (not .DocError) (not .Older)}}{{$approve := and $ok $o.Approve}}{{$own := and $ok $o.Own}}{{$apply := and $ok $o.Apply}}{{$why := and $ok (or $o.Mine $o.Done $o.Own)}}
 {{if or $approve $why $o.Reject}}<div class="decide">
 {{if $apply}}<form method="post" action="/ui/plans/{{$p.ID}}/apply" data-once><button type="submit" class="primary">{{template "icon" "runs"}}Apply this plan</button></form>
+{{else if and $ok $o.Done $o.Blocked}}<button type="button" class="primary" disabled aria-describedby="approve-why">{{template "icon" "runs"}}Apply this plan</button>
 {{else if $approve}}<form method="post" action="/ui/plans/{{$p.ID}}/approve" data-once><button type="submit" class="approve">{{template "icon" "check"}}Approve this plan</button></form>
 {{else if $o.Mine}}<button type="button" class="approve" disabled aria-describedby="approve-why">{{template "icon" "check"}}You approved this plan</button>
 {{else if $own}}<button type="button" class="approve" disabled aria-describedby="approve-why">{{template "icon" "check"}}Approve this plan</button>{{end}}
@@ -84,9 +85,10 @@
 </form></details>{{end}}
 <span class="muted decide-as">as <span class="ref">{{$.Session.Display}}</span></span>
 </div>
-{{if $why}}<p class="decide-why" id="approve-why">{{if $o.Done}}It has the approvals it needs, so it can apply.{{else if $o.Mine}}Your approval counts. It cannot count twice.{{else}}You made this plan, so someone else must approve it.{{end}}</p>{{end}}
+{{if $why}}<p class="decide-why" id="approve-why">{{if and $o.Done $o.Blocked}}It has the approvals it needs, but it cannot apply: <span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span>.{{else if $o.Done}}It has the approvals it needs, so it can apply.{{else if $o.Mine}}Your approval counts. It cannot count twice.{{else}}You made this plan, so someone else must approve it.{{end}}</p>{{end}}
 {{end}}
-{{if $o.Live}}<p class="cmd-line"><span class="muted">{{if $apply}}Or apply it with{{else}}Once approved, apply it with{{end}}</span> <code class="cmd">writ apply --remote {{$p.ID}}</code> <span class="muted">or the apply job, after the merge</span></p>{{end}}
+{{if and $o.Live $o.Blocked (not $o.Done)}}<p class="decide-why">Approving it does not let it apply: <span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span>.</p>
+{{else if and $o.Live (not $o.Blocked)}}<p class="cmd-line"><span class="muted">{{if $apply}}Or apply it with{{else}}Once approved, apply it with{{end}}</span> <code class="cmd">writ apply --remote {{$p.ID}}</code> <span class="muted">or the apply job, after the merge</span></p>{{end}}
 </div>
 {{end}}
 <dl class="kv kv-2">

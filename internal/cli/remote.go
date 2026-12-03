@@ -208,29 +208,20 @@ func refWords(ref string) string {
 	return " (" + strings.TrimPrefix(ref, "refs/heads/") + ")"
 }
 
-// waitPlan polls the plan until it leaves planning.
+// waitPlan follows the plan until it leaves planning. A refusal's
+// document is the answer.
 func (a *App) waitPlan(ctx context.Context, r *remote, ref string) ([]byte, error) {
-	deadline := time.Now().Add(remoteDeadline)
 	path := "/v1/plans/" + url.PathEscape(ref) + "?wait=" + remotePollWait.String()
-	for {
-		doc, err := r.get(ctx, path, remotePollWait+remoteTimeout)
-		if err != nil {
-			if re, ok := errors.AsType[*remoteError](err); ok {
-				return re.doc, nil
-			}
-			return nil, err
+	return a.follow(ctx, r, path, "plan", ref, "planning", func(status int, doc []byte) (bool, error) {
+		if status >= 300 {
+			return true, nil
 		}
 		var p server.RemotePlan
 		if err := json.Unmarshal(doc, &p); err != nil || p.Plan == nil {
-			return nil, fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
+			return false, fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
 		}
-		if p.Plan.Status != "planning" {
-			return doc, nil
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("plan %s still runs after %s; follow it with writ show --remote %s", ref, remoteDeadline, ref)
-		}
-	}
+		return p.Plan.Status != "planning", nil
+	})
 }
 
 // printRemotePlan prints a writ.remote-plan/v0 document: as is with --json,

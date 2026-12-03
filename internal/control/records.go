@@ -1016,6 +1016,10 @@ func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (Pruned, 
 		if out.Plans, err = s.deletePlans(ctx, now.Add(-r.Plans)); err != nil {
 			return out, err
 		}
+		var links int64
+		if err := exec(&links, "DELETE FROM merge_request_plans WHERE plan_ref NOT IN (SELECT ref FROM plans)"); err != nil {
+			return out, err
+		}
 	}
 	if out.Keys, err = pruneKeys(ctx, s.db, now); err != nil {
 		return out, err

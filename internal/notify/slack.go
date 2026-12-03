@@ -99,7 +99,7 @@ func FormatSlack(ev Event) ([]byte, error) {
 				s = append(s, changesWere(c.Outside)+" made outside OpenTofu.")
 			}
 			if c.Code > 0 {
-				s = append(s, "The code would make "+changes(c.Code)+".")
+				s = append(s, "Merged code not applied yet: apply the default branch's plan, which makes "+changes(c.Code)+".")
 			}
 			a.Text = strings.Join(s, " ")
 		}
@@ -119,7 +119,9 @@ func FormatSlack(ev Event) ([]byte, error) {
 	case EventRejected:
 		a.Color, a.Title = colorGrey, "Plan rejected"
 		who := code(ev.StartedBy.Display) + " rejected this plan."
-		if a.TitleLink != "" {
+		if ev.Reason != "" {
+			who = code(ev.StartedBy.Display) + " rejected this plan: " + code(ev.Reason)
+		} else if a.TitleLink != "" {
 			who += " The plan page has the reason."
 		}
 		a.Text = planText(ev.Resources, false, who)

@@ -207,6 +207,11 @@ type PlanInfo struct {
 	// source, "" when none. A live plan with one can no longer apply: plan
 	// it again or apply the newer one. Only GET /v1/plans/{id} sets it.
 	NewerPlan string `json:"newer_plan,omitempty"`
+	// ApplyBlocked says why the plan's repository's apply_from refuses to
+	// apply it, "" when it does not. Only GET /v1/plans/{id} sets it, on a
+	// pending or approved plan whose repository applies only plans of its
+	// default branch.
+	ApplyBlocked string `json:"apply_blocked,omitempty"`
 	// Source is what the plan was made from.
 	Source PlanSourceInfo `json:"source"`
 	// SupersededWhy says why the plan was superseded.

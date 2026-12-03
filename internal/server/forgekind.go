@@ -27,7 +27,10 @@ type forgeKind struct {
 	// names.
 	tokenNeeds string
 	client     func(Forge) (forge.Client, error)
-	hook       hookForge
+	// writer makes the client that posts back with the write token in
+	// tokenFile.
+	writer func(f Forge, tokenFile string) (forge.Writer, error)
+	hook   hookForge
 	// ci is the issuer kind of its CI jobs' tokens, and job reads what
 	// one of them names.
 	ci  oidc.Kind
@@ -61,6 +64,9 @@ var forgeKinds = map[control.RepoKind]forgeKind{
 		client: func(f Forge) (forge.Client, error) {
 			return forge.NewGitLab(forge.GitLabOptions{URL: f.URL, TokenFile: f.ReadTokenFile, CAFile: f.CAFile})
 		},
+		writer: func(f Forge, tokenFile string) (forge.Writer, error) {
+			return forge.NewGitLabWriter(forge.GitLabOptions{URL: f.URL, TokenFile: tokenFile, CAFile: f.CAFile})
+		},
 		hook: hookForge{verify: verifyGitLab, delivery: gitlabDelivery, moves: gitlabMoves},
 		ci:   oidc.GitLabCI,
 		job: func(tok *oidc.Token) ciJob {
@@ -79,6 +85,9 @@ var forgeKinds = map[control.RepoKind]forgeKind{
 		tokenNeeds: "a fine-grained token with Contents: read and Metadata: read on the repositories",
 		client: func(f Forge) (forge.Client, error) {
 			return forge.NewGitHub(forge.GitHubOptions{URL: f.URL, TokenFile: f.ReadTokenFile, CAFile: f.CAFile})
+		},
+		writer: func(f Forge, tokenFile string) (forge.Writer, error) {
+			return forge.NewGitHubWriter(forge.GitHubOptions{URL: f.URL, TokenFile: tokenFile, CAFile: f.CAFile})
 		},
 		hook: hookForge{verify: verifyGitHub, delivery: githubDelivery, moves: githubMoves},
 		ci:   oidc.GitHubActions,

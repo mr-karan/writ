@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -184,11 +185,13 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 			s.log.Error("record the failure of a plan", "plan", ref, "err", err)
 		} else {
 			s.notifyPlan(ref, env, stack, failed, p)
+			s.postPlan(ref)
 		}
 		return
 	}
 	s.log.Info("plan saved", "plan", ref, "id", res.ID, "status", res.Status, "env", env, "stack", stack, "author", p.info.Person, "changes", res.Changes, "risks", res.Risks)
 	s.notifyPlan(ref, env, stack, res, p)
+	s.postPlan(ref)
 }
 
 // plan reads the commit of the plan and plans the OpenTofu stack in it.
@@ -335,11 +338,27 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan) (RemotePlan, error
 	}
 	doc := s.remotePlan(p, approvals, nil)
 	if p.Status.Live() {
-		newer, err := s.store.NewerPlan(ctx, p)
+		ref, err := s.staleRef(ctx, p)
+		if err != nil {
+			return RemotePlan{}, err
+		}
+		newer, err := s.store.NewerPlan(ctx, p, ref)
 		if err != nil {
 			return RemotePlan{}, err
 		}
 		doc.Plan.NewerPlan = newer
+		if s.defaultBranchOnly(p) && p.ID != "" {
+			why, _, err := s.applyFromRefusal(ctx, p)
+			if re, ok := errors.AsType[*repoError](err); ok {
+				// The apply asks again, and refuses if it still cannot
+				// tell; the page says why it offers no apply.
+				why, err = fmt.Sprintf("writ serve could not check that this plan is of its repository's default branch: %s", re.msg), nil
+			}
+			if err != nil {
+				return RemotePlan{}, err
+			}
+			doc.Plan.ApplyBlocked = why
+		}
 	}
 	evs, err := s.store.PlanEvents(ctx, p.Ref)
 	if err != nil {

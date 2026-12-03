@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -269,8 +270,9 @@ func TestRemoteApplyChangedRunResponse(t *testing.T) {
 	}
 }
 
-// A proxy's error page while writ polls a run is named as a page that is
-// not JSON, with the run to follow, not as a version skew.
+// A proxy's error page that keeps coming while writ polls a run is named,
+// after pollMisses polls, as a page that is not JSON, with the run to
+// follow, not as a version skew.
 func TestRemoteApplyPollProxyPage(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(server.VersionHeader, "9.9.9")
@@ -285,6 +287,9 @@ func TestRemoteApplyPollProxyPage(t *testing.T) {
 		_, _ = w.Write([]byte("<html>bad gateway</html>"))
 	}))
 	defer s.Close()
+	pause := pollPause
+	pollPause = func(int) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { pollPause = pause })
 	for _, asJSON := range []bool{false, true} {
 		var out bytes.Buffer
 		a := standInApp(t, s.URL, &out)

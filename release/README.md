@@ -35,7 +35,7 @@ The script checks `SHA256SUMS` and the signature after it writes them.
 | `just release-dry-run [VERSION]` | Build everything into `dist/` in the flake's dev shell, signed with a throwaway key, then install from `dist/` with `install.sh`, which checks the signature, and require the installed `writ version` to report the version. |
 | `just release-test-image` | Load the amd64 image from `dist/` into a scratch rootless podman store, run `writ serve --dev` in it, require `/healthz` to answer `ok`, and require `writ repo add` of a mounted local repository to fail with `git is not installed`, since the image holds no `git`. |
 | `just release-reproducible` | Build twice, the second time with an empty Go build cache, and require the same SHA-256 for every binary and image. |
-| `nix build .#writ`, `nix build .#image` | The flake's package and image, built from source with the commit as the version. |
+| `nix build .#writ`, `nix build .#image` | The flake's package and image. They use `version` in a clean checkout and the commit hash in a dirty checkout. |
 
 ## Reproducible builds
 
@@ -63,7 +63,7 @@ The release workflow writes the secret `WRIT_MINISIGN_KEY` to a file readable on
 
 ## Publish a release
 
-Tag the commit and push the tag:
+Update the root `version` file to the release tag, including the `v` prefix, and commit it. Tag that commit and push the tag:
 
 ```
 git tag -s v0.1.0

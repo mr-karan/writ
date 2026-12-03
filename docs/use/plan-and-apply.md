@@ -88,7 +88,7 @@ Run VL7RNRTHG3SYT7GRXC5O23VWV6 of plan 931d8c004160c9e54cd554d70d1df149 for dev 
 
 Excerpt under `writ serve --dev`, 2026-11-16.
 
-The CLI streams the run until it finishes. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`. A CI job can apply by ID only a plan of its own pipeline (same issuer, project, and pipeline, or a deduplicated plan shared with it), which enables pre-merge applies such as to staging.
+The CLI follows the run until it finishes. Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`. A CI job can apply by ID only a plan of its own pipeline (same issuer, project, and pipeline, or a deduplicated plan shared with it), which enables pre-merge applies such as to staging.
 
 ### Apply after a merge
 
@@ -98,7 +98,29 @@ writ apply --remote --merged --env ENV --stack NAME --repo REPO --commit MERGED_
 
 Pass `--repo` and `--commit` from a `writ login` session (such as after merging a GitHub pull request). In GitLab CI, the commit comes from the token's `sha` and `--repo` is optional.
 
-Writ applies the newest approved plan whose stack sources match the merged commit, and exits 0 with nothing to apply when a current `no-changes` plan matches. The control plane enforces this gate, not the CI YAML: without an approved plan, the command refuses even if someone removed the approve job. Matching rules are in [How Writ works](../concepts/how-writ-works.md).
+Writ applies the newest approved plan whose stack sources match the merged commit, and exits 0 with nothing to apply when a current `no-changes` plan matches. Under `apply_from = "default-branch"`, only a plan of the default branch matches, and a person applies it rather than a CI job; see [Apply only the default branch's plan](#apply-only-the-default-branchs-plan). The control plane enforces this gate, not the CI YAML: without an approved plan, the command refuses even if someone removed the approve job. Matching rules are in [How Writ works](../concepts/how-writ-works.md).
+
+### Apply only the default branch's plan
+
+Set `apply_from = "default-branch"` in `/etc/writ/serve`, or on one `repo` block ([Server config](../server/config.md#top-level-settings-and-blocks)), when your team's process is:
+
+1. Any branch, merge request, or CLI session plans, and reviewers approve.
+2. After the merge, CI plans the merged commit of the default branch.
+3. A person applies that plan with **Apply this plan** on its page in the [control UI](control-ui.md), or with `writ apply --remote ID`. CI never applies.
+
+Under the setting, `writ serve` applies a plan only when it was planned from the repository's default branch and its commit is the branch head Writ last read, or a later head whose sources of the stack are the same. Applies by ID, `--merged`, `--yes`, and the control UI's button all follow the rule. `--merged` then matches only plans of the default branch, never the merge request's plan of the same sources.
+
+Writ refuses any other plan with `409` `state`, and the plan page shows **Apply this plan** disabled with the same reason:
+
+| Plan | Error |
+| --- | --- |
+| A branch's plan | `plan ID is of branch feat/y; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit` |
+| A plan of the default branch after it moved | `plan ID is of main at abc1234, and main is now at def5678, whose sources of STACK differ: apply the plan of def5678` |
+| A plan of files a client sent, such as under `writ serve --dev` | `plan ID is of files a client sent; this control plane applies only plans of a repository's default branch: merge the change, then apply the plan of the merged commit` |
+
+Under the setting, only a newer plan of the default branch makes a default branch plan stale. A merge request plan made after the merge leaves the merged commit's plan applicable. A branch's plan is still made stale by any newer plan of its `stack@env`.
+
+Merged code that nobody applied shows up in the next [drift check](drift.md): the overview's drift alert and the `drift` notification say "merged code not applied yet: apply the default branch's plan".
 
 ### Plan and apply in one command
 
@@ -135,6 +157,9 @@ writ apply --remote ID --override "bob on leave, rotate leaked key, OPS-112"
 | `409 state: plan ID changes no resource; there is nothing to approve or apply` | The plan is `no-changes`. Nothing needs approval or apply. |
 | `409 state: plan ID is stale` or `expired` | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan and approve again. |
 | `409 saved-plan: no approved plan matches` | The stack files of the merged commit match no live approved plan. Plan the latest commit and approve it. |
+| `409 state: plan ID is of branch ...; repository REPO applies only plans of its default branch` | The server sets `apply_from = "default-branch"`. Merge the change, then apply the default branch's plan of the merged commit. |
+| `409 state: plan ID is of main at ..., and main is now at ...` | The default branch moved on with other sources of the stack. Apply the plan of the newer commit. |
+| `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
 | `403 policy: policy refuses the apply` | A mandatory Rego policy denied it. `--override` doesn't bypass policy. Fix the code and plan again. |
 | An approved plan returned to `pending` | An approval was withdrawn, a stricter approval rule now applies, or the issuer's `identity` was renamed. |
 | `409 state: plan ID was rejected by WHO: REASON: plan again` | Someone rejected the plan. Read the reason, change the code if needed, and plan again. |

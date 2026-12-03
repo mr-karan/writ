@@ -1,0 +1,187 @@
+package forge_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mr-karan/writ/internal/forge"
+	"github.com/mr-karan/writ/internal/forge/forgetest"
+)
+
+const writeToken = "glpat-write-forgetest-0123456789"
+
+// writeHost is a stand-in with the calls the write tests make of it.
+type writeHost interface {
+	AddProject(id int, path, defaultBranch string)
+	Commit(projectID int, branch string, files map[string]forgetest.File) string
+	SetWriteToken(token string)
+	FailWrites(n, status int)
+	AddNote(projectID int, number int64, author int64, body string)
+	Notes(projectID int, number int64) []forgetest.Note
+	Statuses() []forgetest.Status
+	Merge(projectID int, number int64, mergeCommit, head string)
+	Calls() []string
+}
+
+// writers are the forges' write clients, each against its stand-in, and
+// the forge's name of a failed status.
+func writers(t *testing.T) []struct {
+	name   string
+	host   writeHost
+	writer func(tok string) forge.Writer
+	failed string
+} {
+	gl := forgetest.New(t, "glpat-read")
+	gh := forgetest.NewGitHub(t, ghToken)
+	return []struct {
+		name   string
+		host   writeHost
+		writer func(tok string) forge.Writer
+		failed string
+	}{
+		{"gitlab", gl, func(tok string) forge.Writer {
+			w, err := forge.NewGitLabWriter(forge.GitLabOptions{URL: gl.URL, TokenFile: tokenFile(t, tok)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}, "failed"},
+		{"github", gh, func(tok string) forge.Writer {
+			w, err := forge.NewGitHubWriter(forge.GitHubOptions{URL: gh.URL, TokenFile: tokenFile(t, tok)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return w
+		}, "failure"},
+	}
+}
+
+func TestWriterComment(t *testing.T) {
+	ctx := context.Background()
+	const marker = "<!-- writ:plans -->"
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "acme/infra", "main")
+			tc.host.SetWriteToken(writeToken)
+			w := tc.writer(writeToken)
+			// Another user's comment that copies the marker is not Writ's.
+			tc.host.AddNote(4242, 42, 1001, marker+"\nnot from Writ")
+			if err := w.Comment(ctx, "4242", 42, marker, marker+"\nfirst"); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Comment(ctx, "4242", 42, marker, marker+"\nsecond"); err != nil {
+				t.Fatal(err)
+			}
+			tc.host.Calls()
+			if err := w.Comment(ctx, "4242", 42, marker, marker+"\nsecond"); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range tc.host.Calls() {
+				if !strings.HasPrefix(c, "GET ") {
+					t.Errorf("a comment that has the body already was written again: %s", c)
+				}
+			}
+			notes := tc.host.Notes(4242, 42)
+			if len(notes) != 2 || notes[0].Body != marker+"\nnot from Writ" || notes[1].Author != forgetest.BotID || notes[1].Body != marker+"\nsecond" {
+				t.Fatalf("notes %+v", notes)
+			}
+			if err := w.Comment(ctx, "4242", 42, marker, "no marker"); err == nil {
+				t.Error("a body without its marker was posted")
+			}
+			if err := w.Comment(ctx, "4242", 42, marker, marker+strings.Repeat("x", forge.MaxCommentBytes)); err == nil {
+				t.Error("a body over MaxCommentBytes was posted")
+			}
+		})
+	}
+}
+
+func TestWriterStatus(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "acme/infra", "main")
+			tc.host.SetWriteToken(writeToken)
+			sha := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "x"}})
+			w := tc.writer(writeToken)
+			long := strings.Repeat("é", 200)
+			for _, st := range []forge.Status{
+				{State: forge.StatusPending, Context: "writ/apply: app@prod", Description: "Applying", TargetURL: "https://writ.example.com/ui/runs/X"},
+				{State: forge.StatusSuccess, Context: "writ/apply: app@prod", Description: "Applied"},
+				{State: forge.StatusFailed, Context: "writ/apply: app@prod", Description: long},
+			} {
+				if err := w.SetStatus(ctx, "4242", sha, st); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := tc.host.Statuses()
+			want := []forgetest.Status{
+				{SHA: sha, State: "pending", Context: "writ/apply: app@prod", Description: "Applying", TargetURL: "https://writ.example.com/ui/runs/X"},
+				{SHA: sha, State: "success", Context: "writ/apply: app@prod", Description: "Applied"},
+				{SHA: sha, State: tc.failed, Context: "writ/apply: app@prod", Description: strings.Repeat("é", 137) + "..."},
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("statuses\n got %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestWriterMergedRequest(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "acme/infra", "main")
+			tc.host.SetWriteToken(writeToken)
+			head := tc.host.Commit(4242, "add-subnet-d", map[string]forgetest.File{"a.tf": {Content: "x"}})
+			merge := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "x"}})
+			other := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "y"}})
+			tc.host.Merge(4242, 42, merge, head)
+			w := tc.writer(writeToken)
+			for _, c := range []struct {
+				sha  string
+				want int64
+			}{{merge, 42}, {head, 42}, {other, 0}} {
+				got, err := w.MergedRequest(ctx, "4242", c.sha)
+				if err != nil || got != c.want {
+					t.Errorf("MergedRequest(%s) = %d, %v; want %d", c.sha[:8], got, err, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestWriterFailures(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "acme/infra", "main")
+			tc.host.SetWriteToken(writeToken)
+			sha := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "x"}})
+			st := forge.Status{State: forge.StatusSuccess, Context: "writ/apply: app@prod", Description: "Applied"}
+
+			tc.host.FailWrites(1, 502)
+			err := tc.writer(writeToken).SetStatus(ctx, "4242", sha, st)
+			if err == nil || !forge.Retryable(err) || !strings.Contains(err.Error(), "502") {
+				t.Errorf("a 502: %v, retryable %v", err, forge.Retryable(err))
+			}
+			// The read token may not write: a 403, which no retry mends.
+			err = tc.writer("glpat-read").SetStatus(ctx, "4242", sha, st)
+			if tc.name == "github" {
+				err = tc.writer(ghToken).SetStatus(ctx, "4242", sha, st)
+			}
+			if err == nil || forge.Retryable(err) || !strings.Contains(err.Error(), "the token needs") {
+				t.Errorf("the read token: %v", err)
+			}
+			err = tc.writer("wrong-token-value").Comment(ctx, "4242", 42, "<!-- m -->", "<!-- m -->")
+			if fe, ok := errors.AsType[*forge.Error](err); !ok || fe.Status != 401 || !strings.Contains(err.Error(), "write_token_file") || strings.Contains(err.Error(), "wrong-token-value") {
+				t.Errorf("a wrong token: %v", err)
+			}
+			if len(tc.host.Statuses()) != 0 {
+				t.Errorf("statuses %+v", tc.host.Statuses())
+			}
+		})
+	}
+}

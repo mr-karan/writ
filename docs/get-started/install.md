@@ -34,7 +34,7 @@ Install [`minisign`](https://jedisct1.github.io/minisign/). Without it, the scri
 curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 ```
 
-It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.19`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
+It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.20`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
 
 ```
 installed writ v0.1.15 to /home/dev/.local/bin/writ (SHA-256 checked, signature checked)
@@ -63,10 +63,10 @@ On macOS, replace `sha256sum` with `shasum -a 256`.
 
 ## The container image
 
-`ghcr.io/mr-karan/writ:0.1.19` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
+`ghcr.io/mr-karan/writ:0.1.20` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
 
 ```sh
-podman pull ghcr.io/mr-karan/writ:0.1.19
+podman pull ghcr.io/mr-karan/writ:0.1.20
 ```
 
 To build and load the image locally with Nix:
@@ -78,7 +78,7 @@ nix build .#image && podman load -i result
 The container runs `writ serve --config /etc/writ/serve` in `/var/lib/writ`. To run it as a team server, see [Run in a container](../server/deploy.md#run-in-a-container). Dev mode runs on the host network:
 
 ```sh
-podman run --rm --network host ghcr.io/mr-karan/writ:0.1.19 serve --dev
+podman run --rm --network host ghcr.io/mr-karan/writ:0.1.20 serve --dev
 ```
 
 ```
@@ -90,16 +90,21 @@ Without `git`, the image can't read local repositories under `--dev` or clone `g
 
 ## Nix
 
-Run or install from the repository flake:
+Run the CLI without adding it to your profile.
 
 ```sh
 nix run github:mr-karan/writ -- version
+```
+
+Install it into your profile to run `writ` directly.
+
+```sh
 nix profile install github:mr-karan/writ
 ```
 
-The Nix package wraps the static binary with `gitMinimal` appended to `PATH`, so your own `git` takes precedence and `git` is available if missing. Supported flake systems: `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin` (Intel Macs use the release binary).
+The flake supports `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`. Use the release binary on Intel Macs. The package ships a static Writ binary and adds `gitMinimal` as a fallback when your `PATH` has no `git`.
 
-In your own flake, add `inputs.writ.url = "github:mr-karan/writ";` and reference `writ.packages.${system}.writ`. For NixOS servers, the flake exports `nixosModules.writ-serve`; see [Deploy a server](../server/deploy.md).
+In your own flake, add `inputs.writ.url = "github:mr-karan/writ";` and use `writ.packages.${system}.writ`. To use `pkgs.writ`, add `writ.overlays.default` to your nixpkgs overlays. For the control plane, see [Run on NixOS](../server/deploy.md#run-on-nixos).
 
 ## Build from source
 

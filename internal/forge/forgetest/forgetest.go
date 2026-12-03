@@ -43,6 +43,7 @@ type host struct {
 	blobs    map[string][]byte
 	tampered map[string][]byte
 	calls    []string
+	writes
 }
 
 func newHost() *host {
@@ -164,12 +165,31 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, r.Method+" "+r.URL.EscapedPath())
-	if r.Header.Get("PRIVATE-TOKEN") != g.Token {
+	tok := r.Header.Get("PRIVATE-TOKEN")
+	writer := g.writer(tok)
+	if tok != g.Token && !writer {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "401 Unauthorized"})
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4/"), "/")
-	if len(parts) < 2 || parts[0] != "projects" || r.Method != http.MethodGet {
+	if len(parts) == 1 && parts[0] == "user" && r.Method == http.MethodGet {
+		id, name := 77, "writ-reader"
+		if writer {
+			id, name = BotID, "project_4242_bot_writ"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": id, "username": name, "name": name, "state": "active", "bot": true})
+		return
+	}
+	if r.Method != http.MethodGet {
+		if !writer {
+			writeJSON(w, http.StatusForbidden, map[string]string{"message": "403 Forbidden"})
+			return
+		}
+		if g.failWrite(w) {
+			return
+		}
+	}
+	if len(parts) < 2 || parts[0] != "projects" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "404 Not Found"})
 		return
 	}
@@ -187,6 +207,10 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := parts[2:]
+	if r.Method != http.MethodGet || len(rest) >= 3 && (rest[0] == "merge_requests" || rest[0] == "repository" && rest[1] == "commits" && len(rest) == 4) {
+		g.write(w, r, p, rest)
+		return
+	}
 	switch {
 	case len(rest) == 0:
 		g.project(w, p)
@@ -352,6 +376,95 @@ func (g *GitLab) tree(w http.ResponseWriter, r *http.Request, p *project) {
 		w.Header().Set("Link", fmt.Sprintf(`<%s%s?%s>; rel="next"`, g.URL, r.URL.EscapedPath(), next.Encode()))
 	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+// write answers the write side of GitLab's API, and the reads that go
+// with it.
+func (g *GitLab) write(w http.ResponseWriter, r *http.Request, p *project, rest []string) {
+	key := strconv.Itoa(p.id)
+	switch {
+	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "notes" && r.Method == http.MethodGet:
+		number, _ := strconv.ParseInt(rest[1], 10, 64)
+		var list []map[string]any
+		for _, n := range g.notes[key+"/"+strconv.FormatInt(number, 10)] {
+			list = append(list, gitlabNote(n))
+		}
+		writeJSON(w, http.StatusOK, orEmpty(page(list, r)))
+	case len(rest) == 3 && rest[0] == "merge_requests" && rest[2] == "notes" && r.Method == http.MethodPost:
+		number, _ := strconv.ParseInt(rest[1], 10, 64)
+		var body struct {
+			Body string `json:"body"`
+		}
+		if !readBody(r, &body) || body.Body == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "400 Bad request - body is missing"})
+			return
+		}
+		writeJSON(w, http.StatusCreated, gitlabNote(g.addNote(key, number, BotID, body.Body)))
+	case len(rest) == 4 && rest[0] == "merge_requests" && rest[2] == "notes" && r.Method == http.MethodPut:
+		var body struct {
+			Body string `json:"body"`
+		}
+		id, _ := strconv.ParseInt(rest[3], 10, 64)
+		for _, n := range g.notes[key+"/"+rest[1]] {
+			if n.ID != id {
+				continue
+			}
+			if n.Author != BotID {
+				writeJSON(w, http.StatusForbidden, map[string]string{"message": "403 Forbidden"})
+				return
+			}
+			if !readBody(r, &body) || body.Body == "" {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"message": "400 Bad request - body is missing"})
+				return
+			}
+			n.Body = body.Body
+			writeJSON(w, http.StatusOK, gitlabNote(n))
+			return
+		}
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "404 Note Not Found"})
+	case len(rest) == 2 && rest[0] == "statuses" && r.Method == http.MethodPost:
+		if _, ok := p.commits[rest[1]]; !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "404 Commit Not Found"})
+			return
+		}
+		var body struct {
+			State       string `json:"state"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			TargetURL   string `json:"target_url"`
+		}
+		if !readBody(r, &body) || body.State == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "400 Bad request - state is missing"})
+			return
+		}
+		g.statuses = append(g.statuses, Status{SHA: rest[1], State: body.State, Context: body.Name, Description: body.Description, TargetURL: body.TargetURL})
+		writeJSON(w, http.StatusCreated, map[string]any{"id": len(g.statuses), "sha": rest[1], "status": body.State, "name": body.Name,
+			"description": body.Description, "target_url": body.TargetURL, "allow_failure": false})
+	case len(rest) == 4 && rest[0] == "repository" && rest[1] == "commits" && rest[3] == "merge_requests" && r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for _, m := range g.merges[key] {
+			if m.mergeCommit == rest[2] || m.head == rest[2] {
+				list = append(list, map[string]any{"id": 10000 + m.number, "iid": m.number, "project_id": p.id, "state": "merged",
+					"sha": m.head, "merge_commit_sha": m.mergeCommit, "squash_commit_sha": nil, "target_branch": p.defaultBranch,
+					"web_url": g.URL + "/" + p.path + "/-/merge_requests/" + strconv.FormatInt(m.number, 10)})
+			}
+		}
+		writeJSON(w, http.StatusOK, list)
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "404 Not Found"})
+	}
+}
+
+func gitlabNote(n *Note) map[string]any {
+	return map[string]any{"id": n.ID, "type": nil, "body": n.Body, "system": false, "noteable_type": "MergeRequest",
+		"author": map[string]any{"id": n.Author, "username": "user" + strconv.FormatInt(n.Author, 10)}, "created_at": "2026-12-03T09:00:00.000Z"}
+}
+
+func orEmpty[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

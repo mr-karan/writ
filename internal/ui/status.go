@@ -113,8 +113,8 @@ type offer struct {
 	// the plan has every approval it needs. Neither offers the approval.
 	Mine, Done bool
 	// Apply is set when the page offers to apply the plan: it has its
-	// approvals and no newer plan of its stack@env. writ serve decides
-	// whether the reader may.
+	// approvals, no newer plan of its stack@env, and its repository's
+	// apply_from allows it. writ serve decides whether the reader may.
 	Apply bool
 	// Stale is set when a newer plan of the plan's stack@env exists, so
 	// the plan can no longer be approved, applied or rejected.
@@ -125,6 +125,9 @@ type offer struct {
 	// Speculative is set for a plan of files a client sent, which takes no
 	// approval.
 	Speculative bool
+	// Blocked says why the repository's apply_from refuses to apply the
+	// plan, "" when it does not. The page shows its apply disabled.
+	Blocked string
 }
 
 func offerOf(p *server.PlanInfo, s *server.Session) offer {
@@ -138,7 +141,8 @@ func offerOf(p *server.PlanInfo, s *server.Session) offer {
 		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })
 		o.Done = p.Status == server.PlanApproved
 		o.Approve = !o.Own && !o.Mine && !o.Done
-		o.Apply = o.Done
+		o.Blocked = p.ApplyBlocked
+		o.Apply = o.Done && o.Blocked == ""
 	}
 	return o
 }

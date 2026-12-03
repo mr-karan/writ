@@ -160,11 +160,11 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	s.emit(ev)
 }
 
-// notifyRejected emits rejected for a plan p rejected. The summary leaves
-// out the person's reason, which is free text; the plan's page shows it.
-func (s *Server) notifyRejected(p control.Plan, pr *principal) {
+// notifyRejected emits rejected for a plan p rejected, with the person's
+// reason on one line and cut short. The summary leaves the reason out.
+func (s *Server) notifyRejected(p control.Plan, pr *principal, reason string) {
 	ev := notify.Event{Event: notify.EventRejected, Stack: p.Stack, Env: p.Env, Status: string(p.Status), StartedBy: actorOf(pr), Plan: p.ID, URL: s.planLink(p.ID),
-		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}}
+		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}, Reason: notify.ReasonText(reason)}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	s.planContext(ctx, &ev, p)

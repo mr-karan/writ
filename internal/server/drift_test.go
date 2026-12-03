@@ -211,6 +211,23 @@ func TestDriftChecks(t *testing.T) {
 	if got := runner.planned(n); len(got) != 0 {
 		t.Fatalf("a look within drift.every of each check planned %v", got)
 	}
+	// A new commit on the default branch makes each stack's check due
+	// again, within drift.every, so a merged change shows up at once.
+	files := driftFiles()
+	files["README.md"] = forgetest.File{Content: "a new commit\n"}
+	f.gitlab.Commit(4242, "main", files)
+	f.srv.Poll()
+	for range 2 {
+		f.srv.LookForDrift(time.Hour)
+	}
+	if got := runner.planned(n); !slices.Equal(got, []string{"app", "web"}) {
+		t.Fatalf("looks after the default branch moved planned %v, want app and web", got)
+	}
+	n = runner.plans()
+	f.srv.LookForDrift(time.Hour)
+	if got := runner.planned(n); len(got) != 0 {
+		t.Fatalf("a look after each stack was checked at the new head planned %v", got)
+	}
 	for _, want := range []string{"app", "web", "app"} {
 		time.Sleep(5 * time.Millisecond)
 		n = runner.plans()

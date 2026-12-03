@@ -18,8 +18,11 @@ import (
 
 // Bounds of the client.
 const (
-	remoteTimeout  = 30 * time.Second
-	remotePollWait = 60 * time.Second
+	remoteTimeout = 30 * time.Second
+	// remotePollWait is how long one poll asks writ serve to hold it,
+	// under the 60 seconds after which a load balancer commonly ends a
+	// request.
+	remotePollWait = 25 * time.Second
 	remoteDeadline = 30 * time.Minute
 	remoteTries    = 5
 	maxResponse    = 64 << 20

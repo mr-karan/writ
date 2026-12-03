@@ -279,6 +279,55 @@ func TestPlanOffer(t *testing.T) {
 	}
 }
 
+// A plan that its repository's apply_from refuses shows its apply button
+// disabled beside the reason once it has its approvals, says the reason
+// instead of the apply command while it waits, and offers the approval
+// as before.
+func TestPlanOfferBlocked(t *testing.T) {
+	a, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: a, now: time.Now}
+	if u.tmpl, err = parseTemplates(u); err != nil {
+		t.Fatal(err)
+	}
+	const why = "plan aaaa is of branch feat/y; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit"
+	const (
+		applyButton = `/apply" data-once><button type="submit" class="primary">`
+		disabled    = `<button type="button" class="primary" disabled aria-describedby="approve-why">`
+		doneWhy     = "It has the approvals it needs, but it cannot apply: "
+		waitWhy     = "Approving it does not let it apply: "
+		approve     = `<button type="submit" class="approve">`
+		command     = "writ apply --remote"
+	)
+	me, other := "gitlab/user/2002", "gitlab/user/1001"
+	for _, tc := range []struct {
+		name, status, blocked string
+		want                  []string
+	}{
+		{"approved and blocked", "approved", why, []string{disabled, doneWhy, why}},
+		{"pending and blocked", "pending", why, []string{approve, waitWhy, why}},
+		{"approved", "approved", "", []string{applyButton, command}},
+		{"pending", "pending", "", []string{approve, command}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref1", Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, Origin: json.RawMessage(`{}`),
+				Author: server.Principal{Person: other, Display: "alice"}, Source: server.PlanSourceInfo{Kind: "commit"}, Approvals: server.PlanApprovals{Need: 1}, ApplyBlocked: tc.blocked}
+			var b bytes.Buffer
+			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: me}, Data: newPlanView(&p, "", 1)}); err != nil {
+				t.Fatal(err)
+			}
+			page := strings.Join(strings.Fields(b.String()), " ")
+			for _, line := range []string{applyButton, disabled, doneWhy, waitWhy, why, approve, command} {
+				if got, want := strings.Contains(page, line), slices.Contains(tc.want, line); got != want {
+					t.Errorf("the page shows %q: %v, want %v", line, got, want)
+				}
+			}
+		})
+	}
+}
+
 // A note is a flex box, so its text sits in one child beside its icon:
 // text and a time loose in it would be set apart, as "Expired 19:34 UTC
 // . It can no longer be applied." was.

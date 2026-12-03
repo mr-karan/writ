@@ -29,12 +29,12 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
 | Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a scannable rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
-| Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary, and notifier delivery counts |
+| Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary (including `apply_from`), and notifier delivery counts |
 | Getting started | `/ui/start` | Setup checklist from control plane connection through first approved apply |
 
 ### Overview and Stacks
 
-**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and four summary cards: **Waiting for approval** (split into plans by others and yours), **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below them, **Alerts** surfaces drift, failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls, followed by **Waiting for approval**, **Applying now**, **Planning now** (when active), and **Stacks with state**.
+**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and four summary cards: **Waiting for approval** (split into plans by others and yours), **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below them, **Alerts** surfaces drift (changes the default branch's code would make read "merged code not applied yet: apply the default branch's plan"), failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls, followed by **Waiting for approval**, **Applying now**, **Planning now** (when active), and **Stacks with state**.
 
 **Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
 

@@ -7,6 +7,18 @@ Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspec
 - A repository registered with a control plane ([Repositories](../server/repositories.md)), or `writ serve --dev` with a local repository.
 - `writ` on `PATH`, signed in with `writ login` or able to find `writ serve --dev` ([Using the CLI](../cli/using-the-cli.md)).
 
+## Install the Claude Code plugin
+
+For Claude Code on your own machine, install the `writ` plugin from this repository's marketplace:
+
+```
+/plugin install writ --marketplace mr-karan/writ
+```
+
+On older Claude Code, add the marketplace first: `/plugin marketplace add mr-karan/writ`, then `/plugin install writ@writ`. The plugin holds the same skill that `writ agent init` writes, and starts `writ mcp --dir` on the project's directory, so the `writ` binary must be on `PATH`. Its version is the Writ release it came with; keep `writ` at the same version. Other agents that read skill directories can use [`skills/writ/`](../../skills/writ/SKILL.md) from this repository.
+
+To set the skill up inside a repository for everyone who clones it, use `writ agent init` instead.
+
 ## 1. Set up a repository with `writ agent init`
 
 Run `writ agent init` (targets `--dir`, default `.`) to install the agent instructions and skill files:

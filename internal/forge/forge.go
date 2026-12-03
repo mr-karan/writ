@@ -87,13 +87,17 @@ type Error struct {
 	// What names the call, such as "read the tree of 5d1e9a0c".
 	What   string
 	Status int
-	// Need is what the read token needs, which a 403 names.
+	// Need is what the token needs, which a 403 names.
 	Need string
+	// Write is set on a call with the write token.
+	Write bool
 }
 
 func (e *Error) Error() string {
 	msg := fmt.Sprintf("%s: the forge answered %d", e.What, e.Status)
 	switch {
+	case e.Status == 401 && e.Write:
+		msg += "; it refused the write token, so check the forge's write_token_file"
 	case e.Status == 401:
 		msg += "; it refused the read token, so check the forge's read token"
 	case e.Status == 301 || e.Status == 302 || e.Status == 307 || e.Status == 308:

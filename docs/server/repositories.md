@@ -52,7 +52,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 - `read_token_file` is re-read on every call, so you can rotate tokens without restarting `writ serve`.
 - Calls run with redirects disabled. Writ never echoes raw Git host responses in API replies, logs, or database rows; read tokens are redacted from errors and refused if echoed back.
-- Optional `forge` keys (`ca_file`, reserved `write_token_file`) and `poll_every` (default `60s`) / `poll_every_with_hook` (default `5m`) are in [Server config: forge and repo](config.md#forge-and-repo).
+- Optional `forge` keys (`ca_file`, `write_token_file`) and `poll_every` (default `60s`) / `poll_every_with_hook` (default `5m`) are in [Server config: forge and repo](config.md#forge-and-repo).
 
 **Limits.** GitHub reads are tested against a local GitHub stand-in, not github.com or a live GitHub Enterprise Server. `read_api` coverage of GitLab's tree and raw blob endpoints hasn't been verified against a live GitLab instance.
 

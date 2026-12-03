@@ -611,15 +611,16 @@ const mergedPage = 100
 // newer plans whose approvals do not count hides an older one whose
 // approvals do. BeginApply counts the chosen plan's approvals again, and
 // StateMoved says whether a no-changes plan still speaks for the state.
-func (s *Store) MergedPlan(ctx context.Context, repo, env, stack, digest string, rules Rules, now time.Time) (Plan, Tally, error) {
+// A ref other than "" matches only plans a request made from that ref.
+func (s *Store) MergedPlan(ctx context.Context, repo, ref, env, stack, digest string, rules Rules, now time.Time) (Plan, Tally, error) {
 	var newest *Plan
 	var newestTally Tally
 	first := true
 	after := ""
-	args := []any{now.UnixMilli(), repo, env, stack, digest, now.UnixMilli()}
+	args := []any{now.UnixMilli(), repo, env, stack, digest, ref, ref, now.UnixMilli()}
 	for {
 		plans, err := s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(`repo = ? AND env = ? AND stack = ? AND source_digest = ?
-			AND source_commit <> ''`)+` AND (status IN ('pending', 'approved') AND expires_at > ? OR status = 'no-changes')`+after+`
+			AND source_commit <> '' AND (? = '' OR source_ref = ?)`)+` AND (status IN ('pending', 'approved') AND expires_at > ? OR status = 'no-changes')`+after+`
 			ORDER BY made_at DESC, ref DESC LIMIT ?`, append(args, mergedPage)...)
 		if err != nil {
 			return Plan{}, Tally{}, err
@@ -653,7 +654,7 @@ func (s *Store) MergedPlan(ctx context.Context, repo, env, stack, digest string,
 		}
 		last := plans[len(plans)-1]
 		after = " AND (made_at < ? OR made_at = ? AND ref < ?)"
-		args = []any{now.UnixMilli(), repo, env, stack, digest, now.UnixMilli(), last.MadeAt.UnixMilli(), last.MadeAt.UnixMilli(), last.Ref}
+		args = []any{now.UnixMilli(), repo, env, stack, digest, ref, ref, now.UnixMilli(), last.MadeAt.UnixMilli(), last.MadeAt.UnixMilli(), last.Ref}
 	}
 	if newest == nil {
 		return Plan{}, Tally{}, ErrNotFound
@@ -808,6 +809,10 @@ type ApplyRequest struct {
 	// point judged, "" when no policy judged the run. The run begins only
 	// when the approvals it records have the same digest.
 	PolicyApprovals string
+	// StaleRef, when set, is the only ref of the plan's repository whose
+	// newer plans make the plan stale: its default branch, under
+	// apply_from = "default-branch". "" lets a newer plan of any source.
+	StaleRef string
 }
 
 // StaleError is an apply refused because the plan no longer shows what
@@ -957,7 +962,7 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 			return spendNothing(ctx, tx, r)
 		}
 		if p.Tofu != nil {
-			why, err := staleTofu(ctx, tx, p)
+			why, err := staleTofu(ctx, tx, p, r.StaleRef)
 			if err != nil {
 				return err
 			}
@@ -1026,20 +1031,24 @@ func (s *Store) StateMoved(ctx context.Context, p Plan) (string, error) {
 
 // NewerPlan is the id of the newest plan of p's stack@env made after p,
 // "" when none: the plan that makes an OpenTofu plan p stale, as
-// BeginApply finds it.
-func (s *Store) NewerPlan(ctx context.Context, p Plan) (string, error) {
+// BeginApply finds it with ApplyRequest.StaleRef ref.
+func (s *Store) NewerPlan(ctx context.Context, p Plan, ref string) (string, error) {
 	if p.Tofu == nil || p.ID == "" {
 		return "", nil
 	}
-	return newerPlanID(ctx, s.db, p)
+	return newerPlanID(ctx, s.db, p, ref)
 }
 
 // newerPlanID is the id of the newest plan of p's stack@env, by the order
-// of seq, which has no ties, made after p; "" when none.
-func newerPlanID(ctx context.Context, q rowQuerier, p Plan) (string, error) {
+// of seq, which has no ties, made after p; "" when none. A ref other than
+// "" counts only the plans a request made from that ref of p's
+// repository, so a branch's plan never makes a plan of the default branch
+// stale.
+func newerPlanID(ctx context.Context, q rowQuerier, p Plan, ref string) (string, error) {
 	var newer string
 	err := q.QueryRowContext(ctx, `SELECT id FROM plans WHERE env = ? AND stack = ? AND ref <> ? AND id IS NOT NULL
-		AND seq > (SELECT seq FROM plans WHERE ref = ?) ORDER BY seq DESC LIMIT 1`, p.Env, p.Stack, p.Ref, p.Ref).Scan(&newer)
+		AND seq > (SELECT seq FROM plans WHERE ref = ?) AND (? = '' OR repo = ? AND source_ref = ?) ORDER BY seq DESC LIMIT 1`,
+		p.Env, p.Stack, p.Ref, p.Ref, ref, p.Source.Repo, ref).Scan(&newer)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return "", nil
 	}
@@ -1048,11 +1057,11 @@ func newerPlanID(ctx context.Context, q rowQuerier, p Plan) (string, error) {
 
 // staleTofu says why a plan of an OpenTofu stack may no longer apply, ""
 // when it may: a newer plan of its stack@env was made, by the order of
-// seq, which has no ties, or the newest version of the stack's state is
-// not the one the plan read. OpenTofu refuses a stale saved plan too, but
-// only after it starts.
-func staleTofu(ctx context.Context, tx *sqldb.Tx, p Plan) (string, error) {
-	switch newer, err := newerPlanID(ctx, tx, p); {
+// seq, which has no ties, from ref when ref is not "", or the newest
+// version of the stack's state is not the one the plan read. OpenTofu
+// refuses a stale saved plan too, but only after it starts.
+func staleTofu(ctx context.Context, tx *sqldb.Tx, p Plan, ref string) (string, error) {
+	switch newer, err := newerPlanID(ctx, tx, p, ref); {
 	case err != nil:
 		return "", err
 	case newer != "":

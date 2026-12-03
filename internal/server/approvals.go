@@ -383,7 +383,7 @@ func (s *Server) rejectPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	req.audited = true
 	s.log.Info("rejected", "request", req.id, "plan", got.ID, "person", pr.info.Person, "via", pr.via(), "author", author)
-	s.notifyRejected(got, pr)
+	s.notifyRejected(got, pr, body.Reason)
 	doc, err := s.planDoc(r.Context(), got)
 	if err != nil {
 		s.dbFailed(w, r, FormatRemotePlan, err)

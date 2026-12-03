@@ -152,6 +152,7 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `forge "NAME"` | Optional Git host. See [forge and repo](#forge-and-repo). |
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
 | `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
+| `apply_from` | Which plans `writ serve` applies: `"any"` (any approved plan of a commit) or `"default-branch"` (only a plan of the repository's default branch whose stack sources are still the branch head's). A `repo` block's own `apply_from` wins. Default `"any"`. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
 | `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
 | `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
 | `drift` | Optional scheduled drift check block. Without one, drift checks run every `24h` when `tofu` is set and `limits.plans >= 2`. See [tofu and drift](#tofu-and-drift). |
@@ -240,14 +241,16 @@ See [Add a repository](repositories.md) and [Set up webhooks](../ci/webhooks.md)
 | `forge "NAME"` | `url` | Git host URL (`https://` or loopback `http://`). Defaults to `"https://github.com"` for `github`; required for `gitlab`. |
 | `forge "NAME"` | `read_token_file` | File containing the read-only Git host token (re-read per call). Required. |
 | `forge "NAME"` | `ca_file` | Optional PEM root CA bundle for `url`. |
-| `forge "NAME"` | `write_token_file` | Reserved for future write operations (emits a warning if set). |
+| `forge "NAME"` | `write_token_file` | Optional file containing a token that posts plans back to merge requests and pull requests, as a comment, and a commit status for each apply (re-read per call). GitLab: `api` scope, Developer role. GitHub: Commit statuses: write and Pull requests: write. See [Merge request comments](../ci/merge-request-comments.md). |
 | `forge "NAME"` | `app_id`, `key_file` | Reserved for a future GitHub App (refused if set). |
 | `repo` | `name` | Unique repository name (`[a-z0-9][a-z0-9._-]*`). Required. |
 | `repo` | `forge` | Name of a configured `forge` block. Required. |
 | `repo` | `project` | `OWNER/REPO` (GitHub), `namespace/project` (GitLab), or numeric ID. Required. |
 | `repo` | `path` | Optional subdirectory limiting stack discovery. |
 | `repo` | `prefix` | Optional stack name prefix ending in `/`. |
+| `repo` | `apply_from` | Optional `"any"` or `"default-branch"` for this repository, in place of the top-level `apply_from`. A repository added with `POST /v1/repos` takes the top-level value. |
 | `repo` | `webhook_secret_file` | Optional webhook secret file (GitHub HMAC secret, GitLab plain token, or GitLab 19.1+ `whsec_` signing token; re-read per delivery). |
+| `repo` | `write_token_file` | Optional write token for this repository only, such as a GitLab project access token. Replaces the forge's `write_token_file`. |
 
 ## tofu and drift
 

@@ -182,7 +182,13 @@ Pull request plans run against `refs/pull/N/merge`, so their sources match the m
 writ apply --remote --merged --env prod --stack app --repo web --commit MERGED_SHA
 ```
 
+If `writ serve` sets `apply_from = "default-branch"`, apply the default branch's plan instead: the workflow above already plans each push to `main`, and a person applies that plan with **Apply this plan** on its page or with `writ apply --remote ID`. `--merged` then matches only plans of the default branch ([Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan)).
+
 See [Plan and apply](../use/plan-and-apply.md) for merged applies and approval workflows.
+
+## See plans on the pull request
+
+The plan job prints each plan in its log. To also see them on the pull request, give the `github` forge a `write_token_file` with **Commit statuses: write** and **Pull requests: write**: Writ then keeps one comment on each pull request with every stack's plan and the next step, says when the default branch's plan is ready to apply after the merge, and sets a `writ/apply: STACK@ENV` commit status for each apply. A plan of a `pull_request` run belongs to the pull request its `refs/pull/N/merge` ref names. See [Merge request comments](merge-request-comments.md).
 
 ## Troubleshooting
 

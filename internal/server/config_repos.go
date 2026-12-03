@@ -11,9 +11,9 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 )
 
-// repoParts reads forge and repo blocks, poll_every, and
-// poll_every_with_hook. Under --dev a repository may also be a local
-// directory.
+// repoParts reads forge and repo blocks, apply_from, poll_every, and
+// poll_every_with_hook. Under --dev a repository may also
+// be a local directory.
 func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.Block, cfg *Config, dev bool) {
 	d.forges(many["forge"], cfg)
 	if f, ok := top["poll_every"]; ok {
@@ -29,13 +29,17 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 			d.errorf(f.value, "poll_every_with_hook must be at least poll_every, %s: a webhook only makes the poll rarer", cfg.PollEvery)
 		}
 	}
+	cfg.ApplyFrom = ApplyFromAny
+	if f, ok := top["apply_from"]; ok {
+		cfg.ApplyFrom = d.applyFrom(f.value, "apply_from")
+	}
 	if len(many["repo"]) == 0 {
 		return
 	}
 	cfg.PinRepos = true
 	seen := map[string]bool{}
 	for i, re := range many["repo"] {
-		r := d.attrs(re, fmt.Sprintf("repo %d", i+1), "name", "forge", "project", "path", "prefix", "webhook_secret_file")
+		r := d.attrs(re, fmt.Sprintf("repo %d", i+1), "name", "forge", "project", "path", "prefix", "webhook_secret_file", "apply_from", "write_token_file")
 		var spec RepoSpec
 		for _, k := range []string{"name", "forge", "project"} {
 			if _, ok := r[k]; !ok {
@@ -55,6 +59,15 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 				d.errorf(x.key, "repo %s: a local directory has no webhook; webhook_secret_file is for a repository at a forge", spec.Name)
 			}
 		}
+		if x, ok := r["apply_from"]; ok {
+			spec.ApplyFrom = d.applyFrom(x.value, "repo "+spec.Name+" apply_from")
+		}
+		if x, ok := r["write_token_file"]; ok {
+			spec.WriteTokenFile = d.path(x.value, "write_token_file")
+			if spec.Forge == string(control.Dir) {
+				d.errorf(x.key, "repo %s: a local directory has no merge requests; write_token_file is for a repository at a forge", spec.Name)
+			}
+		}
 		if spec.Name != "" && seen[spec.Name] {
 			d.errorf(r["name"].value, "repos names %s twice", spec.Name)
 		}
@@ -63,6 +76,17 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 			d.errorf(re, "repo %s: %v", spec.Name, err)
 		}
 		cfg.Repos = append(cfg.Repos, spec)
+	}
+}
+
+// applyFrom reads an apply_from: any or default-branch.
+func (d *decoder) applyFrom(e hclsyntax.Node, what string) ApplyFrom {
+	switch v := ApplyFrom(d.str(e, what)); v {
+	case ApplyFromAny, ApplyFromDefaultBranch:
+		return v
+	default:
+		d.errorf(e, "%s must be \"any\" or \"default-branch\", got %q", what, string(v))
+		return ""
 	}
 }
 
@@ -109,8 +133,7 @@ func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) {
 			fg.CAFile = d.path(c.value, "ca_file")
 		}
 		if w, ok := r["write_token_file"]; ok {
-			d.path(w.value, "write_token_file")
-			d.warnf(w.key, "forge %s: write_token_file has no effect yet: merge request notes are not built", name)
+			fg.WriteTokenFile = d.path(w.value, "write_token_file")
 		}
 		for _, k := range []string{"app_id", "key_file"} {
 			if x, ok := r[k]; ok {

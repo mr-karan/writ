@@ -433,6 +433,41 @@ poll_every = "2m"
 	if len(cfg.Forges) != 1 || cfg.Forges[0].ReadTokenFile != "/etc/writ/secrets/gitlab_read" || len(cfg.Repos) != 2 || cfg.Repos[1].Name != "apps" || !cfg.PinRepos || cfg.PollEvery != 2*time.Minute {
 		t.Fatalf("forges %+v, repos %+v, pinned %v, poll_every %s", cfg.Forges, cfg.Repos, cfg.PinRepos, cfg.PollEvery)
 	}
+	if cfg.Forges[0].WriteTokenFile != "" || cfg.Repos[0].WriteTokenFile != "" {
+		t.Fatalf("a config with no write_token_file has one: %+v %+v", cfg.Forges[0], cfg.Repos[0])
+	}
+	t.Run("write_token_file", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, edit, forge, repo, err string
+		}{
+			{"on the forge", `  read_token_file = "secrets/gitlab_read"
+  write_token_file = "secrets/gitlab_write"`, "/etc/writ/secrets/gitlab_write", "", ""},
+			{"on a repo", `  path = "infra"
+  write_token_file = "secrets/infra_write"`, "", "/etc/writ/secrets/infra_write", ""},
+			{"empty", `  read_token_file = "secrets/gitlab_read"
+  write_token_file = ""`, "", "", "write_token_file must not be empty"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				old := `  read_token_file = "secrets/gitlab_read"`
+				if strings.Contains(tc.edit, "path") {
+					old = `  path = "infra"`
+				}
+				cfg, diags := ParseConfig("/etc/writ/serve", []byte(strings.Replace(src, old, tc.edit, 1)))
+				if tc.err != "" {
+					if !strings.Contains(diagText(diags), tc.err) {
+						t.Fatalf("diagnostics %v, want %q", diags, tc.err)
+					}
+					return
+				}
+				if diags.HasErrors() || strings.Contains(diagText(diags), "write_token_file") {
+					t.Fatal(diags)
+				}
+				if cfg.Forges[0].WriteTokenFile != tc.forge || cfg.Repos[0].WriteTokenFile != tc.repo {
+					t.Fatalf("forge %q, repo %q", cfg.Forges[0].WriteTokenFile, cfg.Repos[0].WriteTokenFile)
+				}
+			})
+		}
+	})
 	src += "repo {\n  name = \"infra\"\n  forge = \"gitlab\"\n  project = \"acme/other\"\n}\n"
 	if _, diags := ParseConfig("/etc/writ/serve", []byte(src)); !strings.Contains(diagText(diags), "repos names infra twice") {
 		t.Fatalf("a repository named twice: %v", diags)
@@ -845,5 +880,54 @@ func TestParseConfigDefaults(t *testing.T) {
 	}
 	if need, _ := DevConfig(DevOptions{}).Policy.Need("network", "dev", []string{"create"}, 1); need != 0 {
 		t.Fatalf("writ serve --dev: a plan no rule matches needs %d", need)
+	}
+}
+
+// apply_from defaults to any, and a repo block's own apply_from wins over
+// the config's.
+func TestParseConfigApplyFrom(t *testing.T) {
+	const repos = `forge "gitlab" {
+  kind = "gitlab"
+  url = "https://gitlab.com"
+  read_token_file = "secrets/gitlab_read"
+}
+repo {
+  name = "infra"
+  forge = "gitlab"
+  project = "acme/infra"
+}
+repo {
+  name = "app"
+  forge = "gitlab"
+  project = "acme/app"
+  apply_from = "any"
+}
+`
+	for _, tc := range []struct {
+		name, src         string
+		infra, app, other ApplyFrom
+		wantErr           string
+	}{
+		{"defaults", minimal + repos, ApplyFromAny, ApplyFromAny, ApplyFromAny, ""},
+		{"default-branch with a repo's own", minimal + repos + "apply_from = \"default-branch\"\n", ApplyFromDefaultBranch, ApplyFromAny, ApplyFromDefaultBranch, ""},
+		{"an unknown value", minimal + "apply_from = \"main\"\n", "", "", "", `apply_from must be "any" or "default-branch", got "main"`},
+		{"a repo's unknown value", minimal + strings.Replace(repos, `apply_from = "any"`, `apply_from = "merged"`, 1), "", "", "",
+			`repo app apply_from must be "any" or "default-branch", got "merged"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, diags := ParseConfig("/etc/writ/serve", []byte(tc.src))
+			if tc.wantErr != "" {
+				if !strings.Contains(diagText(diags), tc.wantErr) {
+					t.Fatalf("diagnostics %s, want %q", diagText(diags), tc.wantErr)
+				}
+				return
+			}
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			if got := [3]ApplyFrom{cfg.ApplyFromOf("infra"), cfg.ApplyFromOf("app"), cfg.ApplyFromOf("other")}; got != [3]ApplyFrom{tc.infra, tc.app, tc.other} {
+				t.Fatalf("apply_from %v", got)
+			}
+		})
 	}
 }

@@ -94,7 +94,8 @@ const lastCheck = `COALESCE((SELECT max(d.started_at) FROM drift_checks d WHERE 
 // first, so every stack gets a turn. A check is due when the stack@env
 // has none that started after before, or none since an apply of writ
 // serve on it ended, writ serve read a state on S3 that no apply of it
-// wrote, or a person adopted its state. A stack@env with a check that
+// wrote, a person adopted its state, or its repository's default branch
+// moved past the commit its newest check planned. A stack@env with a check that
 // plans or a run that applies is not due.
 func (s *Store) DriftDue(ctx context.Context, before time.Time, envs []string, limit int) ([]StackEnv, error) {
 	q := `SELECT t.env, t.stack, ` + lastCheck + ` AS last FROM (` + driftTargets + `) t
@@ -103,7 +104,10 @@ func (s *Store) DriftDue(ctx context.Context, before time.Time, envs []string, l
 		AND (` + lastCheck + ` < ?
 			OR ` + lastCheck + ` < COALESCE((SELECT max(r.ended_at) FROM runs r WHERE r.env = t.env AND r.stack = t.stack), 0)
 			OR ` + lastCheck + ` < COALESCE((SELECT i.outside_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack), 0)
-			OR ` + lastCheck + ` < COALESCE((SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack), 0))`
+			OR ` + lastCheck + ` < COALESCE((SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack), 0)
+			OR EXISTS (SELECT 1 FROM drift_checks d JOIN repos r ON r.name = d.repo
+				WHERE d.env = t.env AND d.stack = t.stack AND d.started_at = ` + lastCheck + `
+				AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
 	args := []any{before.UnixMilli()}
 	if envs != nil {
 		if len(envs) == 0 {

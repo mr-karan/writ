@@ -5,7 +5,7 @@
       "color": "#8c959f",
       "title": "Plan rejected",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "`Bob Iyer` rejected this plan. The plan page has the reason.",
+      "text": "`Bob Iyer` rejected this plan: `deletes the cache cluster; plan again after the reader moves`",
       "fields": [
         {
           "title": "Stack",

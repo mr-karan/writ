@@ -67,9 +67,11 @@ func DevConfig(o DevOptions) *Config {
 	}
 	cfg.Text = fmt.Sprintf("dev  = true\nurl  = %q\ndata = %q\n", o.URL, o.Data)
 	cfg.PollEvery, cfg.PollEveryWithHook, cfg.UI = DefaultPollEvery, DefaultPollEveryWithHook, true
+	cfg.ApplyFrom = ApplyFromAny
 	cfg.Tofu = &Tofu{Binary: "tofu", PluginCache: filepath.Join(o.Data, "tofu", "plugins"), ScratchDir: filepath.Join(o.Data, "tofu", "runs")}
 	if x := o.Extra; x != nil {
 		cfg.Forges, cfg.Repos, cfg.PinRepos, cfg.PollEvery, cfg.PollEveryWithHook = x.Forges, x.Repos, x.PinRepos, x.PollEvery, x.PollEveryWithHook
+		cfg.ApplyFrom = x.ApplyFrom
 		if x.Tofu != nil {
 			cfg.Tofu = x.Tofu
 		}

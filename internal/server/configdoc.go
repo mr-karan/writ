@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,6 +43,11 @@ type ConfigDoc struct {
 	// PollEveryWithHook is how often the default branch of a repository
 	// with a webhook is polled, a Go duration.
 	PollEveryWithHook string `json:"poll_every_with_hook"`
+	// ApplyFrom is apply_from, which plans writ serve applies: any, or
+	// default-branch. RepoApplyFrom lists the repo blocks that set their
+	// own.
+	ApplyFrom     string          `json:"apply_from"`
+	RepoApplyFrom []RepoApplyFrom `json:"repo_apply_from"`
 	// PlanTTL and SessionTTL are Go durations, such as "24h0m0s".
 	PlanTTL    string `json:"plan_ttl"`
 	SessionTTL string `json:"session_ttl"`
@@ -52,11 +58,31 @@ type ConfigDoc struct {
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
+// RepoApplyFrom is a repo block's own apply_from.
+type RepoApplyFrom struct {
+	Repo      string `json:"repo"`
+	ApplyFrom string `json:"apply_from"`
+}
+
 // ForgeInfo is one forge of the config.
 type ForgeInfo struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	URL  string `json:"url"`
+	// WriteBack is how posting plans back to the forge went, null when
+	// neither the forge nor a repo of it has a write_token_file.
+	WriteBack *WriteBackInfo `json:"write_back"`
+}
+
+// WriteBackInfo counts a forge's comments, commit statuses, and merge
+// checks, and keeps the last error. It holds no token or path.
+type WriteBackInfo struct {
+	Delivered   int    `json:"delivered"`
+	Failed      int    `json:"failed"`
+	LastEvent   string `json:"last_event"`
+	LastOKAt    string `json:"last_ok_at"`
+	LastErrorAt string `json:"last_error_at"`
+	Error       string `json:"error"`
 }
 
 // NotifierInfo is one configured notifier and its delivery status. It holds
@@ -165,16 +191,31 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 		Format: FormatConfig, OK: true, URL: cfg.URL, Issuers: []IssuerInfo{}, Teams: []TeamInfo{}, Grants: []GrantInfo{}, Approvals: []ApprovalRuleInfo{},
 		Envs: []EnvInfo{}, Forges: []ForgeInfo{}, Notifiers: []NotifierInfo{}, PollEvery: cfg.PollEvery.String(), PollEveryWithHook: cfg.PollEveryWithHook.String(),
 		PlanTTL: cfg.PlanTTL.String(), SessionTTL: cfg.SessionTTL.String(), UI: cfg.UI, Diagnostics: []Diagnostic{},
+		ApplyFrom: string(cmp.Or(cfg.ApplyFrom, ApplyFromAny)), RepoApplyFrom: []RepoApplyFrom{},
 	}
-	for _, f := range cfg.Forges {
-		doc.Forges = append(doc.Forges, ForgeInfo{Name: f.Name, Kind: string(f.Kind), URL: f.URL})
+	for _, rp := range cfg.Repos {
+		if rp.ApplyFrom != "" {
+			doc.RepoApplyFrom = append(doc.RepoApplyFrom, RepoApplyFrom{Repo: rp.Name, ApplyFrom: string(rp.ApplyFrom)})
+		}
 	}
-	if len(cfg.Notifiers) > 0 {
-		statuses, err := s.store.NotificationStatuses(r.Context())
-		if err != nil {
+	var statuses map[string]control.NotificationStatus
+	if len(cfg.Notifiers) > 0 || s.writeBack != nil {
+		var err error
+		if statuses, err = s.store.NotificationStatuses(r.Context()); err != nil {
 			s.dbFailed(w, r, FormatConfig, err)
 			return
 		}
+	}
+	for _, f := range cfg.Forges {
+		fi := ForgeInfo{Name: f.Name, Kind: string(f.Kind), URL: f.URL}
+		if s.writes(f.Name) {
+			st := statuses[writeBackName(f.Name)]
+			fi.WriteBack = &WriteBackInfo{Delivered: int(st.Delivered), Failed: int(st.Failed), LastEvent: st.LastEvent,
+				LastOKAt: stamp(st.LastOKAt), LastErrorAt: stamp(st.LastErrorAt), Error: st.LastError}
+		}
+		doc.Forges = append(doc.Forges, fi)
+	}
+	if len(cfg.Notifiers) > 0 {
 		for _, n := range cfg.Notifiers {
 			evs := make([]string, len(n.Events))
 			for i, ev := range n.Events {

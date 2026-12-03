@@ -5,7 +5,7 @@
       "color": "#d4a72c",
       "title": "Drift found",
       "title_link": "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift",
-      "text": "1 change was made outside OpenTofu. The code would make 2 changes.",
+      "text": "1 change was made outside OpenTofu. Merged code not applied yet: apply the default branch's plan, which makes 2 changes.",
       "fields": [
         {
           "title": "Stack",

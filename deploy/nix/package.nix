@@ -9,7 +9,14 @@
 # first, and the static binary itself is unchanged.
 # withGit = false gives the bare static binary, for the container image,
 # which runs only a team's writ serve and so never runs git.
-{ lib, buildGoModule, makeBinaryWrapper, gitMinimal, version ? "dev", withGit ? true }:
+{
+  lib,
+  buildGoModule,
+  makeBinaryWrapper,
+  gitMinimal,
+  version ? lib.removeSuffix "\n" (builtins.readFile ../../version),
+  withGit ? true,
+}:
 
 buildGoModule {
   pname = "writ";
@@ -56,6 +63,10 @@ buildGoModule {
     license = lib.licenses.asl20;
     homepage = "https://github.com/mr-karan/writ";
     mainProgram = "writ";
-    platforms = lib.platforms.linux ++ lib.platforms.darwin;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
   };
 }

@@ -1,0 +1,15 @@
+{
+  "name": "writ",
+  "description": "Writ, the control plane for OpenTofu: the writ skill and MCP server for coding agents",
+  "owner": {
+    "name": "Karan Sharma",
+    "url": "https://github.com/mr-karan"
+  },
+  "plugins": [
+    {
+      "name": "writ",
+      "source": "./plugin",
+      "description": "Change, plan, and review OpenTofu infrastructure through Writ: the writ skill, and the writ mcp server's plan, drift, and schema tools"
+    }
+  ]
+}

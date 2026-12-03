@@ -112,6 +112,12 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemoteRun, refusal.class, refusal.status, "%s", refusal.msg)
 		return
 	}
+	if merged.commit != "" && merged.appliedBy == "" && plan.Status.Live() && s.defaultBranchOnly(plan) {
+		why, _, err := s.applyFromRefusal(r.Context(), plan)
+		if !s.answerApplyFrom(w, r, plan, why, err) {
+			return
+		}
+	}
 	// A plan of an OpenTofu stack made before writ serve kept saved plans
 	// has none.
 	if saved, err := s.store.SavedPlan(r.Context(), plan.ID); err != nil {
@@ -138,6 +144,13 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Under apply_from = "default-branch" only a newer plan of the default
+	// branch makes a plan of it stale.
+	staleRef, err := s.staleRef(r.Context(), plan)
+	if err != nil {
+		s.dbFailed(w, r, FormatRemoteRun, err)
+		return
+	}
 	if !s.claimApply() {
 		s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusTooManyRequests, "writ serve is running %d applies; try again when one ends", s.cfg.Limits.Applies)
 		return
@@ -160,7 +173,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		Actor: control.Principal{Issuer: pr.info.Issuer, Subject: pr.info.Subject, Person: pr.info.Person, Display: pr.info.Display, Detail: pr.detail()},
 		Use:   pr.use("apply"), Audit: *e,
 		RoleSession: s.roleSessionOf(plan.Env, plan.Stack, runID, pr),
-		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: judged,
+		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: judged, StaleRef: staleRef,
 	})
 	work := func() { s.work(run, plan, env, pr) }
 	switch {
@@ -221,6 +234,15 @@ func (s *Server) byPlan(w http.ResponseWriter, r *http.Request, p control.Plan, 
 		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "plan %s is a speculative plan, of files a client sent, which a team's control plane never applies: push the commit and plan it", p.ID)
 		return false
 	}
+	if p.Status.Live() && s.defaultBranchOnly(p) {
+		why, ref, err := s.applyFromRefusal(r.Context(), p)
+		if !s.answerApplyFrom(w, r, p, why, err) {
+			return false
+		}
+		// The plan applies from the default branch, so that is the ref
+		// that must not have moved.
+		p.Source.Ref = ref
+	}
 	if override != "" {
 		if pr.tok != nil {
 			s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "an override is a person's: a CI job cannot give one")
@@ -262,6 +284,25 @@ func (s *Server) byPlan(w http.ResponseWriter, r *http.Request, p control.Plan, 
 			return false
 		}
 		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "plan %s is superseded: %s; plan the new commit", p.ID, why)
+		return false
+	}
+	return true
+}
+
+// answerApplyFrom refuses the apply of plan p when apply_from refused it
+// with why, or could not tell with err, and reports whether it may go on.
+func (s *Server) answerApplyFrom(w http.ResponseWriter, r *http.Request, p control.Plan, why string, err error) bool {
+	if re, ok := errors.AsType[*repoError](err); ok {
+		re.retry(w)
+		s.refuse(w, r, FormatRemoteRun, re.class, re.status, "writ serve could not check that plan %s is of its repository's default branch, so it refuses the apply: %s", p.ID, re.msg)
+		return false
+	}
+	if err != nil {
+		s.dbFailed(w, r, FormatRemoteRun, err)
+		return false
+	}
+	if why != "" {
+		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "%s", why)
 		return false
 	}
 	return true
@@ -357,7 +398,13 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 		return mergedApply{}, false
 	}
 	now := s.now()
-	p, t, err := s.store.MergedPlan(ctx, rp.Name, env, stack, sources.Digest, s.rules(), now)
+	// Under apply_from = "default-branch" only a plan of the default
+	// branch matches.
+	onRef := ""
+	if s.cfg.ApplyFromOf(rp.Name) == ApplyFromDefaultBranch {
+		onRef = "refs/heads/" + rp.DefaultBranch
+	}
+	p, t, err := s.store.MergedPlan(ctx, rp.Name, onRef, env, stack, sources.Digest, s.rules(), now)
 	// The run reads the selected plan's commit through rp and checks
 	// the sources again, even if the plan's repository was removed.
 	p.Source.Repo = rp.Name
@@ -408,6 +455,11 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 		return mergedApply{}, false
 	case match.refusal != nil:
 		return match, true
+	}
+	if onRef != "" {
+		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "no plan of %s@%s from %s, the default branch, matches the sources of %s at %s: repository %s applies only plans of its default branch, so plan the merged commit and approve that plan",
+			stack, env, rp.DefaultBranch, rp.Name, forge.Short(commit), rp.Name)
+		return mergedApply{}, false
 	}
 	s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "no approved plan of %s@%s matches the sources of %s at %s: plan the merge request again after a rebase, and approve the new plan",
 		stack, env, rp.Name, forge.Short(commit))
@@ -570,6 +622,7 @@ func (s *Server) work(run control.Run, plan control.Plan, env Env, p *principal)
 	s.runDone[run.ID] = done
 	delete(s.pending, run.ID)
 	s.mu.Unlock()
+	s.postRunStarted(run, plan)
 	s.wg.Go(func() { s.runApply(run, plan, env, p, done) })
 }
 
@@ -619,6 +672,7 @@ func (s *Server) runApply(run control.Run, plan control.Plan, env Env, p *princi
 	}
 	s.log.Info("apply ended", "run", run.ID, "plan", plan.ID, "status", res.Status, "elapsed", res.EndedAt.Sub(run.StartedAt).String(), "superseded", voided)
 	s.notifyRun(run, plan, res, p)
+	s.postRun(run, plan, res)
 }
 
 // applyRefusal is writ.apply/v0 for an apply that could not start.

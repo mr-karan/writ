@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"time"
@@ -85,6 +86,32 @@ type Config struct {
 	ProviderRegistries []string
 	// Notifiers are the notification targets writ serve sends events to.
 	Notifiers []Notifier
+	// ApplyFrom is which plans writ serve applies, for a repository whose
+	// repo block sets none.
+	ApplyFrom ApplyFrom
+}
+
+// ApplyFrom is apply_from: which plans writ serve may apply.
+type ApplyFrom string
+
+const (
+	// ApplyFromAny applies any approved plan of a commit.
+	ApplyFromAny ApplyFrom = "any"
+	// ApplyFromDefaultBranch applies only a plan of the repository's
+	// default branch whose sources are still those of the head writ serve
+	// read.
+	ApplyFromDefaultBranch ApplyFrom = "default-branch"
+)
+
+// ApplyFromOf is the apply_from of repository repo: its repo block's, or
+// the config's.
+func (c *Config) ApplyFromOf(repo string) ApplyFrom {
+	for _, r := range c.Repos {
+		if r.Name == repo && r.ApplyFrom != "" {
+			return r.ApplyFrom
+		}
+	}
+	return cmp.Or(c.ApplyFrom, ApplyFromAny)
 }
 
 // Notifier is one notification target writ serve sends events to. Its
@@ -148,6 +175,10 @@ type Forge struct {
 	ReadTokenFile string
 	// CAFile names extra roots for the forge's certificate.
 	CAFile string
+	// WriteTokenFile, when set, holds the token writ serve posts plans
+	// back with: a comment on each merge request or pull request and a
+	// commit status for each stack. "" posts nothing.
+	WriteTokenFile string
 }
 
 // RepoSpec is a repository as a request or the config names it.
@@ -165,6 +196,12 @@ type RepoSpec struct {
 	// the secret its forge's webhook deliveries prove themselves with.
 	// writ serve reads it for each delivery and never shows or logs it.
 	WebhookSecretFile string
+	// ApplyFrom is the repo block's apply_from, "" to take the config's.
+	ApplyFrom ApplyFrom
+	// WriteTokenFile, set only on a repository the config pins, replaces
+	// its forge's write_token_file for it, such as a GitLab project
+	// access token of that project.
+	WriteTokenFile string
 }
 
 // AWS is how writ serve assumes the environments' roles.

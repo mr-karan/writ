@@ -2,6 +2,23 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.20 - 2026-12-03
+
+### Added
+
+- The Writ flake exports a CLI app, a package overlay, and a NixOS service with structured settings, pinned OpenTofu, local PostgreSQL, and provider isolation. An offline VM test starts the service and authenticates with the CLI.
+- `apply_from = "default-branch"`, at the top of the server config or on a `repo` block, makes `writ serve` apply only a plan of the repository's default branch whose sources of the stack are still those of the branch head. Applies by ID, `--merged`, `--yes`, and **Apply this plan** in the control UI follow it; any other plan, a plan of files a client sent included, is refused with `409` `state`, and the plan page shows the button disabled with the reason. `--merged` matches only plans of the default branch under it, and only a newer plan of the default branch makes a default branch plan stale: a merge request plan made after the merge no longer does. The default, `"any"`, keeps today's behavior ([Apply only the default branch's plan](docs/use/plan-and-apply.md#apply-only-the-default-branchs-plan)).
+- `GET /v1/plans/{id}` carries `apply_blocked`, and `GET /v1/config` carries `apply_from` and `repo_apply_from`. `writ serve --check` prints the setting.
+- `write_token_file` on a `forge` or `repo` block posts plans back to the Git host. Writ keeps one comment on each merge request or pull request, found by the hidden marker `<!-- writ:plans -->` and edited in place, that shows each stack's newest plan: its status and the next step, counts, first five addresses, policy result, OpenTofu warnings, and a link. When the default branch's commit is a merge request's merge, the comment says the plan is ready to apply and whether its changes are the same as the plan reviewed in the merge request, and then who applied it or that the apply failed. Each apply sets a `writ/apply: STACK@ENV` commit status on its commit (a commit status on GitHub, not a check run). A failed write never fails a plan or an apply; it is retried, logged, and shown on Settings and in `GET /v1/config` as the forge's `write_back` ([Merge request comments](docs/ci/merge-request-comments.md)). Before, `write_token_file` warned and did nothing.
+- A Claude Code plugin marketplace in this repository: `/plugin install writ --marketplace mr-karan/writ` installs the `writ` skill and the `writ mcp` server for the project's directory. `skills/writ/` holds the same skill for other agents. Both are copies of what `writ agent init` writes, and a test keeps them equal; the plugin's version is the Writ release.
+
+### Changed
+
+- A drift check is due again when the stack's repository's default branch moves past the commit its newest check planned, not only after `drift.every`. A merged change, or code switched to `backend "http" {}` after `writ state migrate`, shows in the drift view at once instead of up to `drift.every` later.
+- A drift check's changes that the default branch's code would make read "merged code not applied yet: apply the default branch's plan, which makes N changes" in the overview's drift alert and in the Slack and Mattermost `drift` message, in place of "N changes the code would make".
+- `writ apply --remote` and `writ plan --remote` poll a run or a plan with a hold of 25 seconds, not 60, so a load balancer's 60-second limit no longer ends the poll. A poll that gets no answer, or a `502`, `503`, or `504` page, is sent again after 2 to 16 seconds, with a line on stderr, up to 10 in a row. Before, a `504` from a proxy ended the command with exit code 1 while the run went on. Every minute of a long run, the CLI writes on stderr that it is still running.
+- A `rejected` notification carries the person's reason as `reason`, on one line and cut to 300 characters, and the Slack and Mattermost message shows it: "`karan` rejected this plan: `deletes the cache cluster`". Before, the message pointed to the plan page for it.
+
 ## 0.1.19 - 2026-12-03
 
 ### Added

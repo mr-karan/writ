@@ -33,7 +33,8 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - **GitHub and GitLab only**: GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). A GitHub Actions token plans; approving a whole run and applying after a merge from a CI job take GitLab CI tokens only, so on GitHub people approve and apply.
 - **AWS STS roles only**: Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles. Other cloud providers read credentials from `provider_env` secret files.
 - **Pending login slots**: At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
-- **Stand-in verification**: S3 state, STS assumption, GitHub reads, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, webhooks, and bulk imports are verified against local stand-ins rather than live cloud, GitHub, or GitLab accounts.
+- **Merge request comments**: A comment shows up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops are not sent ([Merge request comments](../ci/merge-request-comments.md)).
+- **Stand-in verification**: S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, webhooks, and bulk imports are verified against local stand-ins rather than live cloud, GitHub, or GitLab accounts.
 - **Bulk import scope**: `writ import bulk` covers the AWS and Nomad patterns it has been tested against; see [Import existing objects](../use/import.md).
 
 ## Not built yet
@@ -44,7 +45,6 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - A GitHub App for repository reads (a `github` forge reads with a fine-grained token).
 - Approving a whole run (`writ approve --remote --pipeline`) and applying after a merge (`writ apply --remote --merged`) from a GitHub Actions token.
 - Built-in STS role brokers for clouds other than AWS.
-- Merge request plan comments and commit status publishing (`write_token_file` warns and has no effect).
 - Multi-stack atomic plans and `--changed` stack detection on the server.
 - `writ login --print-token` and `writ serve --init`.
 - Full server config blocks under `writ serve --dev` (`--dev --config` accepts only `forge`, `repo`, `tofu`, `policy`, `poll_every`, and `poll_every_with_hook`).

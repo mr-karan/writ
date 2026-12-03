@@ -21,6 +21,8 @@ The component in `ci/gitlab/templates` provides three templates, each setting `G
 | `writ-approve.yml` | `writ-approve` | Merge request pipelines (manual, blocking) | `writ approve --remote --pipeline` |
 | `writ-apply.yml` | `writ-apply-STACK-ENV` | Push to default branch | `writ apply --remote --merged` |
 
+If `writ serve` sets `apply_from = "default-branch"`, leave out `writ-apply.yml`: CI plans, and a person applies the default branch's plan. See [Plan on the default branch, apply from Writ](#plan-on-the-default-branch-apply-from-writ).
+
 See [`ci/gitlab/example.gitlab-ci.yml`](../../ci/gitlab/example.gitlab-ci.yml) for a complete example. Enable **Pipelines must succeed** in GitLab so the manual `writ-approve` job blocks merging until every plan in the pipeline has its required approvals.
 
 ## Print the CI config
@@ -101,6 +103,28 @@ Output of a real run against a local test `writ serve` on loopback, 2026-11-16. 
 2. Add the printed HCL blocks to `/etc/writ/serve` and restart `writ serve`.
 3. Protect the default branch and turn on **Pipelines must succeed** in GitLab.
 
+## Plan on the default branch, apply from Writ
+
+With `apply_from = "default-branch"`, `writ serve` applies only a plan of the default branch's head, and a person applies it from the plan page or with `writ apply --remote ID` ([Plan and apply](../use/plan-and-apply.md#apply-only-the-default-branchs-plan)). The `writ-apply` job's `writ apply --remote --merged` would apply from CI, so drop it, and plan each push to the default branch instead:
+
+```yaml
+writ-plan-app-prod-main:
+  stage: writ-plan
+  image: registry.example.com/writ:0.1.0
+  id_tokens:
+    WRIT_ID_TOKEN:
+      aud: https://writ.example.com
+  variables:
+    GIT_STRATEGY: none
+    WRIT_SERVER: https://writ.example.com
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - writ plan --remote --env prod --stack app --commit "$CI_COMMIT_SHA"
+```
+
+Give the `infra_main` team `can = ["read", "plan"]` in place of `["read", "apply"]`, and grant `apply` to the people who apply. Merged code that nobody applied shows in the next [drift check](../use/drift.md) as "merged code not applied yet".
+
 ## How a job gets its token
 
 Each job requests an OIDC token whose `aud` matches `url` in `/etc/writ/serve`:
@@ -119,6 +143,10 @@ Pin the CI image tag to the same release as `writ serve` (for example `0.1.12`) 
 
 Use `writ plan --remote --json` for machine-readable output (`writ.remote-plan/v0`), or inspect past work with `writ show --remote ID` and `writ runs --remote`.
 
+## See plans on the merge request
+
+The plan job prints each plan in its log. To also see them on the merge request, give the `gitlab` forge a `write_token_file`: Writ then keeps one comment on each merge request with every stack's plan and the next step, says when the default branch's plan is ready to apply after the merge, and sets a `writ/apply: STACK@ENV` commit status for each apply. The `writ-plan` job's `--hint-merge-request "$CI_MERGE_REQUEST_IID"` tells Writ which merge request a plan belongs to. See [Merge request comments](merge-request-comments.md).
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -129,6 +157,7 @@ Use `writ plan --remote --json` for machine-readable output (`writ.remote-plan/v
 | `403 denied` when the MR author runs `writ-approve` | Authors can't approve their own plans whenever an approval rule applies. Have a teammate in `infra_reviewers` run the job or approve in the control UI. |
 | No-op merge request or retried apply job | Both succeed with no new apply when sources match current state; on S3 or moved state, Writ asks for a new plan. See [How Writ works](../concepts/how-writ-works.md) and [Plan and apply](../use/plan-and-apply.md). |
 | Version skew warning or `which this writ cannot use` | Update the CI image tag to match `writ serve`'s version. |
+| `409 state: ... applies only plans of its default branch` on `writ-apply` | The server sets `apply_from = "default-branch"`, so CI doesn't apply. Remove the job and apply the default branch's plan from Writ. |
 | `saved-plan: no approved plan matches` on `main` | The branch changed after the approved plan (for example after a rebase). Plan and approve the latest commit. |
 
 ## Next steps

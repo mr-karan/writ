@@ -78,6 +78,9 @@ type Options struct {
 	NotifyQueueSize int
 	NotifyTimeout   time.Duration
 	NotifyBackoff   []time.Duration
+	// WriteBackBackoff overrides the waits between the tries of a write
+	// back to a forge; nil uses the notifier's.
+	WriteBackBackoff []time.Duration
 }
 
 // Server serves the API.
@@ -169,6 +172,9 @@ type Server struct {
 	policy *policy.Engine
 	// notifier delivers asynchronous notifications to configured targets.
 	notifier *notify.Dispatcher
+	// writeBack posts plans and applies back to the forges with a write
+	// token, nil when no forge or repo has one.
+	writeBack *writeBack
 	// cursorKey seals the cursors of GET /v1/audit.
 	cursorKey cipher.AEAD
 }
@@ -254,6 +260,11 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		s.closeProviders()
 		return nil, err
 	}
+	if err := s.initWriteBack(opts); err != nil {
+		s.notifier.Close()
+		s.closeProviders()
+		return nil, err
+	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.api = s.routes()
 	s.audited = s.audit(s.api)
@@ -277,6 +288,7 @@ func (s *Server) Close() {
 	s.cancel()
 	s.wg.Wait()
 	s.notifier.Close()
+	s.closeWriteBack()
 	s.closeProviders()
 }
 
