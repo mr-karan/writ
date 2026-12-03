@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.25 - 2026-12-04
+
+### Changed
+
+- Plan-failed and apply-failed notifications say in words why it failed and whose it is to fix, such as "Writ hit a bug; the code is not at fault", in place of "Failed with a `internal` error".
+
 ## 0.1.24 - 2026-12-03
 
 ### Fixed

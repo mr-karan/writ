@@ -5,7 +5,7 @@
       "color": "#d1242f",
       "title": "Apply failed",
       "title_link": "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA",
-      "text": "Failed with a `provider` error. Details are on the run page.",
+      "text": "A provider, the cloud API, the lock file, or the Git host returned an error. Details are on the run page.",
       "fields": [
         {
           "title": "Stack",

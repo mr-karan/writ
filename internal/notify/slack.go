@@ -300,12 +300,29 @@ func (l *fieldList) add(title, value string) {
 	}
 }
 
-// failedText is a failure's context: its error class, and where its
+// classReasons says in words what a failure of each error class means, and
+// whose it is to fix.
+var classReasons = map[string]string{
+	"syntax":     "The code does not parse.",
+	"provider":   "A provider, the cloud API, the lock file, or the Git host returned an error.",
+	"state":      "The plan is stale or expired, or the stack is busy.",
+	"saved-plan": "The plan no longer matches the branch's code.",
+	"state-io":   "Writ could not read or write its database. Try again.",
+	"usage":      "The request was wrong.",
+	"auth":       "The token is missing or invalid.",
+	"denied":     "A grant or an approval is missing.",
+	"policy":     "A mandatory policy refused it.",
+	"internal":   "Writ hit a bug; the code is not at fault. Tell the Writ maintainers.",
+}
+
+// failedText is a failure's context: why, by its error class, and where its
 // details are.
 func failedText(verb, class, page string) string {
 	var s []string
-	if class != "" {
-		s = append(s, verb+" with a "+code(class)+" error.")
+	if r, ok := classReasons[class]; ok {
+		s = append(s, r)
+	} else if class != "" {
+		s = append(s, verb+" with error class "+code(class)+".")
 	}
 	if page != "" {
 		s = append(s, page)
