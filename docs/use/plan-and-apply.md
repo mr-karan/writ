@@ -131,9 +131,9 @@ A plan from `writ plan --remote --commit SHA` is refused even when `SHA` is the 
 
 Under the setting, only a newer plan of the default branch makes a default branch plan stale. A merge request plan made after the merge leaves the merged commit's plan applicable. A branch's plan is still made stale by any newer plan of its `stack@env`.
 
-Set `plan_default_branch = true` at the top of the server config or in a `repo` block to enable automatic planning. It defaults to `false`. After a poll or a webhook sees a new default branch head, Writ saves a plan for each changed stack in each served environment. It uses the stack's plan role and records Writ as the starter. The comparison includes local modules the stack uses.
+Set `plan_default_branch = true` at the top of the server config or in a `repo` block to enable automatic planning. It defaults to `false`. After a poll or a webhook sees a new default branch head, Writ saves a plan for each changed stack in each environment the stack lives in: one where Writ holds the stack's state, or where a plan of the stack that a person or CI started succeeded. A new stack gets its first default branch plan from CI or `writ plan --remote --default-branch`. It uses the stack's plan role and records Writ as the starter. The comparison includes local modules the stack uses.
 
-Writ plans again when a tracked stack's live plan expires or an apply ends. When the result has no changes, Writ waits for another source change or apply. A newer CI plan for the default branch supersedes the automatic plan.
+Writ plans again when a tracked stack's live plan expires or an apply ends. When the result has no changes, Writ waits for another source change or apply. A refused plan is not retried until the next default branch head; a failed one is retried at most 3 times, 5 minutes apart, and only the first failure sends a `plan-failed` notification. A newer CI plan for the default branch supersedes the automatic plan.
 
 When a plan needs approvals, the person who merged the change cannot approve it if Writ can identify them from the forge. Use the same issuer identity for sign-in and CI on that forge. On GitHub, give the forge's read token **Pull requests: read** to record the merger.
 

@@ -16,11 +16,11 @@ import (
 
 const (
 	defaultPlanTick  = 10 * time.Second
-	defaultPlanRetry = time.Minute
+	defaultPlanRetry = 5 * time.Minute
 )
 
 var defaultPlanPrincipal = &principal{
-	info:       Principal{Kind: control.StartedByWrit, Person: "writ-serve", Display: "Writ"},
+	info:       Principal{Kind: control.StartedByWrit, Person: control.DefaultPlanPerson, Display: "Writ"},
 	sessionVia: "default branch planner",
 }
 

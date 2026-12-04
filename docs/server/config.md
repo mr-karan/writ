@@ -154,7 +154,7 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
 | `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
 | `apply_from` | Which plans `writ serve` applies: `"any"` (any approved plan of a commit) or `"default-branch"` (only a plan of the repository's default branch whose stack sources are still the branch head's). A `repo` block's own `apply_from` wins. Default `"any"`. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
-| `plan_default_branch` | Save a plan in each served environment when the default branch changes a stack's sources. Default `false`. A `repo` block can override it. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
+| `plan_default_branch` | Save a plan in each environment a stack lives in (its state is in Writ, or a plan of it succeeded) when the default branch changes the stack's sources. Default `false`. A `repo` block can override it. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
 | `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
 | `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
 | `drift` | Optional scheduled drift check block. Without one, drift checks run every `24h` when `tofu` is set and `limits.plans >= 2`. See [tofu and drift](#tofu-and-drift). |

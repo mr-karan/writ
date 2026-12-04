@@ -13,6 +13,7 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/server"
+	"github.com/mr-karan/writ/internal/tofu"
 )
 
 const defaultPlanConfig = `
@@ -54,6 +55,7 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 	f, setPlan := applyFromFixture(t, defaultPlanConfig+`plan_ttl = "2s"`)
 	files := changed("resource \"random_pet\" \"extra\" {}\n")
 	branch := f.gitlab.Commit(4242, "topic", files)
+	f.mrPlan(branch, "topic", "network", "101")
 	head := f.gitlab.Commit(4242, "main", files)
 	f.gitlab.Merge(4242, 42, head, branch)
 	p := waitWritPlan(t, f, "", server.PlanApproved)
@@ -114,6 +116,7 @@ func TestAutomaticDefaultBranchPlanApproval(t *testing.T) {
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"merger\" {}\n")
 	branch := f.gitlab.Commit(4242, "topic", files)
+	f.mrPlan(branch, "topic", "network", "101")
 	head := f.gitlab.Commit(4242, "main", files)
 	f.gitlab.Merge(4242, 42, head, branch)
 	p := waitWritPlan(t, f, "", server.PlanPending)
@@ -136,6 +139,48 @@ func TestAutomaticDefaultBranchPlanApproval(t *testing.T) {
 	run := f.waitRun(f.token(nil), r.doc["run"].(map[string]any)["id"].(string))
 	if run.Run.Status != server.RunApplied || run.Run.Plan != p.ID {
 		t.Fatalf("run = %+v; %s", run.Run, run.Text)
+	}
+}
+
+// The default branch planner plans a stack only in the environments where
+// it lives: where writ serve holds its state or a plan of it succeeded.
+// A served environment the stack has never been planned or applied in is
+// never planned, and a refused plan is not retried at the same head.
+func TestAutomaticDefaultBranchPlanScope(t *testing.T) {
+	f, setPlan := applyFromFixture(t, defaultPlanConfig+`
+env "staging" {
+  key = "staging.key"
+}
+`)
+	files := changed("resource \"random_pet\" \"scoped\" {}\n")
+	branch := f.gitlab.Commit(4242, "topic", files)
+	if p := f.mrPlan(branch, "topic", "network", "101"); p.Plan.Env != "prod" || p.Plan.Status == server.PlanRefused {
+		t.Fatalf("the merge request's plan = %+v", p.Plan)
+	}
+	setPlan(func() (tofu.Plan, error) { return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1} })
+	head := f.gitlab.Commit(4242, "main", files)
+	f.gitlab.Merge(4242, 42, head, branch)
+
+	ctx := context.Background()
+	var writ []control.Plan
+	until(t, "Writ's refused plan", func() bool {
+		var err error
+		writ, _, err = f.store.Plans(ctx, control.PlanFilter{StartedBy: control.StartedByWrit, Limit: 10}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(writ) > 0 && writ[0].Status == control.RefusedPlan
+	})
+	if len(writ) != 1 || writ[0].Env != "prod" {
+		t.Fatalf("Writ's plans: %+v", writ)
+	}
+	if repeated, err := f.store.RepeatedDefaultPlanFailure(ctx, writ[0].Ref); err != nil || repeated {
+		t.Fatalf("the first refusal counts as a repeat: %v, %v", repeated, err)
+	}
+	later := time.Now().Add(time.Hour)
+	due, err := f.store.DefaultPlansDue(ctx, []string{"infra"}, []string{"prod", "staging"}, later, later, 10)
+	if err != nil || len(due) != 0 {
+		t.Fatalf("an hour after the refusal, due = %+v, %v", due, err)
 	}
 }
 

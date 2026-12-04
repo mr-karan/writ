@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.27 - 2026-12-04
+
+### Fixed
+
+- `plan_default_branch` planned each changed stack in every served environment, including ones the stack does not live in, and retried each refusal every minute with a notification each time. It now plans a stack only in environments where Writ holds its state or where a plan of it by a person or CI succeeded. A refused plan waits for the next default branch head, a failed one is retried at most 3 times 5 minutes apart, and only the first failure notifies.
+
 ## 0.1.26 - 2026-12-04
 
 ### Fixed

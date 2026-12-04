@@ -138,6 +138,15 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	ev := notify.Event{At: res.MadeAt, Stack: stack, Env: env, Status: string(res.Status), StartedBy: actorOf(p), Plan: key, URL: s.planLink(key)}
 	switch {
 	case res.Status == control.Failed || res.Status == control.RefusedPlan:
+		if p == defaultPlanPrincipal {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if repeated, err := s.store.RepeatedDefaultPlanFailure(ctx, ref); err != nil {
+				s.log.Warn("check a default branch plan's earlier failures", "plan", ref, "err", err)
+			} else if repeated {
+				return
+			}
+		}
 		ev.Event, ev.ErrorClass = notify.EventPlanFailed, errorClass(res.Document)
 		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
 	case res.Status == control.Pending && res.Need > 0:

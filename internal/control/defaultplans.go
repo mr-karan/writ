@@ -81,9 +81,22 @@ type DefaultPlanWork struct {
 	Merge                       PlanMerge
 }
 
-// A plan of unchanged sources can satisfy a target even after the head
-// moves. A rejected plan stays rejected until the sources or state change.
+// DefaultPlanPerson is the person the default branch planner plans as.
+const DefaultPlanPerson = "writ-serve"
+
+// A stack@env is planned only where writ serve holds its state, or where a
+// plan of the stack in the env that a person or CI started succeeded: a
+// served env the stack does not live in is never planned. A plan of
+// unchanged sources can satisfy a target even after the head moves. A
+// rejected plan stays rejected until the sources or state change. A
+// refused plan is not retried at the same head, and a failed one is tried
+// at most 3 times, each at least the retry delay after the last.
 const defaultPlanDue = `
+	AND (EXISTS (SELECT 1 FROM state_index_stacks t WHERE t.env = e.env AND t.stack = d.stack)
+		OR EXISTS (SELECT 1 FROM tfstate_versions t WHERE t.env = e.env AND t.stack = d.stack)
+		OR EXISTS (SELECT 1 FROM state_s3_stacks t WHERE t.env = e.env AND t.stack = d.stack)
+		OR EXISTS (SELECT 1 FROM plans k WHERE k.env = e.env AND k.stack = d.stack AND k.author_person <> '` + DefaultPlanPerson + `'
+			AND k.status NOT IN ('planning', 'refused', 'failed')))
 	AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.status = 'applying')
 	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
 		AND q.source_ref = 'refs/heads/' || r.default_branch AND q.status = 'planning')
@@ -99,7 +112,10 @@ const defaultPlanDue = `
 		AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.ended_at >= p.requested_at))
 	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
 		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch
-		AND (q.status = 'failed' AND q.id IS NULL OR q.status = 'refused') AND q.made_at > ?)`
+		AND (q.status = 'failed' AND q.id IS NULL AND q.made_at > ? OR q.status = 'refused'))
+	AND (SELECT count(*) FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
+		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch
+		AND q.status = 'failed' AND q.id IS NULL) < 3`
 
 const defaultPlanFrom = ` FROM default_plan_targets d JOIN repos r ON r.name = d.repo `
 
@@ -187,4 +203,16 @@ func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now 
 		return err
 	})
 	return claimed, err
+}
+
+// RepeatedDefaultPlanFailure reports whether the plan ref is a default
+// branch planner's retry of a stack@env at a commit whose earlier planner
+// plan already failed or was refused, so a retry does not alert again.
+func (s *Store) RepeatedDefaultPlanFailure(ctx context.Context, ref string) (bool, error) {
+	var repeated bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM plans p JOIN plans q ON q.repo = p.repo AND q.env = p.env
+		AND q.stack = p.stack AND q.source_commit = p.source_commit AND q.seq < p.seq
+		WHERE p.ref = ? AND p.author_person = ? AND q.author_person = ? AND q.status IN ('failed', 'refused'))`,
+		ref, DefaultPlanPerson, DefaultPlanPerson).Scan(&repeated)
+	return repeated, err
 }
