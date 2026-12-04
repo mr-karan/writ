@@ -84,7 +84,7 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 {"id":"5f5963813d1e23e5d72d59f6d3570457","superseded_by":"03bd0af91430f472335c13a6cd274a61"}
 ```
 
-A pending or approved plan of an OpenTofu stack also carries `newer_plan`, on `GET /v1/plans/{id}`, in `GET /v1/plans`, and in the plans of `GET /v1/overview`: the id of a newer plan of the same stack@env from any source, such as a later commit of the default branch. A plan with one is stale: writ serve refuses to apply it, and the control UI offers no approval of it. Approve and apply the newer plan. The field is left out when there is none.
+A pending or approved plan of an OpenTofu stack also carries `newer_plan`, on `GET /v1/plans/{id}`, in `GET /v1/plans`, and in the plans of `GET /v1/overview`: the id of the newer plan of the same stack and environment that replaces it. Under `apply_from = "default-branch"`, newer plans must come from the same branch. A plan with one is stale: writ serve refuses to apply it, and the control UI offers no approval of it. Approve and apply the newer plan. The field is left out when there is none. On a review plan's detail response, `merged_plan` points to the plan linked to the merge for that stack and environment, when Writ has that link.
 
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
 

@@ -211,10 +211,12 @@ type PlanInfo struct {
 	// SupersededBy is the id of a newer pending plan of the same stack@env
 	// from the same merge request, "" when none.
 	SupersededBy string `json:"superseded_by"`
-	// NewerPlan is the id of a newer plan of the same stack@env, from any
-	// source, "" when none. A live plan with one can no longer apply: plan
-	// it again or apply the newer one. Only a live plan carries it.
+	// NewerPlan is the id of a newer plan that makes this live plan stale,
+	// "" when none.
 	NewerPlan string `json:"newer_plan,omitempty"`
+	// MergedPlan is the plan of the merge linked to a review plan's stack
+	// and environment. Only GET /v1/plans/{id} fills it.
+	MergedPlan string `json:"merged_plan,omitempty"`
 	// ApplyBlocked is a known apply refusal from GET /v1/plans/{id}.
 	// The control UI also checks the apply policy as the signed-in person.
 	ApplyBlocked string `json:"apply_blocked,omitempty"`

@@ -279,6 +279,31 @@ func TestPlanOffer(t *testing.T) {
 	}
 }
 
+func TestPlanLinksToMergedPlan(t *testing.T) {
+	a, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &UI{assets: a, now: time.Now}
+	if u.tmpl, err = parseTemplates(u); err != nil {
+		t.Fatal(err)
+	}
+	p := server.PlanInfo{
+		ID: strings.Repeat("a", 32), MergedPlan: strings.Repeat("b", 32),
+		Env: "prod", Status: server.PlanApproved, Stacks: []server.PlanStack{{Stack: "app"}},
+		Source:       server.PlanSourceInfo{Kind: server.SourceCommit, Ref: "refs/heads/topic"},
+		ApplyBlocked: "this plan was made for review. Use the merged plan to apply",
+	}
+	var b bytes.Buffer
+	if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{}, Data: newPlanView(&p, "", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	want := `href="/ui/plans/` + p.MergedPlan + `">Open merged plan</a>`
+	if !strings.Contains(b.String(), want) || strings.Contains(b.String(), "/"+p.ID+"/apply") {
+		t.Fatal("the review plan should link to the merged plan while its own apply stays disabled")
+	}
+}
+
 // A plan that its repository's apply_from refuses shows its apply button
 // disabled beside the reason once it has its approvals, says the reason
 // instead of the apply command while it waits, and offers the approval

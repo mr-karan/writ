@@ -2,7 +2,10 @@ package control
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/mr-karan/writ/internal/sqldb"
 )
 
 // MergeRequestKind is why a merge request's comment lists a plan.
@@ -46,6 +49,21 @@ func (s *Store) MergeRequestPlans(ctx context.Context, repo string, number int64
 	return s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE (? = '' OR source_commit = ?) AND (ref IN (`+mergeRequestRefs+`) AND `+requestPlan+` IS NULL
 		OR `+plansOfRequests("ref IN ("+mergeRequestRefs+")")+`) ORDER BY requested_at DESC, ref DESC LIMIT ?`,
 		now.UnixMilli(), commit, commit, repo, number, string(kind), repo, number, string(kind), limit)
+}
+
+// MergedPlanRef is the newest plan for stack@env linked to this merge,
+// or "" when Writ has no such link.
+func (s *Store) MergedPlanRef(ctx context.Context, repo string, number int64, stack, env string) (string, error) {
+	linked := "ref IN (" + mergeRequestRefs + ")"
+	var ref string
+	err := s.db.QueryRowContext(ctx, `SELECT coalesce(id, ref) FROM plans
+		WHERE repo = ? AND stack = ? AND env = ? AND ((`+linked+` AND `+requestPlan+` IS NULL)
+		OR `+plansOfRequests(linked)+`) ORDER BY requested_at DESC, ref DESC LIMIT 1`,
+		repo, stack, env, repo, number, string(MergeRequestMerged), repo, number, string(MergeRequestMerged)).Scan(&ref)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return "", nil
+	}
+	return ref, err
 }
 
 // MergeRequestRef identifies a plan's link to a merge request or pull request.

@@ -61,6 +61,7 @@
 <div class="pad"><p>Add this moved block and plan again.</p>
 <div class="cmd-line"><code class="cmd multiline">{{.Block}}</code></div></div></section>
 {{end}}
+{{with $p.MergedPlan}}<div class="note" role="note"><p><a href="/ui/plans/{{.}}">Open merged plan</a></p></div>{{end}}
 {{if and $p.SupersededBy (not $o.Stale)}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><strong>A newer plan exists.</strong> <a class="id" href="/ui/plans/{{$p.SupersededBy}}">{{short $p.SupersededBy}}</a></div></div>{{end}}
 {{if eq $p.Status "expired"}}<div class="note" role="note" id="ended-why"><p>Expired {{template "time" $p.ExpiresAt}}. It can no longer be applied.</p></div>{{end}}
 {{if eq $p.Status "superseded"}}<p class="note" id="ended-why">Superseded: {{$p.SupersededWhy}}. It can no longer be applied.</p>{{end}}

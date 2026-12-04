@@ -361,6 +361,15 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			doc.Text += moveText(TofuMoves(plan))
 		}
 	}
+	if mr := mergeRequestOf(p.Origin); s.defaultBranchOnly(p) && p.Source.Repo != "" && mr > 0 {
+		merged, err := s.store.MergedPlanRef(ctx, p.Source.Repo, mr, p.Stack, p.Env)
+		if err != nil {
+			return RemotePlan{}, err
+		}
+		if merged != p.ID && merged != p.Ref {
+			doc.Plan.MergedPlan = merged
+		}
+	}
 	switch p.Status {
 	case control.Expired:
 		doc.Plan.ApplyBlocked = "this plan expired"
@@ -392,6 +401,9 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			}
 			if err != nil {
 				return RemotePlan{}, err
+			}
+			if why != "" && applyingRef == "" && doc.Plan.MergedPlan != "" {
+				why = "this plan was made for review. Use the merged plan to apply"
 			}
 			doc.Plan.ApplyBlocked = why
 			p.Source.Ref = applyingRef

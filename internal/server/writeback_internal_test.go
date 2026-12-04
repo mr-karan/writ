@@ -24,7 +24,8 @@ func TestCommentLeadsWithRemovals(t *testing.T) {
 	}
 	comment := renderComment(commentView{Stacks: []stackView{{Stack: "demo", Env: "prod", Status: control.Approved, Removals: TofuRemovals(&plan)}}})
 	want := "**Destroys 2 of 3 resources.**\n\n- delete `demo.a`\n- replace `demo.b` because of `settings[0].size`"
-	if at := strings.Index(comment, want); at < 0 || at > strings.Index(comment, "approved:") {
+	summary := strings.Index(comment, "\n#### ")
+	if at := strings.Index(comment, want); at < 0 || summary < 0 || at > summary {
 		t.Fatalf("destructive changes do not lead the comment:\n%s", comment)
 	}
 }

@@ -20,9 +20,9 @@ func (s *Server) defaultBranchOnly(p control.Plan) bool {
 }
 
 // staleRef is the ref whose newer plans alone make plan p stale: under
-// apply_from = "default-branch", the default branch when a request made
-// p from it, so a branch's plan never replaces the plan that merged code
-// applies by. "" lets a newer plan of any source make p stale.
+// apply_from = "default-branch", a plan's own ref or the default branch
+// if a request made p from it. "" lets a newer plan of any source make p
+// stale.
 func (s *Server) staleRef(ctx context.Context, p control.Plan) (string, error) {
 	refs, err := s.staleRefs(ctx, []control.Plan{p})
 	return refs[p.Ref], err
@@ -58,6 +58,8 @@ func (s *Server) staleRefs(ctx context.Context, plans []control.Plan) (map[strin
 		for _, p := range plans {
 			if made[p.ID] {
 				out[p.Ref] = ref
+			} else if p.Source.Ref != "" {
+				out[p.Ref] = p.Source.Ref
 			}
 		}
 	}

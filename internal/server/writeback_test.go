@@ -255,6 +255,33 @@ grant {
 	}
 }
 
+func TestMergeRequestPlanPointsToItsMerge(t *testing.T) {
+	f := writeBackFixture(t, &fakeTofu{}, true, `apply_from = "default-branch"`+"\n")
+	review, head := f.mrPlanOf("topic", "reviewed", 42)
+	merged := f.commitNote("main", "reviewed")
+	f.gitlab.Merge(4242, 42, merged, head)
+	main := f.planAt(merged, "main", 0)
+	f.waitNote(t, 42, "<!-- writ:merged -->", main.Plan.ID)
+
+	other, _ := f.mrPlanOf("other", "unrelated", 43)
+	f.waitNote(t, 43, other.Plan.ID)
+
+	r := f.do("GET", "/v1/plans/"+review.Plan.ID, f.token(nil), nil)
+	var page struct {
+		Plan struct {
+			NewerPlan    string `json:"newer_plan"`
+			MergedPlan   string `json:"merged_plan"`
+			ApplyBlocked string `json:"apply_blocked"`
+		} `json:"plan"`
+	}
+	if r.status != http.StatusOK || json.Unmarshal(r.body, &page) != nil {
+		t.Fatalf("read review plan: %d %s", r.status, r.body)
+	}
+	if page.Plan.NewerPlan != "" || page.Plan.MergedPlan != main.Plan.ID || page.Plan.ApplyBlocked == "" {
+		t.Fatalf("review plan guidance = %+v, want merged plan %s and apply blocked", page.Plan, main.Plan.ID)
+	}
+}
+
 // TestWriteBackFailures holds a plan to its own end when the forge fails
 // every write, and the failure to the Settings page's forge.
 func TestWriteBackFailures(t *testing.T) {
