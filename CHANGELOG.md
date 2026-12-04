@@ -2,6 +2,13 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Fixed
+
+- Writ discards drift checks interrupted by shutdown or a crash and checks their stacks again after startup.
+- Failed drift checks retry after 15 minutes or at their regular interval, whichever comes first. Writ sends one notification per series of failures. The control UI shows a short explanation and keeps the diagnostic on the check's detail page.
+
 ## 0.1.31 - 2026-12-04
 
 ### Added

@@ -155,7 +155,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 
 | Event | Trigger |
 | --- | --- |
-| `drift` | Stack transitions from clean/unchecked to drifted, or from drifted back to clean. Set `drift_mode = "every-check"` to alert on every drifted check (failed checks don't flip state, and applies between two drifted checks don't reset the default `on-change` mode). A notifier gets "Drift cleared" for a stack@env only if it was sent "Drift found" for it since the last "Drift cleared". After a restart, Writ counts every stack@env whose newest drift check found drift as sent. |
+| `drift` | A stack becomes drifted, drift clears, or a drift check fails. A series of consecutive failures sends one alert under either `drift_mode`. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. |
 | `plan-failed` | Plan ends `failed` or `refused` (summary includes the first error class). |
 | `apply-failed` | Apply ends `failed` (summary includes the first error class). |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |

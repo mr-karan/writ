@@ -2,10 +2,12 @@ package server_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -417,6 +419,80 @@ func TestDriftCheckDuringApply(t *testing.T) {
 	}
 	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != "clean" {
 		t.Fatalf("the check after the apply: %+v", c)
+	}
+}
+
+func TestDriftCheckInterrupted(t *testing.T) {
+	for _, how := range []string{"shutdown", "crash"} {
+		t.Run(how, func(t *testing.T) {
+			ctx := context.Background()
+			runner := &fakeTofu{}
+			f := driftFixture(t, runner)
+			var ref string
+			var hash [32]byte
+			if how == "shutdown" {
+				runner.gate = make(chan struct{})
+				n := runner.plans()
+				f.srv.StartDriftLook(6 * time.Hour)
+				for deadline := time.Now().Add(5 * time.Second); runner.plans() == n; time.Sleep(5 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("drift check did not reach OpenTofu")
+					}
+				}
+				history, err := f.store.DriftHistory(ctx, "prod", "app")
+				if err != nil || len(history) != 1 || history[0].Status != control.DriftPlanning {
+					t.Fatalf("check while OpenTofu runs: %+v, %v", history, err)
+				}
+				ref = history[0].Ref
+				runner.mu.Lock()
+				hash = sha256.Sum256([]byte(runner.tokens[n].token))
+				runner.mu.Unlock()
+				if _, err := f.store.StateTokenByHash(ctx, hash[:], time.Now()); err != nil {
+					t.Fatalf("drift token while planning: %v", err)
+				}
+				f.srv.Close()
+				if c, err := f.store.DriftCheck(ctx, ref); !errors.Is(err, control.ErrNotFound) {
+					t.Errorf("check after shutdown: status %q, error %q, lookup %v; want no check", c.Status, c.Error, err)
+				}
+				if _, err := f.store.StateTokenByHash(ctx, hash[:], time.Now()); !errors.Is(err, control.ErrNotFound) {
+					t.Errorf("interrupted check's token after shutdown: %v; want not found", err)
+				}
+			} else {
+				f.srv.Close()
+				ref = "interrupted"
+				now := time.Now()
+				if err := f.store.BeginDrift(ctx, ref, "prod", "app", now); err != nil {
+					t.Fatal(err)
+				}
+				hash = sha256.Sum256([]byte("interrupted check's token"))
+				token := control.StateToken{RunID: ref, Env: "prod", Stack: "app", Scope: control.StatePlan, ExpiresAt: now.Add(time.Hour)}
+				if err := f.store.AddStateToken(ctx, hash[:], token, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cfg := *f.cfg
+			cfg.DriftEvery = 0
+			next := &fakeTofu{plan: driftPlan(false)}
+			restarted, err := server.New(ctx, server.Options{Config: &cfg, Store: f.store, Tofu: next, Reap: func(uint32) error { return nil }, Version: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer restarted.Close()
+			h := httptest.NewServer(restarted.Handler())
+			defer h.Close()
+			next.base = h.URL
+			if c, err := f.store.DriftCheck(ctx, ref); !errors.Is(err, control.ErrNotFound) {
+				t.Errorf("check after restart: status %q, error %q, lookup %v; want no check", c.Status, c.Error, err)
+			}
+			if _, err := f.store.StateTokenByHash(ctx, hash[:], time.Now()); !errors.Is(err, control.ErrNotFound) {
+				t.Errorf("interrupted check's token after restart: %v; want not found", err)
+			}
+			restarted.LookForDrift(6 * time.Hour)
+			if got := next.planned(0); !slices.Equal(got, []string{"app"}) {
+				t.Errorf("first look after restart planned %v, want app", got)
+			}
+		})
 	}
 }
 

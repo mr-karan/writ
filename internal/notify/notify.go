@@ -101,6 +101,9 @@ const (
 // gone.
 const DriftClean = "clean"
 
+// DriftFailed is the status of a drift event whose check made no plan.
+const DriftFailed = "failed"
+
 // ParseDriftMode parses drift_mode from config.
 func ParseDriftMode(s string) (DriftMode, error) {
 	switch DriftMode(s) {
@@ -184,7 +187,7 @@ type Event struct {
 	// rejected, ready-to-apply, and applied. nil on a plan of sources a client sent.
 	Source *Source `json:"source,omitempty"`
 	// DriftStateChanged reports whether a drift check changed state
-	// (clean->drifted or drifted->clean). It is omitted from the JSON wire
+	// or began a series of failures. It is omitted from the JSON wire
 	// format and used only for per-target drift_mode filtering.
 	DriftStateChanged bool `json:"-"`
 }
@@ -329,7 +332,7 @@ type Options struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 	OnResult  func(Result)
-	// Drifted lists the stack@envs whose newest drift check found drift
+	// Drifted lists the stack@envs whose latest successful check found drift
 	// when the dispatcher starts. Each target that hears drift and
 	// matches one counts as having been sent Drift found for it, so a
 	// restart does not lose the Drift cleared that follows.
@@ -614,7 +617,7 @@ func (d *Dispatcher) runWorker(w *worker) {
 // Drift found for. A Drift cleared goes only to a target that was sent
 // Drift found for the stack@env since its last Drift cleared.
 func (d *Dispatcher) deliverDrift(w *worker, ev Event) {
-	if ev.Event != EventDrift {
+	if ev.Event != EventDrift || ev.Status == DriftFailed {
 		d.deliver(w, ev)
 		return
 	}

@@ -14,6 +14,8 @@ import (
 // keepDriftChecks is how many drift checks each stack@env keeps.
 const keepDriftChecks = 20
 
+const driftRetryBackoff = 15 * time.Minute
+
 // DriftStatus is where a drift check is, or what it found.
 type DriftStatus string
 
@@ -86,29 +88,25 @@ type StackEnv struct{ Env, Stack string }
 // read from S3.
 const driftTargets = `SELECT env, stack FROM state_index_stacks UNION SELECT env, stack FROM tfstate_versions UNION SELECT env, stack FROM state_s3_stacks`
 
-// lastCheck is the start of the newest drift check of t's stack@env.
-const lastCheck = `COALESCE((SELECT max(d.started_at) FROM drift_checks d WHERE d.env = t.env AND d.stack = t.stack), 0)`
-
 // DriftDue returns up to limit stack@envs of envs, or of any environment
 // when envs is nil, whose drift check is due, those checked longest ago
-// first, so every stack gets a turn. A check is due when the stack@env
-// has none that started after before, or none since an apply of writ
-// serve on it ended, writ serve read a state on S3 that no apply of it
-// wrote, a person adopted its state, or its repository's default branch
-// moved past the commit its newest check planned. A stack@env with a check that
-// plans or a run that applies is not due.
-func (s *Store) DriftDue(ctx context.Context, before time.Time, envs []string, limit int) ([]StackEnv, error) {
-	q := `SELECT t.env, t.stack, ` + lastCheck + ` AS last FROM (` + driftTargets + `) t
+// first. A check is due on its regular interval, after a failure's retry
+// backoff, or when an apply, outside write, adoption, or new commit makes
+// the last check stale. A stack@env with a check planning or an apply
+// running is skipped.
+func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration, envs []string, limit int) ([]StackEnv, error) {
+	q := `SELECT t.env, t.stack FROM (` + driftTargets + `) t
+		LEFT JOIN drift_checks d ON d.ref = (SELECT e.ref FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack
+			ORDER BY e.started_at DESC, e.ref DESC LIMIT 1)
 		WHERE NOT EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = t.env AND r.stack = t.stack AND r.ended_at IS NULL)
-		AND (` + lastCheck + ` < ?
-			OR ` + lastCheck + ` < COALESCE((SELECT max(r.ended_at) FROM runs r WHERE r.env = t.env AND r.stack = t.stack), 0)
-			OR ` + lastCheck + ` < COALESCE((SELECT i.outside_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack), 0)
-			OR ` + lastCheck + ` < COALESCE((SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack), 0)
-			OR EXISTS (SELECT 1 FROM drift_checks d JOIN repos r ON r.name = d.repo
-				WHERE d.env = t.env AND d.stack = t.stack AND d.started_at = ` + lastCheck + `
-				AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
-	args := []any{before.UnixMilli()}
+		AND (d.ref IS NULL OR d.started_at <= ?
+			OR (d.status = 'failed' AND d.made_at <= ?)
+			OR d.started_at < (SELECT max(r.ended_at) FROM runs r WHERE r.env = t.env AND r.stack = t.stack)
+			OR d.started_at < (SELECT i.outside_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
+			OR d.started_at < (SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
+			OR EXISTS (SELECT 1 FROM repos r WHERE r.name = d.repo AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
+	args := []any{now.Add(-every).UnixMilli(), now.Add(-driftRetryBackoff).UnixMilli()}
 	if envs != nil {
 		if len(envs) == 0 {
 			return nil, nil
@@ -118,7 +116,7 @@ func (s *Store) DriftDue(ctx context.Context, before time.Time, envs []string, l
 			args = append(args, e)
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, q+" ORDER BY last, t.env, t.stack LIMIT ?", append(args, limit)...)
+	rows, err := s.db.QueryContext(ctx, q+" ORDER BY COALESCE(d.started_at, 0), t.env, t.stack LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -126,8 +124,7 @@ func (s *Store) DriftDue(ctx context.Context, before time.Time, envs []string, l
 	var out []StackEnv
 	for rows.Next() {
 		var st StackEnv
-		var last int64
-		if err := rows.Scan(&st.Env, &st.Stack, &last); err != nil {
+		if err := rows.Scan(&st.Env, &st.Stack); err != nil {
 			return nil, err
 		}
 		out = append(out, st)
@@ -148,10 +145,9 @@ func (s *Store) BeginDrift(ctx context.Context, ref, env, stack string, at time.
 // checks of its stack@env. It ends the check's state tokens. A check
 // during which an apply of the stack@env ran may have read a state that
 // apply was changing, so it is deleted instead, and FinishDrift reports
-// false: DriftDue finds the stack@env due again. It also returns the
-// status of the stack@env's newest earlier check that ended clean or
-// drifted, "" for none: a failed check says nothing about drift, so
-// drifted, failed, drifted is no change.
+// false: DriftDue finds the stack@env due again. For notification
+// deduplication it returns the previous completed status for failures
+// and the previous clean or drifted status for other results.
 func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatus, error) {
 	switch c.Status {
 	case DriftClean, DriftDrifted, DriftFailed:
@@ -174,9 +170,6 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatu
 		if err != nil {
 			return err
 		}
-		if _, err := forceEndState(ctx, tx, "run_id = ?", []any{c.Ref}, c.MadeAt, endedWithLock); err != nil {
-			return err
-		}
 		var overlapped int
 		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM runs WHERE env = ? AND stack = ? AND (started_at >= ? OR ended_at IS NULL OR ended_at >= ?)",
 			env, stack, started, started).Scan(&overlapped)
@@ -184,26 +177,32 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatu
 			return err
 		}
 		if overlapped > 0 {
-			_, err := tx.ExecContext(ctx, "DELETE FROM drift_checks WHERE ref = ?", c.Ref)
+			return discardDrift(ctx, tx, c.Ref, c.MadeAt)
+		}
+		if _, err := forceEndState(ctx, tx, "run_id = ?", []any{c.Ref}, c.MadeAt, endedWithLock); err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT status FROM drift_checks WHERE env = ? AND stack = ? AND status IN ('clean', 'drifted') AND ref <> ?
-			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack, c.Ref).Scan(&prevStatus)
+		var last DriftStatus
+		var lastSince int64
+		err = tx.QueryRowContext(ctx, `SELECT status, drifted_since FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning'
+			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&last, &lastSince)
 		if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 			return err
+		}
+		prevStatus = last
+		if c.Status != DriftFailed && last == DriftFailed {
+			prevStatus = ""
+			err = tx.QueryRowContext(ctx, `SELECT status FROM drift_checks WHERE env = ? AND stack = ? AND status IN ('clean', 'drifted')
+				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&prevStatus)
+			if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
+				return err
+			}
 		}
 		var since int64
 		if c.Status == DriftDrifted {
 			since = c.MadeAt.UnixMilli()
-			var last DriftStatus
-			var lastSince int64
-			err := tx.QueryRowContext(ctx, `SELECT status, drifted_since FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning' AND ref <> ?
-				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack, c.Ref).Scan(&last, &lastSince)
-			switch {
-			case err == nil && last == DriftDrifted && lastSince > 0:
+			if last == DriftDrifted && lastSince > 0 {
 				since = lastSince
-			case err != nil && !errors.Is(err, sqldb.ErrNoRows):
-				return err
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE drift_checks SET status = ?, made_at = ?, plan_id = ?, repo = ?, source_commit = ?, outside = ?, code = ?,
@@ -228,14 +227,27 @@ func orNone(cs []DriftChange) []DriftChange {
 	return cs
 }
 
-// FailDriftChecks marks every drift check left planning as failed, for a
-// start after a crash, and returns how many it marked. It runs before
-// EndOrphanState, which then ends their state tokens.
-func (s *Store) FailDriftChecks(ctx context.Context, now time.Time) (int64, error) {
+// DiscardDrift drops an interrupted check and revokes its state access.
+func (s *Store) DiscardDrift(ctx context.Context, ref string, at time.Time) error {
+	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		return discardDrift(ctx, tx, ref, at)
+	})
+}
+
+func discardDrift(ctx context.Context, tx *sqldb.Tx, ref string, at time.Time) error {
+	if _, err := forceEndState(ctx, tx, "run_id = ?", []any{ref}, at, endedWithLock); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM drift_checks WHERE ref = ? AND status = 'planning'", ref)
+	return err
+}
+
+// DiscardPlanningDriftChecks drops checks left planning after a crash.
+// The startup call to EndOrphanState revokes their state access.
+func (s *Store) DiscardPlanningDriftChecks(ctx context.Context) (int64, error) {
 	var n int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		res, err := tx.ExecContext(ctx, "UPDATE drift_checks SET status = 'failed', made_at = ?, error = ? WHERE status = 'planning'",
-			now.UnixMilli(), "the control plane stopped while the check planned")
+		res, err := tx.ExecContext(ctx, "DELETE FROM drift_checks WHERE status = 'planning'")
 		if err != nil {
 			return err
 		}
@@ -380,6 +392,26 @@ func (s *Store) DriftTargets(ctx context.Context, keep func(env, stack string) b
 		if keep(t.Env, t.Stack) {
 			out = append(out, t)
 		}
+	}
+	return out, rows.Err()
+}
+
+// DriftedStacks returns the stacks whose last successful check found drift.
+func (s *Store) DriftedStacks(ctx context.Context) ([]StackEnv, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT t.env, t.stack FROM (`+driftTargets+`) t
+		WHERE (SELECT d.status FROM drift_checks d WHERE d.env = t.env AND d.stack = t.stack
+			AND d.status IN ('clean', 'drifted') ORDER BY d.started_at DESC, d.ref DESC LIMIT 1) = 'drifted'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StackEnv
+	for rows.Next() {
+		var st StackEnv
+		if err := rows.Scan(&st.Env, &st.Stack); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
 	}
 	return out, rows.Err()
 }

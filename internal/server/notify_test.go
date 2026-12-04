@@ -232,6 +232,7 @@ var slackTitles = map[string]notify.EventKind{
 	"State written outside Writ": notify.EventOutsideWrite,
 	"Drift found":                notify.EventDrift,
 	"Drift cleared":              notify.EventDrift,
+	"Drift check failed":         notify.EventDrift,
 	"Plan waiting for approval":  notify.EventApprovalNeeded,
 	"Plan ready to apply":        notify.EventReadyToApply,
 	"Plan rejected":              notify.EventRejected,
@@ -482,8 +483,8 @@ notify "other-stacks" {
 			t.Errorf("apply-failed: %s", got.raw)
 		}
 
-		// Drift: clean to drifted, drifted again, drifted to clean, clean
-		// again. on-change hears two, every-check three.
+		// on-change hears each drift transition. every-check also hears
+		// repeated findings. Both hear only the first failure.
 		runner.mu.Lock()
 		runner.apply = nil
 		runner.plan = driftPlan(true)
@@ -503,6 +504,22 @@ notify "other-stacks" {
 		look()
 		every.waitFor(notify.EventDrift)
 		webhook.quiet()
+		runner.mu.Lock()
+		runner.plan = func() (tofu.Plan, error) {
+			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1}
+		}
+		runner.mu.Unlock()
+		look()
+		got = both(notify.EventDrift)
+		if ev := got.event; ev.Status != "failed" || ev.Summary != "OpenTofu could not plan this stack" ||
+			!strings.HasPrefix(ev.URL, f.cfg.URL+"/ui/drift/") {
+			t.Errorf("drift failure: %s", got.raw)
+		}
+		every.waitFor(notify.EventDrift)
+		look()
+		every.quiet()
+		webhook.quiet()
+		slack.quiet()
 		runner.mu.Lock()
 		runner.plan = driftPlan(false)
 		runner.mu.Unlock()
@@ -593,7 +610,7 @@ notify "other-stacks" {
 		var names []string
 		for _, n := range doc.Notifiers {
 			names = append(names, n.Name)
-			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 8 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
+			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 9 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
 				t.Errorf("ops-webhook in GET /v1/config: %+v", n)
 			}
 		}

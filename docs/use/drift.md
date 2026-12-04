@@ -74,7 +74,7 @@ A clean check clears the drifted flag. Writ keeps the newest 20 checks per `stac
 
 ### Open one drift check
 
-`/ui/drift/REF` shows a single check: timing, `stack@env`, default-branch commit, outside vs code changes, and any error or `writ state adopt` command. `/ui/plans/PLAN` for a drift check redirects here. Both `/ui/drift/REF` and `GET /v1/drift/REF` (`writ.drift-check/v0`) require `read` on the stack.
+`/ui/drift/REF` shows a single check's timing, `stack@env`, default-branch commit, and outside and code changes. For a failed check, open **Error details** to see the diagnostic. The page also shows a `writ state adopt` command when the state needs adoption. `/ui/plans/PLAN` for a drift check redirects here. Both `/ui/drift/REF` and `GET /v1/drift/REF` (`writ.drift-check/v0`) require `read` on the stack.
 
 ## When drift checks run
 
@@ -84,6 +84,8 @@ While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP 
 - Writ also queues a check after an apply finishes, after it detects an outside S3 write, and after [`writ state adopt`](adopt-state.md).
 - Each check refreshes every resource with `plan_role`, never takes the last free plan slot, and skips stacks with an active apply.
 - If an apply starts mid-check, Writ discards the check result and queues it again.
+- If Writ stops mid-check, it discards the interrupted check and retries it after startup.
+- A failed check is due again 15 minutes after it ends, or sooner if its regular interval comes due. A `drift` notifier alerts on the first failure in a series of failed checks.
 - Writ keeps the newest 20 checks per `stack@env`.
 
 ## Troubleshooting

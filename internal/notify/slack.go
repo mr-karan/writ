@@ -94,10 +94,14 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 			c.Serial, code(fmt.Sprintf(`writ state adopt %s --env %s --serial %d --reason "..."`, ev.Stack, ev.Env, c.Serial)))
 		stackFields()
 	case EventDrift:
-		if ev.Status == DriftClean {
+		switch ev.Status {
+		case DriftClean:
 			a.Color, a.Title = colorGreen, "Drift cleared"
 			a.Text = "The state matches the code again."
-		} else {
+		case DriftFailed:
+			a.Color, a.Title = colorRed, "Drift check failed"
+			a.Text = escapeSlack(ev.Summary)
+		default:
 			a.Color, a.Title = colorAmber, "Drift found"
 			var s []string
 			if c.Outside > 0 {

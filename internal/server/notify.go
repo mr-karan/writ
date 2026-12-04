@@ -48,21 +48,18 @@ func (s *Server) initNotifications(opts Options) error {
 	return nil
 }
 
-// driftedStacks lists the stack@envs whose newest drift check found
-// drift, so a notifier still sends the Drift cleared that follows a
-// restart.
+// driftedStacks seeds the notifier so it can send Drift cleared after a
+// restart, even if a check failed after drift was found.
 func (s *Server) driftedStacks() ([]notify.StackEnv, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	all, err := s.store.DriftTargets(ctx, func(string, string) bool { return true })
+	all, err := s.store.DriftedStacks(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read which stacks drifted: %w", err)
 	}
 	var out []notify.StackEnv
 	for _, t := range all {
-		if t.Last == control.DriftDrifted {
-			out = append(out, notify.StackEnv{Stack: t.Stack, Env: t.Env})
-		}
+		out = append(out, notify.StackEnv{Stack: t.Stack, Env: t.Env})
 	}
 	return out, nil
 }
@@ -265,9 +262,9 @@ func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunRe
 	s.emit(ev)
 }
 
-// notifyDrift emits drift for a check that found drift or found it gone.
-// prev is the stack@env's last clean or drifted check: a notifier with
-// drift_mode on-change hears only when the status differs from it.
+// notifyDrift emits drift findings, recoveries, and the first failure in
+// a series. prev is the previous completed status for failures and the
+// previous successful status for findings and recoveries.
 func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
 	ev := notify.Event{Event: notify.EventDrift, At: c.MadeAt, Stack: c.Stack, Env: c.Env, Status: string(c.Status), StartedBy: driftActor,
 		Plan: c.PlanID, URL: s.driftLink(c.Env, c.Stack), DriftStateChanged: prev != c.Status}
@@ -282,6 +279,12 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
 			return
 		}
 		ev.Summary = "drift cleared: the state matches the code"
+	case control.DriftFailed:
+		if prev == control.DriftFailed {
+			return
+		}
+		ev.Summary = DriftFailureMessage(c.Error)
+		ev.URL = s.link("/ui/drift/" + c.Ref)
 	default:
 		return
 	}

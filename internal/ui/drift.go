@@ -15,6 +15,7 @@ type driftData struct {
 	Check      *server.DriftCheckInfo
 	Took       span
 	Adopt      string
+	Failure    string
 }
 
 // driftCheck shows one drift check of GET /v1/drift/{id}: what started
@@ -31,6 +32,9 @@ func (u *UI) driftCheck(w http.ResponseWriter, r *http.Request, s *server.Sessio
 	}
 	c := doc.Check
 	d := driftData{Env: doc.Env, Stack: doc.Stack, Check: c}
+	if c.Status == server.DriftFailed {
+		d.Failure = server.DriftFailureMessage(c.Error)
+	}
 	if every, err := time.ParseDuration(doc.Every); err == nil && every > 0 {
 		d.Every = span{doc.Every, fmt.Sprintf("PT%dS", int(every.Seconds()))}
 	}

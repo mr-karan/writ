@@ -230,11 +230,11 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	} else if n > 0 {
 		s.log.Warn("plans left planning by an earlier process are failed", "plans", n)
 	}
-	if n, err := s.store.FailDriftChecks(ctx, s.now()); err != nil {
+	if n, err := s.store.DiscardPlanningDriftChecks(ctx); err != nil {
 		s.closeProviders()
 		return nil, err
 	} else if n > 0 {
-		s.log.Warn("drift checks left planning by an earlier process are failed", "checks", n)
+		s.log.Info("discarded drift checks left planning by an earlier process", "checks", n)
 	}
 	if runs, err := s.store.FailApplying(ctx, s.now(), s.boot, s.handled); err != nil {
 		s.closeProviders()

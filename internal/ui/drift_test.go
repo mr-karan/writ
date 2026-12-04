@@ -176,6 +176,43 @@ func nilReq() *http.Request {
 	return r
 }
 
+func TestDriftFailureMessages(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, summary string
+	}{
+		{"timeout", "the drift check ran past limits.plan_timeout, 30m", "Ran past the plan time limit"},
+		{"OpenTofu", "tofu plan exited with code 1\nerror: invalid configuration", "OpenTofu could not plan this stack"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := newTofuUI(t, func(cfg *server.Config) { cfg.DriftEvery = 0 })
+			ctx := context.Background()
+			now := time.Now()
+			if _, err := x.store.ReplaceIndex(ctx, control.IndexWrite{
+				Env: server.DevEnv, Stack: "app", Backend: control.BackendHTTP, Version: 1, At: now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			const ref = "FAILEDDRIFTCHECK"
+			if err := x.store.BeginDrift(ctx, ref, server.DevEnv, "app", now); err != nil {
+				t.Fatal(err)
+			}
+			check := control.DriftCheck{Ref: ref, Status: control.DriftFailed, MadeAt: now, Error: tc.raw}
+			if stored, _, err := x.store.FinishDrift(ctx, check); err != nil || !stored {
+				t.Fatalf("finish drift check: stored %v, %v", stored, err)
+			}
+			home, _ := x.page("/ui/")
+			firstLine, _, _ := strings.Cut(tc.raw, "\n")
+			if !strings.Contains(home, tc.summary) || strings.Contains(home, firstLine) {
+				t.Errorf("home needs %q without %q", tc.summary, firstLine)
+			}
+			_, page := x.page("/ui/drift/" + ref)
+			if got := words(page); !strings.Contains(got, tc.summary) || !strings.Contains(got, firstLine) {
+				t.Errorf("drift detail needs %q and %q: %s", tc.summary, firstLine, got)
+			}
+		})
+	}
+}
+
 // seedOutsideWrite records a baseline and a later S3 serial that Writ
 // did not write. failedAt is the serial the drift check could not plan.
 func seedOutsideWrite(t *testing.T, store *control.Store, env string, failedAt int64) string {

@@ -105,10 +105,11 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 			{"DRIFT2", control.DriftClean, ""},
 			{"DRIFT3", control.DriftDrifted, control.DriftClean},
 			{"DRIFT4", control.DriftFailed, control.DriftDrifted},
-			{"DRIFT5", control.DriftDrifted, control.DriftDrifted},
-			{"DRIFT6", control.DriftClean, control.DriftDrifted},
-			{"DRIFT7", control.DriftFailed, control.DriftClean},
-			{"DRIFT8", control.DriftClean, control.DriftClean},
+			{"DRIFT5", control.DriftFailed, control.DriftFailed},
+			{"DRIFT6", control.DriftDrifted, control.DriftDrifted},
+			{"DRIFT7", control.DriftClean, control.DriftDrifted},
+			{"DRIFT8", control.DriftFailed, control.DriftClean},
+			{"DRIFT9", control.DriftClean, control.DriftClean},
 		}
 		for i, st := range steps {
 			at := t0.Add(time.Duration(i) * time.Minute)

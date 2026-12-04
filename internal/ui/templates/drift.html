@@ -29,7 +29,9 @@
 </div>
 <p class="meta"><a href="{{link "/ui/stack" "stack" .Stack "env" .Env "view" "drift"}}">{{.Stack}}</a> in {{.Env}}{{if $c.Commit}} · commit <code>{{short $c.Commit}}</code> of {{$c.Repo}}{{end}}</p>
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
-{{if eq $c.Status "failed"}}<div class="note note-error" role="alert">{{template "icon" "fail"}}<div><span class="msg" data-record="{{record "format" "writ.drift-check/v0" "check.ref" $c.Ref}}" data-field="check.error">{{$c.Error}}</span></div></div>{{end}}
+{{with .Failure}}<div class="note note-error" role="alert">{{template "icon" "fail"}}<div>{{.}}
+{{with $c.Error}}<details><summary>Error details</summary><div class="msg" data-record="{{record "format" "writ.drift-check/v0" "check.ref" $c.Ref}}" data-field="check.error">{{.}}</div></details>{{end}}
+</div></div>{{end}}
 <section class="card" aria-labelledby="h-check">
 <div class="card-head"><h2 id="h-check" class="by">{{template "icon" "timer"}}<span>Drift check{{with .Every.Text}}, every <time datetime="{{$.Data.Every.ISO}}">{{.}}</time>{{end}}</span></h2></div>
 <dl class="kv kv-2" id="drift-facts">

@@ -74,7 +74,7 @@ func (s *Server) driftLook(ctx context.Context) {
 			envs = []string{}
 		}
 	}
-	due, err := s.store.DriftDue(ctx, s.now().Add(-s.cfg.DriftEvery), envs, s.cfg.Limits.PlansPerPrincipal)
+	due, err := s.store.DriftDue(ctx, s.now(), s.cfg.DriftEvery, envs, s.cfg.Limits.PlansPerPrincipal)
 	if err != nil {
 		if ctx.Err() == nil {
 			s.log.Error("find the stacks whose drift check is due", "err", err)
@@ -107,8 +107,16 @@ func (s *Server) runDrift(c control.DriftCheck) {
 	ctx, cancel := s.withLimit(s.ctx, "the drift check", "limits.plan_timeout", s.cfg.Limits.PlanTimeout)
 	defer cancel()
 	err := s.driftPlan(ctx, &c)
-	if te := timedOut(ctx); te != nil && !errors.Is(err, te) {
+	c.MadeAt = s.now()
+	rctx, rcancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer rcancel()
+	if te := timedOut(ctx); te != nil {
 		err = te
+	} else if s.ctx.Err() != nil {
+		if err := s.store.DiscardDrift(rctx, c.Ref, c.MadeAt); err != nil {
+			log.Error("discard a drift check interrupted by shutdown", "err", err)
+		}
+		return
 	}
 	if ns, ok := errors.AsType[*noSecretSet](err); ok {
 		// The plan's output may hold a past secret that no set names, so
@@ -117,9 +125,6 @@ func (s *Server) runDrift(c control.DriftCheck) {
 	} else if err != nil {
 		c.Status, c.Error = control.DriftFailed, err.Error()
 	}
-	c.MadeAt = s.now()
-	rctx, rcancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer rcancel()
 	stored, prev, ferr := s.store.FinishDrift(rctx, c)
 	switch {
 	case ferr != nil:
@@ -131,9 +136,29 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		s.notifyDrift(c, prev)
 	case c.Status == control.DriftFailed:
 		log.Warn("drift check failed", "err", c.Error)
+		s.notifyDrift(c, prev)
 	default:
 		log.Info("drift check found no drift", "plan", c.PlanID, "commit", c.Commit)
 		s.notifyDrift(c, prev)
+	}
+}
+
+const adoptedAfterDrift = "The state was adopted after this check started."
+
+// DriftFailureMessage summarizes a stored drift error for display.
+func DriftFailureMessage(message string) string {
+	switch {
+	case strings.HasPrefix(message, "the drift check ran past limits.plan_timeout, "):
+		return "Ran past the plan time limit"
+	case strings.HasPrefix(message, "tofu ") || strings.HasPrefix(message, "tofu:") ||
+		strings.HasPrefix(message, "install the providers of "):
+		return "OpenTofu could not plan this stack"
+	case strings.HasPrefix(message, "drift unknown: no secret set for state version "):
+		return "The state needs adoption"
+	case message == adoptedAfterDrift:
+		return adoptedAfterDrift
+	default:
+		return "Writ could not check this stack"
 	}
 }
 
@@ -518,7 +543,7 @@ func driftRow(st control.DriftStack) *DriftStack {
 		row.Check = driftCheckInfo(*c)
 		if st.AdoptedAt.After(c.StartedAt) {
 			if version, ok := UnadoptedStateVersion(c.Error); ok && version == st.Version {
-				row.Check.Error = "The state was adopted after this check started."
+				row.Check.Error = adoptedAfterDrift
 			}
 		}
 	}
