@@ -16,6 +16,7 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/forge"
+	"github.com/mr-karan/writ/internal/notify"
 )
 
 // MaxWait bounds ?wait= on GET /v1/plans/{id}.
@@ -61,10 +62,23 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemotePlan, rerr.class, rerr.status, "%s", rerr.msg)
 		return
 	}
-	if !s.claim(p.key()) {
+	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch
+	if onDefault {
+		ctx, cancel := context.WithTimeout(r.Context(), commitReadTimeout)
+		sources, err := s.commitSources(ctx, in.repo, in.client, in.source.Commit, stack)
+		cancel()
+		if err == nil {
+			in.sources = &sources
+		}
+	}
+	canStart := s.claim(p.key())
+	noSlot := func() {
 		w.Header().Set(RetryHeader, RetrySlots)
 		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusTooManyRequests,
 			"writ serve is running %d plans for %s or %d in all; try again when one ends", s.cfg.Limits.PlansPerPrincipal, p.info.Display, s.cfg.Limits.Plans)
+	}
+	if !canStart && !onDefault {
+		noSlot()
 		return
 	}
 	ref := newID()
@@ -76,10 +90,30 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	req.entry.At, req.entry.Status, req.entry.Plan = req.start, http.StatusAccepted, ref
 	req.entry.Elapsed = s.now().Sub(req.start)
-	if err := s.store.CreatePlan(r.Context(), plan, p.use("plan"), req.entry); err != nil {
-		s.release(p.key())
+	var existing control.Plan
+	var err error
+	if onDefault {
+		if in.sources != nil {
+			plan.SourceDigest = in.sources.Digest
+		}
+		var staleRef string
+		if s.defaultBranchOnly(plan) {
+			staleRef = in.source.Ref
+		}
+		existing, err = s.store.CreateOrReuseDefaultPlan(r.Context(), plan, p.use("plan"), req.entry, staleRef, canStart)
+	} else {
+		err = s.store.CreatePlan(r.Context(), plan, p.use("plan"), req.entry)
+	}
+	if err != nil {
+		if canStart {
+			s.release(p.key())
+		}
+		req.entry.Plan = ""
+		if errors.Is(err, control.ErrNoPlanSlot) {
+			noSlot()
+			return
+		}
 		if errors.Is(err, control.ErrReplay) {
-			req.entry.Plan = ""
 			s.authFail(w, r, FormatRemotePlan, "replay", "this token already made a plan; each CI token makes one")
 			return
 		}
@@ -88,6 +122,28 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.audited = true
+	if existing.Ref != "" {
+		if canStart {
+			s.release(p.key())
+		}
+		w.Header().Set("Location", "/v1/plans/"+existing.Ref)
+		if s.cfg.Policy.Decide(p.teams, authz.Read, []string{stack}, env, nil).Allowed {
+			var approvals []control.Approval
+			if existing.ID != "" {
+				byID, err := s.store.Approvals(r.Context(), []string{existing.ID})
+				if err != nil {
+					s.log.Error("read the reused plan's approvals", "plan", existing.Ref, "err", err)
+					s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", req.id)
+					return
+				}
+				approvals = byID[existing.ID]
+			}
+			s.reply(w, http.StatusAccepted, s.remotePlan(existing, approvals, nil))
+		} else {
+			s.reply(w, http.StatusAccepted, RemotePlan{Format: FormatRemotePlan, OK: true, Plan: &PlanInfo{Ref: existing.Ref}, Diagnostics: []Diagnostic{}})
+		}
+		return
+	}
 	s.startPlan(plan, in, p)
 	s.log.Info("plan started", "request", req.id, "plan", ref, "env", env, "stack", stack, "author", p.info.Person, "repo", in.source.Repo, "commit", in.source.Commit)
 	w.Header().Set("Location", "/v1/plans/"+ref)
@@ -162,7 +218,9 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		res = text
 	}
 	res.Merge = in.merge
-	if res.ID != "" && p != defaultPlanPrincipal && in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && (s.cfg.planDefaultBranchOf(in.repo.Name) || s.wantReadyNotification(env, stack)) {
+	if p != defaultPlanPrincipal && in.source.Ref == "refs/heads/"+in.repo.DefaultBranch &&
+		(s.cfg.planDefaultBranchOf(in.repo.Name) || s.wantsNotification(env, stack,
+			notify.EventReadyToApply, notify.EventApprovalNeeded, notify.EventPlanFailed, notify.EventApplyFailed)) {
 		ctx, cancel := context.WithTimeout(s.ctx, forge.CallTimeout)
 		res.Merge = s.mergeOfPlan(ctx, in, stack, res.SourceDigest)
 		cancel()
@@ -187,7 +245,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	if err := s.store.FinishPlan(ctx, ref, res, e); err != nil {
 		s.log.Error("record the end of a plan", "plan", ref, "err", err)
 		const msg = "the control database could not record the plan; the server's log has the error"
-		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Text: "writ: " + msg + "\n"}
+		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, Text: "writ: " + msg + "\n"}
 		failed.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(diag.StateIO), msg}}})
 		e.Plan, e.Risks, e.Reason = ref, nil, string(control.Failed)
 		// The first write may have spent its deadline. If this one fails
@@ -212,6 +270,9 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 
 // plan reads the commit of the plan and plans the OpenTofu stack in it.
 func (s *Server) plan(ctx context.Context, ref, env, stack string, in planInput, p *principal) (control.PlanResult, error) {
+	if in.sources != nil {
+		return s.planTofuSources(ctx, ref, env, stack, in, *in.sources, p)
+	}
 	snap, err := s.commitSnapshot(ctx, in.repo, in.client, in.source.Commit)
 	if err != nil {
 		return control.PlanResult{}, err

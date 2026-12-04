@@ -44,6 +44,7 @@ type Class string
 const (
 	Syntax    Class = "syntax"
 	Provider  Class = "provider"
+	TofuError Class = "tofu-error"
 	State     Class = "state"
 	StateIO   Class = "state-io"
 	SavedPlan Class = "saved-plan"

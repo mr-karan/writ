@@ -172,6 +172,8 @@ type Event struct {
 	// ErrorClass is the class of a failed plan's or apply's first error,
 	// such as provider or usage: a word of Writ's own, never free text.
 	ErrorClass string `json:"error_class,omitempty"`
+	// TofuSummary holds only a recognized OpenTofu diagnostic heading.
+	TofuSummary string `json:"-"`
 	// Risks are the risk words of a plan that needs approval, such as
 	// create or replace.
 	Risks []string `json:"risks,omitempty"`
@@ -183,13 +185,16 @@ type Event struct {
 	// Reason is why the person rejected the plan, on rejected: their own
 	// words, on one line and cut to MaxReasonRunes.
 	Reason string `json:"reason,omitempty"`
-	// Source is the commit the plan was made from, on approval-needed,
-	// rejected, ready-to-apply, and applied. nil on a plan of sources a client sent.
+	// Source is the commit the plan was made from. It is nil on a plan of
+	// sources a client sent.
 	Source *Source `json:"source,omitempty"`
 	// DriftStateChanged reports whether a drift check changed state
 	// or began a series of failures. It is omitted from the JSON wire
 	// format and used only for per-target drift_mode filtering.
 	DriftStateChanged bool `json:"-"`
+	// CodeDriftCovered means a ready notification already explains the
+	// code changes. Chat still reports changes outside OpenTofu.
+	CodeDriftCovered bool `json:"-"`
 }
 
 // MaxChanges is how many resource changes Resources lists.
@@ -260,18 +265,13 @@ func (r Resources) Headline(past bool) string {
 			parts = append(parts, verb(a.present, a.past)+" "+strconv.Itoa(a.n))
 		}
 	}
-	rest := strings.Join(parts, ", ")
-	if rest == "" {
-		rest = verb("adds, changes and destroys nothing", "added, changed and destroyed nothing")
-	}
 	if r.Import > 0 {
-		objects := "existing objects"
-		if r.Import == 1 {
-			objects = "existing object"
-		}
-		rest = fmt.Sprintf("%s %d %s; %s", verb("imports", "imported"), r.Import, objects, rest)
+		parts = append([]string{verb("imports", "imported") + " " + plural(r.Import, "existing object")}, parts...)
 	}
-	return capitalize(rest) + "."
+	if len(parts) == 0 {
+		parts = append(parts, verb("adds, changes and destroys nothing", "added, changed and destroyed nothing"))
+	}
+	return capitalize(strings.Join(parts, ", ")) + "."
 }
 
 // RiskWords are a plan's risk classes as a person reads them. An import
@@ -598,12 +598,49 @@ func (w *worker) matches(ev Event) bool {
 }
 
 func (d *Dispatcher) runWorker(w *worker) {
+	batches := map[chatBatchKey]*chatBatch{}
+	pending := 0
+	timer := time.NewTimer(chatDebounce)
+	timer.Stop()
+	defer timer.Stop()
 	for {
+		queue := w.queue
+		if pending >= cap(queue) {
+			queue = nil
+		}
+		var due chatBatchKey
+		var deadline time.Time
+		for key, b := range batches {
+			if deadline.IsZero() || b.until.Before(deadline) {
+				due, deadline = key, b.until
+			}
+		}
+		var tick <-chan time.Time
+		if !deadline.IsZero() {
+			timer.Reset(time.Until(deadline))
+			tick = timer.C
+		}
 		select {
 		case <-d.ctx.Done():
 			return
-		case ev := <-w.queue:
-			d.deliverDrift(w, ev)
+		case <-tick:
+			batch := batches[due]
+			delete(batches, due)
+			pending -= len(batch.events)
+			d.deliverBatch(w, batch)
+		case ev := <-queue:
+			timer.Stop()
+			key, group := batchKey(ev)
+			if w.target.Kind == KindSlack && group {
+				b := batches[key]
+				if b == nil {
+					b = &chatBatch{events: map[StackEnv]Event{}}
+					batches[key] = b
+				}
+				pending += b.add(ev)
+			} else {
+				d.deliverDrift(w, ev)
+			}
 			dropped := w.takeDropped()
 			for _, kind := range slices.Sorted(maps.Keys(dropped)) {
 				n := dropped[kind]
@@ -638,7 +675,7 @@ func (d *Dispatcher) deliverDrift(w *worker, ev Event) {
 
 // deliver sends ev to w's target, retrying transient failures, and
 // reports whether it arrived.
-func (d *Dispatcher) deliver(w *worker, ev Event) bool {
+func (d *Dispatcher) deliver(w *worker, ev Event, others ...Event) bool {
 	target := w.target
 	var lastErr string
 	attempts := 0
@@ -657,7 +694,7 @@ func (d *Dispatcher) deliver(w *worker, ev Event) bool {
 			}
 		}
 		attempts++
-		out := sendOnce(d.ctx, d.client, target, ev, d.now(), d.version)
+		out := sendOnce(d.ctx, d.client, target, ev, d.now(), d.version, others...)
 		retryable, errMsg := out.retryable, out.err
 		if out.after > 0 {
 			w.cooldown = time.Now().Add(out.after)
@@ -724,7 +761,7 @@ const maxRetryAfter = 5 * time.Minute
 
 func failed(retryable bool, msg string) sent { return sent{retryable: retryable, err: msg} }
 
-func sendOnce(ctx context.Context, client *http.Client, target Target, ev Event, now time.Time, version string) sent {
+func sendOnce(ctx context.Context, client *http.Client, target Target, ev Event, now time.Time, version string, others ...Event) sent {
 	if err := CheckURL(target.URL); err != nil {
 		return failed(false, err.Error())
 	}
@@ -732,7 +769,7 @@ func sendOnce(ctx context.Context, client *http.Client, target Target, ev Event,
 	var err error
 	switch target.Kind {
 	case KindSlack:
-		body, err = formatSlack(ev, target)
+		body, err = formatSlack(ev, target, others...)
 	case KindWebhook:
 		body, err = FormatWebhook(ev)
 	default:

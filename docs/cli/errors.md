@@ -46,7 +46,7 @@ Output of real runs, 2026-11-16.
 
 | Class | Meaning | Exit code | HTTP status |
 | --- | --- | --- | --- |
-| [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions (`writ agent init` may still write `AGENTS.md` before exiting 2 on a symlink error); `1` for server refusals, failed OpenTofu steps, or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
+| [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions (`writ agent init` may still write `AGENTS.md` before exiting 2 on a symlink error); `1` for server refusals or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
 | [`auth`](#auth) | Missing or invalid token, spent CI token, or failed webhook verification | `1` | `401` |
 | [`denied`](#denied) | Grant missing, approvals missing, or author tried to approve | `1` | `403` |
 | [`policy`](#policy) | Mandatory Rego policy refused the apply | `1` | `403` |
@@ -54,6 +54,7 @@ Output of real runs, 2026-11-16.
 | [`saved-plan`](#saved-plan) | Plan sources don't match or branch moved | `1` | `409` |
 | [`state-io`](#state-io) | Database/audit write failed or apply response lost | `1` | `503` (`502` when an IdP fails to start sign-in) |
 | [`provider`](#provider) | Provider, lock file, S3 read, or Git host failed | `1` | `502` (Git host failure), `503` with `Retry-After` (Git host rate limit), or `409` (S3 adoption read failure) |
+| [`tofu-error`](#tofu-error) | An OpenTofu step failed | `1` | Plan or run document |
 | [`internal`](#internal) | Local I/O error or bug | `1` | `500` |
 | [`syntax`](#syntax) | Server config HCL failed to parse | `1` | none |
 
@@ -167,6 +168,10 @@ Common messages:
 - `N objects could not be imported, so nothing was written`
 
 **Recovery:** Check Git host availability and read token, refresh `.terraform.lock.hcl` with `tofu providers lock`, or fix the `writ import bulk` selection ([Import existing objects](../use/import.md)).
+
+## `tofu-error`
+
+OpenTofu returned an error while planning or applying. Open the plan or run to read the masked diagnostics, then fix the reported cause and plan again.
 
 ## `internal`
 

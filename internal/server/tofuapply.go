@@ -175,7 +175,7 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	case errors.Is(err, tofu.ErrStale):
 		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.State), fmt.Sprintf("OpenTofu refused plan %s: the state of %s@%s changed after the plan was made; plan again", plan.ID, plan.Stack, plan.Env)})
 	case isStep:
-		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.Usage), se.Error()})
+		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.TofuError), se.Error()})
 		if !withheld {
 			doc.Diagnostics = append(doc.Diagnostics, stepDiagnostics(m, se.Stdout, false)...)
 		}

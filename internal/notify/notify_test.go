@@ -856,9 +856,9 @@ func TestResourcesHeadline(t *testing.T) {
 		present, past string
 	}{
 		{"imports only", notify.Resources{Import: 22},
-			"Imports 22 existing objects; adds, changes and destroys nothing.", "Imported 22 existing objects; added, changed and destroyed nothing."},
+			"Imports 22 existing objects.", "Imported 22 existing objects."},
 		{"one import", notify.Resources{Import: 1, Update: 1},
-			"Imports 1 existing object; changes 1.", "Imported 1 existing object; changed 1."},
+			"Imports 1 existing object, changes 1.", "Imported 1 existing object, changed 1."},
 		{"mixed", notify.Resources{Create: 3, Update: 1, Replace: 1, Delete: 2},
 			"Adds 3, changes 1, replaces 1, destroys 2.", "Added 3, changed 1, replaced 1, destroyed 2."},
 		{"forget", notify.Resources{Forget: 1}, "Forgets 1.", "Forgot 1."},

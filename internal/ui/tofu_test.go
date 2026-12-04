@@ -607,8 +607,8 @@ func TestTofuRunPages(t *testing.T) {
 		"0 done, 1 failed, 0 not started",
 		"Retry Plans the default branch from the current state.",
 		"Diagnostics 2",
-		"error usage tofu apply exited with code 1",
-		"error usage main.tf:23:32: Create local file error",
+		"error tofu-error tofu apply exited with code 1",
+		"error tofu-error main.tf:23:32: Create local file error",
 		"Resources 1",
 		"local_file.broken create errored 0 s",
 	} {

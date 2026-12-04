@@ -77,8 +77,8 @@ func (s *Store) DefaultPlanMerge(ctx context.Context, repo, stack, commit, diges
 
 // DefaultPlanWork is a stack and environment to plan at Head.
 type DefaultPlanWork struct {
-	Repo, Env, Stack, Head, Ref string
-	Merge                       PlanMerge
+	Repo, Env, Stack, Head, Ref, Digest string
+	Merge                               PlanMerge
 }
 
 // DefaultPlanPerson is the person the default branch planner plans as.
@@ -134,7 +134,7 @@ func (s *Store) DefaultPlansDue(ctx context.Context, repos, envs []string, now, 
 	}
 	args = append(args, now.UnixMilli(), retryBefore.UnixMilli(), limit)
 	envQuery := "(SELECT CAST(? AS text) AS env" + strings.Repeat(" UNION ALL SELECT CAST(? AS text)", len(envs)-1) + ") e"
-	rows, err := s.db.QueryContext(ctx, `SELECT d.repo, e.env, d.stack, r.head, 'refs/heads/' || r.default_branch, d.merge_info`+
+	rows, err := s.db.QueryContext(ctx, `SELECT d.repo, e.env, d.stack, r.head, 'refs/heads/' || r.default_branch, d.source_digest, d.merge_info`+
 		defaultPlanFrom+" CROSS JOIN "+envQuery+" WHERE d.repo IN ("+marks(len(repos))+")"+defaultPlanDue+
 		" ORDER BY d.changed_at, d.repo, d.stack, e.env LIMIT ?", args...)
 	if err != nil {
@@ -145,7 +145,7 @@ func (s *Store) DefaultPlansDue(ctx context.Context, repos, envs []string, now, 
 	for rows.Next() {
 		var w DefaultPlanWork
 		var raw string
-		if err := rows.Scan(&w.Repo, &w.Env, &w.Stack, &w.Head, &w.Ref, &raw); err != nil {
+		if err := rows.Scan(&w.Repo, &w.Env, &w.Stack, &w.Head, &w.Ref, &w.Digest, &raw); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(raw), &w.Merge); err != nil {
@@ -163,20 +163,75 @@ var ErrDefaultPlanNotDue = errors.New("a default branch plan is no longer due")
 // CreateDefaultPlan rechecks the work while holding the sequence lock
 // shared with ordinary plan requests.
 func (s *Store) CreateDefaultPlan(ctx context.Context, p Plan, retryBefore time.Time, e Entry) error {
-	return s.createPlan(ctx, p, TokenUse{}, e, func(tx *sqldb.Tx) error {
+	_, err := s.createPlan(ctx, p, TokenUse{}, e, func(tx *sqldb.Tx) (Plan, error) {
 		var due int
 		err := tx.QueryRowContext(ctx, "SELECT 1"+defaultPlanFrom+
 			" CROSS JOIN (SELECT CAST(? AS text) AS env) e WHERE d.repo = ? AND d.stack = ? AND r.head = ? AND 'refs/heads/' || r.default_branch = ?"+defaultPlanDue,
 			p.Env, p.Source.Repo, p.Stack, p.Source.Commit, p.Source.Ref, p.RequestedAt.UnixMilli(), retryBefore.UnixMilli()).Scan(&due)
 		if errors.Is(err, sqldb.ErrNoRows) {
-			return ErrDefaultPlanNotDue
+			return Plan{}, ErrDefaultPlanNotDue
 		}
-		return err
+		return Plan{}, err
+	})
+	return err
+}
+
+// ErrNoPlanSlot means the caller had room to reuse a plan but not to start one.
+var ErrNoPlanSlot = errors.New("no plan slot is available")
+
+// CreateOrReuseDefaultPlan shares the planner's sequence lock. It records
+// the request and consumes its token even when it reuses another plan.
+func (s *Store) CreateOrReuseDefaultPlan(ctx context.Context, p Plan, use TokenUse, e Entry, staleRef string, canStart bool) (Plan, error) {
+	return s.createPlan(ctx, p, use, e, func(tx *sqldb.Tx) (Plan, error) {
+		plan, err := reusableDefaultPlan(ctx, tx, p, staleRef)
+		if err == nil && plan.Ref == "" && !canStart {
+			err = ErrNoPlanSlot
+		}
+		return plan, err
 	})
 }
 
-// ClaimReadyNotification records the first notification of a current
-// approved plan. A later approval of the same plan does not notify again.
+func reusableDefaultPlan(ctx context.Context, tx *sqldb.Tx, request Plan, staleRef string) (Plan, error) {
+	var ref string
+	err := tx.QueryRowContext(ctx, `SELECT ref FROM plans WHERE env = ? AND stack = ? AND repo = ? AND source_ref = ?
+		AND source_commit = ? AND (source_digest = ? OR status = 'planning' AND source_digest = '')
+		AND (status = 'planning' OR id IS NOT NULL OR superseded_by IS NOT NULL)
+		ORDER BY seq DESC LIMIT 1`, request.Env, request.Stack, request.Source.Repo, request.Source.Ref,
+		request.Source.Commit, request.SourceDigest).Scan(&ref)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return Plan{}, nil
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	p, err := readPlan(ctx, tx, ref, request.RequestedAt)
+	if errors.Is(err, ErrNotFound) {
+		return Plan{}, nil
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	if p.Status == Planning {
+		return p, nil
+	}
+	if !p.Status.Live() || p.Tofu == nil || p.SourceDigest != request.SourceDigest {
+		return Plan{}, nil
+	}
+	if newer, err := newerPlanID(ctx, tx, p, staleRef); newer != "" || err != nil {
+		return Plan{}, err
+	}
+	if run, err := overlappingRun(ctx, tx, p.Env, p.Stack, p.ID, p.RequestedAt.UnixMilli()); run != "" || err != nil {
+		return Plan{}, err
+	}
+	if why, err := stateVersionMoved(ctx, tx, p); why != "" || err != nil {
+		return Plan{}, err
+	}
+	p.Ref = ref
+	return p, nil
+}
+
+// ClaimReadyNotification records the first ready notification for an
+// approved plan's stack, environment, commit, and source digest.
 func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now time.Time) (bool, error) {
 	var claimed bool
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
@@ -194,7 +249,8 @@ func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now 
 		if err != nil || newer != "" {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, "UPDATE plans SET ready_notified_at = ? WHERE id = ? AND ready_notified_at IS NULL", now.UnixMilli(), id)
+		res, err := tx.ExecContext(ctx, `INSERT INTO ready_notification_sources (env, stack, repo, source_commit, source_digest)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, p.Env, p.Stack, p.Source.Repo, p.Source.Commit, p.SourceDigest)
 		if err != nil {
 			return err
 		}

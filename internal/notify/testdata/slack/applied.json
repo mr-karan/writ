@@ -5,7 +5,7 @@
       "color": "#1a7f37",
       "title": "Apply succeeded",
       "title_link": "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA",
-      "text": "Imported 1 existing object; added 2, changed 1.\n• create `aws_instance.web[0]`\n• create `aws_instance.web[1]`\n• import `aws_s3_bucket.logs`\n• update `aws_security_group.web`",
+      "text": "Imported 1 existing object, added 2, changed 1.\n• create `aws_instance.web[0]`\n• create `aws_instance.web[1]`\n• import `aws_s3_bucket.logs`\n• update `aws_security_group.web`",
       "fields": [
         {
           "title": "Stack",

@@ -5,7 +5,7 @@
       "color": "#d4a72c",
       "title": "Plan waiting for approval",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "Adds 3, changes 1, replaces 1, destroys 2.\n`Alice Rao` made this plan. It needs 2 approvals.\n• create `aws_instance.web[0]`\n• create `aws_instance.web[1]`\n• create `aws_instance.web[2]`\n• replace `aws_lb.front`\n• update `aws_security_group.web`\nand 2 more.",
+      "text": "Adds 3, changes 1, replaces 1, destroys 2.\nNeeds 2 approvals.\n• create `aws_instance.web[0]`\n• create `aws_instance.web[1]`\n• create `aws_instance.web[2]`\n• replace `aws_lb.front`\n• update `aws_security_group.web`\nand 2 more.",
       "fields": [
         {
           "title": "Stack",

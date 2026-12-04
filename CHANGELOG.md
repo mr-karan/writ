@@ -4,6 +4,13 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Changed
+
+- Slack and Mattermost group plan updates for a merge request into one message each 60-second window. The message lists each stack's changes, imports, or required approvals.
+- Requests reuse current default branch plans for the same sources. Writ sends one ready notification for each stack, environment, commit, and source digest.
+- Ready notifications suppress drift alerts for unapplied code on the same commit. Drift alerts still report changes outside OpenTofu.
+- Default branch failure messages mention the merger when configured. OpenTofu failures name the failed operation and include a diagnostic heading when safe for chat.
+
 ### Fixed
 
 - Writ discards drift checks interrupted by shutdown or a crash and checks their stacks again after startup.

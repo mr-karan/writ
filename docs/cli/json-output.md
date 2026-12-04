@@ -200,13 +200,13 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `status` | `pending`, `approved`, `failed`, `refused`, `applied`, `drifted`, `clean`, or `outside-write`. |
 | `summary` | One-line Writ summary. |
 | `started_by` | `kind` (`person`, `ci`, `writ`, `drift`, or `outside`), plus `display` and `person`. |
-| `merged_by` | The merger's `display` and, when an issuer identifies them, `person`. Present on `ready-to-apply` when the forge names the merger. |
+| `merged_by` | The merger's `display` and, when an issuer identifies them, `person`. Present on `ready-to-apply` and default branch `plan-failed` or `apply-failed` when the Git host names the merger. |
 | `plan`, `run` | Plan ID (or ref if failed before save) and run ID. |
 | `counts` | Non-zero event counts (`changes`/`need` for `approval-needed`; `changes` for `rejected` and `ready-to-apply`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
-| `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `usage` (omitted when it has none). |
+| `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `tofu-error` (omitted when it has none). |
 | `risks` | Risk words of a plan that needs approval, such as `create` and `replace` (`approval-needed` only). An import adds `create`. |
 | `resources` | What the plan does, counted from its masked plan (`approval-needed`, `rejected`, `ready-to-apply`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
-| `source` | The commit the plan was made from (`approval-needed`, `rejected`, `ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. On `ready-to-apply`, `merge_request_title` is present when the forge provides the title. Omitted for a plan of sources a client sent. |
+| `source` | The commit the plan was made from (`approval-needed`, `rejected`, `ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. For `ready-to-apply` and `approval-needed`, `merge_request_title` is present when Writ has the title of the merge that changed the stack. Omitted for a plan of sources a client sent. |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
 ## On-disk JSON files

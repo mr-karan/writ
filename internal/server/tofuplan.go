@@ -80,11 +80,15 @@ func tofuRefused(format string, args ...any) error {
 // refuses comes back refused, with what planMask lets it keep.
 func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planInput, snap *repo.Snapshot, p *principal) (control.PlanResult, error) {
 	ts, err := repo.TofuSources(ctx, in.client, in.repo.ProjectID, snap, in.dir, s.store, repo.DefaultLimits)
-	res := control.PlanResult{SourceDigest: ts.Digest}
 	if err != nil {
-		return res, &classedError{diag.Usage, err}
+		return control.PlanResult{SourceDigest: ts.Digest}, &classedError{diag.Usage, err}
 	}
 	s.keepBlobs(in.repo.Name, snap)
+	return s.planTofuSources(ctx, ref, env, stack, in, ts, p)
+}
+
+func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in planInput, ts repo.TofuStack, p *principal) (control.PlanResult, error) {
+	res := control.PlanResult{SourceDigest: ts.Digest}
 	if s.exec == nil {
 		return res, tofuRefused("stack %s is an OpenTofu stack, and this writ serve runs no OpenTofu: its config needs a tofu { } block, or, under --dev, OpenTofu %s on PATH", stack, tofu.Version)
 	}
@@ -375,7 +379,7 @@ func (s *Server) endState(run string) {
 // limit. extra follows the step's diagnostics: writ's own words on why it
 // failed, such as the egress proxy's refusals.
 func refusedTofu(res control.PlanResult, se *tofu.StepError, m *mask.Mask, unread bool, extra []Diagnostic) control.PlanResult {
-	diags := []Diagnostic{{"error", string(diag.Usage), se.Error()}}
+	diags := []Diagnostic{{"error", string(diag.TofuError), se.Error()}}
 	res.Text = "writ: " + se.Error() + "\n"
 	for _, d := range append(stepDiagnostics(m, se.Stdout, unread), extra...) {
 		diags = append(diags, d)
@@ -451,7 +455,7 @@ func stepDiagnostics(m *mask.Mask, log []byte, sweepKeys bool) []Diagnostic {
 			text = fmt.Sprintf("%s:%d:%d: %s", r.Filename, r.Start.Line, r.Start.Column, text)
 		}
 		if len(out) == maxTofuDiagnostics {
-			out = append(out, Diagnostic{"error", string(diag.Usage), "(more diagnostics cut)"})
+			out = append(out, Diagnostic{"error", string(diag.TofuError), "(more diagnostics cut)"})
 			break
 		}
 		// The mask runs on the summary as tofu wrote it, so a known secret
@@ -462,7 +466,7 @@ func stepDiagnostics(m *mask.Mask, log []byte, sweepKeys bool) []Diagnostic {
 		if sweepKeys {
 			text = instanceKeys.ReplaceAllLiteralString(text, `["`+mask.Sensitive+`"]`)
 		}
-		out = append(out, Diagnostic{severity, string(diag.Usage), printable(text)})
+		out = append(out, Diagnostic{severity, string(diag.TofuError), printable(text)})
 	}
 	return out
 }

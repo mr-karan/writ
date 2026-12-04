@@ -209,7 +209,7 @@ func (s *Server) defaultPlanLook(ctx context.Context) error {
 		}
 		source := control.PlanSource{Repo: r.Name, Ref: w.Ref, Commit: w.Head, RefCheck: control.OnRef}
 		plan := control.Plan{
-			Ref: newID(), Env: w.Env, Stack: w.Stack, RequestedAt: now, ConfigID: s.configID, Source: source, Merge: w.Merge,
+			Ref: newID(), Env: w.Env, Stack: w.Stack, RequestedAt: now, ConfigID: s.configID, Source: source, SourceDigest: w.Digest, Merge: w.Merge,
 			Author: control.Principal{Person: p.info.Person, Display: p.info.Display, Detail: p.detail()},
 		}
 		e := control.Entry{At: now, Request: plan.Ref, Kind: "plan-started", Status: http.StatusAccepted, Person: p.info.Person, Principal: p.info.Display,

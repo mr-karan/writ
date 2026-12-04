@@ -13,15 +13,16 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/notify"
 )
 
 // A notification's summary is built from Writ's own words, names, counts,
-// and diagnostic classes. It never quotes a diagnostic's message, a policy's
-// reason, or anything else a run or a plan printed: those may hold a value
-// the mask does not know, and a notification goes to a channel that may
-// reach people with no grant on the stack.
+// and diagnostic classes. For an OpenTofu error it can name a recognized
+// diagnostic heading. It never quotes free-form diagnostic or policy text:
+// it may hold a value the mask doesn't know, and the channel may reach
+// people with no grant on the stack.
 
 // initNotifications starts the dispatcher of the config's notifiers, none
 // when it has none. It reads each url_file and secret_file once.
@@ -53,7 +54,7 @@ func (s *Server) initNotifications(opts Options) error {
 func (s *Server) driftedStacks() ([]notify.StackEnv, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	all, err := s.store.DriftedStacks(ctx)
+	all, err := s.store.DriftNotificationTargets(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read which stacks drifted: %w", err)
 	}
@@ -131,6 +132,9 @@ func (s *Server) driftLink(env, stack string) string {
 // notifyPlan emits plan-failed for a plan that failed or was refused, and
 // approval-needed for one that waits on approvals.
 func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal) {
+	if s.notifier == nil {
+		return
+	}
 	key := cmpOr(res.ID, ref)
 	ev := notify.Event{At: res.MadeAt, Stack: stack, Env: env, Status: string(res.Status), StartedBy: actorOf(p), Plan: key, URL: s.planLink(key)}
 	switch {
@@ -144,8 +148,10 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 				return
 			}
 		}
-		ev.Event, ev.ErrorClass = notify.EventPlanFailed, errorClass(res.Document)
+		ev.Event = notify.EventPlanFailed
+		ev.ErrorClass, ev.TofuSummary = notificationError(res.Document)
 		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
+		s.notificationMerger(&ev, res.Merge)
 	case res.Status == control.Pending && res.Need > 0:
 		ev.Event = notify.EventApprovalNeeded
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -153,6 +159,9 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 		if plan, err := s.store.Plan(ctx, key, s.now()); err != nil {
 			s.log.Warn("read a plan for its notification", "plan", key, "err", err)
 		} else {
+			if plan.Status != control.Pending {
+				return
+			}
 			s.planContext(ctx, &ev, plan)
 		}
 		ev.Summary = fmt.Sprintf("plan needs %s: %s", approvalWords(res.Need), changeWords(res.Changes))
@@ -168,8 +177,14 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 }
 
 func (s *Server) wantReadyNotification(env, stack string) bool {
+	return s.wantsNotification(env, stack, notify.EventReadyToApply)
+}
+
+func (s *Server) wantsNotification(env, stack string, events ...notify.EventKind) bool {
 	return s.notifier != nil && slices.ContainsFunc(s.cfg.Notifiers, func(n Notifier) bool {
-		return slices.Contains(n.Events, notify.EventReadyToApply) && n.matches(env, stack)
+		return n.matches(env, stack) && slices.ContainsFunc(events, func(kind notify.EventKind) bool {
+			return slices.Contains(n.Events, kind)
+		})
 	})
 }
 
@@ -209,12 +224,7 @@ func (s *Server) notifyReadyPlan(id string) {
 	ev := notify.Event{Event: notify.EventReadyToApply, At: now, Stack: p.Stack, Env: p.Env, Status: string(p.Status), Plan: p.ID, URL: s.planLink(p.ID),
 		StartedBy: notify.Actor{Kind: control.StartedByOf(author.Kind), Display: p.Author.Display, Person: p.Author.Person},
 		Counts:    &notify.Counts{Changes: p.Changes}, Summary: "default branch plan ready to apply: " + changeWords(p.Changes)}
-	if p.Merge.Display != "" || p.Merge.UserID != "" {
-		ev.MergedBy = &notify.Actor{Kind: "person", Display: clip(cmpOr(p.Merge.Display, p.Merge.UserID), 200)}
-		if people := s.mergePeople(p.Merge); len(people) > 0 {
-			ev.MergedBy.Person = people[0]
-		}
-	}
+	s.notificationMerger(&ev, p.Merge)
 	s.planContext(ctx, &ev, p)
 	s.emit(ev)
 }
@@ -254,22 +264,55 @@ func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunRe
 			ev.Counts = &notify.Counts{Added: sum.Add, Changed: sum.Change, Destroyed: sum.Remove, Imported: sum.Import}
 		}
 	case control.RunFailed:
-		ev.Event, ev.ErrorClass = notify.EventApplyFailed, errorClass(res.Document)
+		ev.Event = notify.EventApplyFailed
+		ev.ErrorClass, ev.TofuSummary = notificationError(res.Document)
 		ev.Summary = "apply failed" + classWords(ev.ErrorClass)
+		s.notificationMerger(&ev, plan.Merge)
 	default:
 		return
 	}
 	s.emit(ev)
 }
 
+func (s *Server) notificationMerger(ev *notify.Event, merge control.PlanMerge) {
+	if merge.Display == "" && merge.UserID == "" {
+		return
+	}
+	ev.MergedBy = &notify.Actor{Kind: "person", Display: clip(cmpOr(merge.Display, merge.UserID), 200)}
+	if people := s.mergePeople(merge); len(people) > 0 {
+		ev.MergedBy.Person = people[0]
+	}
+}
+
 // notifyDrift emits drift findings, recoveries, and the first failure in
 // a series. prev is the previous completed status for failures and the
 // previous successful status for findings and recoveries.
 func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
+	if !s.wantsNotification(c.Env, c.Stack, notify.EventDrift) {
+		return
+	}
 	ev := notify.Event{Event: notify.EventDrift, At: c.MadeAt, Stack: c.Stack, Env: c.Env, Status: string(c.Status), StartedBy: driftActor,
 		Plan: c.PlanID, URL: s.driftLink(c.Env, c.Stack), DriftStateChanged: prev != c.Status}
 	switch c.Status {
 	case control.DriftDrifted:
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if c.Code > 0 {
+			covered, err := s.store.DriftCoveredByReady(ctx, c)
+			if err != nil {
+				s.log.Warn("check whether a ready notification covers code drift", "check", c.Ref, "err", err)
+			} else if covered && c.Outside == 0 {
+				return
+			}
+			ev.CodeDriftCovered = covered
+		}
+		if prev == control.DriftDrifted {
+			covered, err := s.store.PreviousDriftCovered(ctx, c)
+			if err != nil {
+				s.log.Warn("check whether a ready notification covered previous code drift", "check", c.Ref, "err", err)
+			}
+			ev.DriftStateChanged = covered
+		}
 		ev.Summary = fmt.Sprintf("drifted: %s outside Writ, %s in code", changeWords(c.Outside), changeWords(c.Code))
 		ev.Counts = &notify.Counts{Outside: c.Outside, Code: c.Code}
 	case control.DriftClean:
@@ -303,9 +346,10 @@ func (s *Server) planContext(ctx context.Context, ev *notify.Event, plan control
 	}
 	src := &notify.Source{Repo: plan.Source.Repo, Commit: plan.Source.Commit, MergeRequest: mergeRequestOf(plan.Origin)}
 	ev.Source = src
-	if ev.Event == notify.EventReadyToApply {
+	if ev.Event == notify.EventReadyToApply || ev.Event == notify.EventApprovalNeeded && plan.Merge.Number > 0 {
 		src.MergeRequest = plan.Merge.Number
 		src.MergeRequestTitle = clip(plan.Merge.Title, 200)
+		src.MergeRequestURL = plan.Merge.URL
 	}
 	rp, err := s.store.Repo(ctx, plan.Source.Repo)
 	if err != nil {
@@ -317,7 +361,7 @@ func (s *Server) planContext(ctx context.Context, ev *notify.Event, plan control
 	if rp.Kind == control.GitLab || rp.Kind == control.GitHub {
 		src.Forge = string(rp.Kind)
 	}
-	if src.MergeRequest == 0 || rp.WebURL == "" {
+	if src.MergeRequest == 0 || src.MergeRequestURL != "" || rp.WebURL == "" {
 		return
 	}
 	n := strconv.FormatInt(src.MergeRequest, 10)
@@ -419,21 +463,43 @@ func classWords(class string) string {
 	return " (" + class + ")"
 }
 
-// errorClass is the class of the first error diagnostic of a plan's or a
-// run's document, "" when it has none.
-func errorClass(doc []byte) string {
+func notificationError(doc []byte) (class, heading string) {
 	var d struct {
 		Diagnostics []Diagnostic `json:"diagnostics"`
 	}
 	if json.Unmarshal(doc, &d) != nil {
-		return ""
+		return "", ""
 	}
-	for _, dg := range d.Diagnostics {
+	for i, dg := range d.Diagnostics {
 		if dg.Severity == "error" && classRE.MatchString(dg.Class) {
-			return dg.Class
+			if dg.Class == string(diag.TofuError) && i+1 < len(d.Diagnostics) {
+				next := d.Diagnostics[i+1]
+				if next.Class == dg.Class {
+					heading = tofuHeading(next.Message)
+				}
+			}
+			return dg.Class, heading
 		}
 	}
-	return ""
+	return "", ""
+}
+
+// Only static headings can go to a channel. A masked OpenTofu message
+// can still include values from an unadopted state or the plan's inputs.
+func tofuHeading(message string) string {
+	if _, heading, ok := strings.Cut(message, ": "); ok {
+		message = heading
+	}
+	switch message {
+	case "Cycle", "Duplicate resource configuration", "Error acquiring the state lock", "Error in function call",
+		"Failed to query available provider packages", "Inconsistent dependency lock file",
+		"Invalid count argument", "Invalid expression", "Invalid for_each argument", "Invalid function argument",
+		"Invalid reference", "Invalid value for input variable", "Missing required argument",
+		"Reference to undeclared input variable", "Reference to undeclared resource", "Unsupported argument", "Unsupported attribute":
+		return message
+	default:
+		return ""
+	}
 }
 
 // changeWords counts changes in words: 1 change, 2 changes.

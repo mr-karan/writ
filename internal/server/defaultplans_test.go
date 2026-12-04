@@ -92,9 +92,8 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 	}
 
 	ci := f.mrPlan(next, "main", "network", "104")
-	old := f.waitPlan(f.token(nil), q.ID)
-	if old.Plan.NewerPlan != ci.Plan.ID {
-		t.Fatalf("the newer CI plan %s did not supersede plan %s: %+v", ci.Plan.ID, q.ID, old.Plan)
+	if ci.Plan.ID != q.ID || ci.Plan.Ref != q.Ref {
+		t.Fatalf("CI did not reuse Writ's plan %s: %+v", q.ID, ci.Plan)
 	}
 	setPlan(tofuPlanJSONOf("["+petNoOp+"]", outputSame, "[]"))
 	body, _ := io.ReadAll(runRequest(map[string]any{"plan": ci.Plan.ID}))

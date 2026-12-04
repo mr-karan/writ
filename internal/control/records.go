@@ -197,19 +197,21 @@ type TokenUse struct {
 // and writes the audit row of the request, in one transaction. A token id
 // that already made a plan returns ErrReplay and stores nothing.
 func (s *Store) CreatePlan(ctx context.Context, p Plan, use TokenUse, e Entry) error {
-	return s.createPlan(ctx, p, use, e, nil)
+	_, err := s.createPlan(ctx, p, use, e, nil)
+	return err
 }
 
-func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, check func(*sqldb.Tx) error) error {
+func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, check func(*sqldb.Tx) (Plan, error)) (Plan, error) {
 	o, err := parseOrigin(p.Origin)
 	if err != nil {
-		return err
+		return Plan{}, err
 	}
 	merge, err := json.Marshal(p.Merge)
 	if err != nil {
-		return err
+		return Plan{}, err
 	}
-	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+	var reused Plan
+	err = s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		if err := useToken(ctx, tx, use, e.At); err != nil {
 			return err
 		}
@@ -220,8 +222,20 @@ func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, c
 			return err
 		}
 		if check != nil {
-			if err := check(tx); err != nil {
+			reused, err = check(tx)
+			if err != nil {
 				return err
+			}
+			if reused.Ref != "" {
+				if o.Issuer != "" && o.ProjectID != "" && o.Pipeline != "" {
+					_, err := tx.ExecContext(ctx, `INSERT INTO plan_pipeline_reuses (origin_issuer, origin_project_id, origin_pipeline, plan_ref)
+						VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, o.Issuer, o.ProjectID, o.Pipeline, reused.Ref)
+					if err != nil {
+						return err
+					}
+				}
+				e.Plan = reused.Ref
+				return insertAudit(ctx, tx, e)
 			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO plans (ref, status, env, stack, seq, author_issuer, author_subject, author_person, author_display, author,
@@ -235,6 +249,7 @@ func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, c
 		}
 		return insertAudit(ctx, tx, e)
 	})
+	return reused, err
 }
 
 // origin is the part of a plan's origin document that queries filter on.
@@ -612,7 +627,11 @@ func plansOfRequests(where string) string {
 // A pending plan past its expiry reads as expired. A request reads as the
 // plan it stands for, and one still planning or with no plan as itself.
 func (s *Store) Plan(ctx context.Context, key string, now time.Time) (Plan, error) {
-	p, err := scanPlan(s.db.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
+	return readPlan(ctx, s.db, key, now)
+}
+
+func readPlan(ctx context.Context, q rowQuerier, key string, now time.Time) (Plan, error) {
+	p, err := scanPlan(q.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
 		now.UnixMilli(), key, key, key))
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return Plan{}, ErrNotFound

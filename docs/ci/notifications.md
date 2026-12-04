@@ -2,7 +2,7 @@
 
 Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, a plan needs approval, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
 
-Notifications never include secrets, plan diffs, diagnostic text, or credentials. They carry only Writ's fixed wording, stack and environment names, counts, error classes (such as `provider` or `usage`), up to five resource addresses from the [masked plan](../concepts/glossary.md), the repository name, commit, and merge request a plan came from, and a link to the control UI page. A ready-to-apply message includes the merge request title and the merger when the forge provides them.
+Notifications use Writ's wording, stack and environment names, counts, error classes, and links. They can list resource addresses from the [masked plan](../concepts/glossary.md) and identify the commit and merge request. OpenTofu failures can include a recognized diagnostic heading. Full diagnostics stay on the plan or run page.
 
 ## Before you begin
 
@@ -34,13 +34,13 @@ A `slack` notifier works with Slack and Mattermost incoming webhooks. In Matterm
 
 ### Mention the person who merged
 
-Subscribe to `ready-to-apply` and map the merger's [person ID](../concepts/glossary.md) in the notifier's `mentions` object. Use a Slack user ID for Slack or an `@username` for Mattermost. With no matching entry, Writ shows the person's name in inline code.
+Map the merger's [person ID](../concepts/glossary.md) in the notifier's `mentions` object. Writ uses it when a default branch plan is ready to apply, fails to plan, or fails to apply. Use a Slack user ID or a Mattermost `@username`. Writ shows the person's name when there is no matching entry.
 
 ```hcl
 notify "ready" {
   kind     = "slack"
   url_file = "/etc/writ/ready.url"
-  events   = ["ready-to-apply"]
+  events   = ["ready-to-apply", "plan-failed", "apply-failed"]
   mentions = { "gitlab/user/42" = "U012EXAMPLE" }
 }
 ```
@@ -61,36 +61,23 @@ notify "prod-approvals" {
 
 ### What a Slack or Mattermost message shows
 
-Each message is one attachment, which both Slack and Mattermost render:
+Slack and Mattermost use the same message format. Writ groups `approval-needed` and `ready-to-apply` messages for the same repository and merge request. For direct commits, it groups by repository and commit. Writ waits 60 seconds after the latest update in the group before sending the message. Each destination applies its event, stack, and environment filters before grouping.
 
-- A colored bar: red for a failed plan or apply and a state written outside Writ, amber for drift and a plan waiting for approval, green for a plan ready to apply, an apply that succeeded, and drift that cleared, grey for a rejected plan and a test message.
-- A title such as "Apply failed" or "Plan waiting for approval", linked to the event's page in the control UI. Without the control UI, the title has no link.
-- A sentence or two of context:
+A group has one line per stack and environment, with change counts and any approvals it still needs. If a stack has several updates in the group, the latest one appears. A plan that only imports existing objects shows the import count. A group with one plan keeps the single-plan message.
 
-  | Event | Context |
-  | --- | --- |
-  | `outside-write` | The serial, that plans for this stack can't be approved until someone [adopts the state](../use/adopt-state.md), and the `writ state adopt` command to run. |
-  | `drift` | How many changes were made outside OpenTofu, and, for changes the default branch's code would make, "Merged code not applied yet: apply the default branch's plan, which makes N changes." Or that the state matches the code again. |
-  | `approval-needed` | A headline of what the plan does, who made the plan, how many approvals it needs, and its first resource changes. |
-  | `ready-to-apply` | The default branch plan's resource counts, who merged the change, and a link to the merge request or pull request. |
-  | `applied` | A headline of what the apply did and its first resource changes. |
-  | `plan-failed`, `apply-failed` | The first error's class, such as `provider`, and that the details are on the plan or run page. |
-  | `rejected` | A headline of what the plan does, who rejected it and why, and its first resource changes. |
-
-- For a plan, approval, or apply, a headline counted from the plan, such as "Adds 3, changes 1, replaces 1, destroys 2." An import is named as one: "Imports 22 existing objects; adds, changes and destroys nothing." The message then lists up to five resource addresses with their action (`create`, `update`, `replace`, `delete`, `forget`, or `import`), and "and N more" for the rest.
-
-- Short fields for the facts the event has: stack, environment, who started it, the plan and run as 8-character IDs, a plan's risks, the repository and short commit it was made from, and its merge request or pull request, linked when Writ knows the repository's web address. An import adds the `create` [risk class](../concepts/how-writ-works.md), so a plan that only imports shows `import` in the Risks field; approval rules still match it as `create`.
-- A footer of "Writ" and the host of the server's `url`, with the event's time.
-
-The attachment's `fallback`, such as `Apply failed: app@prod`, is the text of push and desktop notifications. Approval mentions, when configured, appear above the attachment.
-
-Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and puts stack, environment, display, repository names, and resource addresses in inline code, so an untrusted name can't add a link, a mention, or formatting. An `approval-needed` message for a plan that only imports:
-
-```json
-{"attachments":[{"fallback":"Plan waiting for approval: infra/buckets@prod","color":"#d4a72c","title":"Plan waiting for approval","title_link":"https://writ.example.com/ui/plans/931d8c00a1b2c3d4","text":"Imports 22 existing objects; adds, changes and destroys nothing.\n`karan` made this plan. It needs 1 approval.\n• import `aws_s3_bucket.logs[\"bucket-0\"]`\n• import `aws_s3_bucket.logs[\"bucket-1\"]`\n• import `aws_s3_bucket.logs[\"bucket-2\"]`\n• import `aws_s3_bucket.logs[\"bucket-3\"]`\n• import `aws_s3_bucket.logs[\"bucket-4\"]`\nand 17 more.","fields":[{"title":"Stack","value":"`infra/buckets`","short":true},{"title":"Env","value":"`prod`","short":true},{"title":"Plan","value":"`931d8c00`","short":true},{"title":"Risks","value":"`import`","short":true},{"title":"Commit","value":"`infra` at `e125a7d9`","short":true},{"title":"Merge request","value":"<https://gitlab.example.com/acme/infra/-/merge_requests/42|!42>","short":true}],"footer":"Writ · writ.example.com","ts":1796117400,"mrkdwn_in":["text","fields"]}]}
+```text
+!42 Update network: 2 stacks planned in prod
+• `cache`: imports 7 existing objects · needs 2 approvals
+• `network`: adds 2 · ready to apply
 ```
 
-Output of `TestFormatSlack/approval-needed-import` (`internal/notify/testdata/slack/approval-needed-import.json`), 2026-12-03.
+Message title and body received in `TestChatGroupsPlansByMergeRequestOrCommit`.
+
+The grouped title links to the merge request or pull request when Writ knows its URL. Each row links to its plan when the control UI is available. For single events, the title links to the plan, run, or stack page. The attachment's fallback text supplies the push and desktop notification.
+
+An OpenTofu plan failure says "OpenTofu could not plan this commit." Writ shows the first diagnostic heading when it matches fixed OpenTofu wording. Other failures describe the error class. The plan or run page has the full masked diagnostic.
+
+A single-plan message can list up to five resource addresses and their actions. An import adds the `create` [risk class](../concepts/how-writ-works.md). The chat message shows `import` when the plan imports without creating or replacing objects. Approval rules still match `create`.
 
 An `outside-write` message:
 
@@ -102,7 +89,7 @@ Payload that `FormatSlack` sent to a local receiver, 2026-12-01.
 
 ## Send to a custom webhook
 
-A `webhook` notifier sends a JSON `POST` to the URL in `url_file`. Signing is optional: set `secret_file` (at least 32 random bytes, such as `openssl rand -hex 32`) to sign deliveries with HMAC-SHA256:
+A `webhook` notifier sends a JSON `POST` to the URL in `url_file`. Webhooks receive individual events. Signing is optional: set `secret_file` (at least 32 random bytes, such as `openssl rand -hex 32`) to sign deliveries with HMAC-SHA256:
 
 ```hcl
 notify "pager" {
@@ -155,13 +142,13 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 
 | Event | Trigger |
 | --- | --- |
-| `drift` | A stack becomes drifted, drift clears, or a drift check fails. A series of consecutive failures sends one alert under either `drift_mode`. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. |
+| `drift` | A stack becomes drifted, drift clears, or a drift check fails. A series of consecutive failures sends one alert under either `drift_mode`. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. When a ready-to-apply notification already covers the same commit, code-only drift sends no alert. Changes outside OpenTofu still alert. |
 | `plan-failed` | Plan ends `failed` or `refused` (summary includes the first error class). |
 | `apply-failed` | Apply ends `failed` (summary includes the first error class). |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
 | `approval-needed` | Plan ends `pending` and requires at least one approval. |
-| `ready-to-apply` | A saved default branch plan is ready when it needs no approvals or receives its last approval. Writ queues this event once per current plan. |
+| `ready-to-apply` | A saved default branch plan is ready when it needs no approvals or receives its last approval. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default branch plan. |
 | `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. `reason` is the person's reason on one line, cut to 300 characters. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.
@@ -172,10 +159,10 @@ Each notifier has its own 128-event in-memory queue and background sender, so sl
 
 - **Retries:** Timeouts, connection errors, temporary DNS failures, `429`, and `5xx` retry at 1s, 4s, 16s, 1m, and 3m. A `Retry-After` header on `429` extends the delay up to 5 minutes (and paces the next queued event if retries exhaust). Other 4xx statuses fail immediately.
 - **Immediate operator errors:** Untrusted, expired, or mismatched TLS certificates, plaintext HTTP on an HTTPS URL, and nonexistent hostnames fail immediately with explicit `tls:` or `dns:` errors.
-- **Bounds:** 10-second per-attempt timeout, 16 KiB max request body, 4 KiB max response read (discarded).
+- **Bounds:** 10-second per-attempt timeout, 16 KiB max request body, 4 KiB max response read (discarded). A large chat group shows how many rows did not fit.
 - **Target rules:** URLs must be `https://` (or loopback `http://` for tests) with no embedded credentials. Redirects (`3xx`) fail.
 - **Queue overflow:** When all 128 slots are full, new events drop with a log warning and count as failed on the next flush.
-- **Restarts:** `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts. Which notifier was sent "Drift found" is kept in memory, so after a restart Writ assumes each notifier that matches a drifted stack@env was sent it.
+- **Restarts:** `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts. After a restart, Writ seeds "Drift found" from each stack and environment's most recent check that could send a drift notification.
 
 `writ serve --check` verifies that `provider_uids` can't read `url_file` or `secret_file`. Notifications come from `writ serve` itself (not OpenTofu runs), so environment `egress` lists don't apply and `HTTPS_PROXY` is honored.
 

@@ -21,7 +21,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/sessions?person=` | `admin` | `writ.sessions/v0`: up to 1,000 active sessions, newest first (never tokens) |
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
-| `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` (`planning`) |
+| `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` for a new or reused plan |
 | `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` evaluated under current config; `started_by` is `person`, `ci`, or `writ`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
@@ -75,6 +75,8 @@ Content-Length: 695
 Output under `writ serve --dev`, 2026-11-16 (responses also include `network`, `null` when `egress_mode = "off"`).
 
 `POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A person can send `"source": {"default_branch": true}` in place of a ref and a commit: writ serve reads the default branch's newest commit from the Git host at that moment and plans it. It finds the repository by the stack, or takes `repo` when several repositories hold a stack of that name. A CI job always plans its own commit. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
+
+A request for a default branch commit reuses an in-progress or live plan of the same stack, environment, commit, and source digest. The `Location` header and `plan.ref` identify the existing plan. The caller needs the `read` grant to receive its details.
 
 `superseded_by` links to a newer pending plan in the same merge request:
 

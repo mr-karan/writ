@@ -5,7 +5,7 @@
       "color": "#d1242f",
       "title": "Plan refused",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "A mandatory policy refused it. Details are on the plan page.",
+      "text": "A mandatory policy refused it.",
       "fields": [
         {
           "title": "Stack",

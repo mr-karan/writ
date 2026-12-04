@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
@@ -282,11 +283,16 @@ func newHookSink(t *testing.T) *hookSink {
 // next waits for the next delivery.
 func (h *hookSink) next() receivedHook {
 	h.t.Helper()
+	return h.nextWithin(10 * time.Second)
+}
+
+func (h *hookSink) nextWithin(wait time.Duration) receivedHook {
+	h.t.Helper()
 	select {
 	case rec := <-h.ch:
 		return rec
-	case <-time.After(10 * time.Second):
-		h.t.Fatal("no notification came in 10 seconds")
+	case <-time.After(wait):
+		h.t.Fatalf("no notification came in %s", wait)
 		return receivedHook{}
 	}
 }
@@ -359,6 +365,7 @@ func withReviewers(text string) string {
 // one delivery to each notifier that matches, a signature that verifies, a
 // link to its page, and no secret.
 func TestNotifyEvents(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		secret := "notify-hmac-secret-9876"
 		webhook, slack, every, other := newHookSink(t), newHookSink(t), newHookSink(t), newHookSink(t)
@@ -403,9 +410,22 @@ notify "other-stacks" {
 		if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 			t.Fatalf("add repo: %d %s", r.status, r.body)
 		}
+		approvalChats := 0
 		both := func(kind notify.EventKind) receivedHook {
 			t.Helper()
-			slack.waitFor(kind)
+			if kind != notify.EventApprovalNeeded {
+				for {
+					rec := slack.next()
+					if rec.event.Event == notify.EventApprovalNeeded {
+						approvalChats++
+						continue
+					}
+					if rec.event.Event != kind {
+						t.Fatalf("got a %s chat notification, want %s: %s", rec.event.Event, kind, rec.raw)
+					}
+					break
+				}
+			}
 			return webhook.waitFor(kind)
 		}
 
@@ -455,7 +475,7 @@ notify "other-stacks" {
 		if key == "" {
 			key = p2.Plan.Ref
 		}
-		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (usage)" || ev.ErrorClass != "usage" ||
+		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (tofu-error)" || ev.ErrorClass != "tofu-error" ||
 			ev.URL != f.cfg.URL+"/ui/plans/"+url.PathEscape(key) {
 			t.Errorf("plan-failed for a %s plan: %s", p2.Plan.Status, got.raw)
 		}
@@ -552,6 +572,15 @@ notify "other-stacks" {
 		}
 		observe(2)
 		webhook.quiet()
+		if approvalChats == 0 {
+			if rec := slack.nextWithin(75 * time.Second); rec.event.Event != notify.EventApprovalNeeded {
+				t.Fatalf("want a chat approval notification, got %s", rec.raw)
+			}
+			approvalChats++
+		}
+		if approvalChats != 1 {
+			t.Errorf("received %d chat approval notifications for the merge request, want 1", approvalChats)
+		}
 		slack.quiet()
 		if n := len(other.all()); n != 0 {
 			t.Errorf("other-stacks heard %d events of app", n)
@@ -585,6 +614,9 @@ notify "other-stacks" {
 			wantMention := ""
 			if doc.Attachments[0].Title == "Plan waiting for approval" {
 				wantMention = "@approver <@U123ABC>"
+				if got, want := doc.Attachments[0].TitleLink, f.cfg.URL+"/ui/plans/"+p3.Plan.ID; got != want {
+					t.Errorf("approval links to %q, want the merge request's latest plan %q", got, want)
+				}
 			}
 			if doc.Text != wantMention {
 				t.Errorf("%s chat mention text = %q, want %q", doc.Attachments[0].Title, doc.Text, wantMention)
@@ -806,8 +838,10 @@ notify "ops" {
 }
 
 func TestReadyToApplyNotification(t *testing.T) {
+	t.Parallel()
 	for _, requireApproval := range []bool{false, true} {
 		t.Run(fmt.Sprintf("approval=%t", requireApproval), func(t *testing.T) {
+			t.Parallel()
 			webhook, slack, mattermost, plain := newHookSink(t), newHookSink(t), newHookSink(t), newHookSink(t)
 			notifyHCL := func(name, kind string, sink *hookSink, mentions string) string {
 				return fmt.Sprintf(`
@@ -860,9 +894,12 @@ notify %q {
 				sink    *hookSink
 				mention string
 			}{{slack, "<@U123ABC>"}, {mattermost, "@carol"}, {plain, "`Carol`"}} {
-				rec := tc.sink.waitFor(notify.EventReadyToApply)
-				if !strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) {
-					t.Fatalf("want %s in %s", tc.mention, rec.raw)
+				rec := tc.sink.nextWithin(75 * time.Second)
+				if rec.event.Event != notify.EventReadyToApply ||
+					!strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) ||
+					!strings.Contains(string(rec.raw), `"text":"Adds 1.`) ||
+					strings.Contains(string(rec.raw), "The default branch's plan is ready to apply") {
+					t.Fatalf("want the ready plan's changes and %s in %s", tc.mention, rec.raw)
 				}
 			}
 			if requireApproval {
@@ -872,5 +909,167 @@ notify %q {
 				webhook.quiet()
 			}
 		})
+	}
+}
+
+func TestDefaultBranchPlanReuseAndDriftNotification(t *testing.T) {
+	ready, chat := newHookSink(t), newHookSink(t)
+	more := fmt.Sprintf(`
+plan_ttl = "1m"
+notify "ready" {
+  kind = "webhook"
+  url_file = %q
+  events = ["ready-to-apply"]
+}
+notify "drift" {
+  kind = "slack"
+  url_file = %q
+  events = ["drift"]
+}
+`, writeSecretFile(t, "ready-url", ready.srv.URL), writeSecretFile(t, "drift-url", chat.srv.URL))
+	gate := make(chan struct{})
+	var open sync.Once
+	unblock := func() { open.Do(func() { close(gate) }) }
+	defer unblock()
+	runner := &fakeTofu{plan: createOnly, gate: gate}
+	var advance atomic.Int64
+	now := func() time.Time { return time.Now().Add(time.Duration(advance.Load())) }
+	f := tofuFixtureEdit(t, runner, uidLines(t), withForge(t, more), func(o *server.Options) {
+		o.Now = now
+	})
+	head := f.gitlab.Commit(4242, "main", tofuFiles())
+	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+		t.Fatalf("add repo: %d %s", r.status, r.body)
+	}
+	token := func() string { return f.token(map[string]any{"sha": head, "ref_path": "refs/heads/main"}) }
+	submit := func(tok string) server.PlanInfo {
+		t.Helper()
+		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
+			m["source"], m["stacks"] = map[string]any{}, []string{"app"}
+		}))
+		var doc server.RemotePlan
+		if err := json.Unmarshal(r.body, &doc); err != nil || r.status != http.StatusAccepted || doc.Plan == nil {
+			t.Fatalf("plan: %d %s", r.status, r.body)
+		}
+		return *doc.Plan
+	}
+	tok := token()
+	first := submit(tok)
+	if p := submit(token()); p.Ref != first.Ref || p.Status != server.PlanPlanning {
+		t.Fatalf("second request did not reuse the in-flight plan: %+v", p)
+	}
+	unblock()
+	initial := f.waitPlan(tok, first.Ref)
+	if ev := ready.waitFor(notify.EventReadyToApply).event; ev.Plan != initial.Plan.ID {
+		t.Fatalf("ready plan = %s, want %s", ev.Plan, initial.Plan.ID)
+	}
+	if p := submit(token()); p.Ref != first.Ref || p.ID != initial.Plan.ID {
+		t.Fatalf("second request did not reuse the saved plan: %+v", p)
+	}
+
+	if err := f.srv.FillIndex("prod", "app", 1, []byte(tofuStateJSON)); err != nil {
+		t.Fatal(err)
+	}
+	look := func(plan func() (tofu.Plan, error)) {
+		t.Helper()
+		runner.mu.Lock()
+		runner.plan = plan
+		runner.mu.Unlock()
+		advance.Add(int64(time.Millisecond))
+		f.srv.LookForDrift(time.Millisecond)
+	}
+	look(createOnly)
+	chat.quiet()
+	look(driftPlan(true))
+	got := chat.waitFor(notify.EventDrift)
+	if !strings.Contains(string(got.raw), "1 change was made outside OpenTofu.") ||
+		strings.Contains(string(got.raw), "Merged code not applied yet") {
+		t.Fatalf("outside drift notification: %s", got.raw)
+	}
+	look(driftPlan(false))
+	if got := chat.waitFor(notify.EventDrift); !strings.Contains(string(got.raw), "Drift cleared") {
+		t.Fatalf("cleared notification: %s", got.raw)
+	}
+
+	advance.Add(int64(2 * time.Minute))
+	if pruned, err := f.store.Prune(context.Background(), now(), control.Retention{Plans: time.Minute}); err != nil || pruned.Plans != 1 {
+		t.Fatalf("prune the original plan: %+v, %v", pruned, err)
+	}
+	runner.mu.Lock()
+	runner.plan = func() (tofu.Plan, error) {
+		p, err := createOnly()
+		p.File = []byte("replacement saved plan")
+		return p, err
+	}
+	runner.mu.Unlock()
+	tok = token()
+	replacement := f.waitPlan(tok, submit(tok).Ref)
+	if replacement.Plan.Status != server.PlanApproved || replacement.Plan.ID == initial.Plan.ID {
+		t.Fatalf("request did not replace the expired plan: %+v", replacement.Plan)
+	}
+	ready.quiet()
+}
+
+func TestChatOpenTofuFailuresMentionMerger(t *testing.T) {
+	chat := newHookSink(t)
+	more := fmt.Sprintf(`
+notify "failures" {
+  kind = "slack"
+  url_file = %q
+  events = ["plan-failed", "apply-failed", "applied"]
+  mentions = {"gitlab/user/2002" = "@merger"}
+}
+grant {
+  teams = ["infra_mr"]
+  stacks = ["network"]
+  envs = ["prod"]
+  can = ["apply"]
+  risks = ["create"]
+}
+`, writeSecretFile(t, "chat-url", chat.srv.URL)) + peopleUI(t)
+	runner := &fakeTofu{plan: func() (tofu.Plan, error) {
+		return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(
+			`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Unsupported argument","detail":"` + tofuCanary + `","range":{"filename":"main.tf","start":{"line":3,"column":5}}}}` + "\n")}
+	}}
+	f := tofuFixtureEdit(t, runner, uidLines(t), withForge(t, more))
+	f.addInfra()
+	merge := func(n int64, note string) string {
+		t.Helper()
+		files := changed("# " + note + "\n")
+		branch := f.gitlab.Commit(4242, note, files)
+		head := f.gitlab.Commit(4242, "main", files)
+		f.gitlab.Merge(4242, n, head, branch)
+		return head
+	}
+	f.mrPlan(merge(42, "broken-plan"), "main", "network", "104")
+	got := chat.waitFor(notify.EventPlanFailed)
+	if raw := string(got.raw); !strings.Contains(raw, `"text":"OpenTofu could not plan this commit.\nUnsupported argument"`) ||
+		!strings.Contains(raw, `"title":"Merged by","value":"@merger"`) ||
+		strings.Contains(raw, tofuCanary) || strings.Contains(raw, "Details are on") {
+		t.Fatalf("plan failure: %s", raw)
+	}
+
+	runner.mu.Lock()
+	runner.plan = createOnly
+	runner.apply = func(context.Context, stateCall) ([]byte, error) {
+		line := `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"provider returned an unknown value ` + tofuCanary + `"}}`
+		return nil, &tofu.StepError{Step: "apply", Code: 1, Stdout: []byte(line + "\n")}
+	}
+	runner.mu.Unlock()
+	head := merge(43, "broken-apply")
+	p := f.mrPlan(head, "main", "network", "105")
+	other := f.mrPlan(head, "main", "network", "106")
+	if other.Plan.ID != p.Plan.ID || other.Plan.Ref != p.Plan.Ref {
+		t.Fatalf("the new pipeline did not reuse plan %s: %+v", p.Plan.ID, other.Plan)
+	}
+	job := f.token(map[string]any{"sha": head, "pipeline_id": "106", "ref_path": "refs/heads/main", "ref": "main"})
+	if run := f.tofuRun(job, map[string]any{"plan": p.Plan.ID}); run.Run.Status != "failed" {
+		t.Fatalf("run: %+v", run.Run)
+	}
+	got = chat.waitFor(notify.EventApplyFailed)
+	if raw := string(got.raw); !strings.Contains(raw, `"text":"OpenTofu could not apply this commit."`) ||
+		!strings.Contains(raw, `"title":"Merged by","value":"@merger"`) || strings.Contains(raw, tofuCanary) ||
+		strings.Contains(raw, "unknown value") {
+		t.Fatalf("apply failure: %s", raw)
 	}
 }

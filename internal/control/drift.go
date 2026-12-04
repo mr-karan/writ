@@ -396,26 +396,6 @@ func (s *Store) DriftTargets(ctx context.Context, keep func(env, stack string) b
 	return out, rows.Err()
 }
 
-// DriftedStacks returns the stacks whose last successful check found drift.
-func (s *Store) DriftedStacks(ctx context.Context) ([]StackEnv, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.env, t.stack FROM (`+driftTargets+`) t
-		WHERE (SELECT d.status FROM drift_checks d WHERE d.env = t.env AND d.stack = t.stack
-			AND d.status IN ('clean', 'drifted') ORDER BY d.started_at DESC, d.ref DESC LIMIT 1) = 'drifted'`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []StackEnv
-	for rows.Next() {
-		var st StackEnv
-		if err := rows.Scan(&st.Env, &st.Stack); err != nil {
-			return nil, err
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
-}
-
 func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit int, keep func(env, stack string) bool) ([]DriftStack, bool, error) {
 	if cond == "" {
 		cond = "1 = 1"

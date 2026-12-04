@@ -17,7 +17,7 @@ import (
 // supplies the notification text. Configured approval mentions sit above
 // the attachment.
 //
-// The title is Writ's own fixed words. Every name and count that goes into
+// Every name and count that goes into
 // the text, the fields, or the fallback is made one line and escaped, and a
 // name a person chose goes in a code span, where neither Slack nor
 // Mattermost makes a link or a mention.
@@ -58,7 +58,7 @@ type slackField struct {
 // untrusted text field.
 func FormatSlack(ev Event) ([]byte, error) { return formatSlack(ev, Target{}) }
 
-func formatSlack(ev Event, channel Target) ([]byte, error) {
+func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 	ev.Stack, ev.Env, ev.Summary, ev.StartedBy.Display = oneLine(ev.Stack), oneLine(ev.Env), oneLine(ev.Summary), oneLine(ev.StartedBy.Display)
 	ev.ErrorClass = oneLine(ev.ErrorClass)
 	var c Counts
@@ -80,11 +80,14 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 		f.add("Env", code(ev.Env))
 	}
 	startedBy := func() { f.add("Started by", code(ev.StartedBy.Display)) }
-	page := func(name string) string {
-		if a.TitleLink == "" {
-			return ""
+	mergedBy := func() {
+		if ev.MergedBy != nil {
+			who := ChatMention(channel.Mentions[ev.MergedBy.Person])
+			if who == "" {
+				who = code(oneLine(ev.MergedBy.Display))
+			}
+			f.add("Merged by", who)
 		}
-		return "Details are on the " + name + " page."
 	}
 
 	switch ev.Event {
@@ -107,22 +110,16 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 			if c.Outside > 0 {
 				s = append(s, changesWere(c.Outside)+" made outside OpenTofu.")
 			}
-			if c.Code > 0 {
+			if c.Code > 0 && !ev.CodeDriftCovered {
 				s = append(s, "Merged code not applied yet: apply the default branch's plan, which makes "+changes(c.Code)+".")
 			}
 			a.Text = strings.Join(s, " ")
 		}
 		stackFields()
 	case EventApprovalNeeded:
-		var mentions []string
-		for _, handle := range channel.ApprovalMentions {
-			if mention := ChatMention(handle); mention != "" && !slices.Contains(mentions, mention) {
-				mentions = append(mentions, mention)
-			}
-		}
-		msg.Text = strings.Join(mentions, " ")
+		msg.Text = chatMentions(channel.ApprovalMentions)
 		a.Color, a.Title = colorAmber, "Plan waiting for approval"
-		a.Text = planText(ev.Resources, false, fmt.Sprintf("%s made this plan. It needs %s.", code(ev.StartedBy.Display), plural(c.Need, "approval")))
+		a.Text = planText(ev.Resources, false, "Needs "+plural(c.Need, "approval")+".")
 		stackFields()
 		f.add("Plan", code(shortID(ev.Plan)))
 		if ev.Resources == nil {
@@ -134,19 +131,13 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 		sourceFields(&f, ev.Source)
 	case EventReadyToApply:
 		a.Color, a.Title = colorGreen, "Plan ready to apply"
-		a.Text = planText(ev.Resources, false, "The default branch's plan is ready to apply.")
+		a.Text = planText(ev.Resources, false, "")
 		stackFields()
 		f.add("Plan", code(shortID(ev.Plan)))
 		if ev.Resources == nil {
 			f.add("Changes", strconv.Itoa(c.Changes))
 		}
-		if ev.MergedBy != nil {
-			who := ChatMention(channel.Mentions[ev.MergedBy.Person])
-			if who == "" {
-				who = code(oneLine(ev.MergedBy.Display))
-			}
-			f.add("Merged by", who)
-		}
+		mergedBy()
 		sourceFields(&f, ev.Source)
 	case EventRejected:
 		a.Color, a.Title = colorGrey, "Plan rejected"
@@ -180,20 +171,21 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 		sourceFields(&f, ev.Source)
 	case EventApplyFailed:
 		a.Color, a.Title = colorRed, "Apply failed"
-		a.Text = failedText("Failed", ev.ErrorClass, page("run"))
+		a.Text = failedText("apply", ev)
 		stackFields()
 		startedBy()
+		mergedBy()
 		f.add("Plan", code(shortID(ev.Plan)))
 		f.add("Run", code(shortID(ev.Run)))
 	case EventPlanFailed:
 		a.Color, a.Title = colorRed, "Plan failed"
-		verb := "Failed"
 		if ev.Status == "refused" {
-			a.Title, verb = "Plan refused", "Refused"
+			a.Title = "Plan refused"
 		}
-		a.Text = failedText(verb, ev.ErrorClass, page("plan"))
+		a.Text = failedText("plan", ev)
 		stackFields()
 		startedBy()
+		mergedBy()
 		f.add("Plan", code(shortID(ev.Plan)))
 	case EventTest:
 		a.Color, a.Title = colorGrey, "Test message"
@@ -207,6 +199,9 @@ func formatSlack(ev Event, channel Target) ([]byte, error) {
 	a.Fallback = a.Title
 	if t := target(ev.Stack, ev.Env); t != "" {
 		a.Fallback += ": " + escapeSlack(t)
+	}
+	if len(others) > 0 {
+		msg.Text = batchAttachment(&a, channel, append([]Event{ev}, others...))
 	}
 	// Text is escaped before encoding. Leave links and mentions in mrkdwn.
 	var buf bytes.Buffer
@@ -235,7 +230,7 @@ func planText(r *Resources, past bool, line string) string {
 	if line != "" {
 		lines = append(lines, line)
 	}
-	if r != nil {
+	if r != nil && (r.Import == 0 || r.Create+r.Update+r.Replace+r.Delete+r.Forget > 0) {
 		for _, c := range r.Changes {
 			action := c.Action
 			if !slices.Contains(actions, action) {
@@ -305,6 +300,16 @@ func ChatMention(handle string) string {
 	return ""
 }
 
+func chatMentions(handles []string) string {
+	var mentions []string
+	for _, handle := range handles {
+		if mention := ChatMention(handle); mention != "" && !slices.Contains(mentions, mention) {
+			mentions = append(mentions, mention)
+		}
+	}
+	return strings.Join(mentions, " ")
+}
+
 // fieldList collects short fields, leaving out any whose value is empty.
 type fieldList struct{ fields []slackField }
 
@@ -322,26 +327,28 @@ var classReasons = map[string]string{
 	"state":      "The plan is stale or expired, or the stack is busy.",
 	"saved-plan": "The plan no longer matches the branch's code.",
 	"state-io":   "Writ could not read or write its database. Try again.",
-	"usage":      "The request was wrong.",
+	"usage":      "Writ could not start this operation.",
 	"auth":       "The token is missing or invalid.",
 	"denied":     "A grant or an approval is missing.",
 	"policy":     "A mandatory policy refused it.",
 	"internal":   "Writ hit a bug; the code is not at fault. Tell the Writ maintainers.",
 }
 
-// failedText is a failure's context: why, by its error class, and where its
-// details are.
-func failedText(verb, class, page string) string {
-	var s []string
-	if r, ok := classReasons[class]; ok {
-		s = append(s, r)
-	} else if class != "" {
-		s = append(s, verb+" with error class "+code(class)+".")
+func failedText(operation string, ev Event) string {
+	if ev.ErrorClass == "tofu-error" {
+		text := "OpenTofu could not " + operation + " this commit."
+		if ev.TofuSummary != "" {
+			text += "\n" + escapeSlack(oneLine(ev.TofuSummary))
+		}
+		return text
 	}
-	if page != "" {
-		s = append(s, page)
+	if reason, ok := classReasons[ev.ErrorClass]; ok {
+		return reason
 	}
-	return strings.Join(s, " ")
+	if ev.ErrorClass != "" {
+		return "Error class " + code(ev.ErrorClass) + "."
+	}
+	return ""
 }
 
 // target is stack@env, or whichever of the two is set.

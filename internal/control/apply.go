@@ -213,7 +213,8 @@ type Pipeline struct {
 // has no plans.
 func (p Pipeline) ok() bool { return p.Issuer != "" && p.ProjectID != "" && p.Pipeline != "" }
 
-const ofPipeline = "origin_issuer = ? AND origin_project_id = ? AND origin_pipeline = ?"
+const pipelineOrigin = "origin_issuer = ? AND origin_project_id = ? AND origin_pipeline = ?"
+const ofPipeline = pipelineOrigin + " OR ref IN (SELECT plan_ref FROM plan_pipeline_reuses WHERE " + pipelineOrigin + ")"
 
 // PipelinePlans returns the live and no-changes plans that requests of
 // one pipeline stand for, for an approval from a job of that pipeline,
@@ -224,7 +225,7 @@ func (s *Store) PipelinePlans(ctx context.Context, p Pipeline, now time.Time, li
 	}
 	return s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(ofPipeline)+`
 		AND (status IN ('pending', 'approved') AND expires_at > ? OR status = 'no-changes') ORDER BY requested_at, ref LIMIT ?`,
-		now.UnixMilli(), p.Issuer, p.ProjectID, p.Pipeline, now.UnixMilli(), limit)
+		now.UnixMilli(), p.Issuer, p.ProjectID, p.Pipeline, p.Issuer, p.ProjectID, p.Pipeline, now.UnixMilli(), limit)
 }
 
 // PipelineHas reports whether a request of pipeline p stands for the plan
@@ -234,7 +235,8 @@ func (s *Store) PipelineHas(ctx context.Context, p Pipeline, id string) (bool, e
 		return false, nil
 	}
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM plans WHERE id = ? AND "+plansOfRequests(ofPipeline), id, p.Issuer, p.ProjectID, p.Pipeline).Scan(&n)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM plans WHERE id = ? AND "+plansOfRequests(ofPipeline),
+		id, p.Issuer, p.ProjectID, p.Pipeline, p.Issuer, p.ProjectID, p.Pipeline).Scan(&n)
 	return n > 0, err
 }
 

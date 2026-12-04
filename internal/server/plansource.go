@@ -18,11 +18,12 @@ import (
 // plan reads before it runs: the repository, its client, the commit, and
 // the stack's directory in the repository.
 type planInput struct {
-	repo   control.Repo
-	client forge.Client
-	source control.PlanSource
-	merge  control.PlanMerge
-	dir    string
+	repo    control.Repo
+	client  forge.Client
+	source  control.PlanSource
+	merge   control.PlanMerge
+	dir     string
+	sources *repo.TofuStack
 }
 
 var refRE = regexp.MustCompile(`^refs/[A-Za-z0-9._/-]{1,250}$`)

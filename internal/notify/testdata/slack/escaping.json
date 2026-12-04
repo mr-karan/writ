@@ -5,7 +5,7 @@
       "color": "#d4a72c",
       "title": "Plan waiting for approval",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "`eve &lt;https://phish.example|click&gt; @channel 'code' *[apply-failed]*` made this plan. It needs 1 approval.",
+      "text": "Needs 1 approval.",
       "fields": [
         {
           "title": "Stack",
