@@ -23,15 +23,18 @@ var templateFS embed.FS
 // forbids those types in this package.
 func parseTemplates(u *UI) (*template.Template, error) {
 	funcs := template.FuncMap{
-		"asset":  u.assets.url,
-		"when":   formatTime,
-		"since":  u.relative,
-		"short":  short,
-		"sign":   sign,
-		"join":   strings.Join,
-		"link":   link,
-		"record": record,
-		"clock":  clock,
+		"asset": u.assets.url,
+		"when":  formatTime,
+		"since": u.relative,
+		"short": short,
+		"sign":  sign,
+		"join":  strings.Join,
+		// pathParts splits a stack name after each slash, so a template
+		// can offer a line break there with <wbr> and never mid-word.
+		"pathParts": func(s string) []string { return strings.SplitAfter(s, "/") },
+		"link":      link,
+		"record":    record,
+		"clock":     clock,
 		"ago": func(s string) string {
 			if r := u.relative(s); r != "now" {
 				return r

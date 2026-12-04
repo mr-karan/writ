@@ -301,7 +301,7 @@ label { font-size: var(--fs-2); font-weight: 500; }
 .seg label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* Tabs: the views of a page, or the environment a list is of. */
-.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tabs { position: relative; display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
 .tabs a { display: inline-flex; align-items: center; gap: 0.375rem; height: 2.375rem; padding: 0 var(--space-3); margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted-foreground); font-size: var(--fs-2); font-weight: 500; text-decoration: none; white-space: nowrap; transition: color var(--ease), border-color var(--ease); }
 .tabs a:hover { color: var(--foreground); }
 .tabs a[aria-current] { color: var(--foreground); border-color: var(--foreground); font-weight: 600; }
@@ -745,6 +745,8 @@ pre.rego .ln { display: inline-block; min-width: 2rem; padding-right: var(--spac
 .pg-when, .pl-when { color: var(--muted-foreground); font-size: var(--fs-1); white-space: nowrap; }
 .pg a.id { text-decoration: none; }
 .pg a.id:hover, .pg a.id:focus-visible { text-decoration: underline; }
+.pg-stack, .pg-links { min-width: 0; overflow-wrap: break-word; }
+.pg .stack { white-space: normal; }
 .pg-links { padding: 0 var(--inset) var(--space-2) 3.125rem; font-size: var(--fs-2); }
 .lane { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: 0.6875rem var(--inset) 0.6875rem 3.125rem; border-top: 1px dashed var(--border); }
 .lane-src { overflow-wrap: anywhere; }

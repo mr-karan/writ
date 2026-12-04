@@ -2,6 +2,13 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.28 - 2026-12-04
+
+### Fixed
+
+- In the plans list grouped by stack, a long stack name drew over the default branch column. It now wraps after a slash.
+- On a phone, pages with environment tabs scrolled sideways.
+
 ## 0.1.27 - 2026-12-04
 
 ### Fixed

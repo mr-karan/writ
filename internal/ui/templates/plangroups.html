@@ -43,12 +43,12 @@
 {{- range $by.Groups}}{{$g := .}}
 <details class="pg"{{if .Open}} open{{end}} data-env="{{.Env}}" data-stack="{{.Stack}}">
 <summary>
-<span class="pg-stack"><b class="stack">{{.Stack}}</b><span class="muted">@{{.Env}}</span></span>
+<span class="pg-stack"><b class="stack">{{range pathParts .Stack}}{{.}}<wbr>{{end}}</b><span class="muted">@{{.Env}}</span></span>
 <span class="pg-main">{{with .Main}}<span class="sr-only">Default branch </span><span class="stamp stamp-{{$g.Tone}}"><span class="dot" aria-hidden="true"></span>{{$g.Verdict}}</span> <a class="id" href="/ui/plans/{{planName .Plan}}">{{short (planName .Plan)}}</a>{{range .Plan.Stacks}}{{if $g.Main.Plan.ID}} <span class="pl-changes">{{template "n" (exact .Changes)}} {{noun (exact .Changes) "change" "changes"}}</span>{{end}}{{end}}{{end}}</span>
 <span class="pg-others">{{range .Lanes}}{{if ne .Source.Kind "default"}}<span><span class="sr-only">Source </span>{{template "plan-source" .Source}} {{template "status" .Head.Status}}</span>{{end}}{{end}}</span>
 <span class="pg-when"><span class="sr-only">Newest plan </span>{{template "when" .Newest}}{{if eq .Verdict "needs apply"}} <a class="button primary small" href="/ui/plans/{{planName .Main.Plan}}">Review and apply</a>{{end}}</span>
 </summary>
-<p class="pg-links"><a href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">Stack <span class="stack">{{.Stack}}</span></a>{{with .Repo}} <span class="muted">of</span> <code>{{.}}</code>{{end}}</p>
+<p class="pg-links"><a href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">Stack <span class="stack">{{range pathParts .Stack}}{{.}}<wbr>{{end}}</span></a>{{with .Repo}} <span class="muted">of</span> <code>{{.}}</code>{{end}}</p>
 <ul class="lanes">
 {{- range .Lanes}}
 <li class="lane" data-source="{{.Source.Kind}}" data-name="{{.Source.Name}}">

@@ -362,3 +362,25 @@ func TestApproveNeedsReadableDocument(t *testing.T) {
 		})
 	}
 }
+
+// TestLongNamesStayInTheirColumn holds the two rules that keep a long name
+// from drawing over its neighbors. A stack's name in the by-stack list
+// wraps after a slash, because the name's own nowrap pushed it over the next column. A
+// scrolling tab bar is positioned, because its screen-reader-only counts are
+// absolute and, with a static bar, escape its clip and widen the page.
+func TestLongNamesStayInTheirColumn(t *testing.T) {
+	b, err := os.ReadFile("static/writ.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(b)
+	for _, want := range []string{
+		".pg .stack { white-space: normal; }",
+		".pg-stack, .pg-links { min-width: 0; overflow-wrap: break-word; }",
+		".tabs { position: relative;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("writ.css lacks %q", want)
+		}
+	}
+}
