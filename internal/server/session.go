@@ -249,6 +249,7 @@ func (s *Server) Attribute(r *http.Request, sess *Session) { nameSession(&reqOf(
 func (s *Server) Allow(sess *Session) bool { return s.limiter.allow(sess.Person) }
 
 type sessionKey struct{}
+type uiParentKey struct{}
 
 // Call answers GET target, a /v1 path and query or /healthz, for a person signed in to
 // the control UI, as the API answers a bearer token: the same handler, the
@@ -270,6 +271,12 @@ func (s *Server) call(r *http.Request, sess *Session, method, target string, bod
 		return http.StatusBadRequest, []byte(`{"format":"writ.error/v0","ok":false,"diagnostics":[{"severity":"error","class":"usage","message":"the control UI calls /v1 routes only"}]}`)
 	}
 	ctx := context.WithValue(r.Context(), sessionKey{}, sess)
+	if parent, ok := r.Context().Value(ctxKey{}).(*request); ok {
+		if parent.entry.Route == "" {
+			parent.entry.Route = routeOf(r.Pattern)
+		}
+		ctx = context.WithValue(ctx, uiParentKey{}, parent)
+	}
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		return http.StatusBadRequest, []byte(`{"format":"writ.error/v0","ok":false,"diagnostics":[{"severity":"error","class":"usage","message":"the request is not a path"}]}`)
@@ -279,6 +286,21 @@ func (s *Server) call(r *http.Request, sess *Session, method, target string, bod
 	rec := &recorder{header: http.Header{}}
 	s.audited.ServeHTTP(rec, req)
 	return rec.status, rec.body.Bytes()
+}
+
+// nameUIAction records the target resolved by the API on the browser form row.
+func nameUIAction(parent, child *request) {
+	e, c := &parent.entry, child.entry
+	if e.Method != http.MethodPost || c.Method != http.MethodPost {
+		return
+	}
+	switch {
+	case e.Route == "/ui/plans/{id}/apply" && c.Route == "/v1/runs",
+		e.Route == "/ui/plans/{id}/approve" && c.Route == "/v1/plans/{id}/approvals",
+		e.Route == "/ui/plans/{id}/reject" && c.Route == "/v1/plans/{id}/reject":
+		e.Op, e.Plan, e.Run, e.Env, e.Stacks = c.Op, c.Plan, c.Run, c.Env, c.Stacks
+		e.Decision, e.Summary = c.Decision, c.Summary
+	}
 }
 
 // recorder holds an answer that Call returns instead of sending, or

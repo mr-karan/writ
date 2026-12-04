@@ -11,6 +11,7 @@ import (
 
 type auditData struct {
 	Env, Stack, Person, Op, Plan, Run, Since, Until, Cursor string
+	PersonName                                              string
 	Envs, Ops                                               []string
 	EnvPick, OpPick, TimePick                               picker
 	Filtered, MoreOpen                                      bool
@@ -28,7 +29,9 @@ type auditData struct {
 // auditView is an audit row and the sentence the page says of it.
 type auditView struct {
 	server.AuditRow
-	Line auditLine
+	Line         auditLine
+	PersonName   string
+	TimelinePlan string
 	// Reads is the reads parameter of the page's links.
 	Reads string
 }
@@ -45,9 +48,16 @@ func (d auditData) ReadsParam() string {
 // Changes reports whether the page shows only the changes.
 func (d auditData) Changes() bool { return !d.Reads && d.Op == "" }
 
-// audit shows the audit log from GET /v1/audit, newest first, with the same
-// per-row authorization, withheld refusal reasons, stripped state hashes,
-// route patterns, and sealed cursors as the API.
+func (d auditData) Timeline() bool { return d.Plan != "" }
+
+func (d auditData) PageLabel() string {
+	if d.Timeline() {
+		return "Later entries"
+	}
+	return "Older entries"
+}
+
+// audit shows the audit log newest first, or a plan's timeline oldest first.
 func (u *UI) audit(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
@@ -68,16 +78,27 @@ func (u *UI) audit(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if d.Changes() {
 		changes = "true"
 	}
+	order := ""
+	if d.Timeline() {
+		order = "oldest"
+	}
 	var doc server.AuditDoc
 	target := link("/v1/audit",
 		"env", d.Env, "stack", d.Stack, "person", d.Person, "op", d.Op, "changes", changes,
-		"plan", d.Plan, "run", d.Run, "since", d.Since, "until", d.Until, "cursor", d.Cursor,
+		"plan", d.Plan, "run", d.Run, "since", d.Since, "until", d.Until, "cursor", d.Cursor, "order", order, "fold", "true",
 	)
 	if !f.main(target, &doc) {
 		return
 	}
+	if d.Person == s.Person {
+		d.PersonName = s.Display
+	}
 	for _, r := range doc.Rows {
-		d.Rows = append(d.Rows, auditView{r, auditSentence(r), d.ReadsParam()})
+		name := auditPersonName(r)
+		if d.Person != "" && d.PersonName == "" && r.Person == d.Person {
+			d.PersonName = name
+		}
+		d.Rows = append(d.Rows, auditView{AuditRow: r, Line: auditSentence(r), PersonName: name, TimelinePlan: d.Plan, Reads: d.ReadsParam()})
 	}
 	d.Next = doc.Next
 	if envs, ok := f.envNames(); ok {
@@ -99,8 +120,8 @@ func (u *UI) audit(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	d.ChangesHref = link("/ui/audit", "env", d.Env, "stack", d.Stack, "person", d.Person, "plan", d.Plan, "run", d.Run, "since", d.Since, "until", d.Until)
 	d.ReadsHref = link("/ui/audit", "env", d.Env, "stack", d.Stack, "person", d.Person, "plan", d.Plan, "run", d.Run, "since", d.Since, "until", d.Until, "reads", "1")
 	d.TimePick = auditTimePicker(u.now().UTC().Truncate(time.Second), d)
-	d.MoreOpen = d.Stack != "" || d.Person != "" || d.Plan != "" || d.Run != "" || d.Since != "" || d.Until != ""
-	d.Filtered = d.Env != "" || d.Op != "" || d.MoreOpen
+	d.MoreOpen = d.Stack != "" || d.Person != "" || d.Run != "" || d.Since != "" || d.Until != ""
+	d.Filtered = d.Env != "" || d.Op != "" || d.Timeline() || d.MoreOpen
 	p := &page{
 		Title:   "Audit log",
 		Section: "audit",
@@ -151,13 +172,29 @@ func auditCLI(d auditData) string {
 	for _, kv := range [][2]string{
 		{"--env", d.Env}, {"--stack", d.Stack}, {"--person", d.Person},
 		{"--op", d.Op}, {"--plan", d.Plan}, {"--run", d.Run},
-		{"--since", d.Since}, {"--until", d.Until}, {"--cursor", d.Cursor},
+		{"--since", d.Since}, {"--until", d.Until},
 	} {
 		if kv[1] != "" {
 			parts = append(parts, kv[0], kv[1])
 		}
 	}
+	if d.Cursor != "" && !d.Timeline() {
+		parts = append(parts, "--cursor", d.Cursor)
+	}
 	return strings.Join(parts, " ")
+}
+
+func auditPersonName(r server.AuditRow) string {
+	if r.Person == "" {
+		return ""
+	}
+	if r.PrincipalKind == "ci-job" {
+		if i := strings.LastIndex(r.Principal, " ("); i >= 0 && strings.HasSuffix(r.Principal, ")") {
+			return r.Principal[i+2 : len(r.Principal)-1]
+		}
+		return ""
+	}
+	return r.Principal
 }
 
 // auditRecord names one audit row in writ.audit/v0 by its request id (and

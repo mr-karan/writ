@@ -83,12 +83,8 @@ func (a *App) RemoteAudit(ctx context.Context, o AuditOptions) (err error) {
 		if row.Route != "" {
 			what = strings.TrimSpace(row.Method + " " + row.Route + " " + strconv.Itoa(row.Status))
 		}
-		reason := row.Reason
-		if row.ReasonWithheld {
-			reason = "(withheld)"
-		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", row.At, escapeHuman(dash(row.Principal), false), dash(row.Op),
-			escapeHuman(auditTarget(row), false), escapeHuman(what, false), row.Decision, dash(row.Plan), dash(row.Run), escapeHuman(dash(reason), false))
+			escapeHuman(auditTarget(row), false), escapeHuman(what, false), row.Decision, dash(row.Plan), dash(row.Run), escapeHuman(dash(row.Reason), false))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

@@ -155,11 +155,8 @@ func TestAuditPageAuthorization(t *testing.T) {
 	checkPage(t, p, "")
 }
 
-// Mirror of TestAuditReadNeverShowsWhatARequestSent for /ui/audit: a secret
-// sent in a token, path, query, body, or method, or in a filter of the page
-// itself, never appears on /ui/audit, even for an admin. Refused rows show
-// "reason withheld" apart from empty reasons, state-write hashes are
-// stripped, and client addresses never appear.
+// Unscoped reasons from other principals, state hashes, and client
+// addresses stay out of the audit page, even for an admin.
 func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 	f := auditUIFixture(t)
 	secret := "audit~ui~canary~" + rand.Text()
@@ -209,8 +206,9 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 	}
 
 	root := signInGroup(f, "7003", "root", "acme/admins")
+	reporter := signInGroup(f, "7004", "reporter", "acme/admins")
 	for _, q := range []string{"plan=", "env=prod&stack=", "person=", "env=", "op=", "cursor=", "since=", "until="} {
-		root.get("/ui/audit?" + q + url.QueryEscape(secret))
+		reporter.get("/ui/audit?" + q + url.QueryEscape(secret))
 	}
 	// The control database holds the secret, so the page must hold it back.
 	held := false
@@ -246,8 +244,8 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 			t.Errorf("/ui/audit leaks %q", forbidden)
 		}
 	}
-	if !strings.Contains(all, "reason withheld") {
-		t.Error("/ui/audit does not mark refused rows as reason withheld")
+	if strings.Contains(all, "reason withheld") {
+		t.Error("/ui/audit replaces refusal reasons with a withheld label")
 	}
 	if !strings.Contains(all, "state version 1, serial 1, lineage lin-1") {
 		t.Error("/ui/audit missing state-write reason (with hash stripped)")
@@ -255,18 +253,7 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 	if !strings.Contains(all, "OTHER /v1/whoami") {
 		t.Error("/ui/audit does not show nonstandard method as OTHER")
 	}
-	// The allowed row with an empty reason does not say "reason withheld".
-	emptyRow := false
-	for _, tr := range strings.Split(all, "<tr")[1:] {
-		tr, _, _ = strings.Cut(tr, "</tr>")
-		if strings.Contains(tr, "EMPTYRS0000000000000000002") {
-			emptyRow = true
-			if strings.Contains(tr, "reason withheld") {
-				t.Errorf("allowed row with empty reason shows reason withheld: %s", tr)
-			}
-		}
-	}
-	if !emptyRow {
+	if !strings.Contains(all, "EMPTYRS0000000000000000002") {
 		t.Error("/ui/audit lacks the allowed row with an empty reason")
 	}
 }
@@ -280,13 +267,13 @@ func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 	rita := signInGroup(f, "7002", "rita", "acme/all-readers")
 	root := signInGroup(f, "7003", "root", "acme/admins")
 
-	// Sidebar links to /ui/audit, and plan/run pages have "Audit trail".
+	// The sidebar, plan page, and run page each link to the audit log.
 	planPage := rita.get("/ui/plans/" + planID)
 	if planPage.status != http.StatusOK {
 		t.Fatalf("plan page: %d", planPage.status)
 	}
 	checkPage(t, planPage, "")
-	for _, want := range []string{`href="/ui/audit"`, `href="/ui/audit?plan=` + planID + `">Audit trail</a>`} {
+	for _, want := range []string{`href="/ui/audit"`, `href="/ui/audit?plan=` + planID + `">Plan timeline</a>`} {
 		if !strings.Contains(planPage.body, want) {
 			t.Errorf("plan page lacks %s", want)
 		}
@@ -340,6 +327,9 @@ func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 		t.Fatalf("filtered audit page 1: %d %s", p1.status, text(p1.doc))
 	}
 	checkPage(t, p1, "")
+	if !strings.Contains(p1.body, `alice <small><code>gitlab/user/1001</code></small>`) {
+		t.Errorf("the active person filter lacks the display name and secondary id")
+	}
 	if !strings.Contains(p1.body, "Older entries") {
 		t.Fatalf("page 1 with 55 matching rows lacks Older entries link")
 	}
@@ -374,6 +364,70 @@ func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 	// JSON link returns writ.audit/v0.
 	if body := root.read("/ui/audit?env=prod&as=json"); !strings.Contains(string(body), `"format":"`+server.FormatAudit+`"`) {
 		t.Errorf("/ui/audit?as=json: %s", body)
+	}
+}
+
+func TestPlanTimelineFoldsTheBrowserApply(t *testing.T) {
+	x := newTofuUI(t)
+	plan := x.plan(second).Plan
+	status, location, body := visit(t, x.c, "POST", x.base+"/ui/plans/"+plan.ID+"/apply", url.Values{})
+	runID, ok := strings.CutPrefix(location, "/ui/runs/")
+	if status != http.StatusOK || !ok {
+		t.Fatalf("apply form: %d %s %s", status, location, body)
+	}
+	var run server.RemoteRun
+	x.wait("/v1/runs/"+runID, "run", "applying", &run)
+	if run.Run.Status != server.RunApplied {
+		t.Fatalf("apply status: %s", run.Run.Status)
+	}
+	status, _, body = visit(t, x.c, "GET", x.base+"/ui/plans/"+plan.ID, nil)
+	if status != http.StatusOK {
+		t.Fatalf("plan page: %d %s", status, body)
+	}
+	doc, err := html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var timeline string
+	each(doc, func(n *html.Node) {
+		if n.Data == "a" && text(n) == "Plan timeline" {
+			timeline, _ = attr(n, "href")
+		}
+	})
+	if timeline == "" {
+		t.Fatal("plan page has no timeline link")
+	}
+	status, _, body = visit(t, x.c, "GET", x.base+timeline, nil)
+	if status != http.StatusOK {
+		t.Fatalf("timeline: %d %s", status, body)
+	}
+	doc, err = html.Parse(strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	each(doc, func(n *html.Node) {
+		if class, _ := attr(n, "class"); class == "audit-line" {
+			lines = append(lines, strings.Join(strings.Fields(text(n)), " "))
+		}
+	})
+	want := []string{
+		"tester (dev) requested plan " + short(plan.Ref),
+		"plan " + short(plan.ID) + " is ready to apply",
+		"tester (dev) applied plan " + short(plan.ID) + " (run " + short(runID) + ")",
+		"run " + short(runID) + " of plan " + short(plan.ID) + " succeeded",
+	}
+	i := 0
+	for _, line := range lines {
+		if strings.Contains(line, "asked to apply") {
+			t.Fatalf("duplicate browser apply: %q", lines)
+		}
+		if i < len(want) && line == want[i] {
+			i++
+		}
+	}
+	if i != len(want) {
+		t.Fatalf("timeline got %q, want %q in order", lines, want)
 	}
 }
 
@@ -489,9 +543,8 @@ func seen(n *html.Node) string {
 // Each row of /ui/audit says what happened as one sentence led by who
 // acted. Its method, path, and status, never a route pattern with
 // braces, and its reason, serial, and lineage are folded in its details.
-// Allowed rows and rows that needed no decision carry no pill; a refused
-// row does, with its reason withheld. An op the page has no words for
-// keeps its method, path, and status.
+// Refusal summaries appear in the sentence and full reasons appear in
+// details for a reader who may see them.
 func TestAuditPageSentences(t *testing.T) {
 	f := auditUIFixture(t)
 	at := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
@@ -511,7 +564,14 @@ func TestAuditPageSentences(t *testing.T) {
 		}), "alice requested plan b0d1a40a"},
 		{"SENDONE0000000000000000002", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Decision, e.Reason = "plan-finished", "plan", plan, control.NoDecision, "pending"
-		}), "plan b0d1a40a finished: pending"},
+			e.Summary = "policy passed"
+		}), "plan b0d1a40a needs approval: policy passed"},
+		{"SENFAIL0000000000000000012", with(alice, func(e *control.Entry) {
+			e.Kind, e.Op, e.Plan, e.Decision, e.Reason, e.Summary = "plan-finished", "plan", approved, control.NoDecision, "refused", "OpenTofu could not plan"
+		}), "plan 5be0c1d2 was refused: OpenTofu could not plan"},
+		{"SENSAME0000000000000000014", with(alice, func(e *control.Entry) {
+			e.Kind, e.Op, e.Plan, e.Decision, e.Reason = "plan-finished", "plan", approved, control.NoDecision, "no-changes"
+		}), "plan 5be0c1d2 found the stack up to date"},
 		{"SENAPPR0000000000000000003", with(alice, func(e *control.Entry) {
 			e.Principal, e.Person = "bob", "gitlab/user/2002"
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans/{id}/approvals", 200, "approve", approved, control.Allowed
@@ -525,12 +585,17 @@ func TestAuditPageSentences(t *testing.T) {
 			Via: "webhook of repository demo", Decision: control.Allowed, Reason: "repository demo: a read of the default branch's head is queued",
 		}, "GitLab push queued a read of the default branch"},
 		{"SENDENY0000000000000000006", with(alice, func(e *control.Entry) {
-			e.Principal, e.Person = "carol", "gitlab/user/3003"
-			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision, e.Reason = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied, "no grant"
-		}), "denied carol was refused an apply of plan b0d1a40a reason withheld"},
+			e.Principal, e.PrincipalKind, e.Person = "gitlab example/demo #9001 (carol)", "ci-job", "gitlab/user/3003"
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied
+			e.Reason, e.Summary = "no grant gives the release team the data-loss risk", "no grant gives the data-loss risk"
+		}), "CI job #9001 (carol) could not apply plan b0d1a40a: no grant gives the data-loss risk"},
+		{"SENNEED0000000000000000013", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied
+			e.Summary = "approvals missing: 0 of 1"
+		}), "alice could not apply plan b0d1a40a: approvals missing: 0 of 1"},
 		{"SENRUNF0000000000000000007", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Run, e.Decision, e.Reason = "apply-finished", "apply", plan, run, control.NoDecision, "applied"
-		}), "run 7a11c0de of plan b0d1a40a finished: applied"},
+		}), "run 7a11c0de of plan b0d1a40a succeeded"},
 		{"SENREJT0000000000000000009", with(alice, func(e *control.Entry) {
 			e.Principal, e.Person = "bob", "gitlab/user/2002"
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/plans/{id}/reject", 200, "approve", approved, control.Allowed
@@ -569,7 +634,7 @@ func TestAuditPageSentences(t *testing.T) {
 		each(n, func(c *html.Node) {
 			switch cls, _ := attr(c, "class"); {
 			case (c.Data == "p" || c.Data == "span") && cls == "audit-line":
-				lines[id] = seen(c)
+				lines[id] = strings.Join(strings.Fields(text(c)), " ")
 			case c.Data == "details":
 				details[id] = seen(c)
 			}
@@ -600,6 +665,14 @@ func TestAuditPageSentences(t *testing.T) {
 	}
 	if _, more := line("SENHOOK0000000000000000005"); !strings.Contains(more, "Request POST /v1/hooks/gitlab/demo 202") {
 		t.Errorf("the webhook's details: %q", more)
+	}
+	if _, more := line("SENDENY0000000000000000006"); !strings.Contains(more, "no grant gives the release team the data-loss risk") {
+		t.Errorf("the admin's refusal details: %q", more)
+	}
+	rita := signInGroup(f, "7002", "rita", "acme/all-readers")
+	p = rita.get("/ui/audit?plan=" + plan)
+	if !strings.Contains(p.body, "no grant gives the data-loss risk") || strings.Contains(p.body, "no grant gives the release team") {
+		t.Error("the reader should see the summary without the full reason")
 	}
 	if strings.Contains(p.body, "status-allowed") || strings.Contains(p.body, "status-none") {
 		t.Error("an allowed row or a row with no decision carries a pill")

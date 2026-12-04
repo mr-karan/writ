@@ -15,6 +15,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 - Ready notifications suppress drift alerts for unapplied code on the same commit. Drift alerts still report changes outside OpenTofu.
 - Default branch failure messages mention the merger when configured. OpenTofu failures name the failed operation and include a diagnostic heading when safe for chat.
 - Apply refusals use the same reason in the API, plan page, merge request comment, and chat for the checks they share. Apply and override grants must each cover every risk class in the plan.
+- Open **Plan timeline** from a plan to see its audit rows in order. The audit log shows who requested, approved, and applied the plan, explains refusals, and displays each plan form with its API result in one row.
 
 ### Fixed
 

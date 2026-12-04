@@ -67,7 +67,7 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 
 - **Deletes and replacements** appear at the top with the attributes that force replacement and how many of the stack's resources the plan destroys.
 - **Possible renames** show a `moved` block when a delete and a create match unambiguously. Add it to the stack's code if you meant to rename the resource, then plan again.
-- **Decision card:** Progress steps, required approvals, list of approvers, the **Approve this plan** button, a **Reject this plan** form that takes a reason of 10 to 500 characters (for the plan's author and approvers, while the plan is `pending` or `approved`; see [Reject a plan](plan-and-apply.md#reject-a-plan)), a copyable `writ apply --remote ID` command, and an **Audit trail** link to `/ui/audit?plan=ID`. If your grants don't cover an action, Writ disables it and shows which teams have the required grants. Apply also shows known refusals, such as `apply_from`, stale or expired plans, and policy denies. You can't approve your own plan, a speculative plan, or a plan Writ can't read.
+- **Decision card:** Progress steps, required approvals, list of approvers, the **Approve this plan** button, a **Reject this plan** form that takes a reason of 10 to 500 characters (for the plan's author and approvers, while the plan is `pending` or `approved`; see [Reject a plan](plan-and-apply.md#reject-a-plan)), a copyable `writ apply --remote ID` command, and a **Plan timeline** link to the plan's audit rows, oldest first. If your grants don't cover an action, Writ disables it and shows which teams have the required grants. Apply also shows known refusals, such as `apply_from`, stale or expired plans, and policy denies. You can't approve your own plan, a speculative plan, or a plan Writ can't read.
 - **Metadata:** Plan ID or ref, author and person ID, starter, Git commit/origin, timestamps, teams that can apply, risk classes, policy verdict, and OpenTofu version.
 - **Diagnostics and Policy:** Plan diagnostics and Rego policy results (`deny` and `warn` messages).
 - **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address with `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
@@ -98,7 +98,7 @@ With no policy set configured, the page says so and links to [Write a policy](..
 
 ### Audit
 
-**Audit** (`/ui/audit`) lists the audit log newest first, changes only by default. Its filters and row details are in [Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui).
+**Audit** (`/ui/audit`) lists the newest changes first. When you filter by plan, the log starts with the oldest row. Refusals show a short reason. Expand the row for the full reason if you made the request or have `admin` on every stack the row names. [Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui)
 
 ## Security headers and browser behavior
 

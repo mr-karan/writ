@@ -79,7 +79,7 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 			cookie = c.Value
 		}
 	}
-	marks := map[string]string{ci: `href="#i-ci"/></svg><span class="sr-only">CI job </span>`, person: `href="#i-person"/></svg><span class="sr-only">Person </span>`}
+	marks := map[string]string{ci: `href="#i-ci"/></svg>CI job `, person: `href="#i-person"/></svg><span class="ref"`}
 	for _, c := range []struct {
 		path  string
 		shown []string

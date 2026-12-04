@@ -255,7 +255,7 @@ func (c *wordCheck) stripNames(s string) string {
 // servedFields are the fields an element of servedText may render, by
 // its class: a message, an error, or why writ serve superseded a plan for
 // .msg, a display name or a project for .ref.
-var servedFields = map[string][]string{"msg": {"message", "error", "reason", "title", "description", "superseded_why"}, "ref": {"display", "project", "repository", "principal"}}
+var servedFields = map[string][]string{"msg": {"message", "error", "reason", "summary", "title", "description", "superseded_why"}, "ref": {"display", "project", "repository", "principal"}}
 
 // servedText judges the text of an element of servedText. Its text
 // with a digit is never a number alone, and is a name, or the field its

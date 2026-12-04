@@ -635,6 +635,10 @@ func (s *Server) audit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := &request{id: newID(), start: s.now()}
 		req.entry = control.Entry{Request: req.id, Kind: "request", Method: auditMethod(r.Method), Remote: s.remoteOf(r), ConfigID: s.configID, Decision: control.NoDecision}
+		if parent, ok := r.Context().Value(uiParentKey{}).(*request); ok {
+			req.entry.ParentRequest = parent.id
+			defer nameUIAction(parent, req)
+		}
 		req.fail, req.rec, req.out = s.failOf(r), &recorder{header: http.Header{}}, w
 		r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, req))
 		w.Header().Set("X-Request-Id", req.id)
@@ -703,6 +707,7 @@ func (s *Server) finish(w http.ResponseWriter, rec *recorder, r *http.Request, r
 	if p != nil {
 		s.fail(rec, r, req, http.StatusInternalServerError, diag.Internal, "writ serve hit a bug; the request id is "+req.id)
 		req.entry.Decision, req.entry.Reason = control.Errored, fmt.Sprint(p)
+		req.entry.Summary = diagnosticSummary(diag.Internal)
 	}
 	if !req.audited && !unaudited(r) {
 		e := req.entry
@@ -724,6 +729,9 @@ func (s *Server) finish(w http.ResponseWriter, rec *recorder, r *http.Request, r
 func (s *Server) writeRow(r *http.Request, req *request, e control.Entry) error {
 	if e.Route == "" {
 		e.Route = routeOf(r.Pattern)
+	}
+	if e.Summary == "" && e.Decision != control.Allowed && e.Decision != control.NoDecision {
+		e.Summary = decisionSummary(e.Decision)
 	}
 	e.At, e.Elapsed = req.start, s.now().Sub(req.start)
 	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
@@ -806,6 +814,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request, req *reque
 	e := &req.entry
 	e.Issuer, e.Subject, e.Person, e.Principal, e.Teams = tok.Issuer, tok.Subject, p.info.Person, p.info.Display, p.teams
 	e.PrincipalKind, e.Via = p.info.Kind, p.via()
+	e.CITokenHash = auditTokenHash(tok)
 	s.log.Info("token", "request", req.id, "issuer", tok.Issuer, "sub", tok.Subject, "jti", tok.ID, "teams", p.teams)
 	if !s.limiter.allow(p.key()) {
 		s.refuse(w, r, format, diag.Usage, http.StatusTooManyRequests, "more than %d requests a second from %s", s.cfg.Limits.RequestsPerSecond, p.info.Display)
@@ -945,6 +954,9 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, format string, c
 		}
 	}
 	req.entry.Reason = text
+	if req.entry.Summary == "" {
+		req.entry.Summary = diagnosticSummary(class)
+	}
 	if class == diag.Denied {
 		s.log.Warn("denied", "request", req.id, "op", req.entry.Op, "env", req.entry.Env, "stacks", req.entry.Stacks, "person", req.entry.Person, "reason", text)
 	}

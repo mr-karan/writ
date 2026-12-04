@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -277,12 +278,7 @@ func TestAuditReadFiltersAndPages(t *testing.T) {
 	}
 }
 
-// A secret that a request carries never reaches GET /v1/audit, even for
-// the principal that sees every row: in the token, the path, the query,
-// or the body. The audit rows keep what writ serve answered the request,
-// which can quote what it sent, so only the reasons writ serve composed
-// itself are shown.
-func TestAuditReadNeverShowsWhatARequestSent(t *testing.T) {
+func TestAuditReadHidesUnscopedReasonsFromOtherPrincipals(t *testing.T) {
 	f, tok := auditFixture(t)
 	// The ~ makes the secret no env or stack name, which a row shows as
 	// what it concerns once writ serve checked the name.
@@ -297,13 +293,13 @@ func TestAuditReadNeverShowsWhatARequestSent(t *testing.T) {
 		{"GET", "/v1/applies?env=prod&stack=" + secret, tok["alice"], ""},
 		{"POST", "/v1/plans", tok["alice"], `{"format":"` + secret + `"}`},
 		{"POST", "/v1/runs", tok["alice"], `{"format":"writ.run-request/v1","plan":"` + secret + `"}`},
-		{"GET", "/v1/audit?plan=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?env=prod&stack=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?person=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?env=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?op=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?cursor=" + secret, tok["root"], ""},
-		{"GET", "/v1/audit?since=" + secret, tok["root"], ""},
+		{"GET", "/v1/audit?plan=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?env=prod&stack=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?person=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?env=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?op=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?cursor=" + secret, tok["alice"], ""},
+		{"GET", "/v1/audit?since=" + secret, tok["alice"], ""},
 		{secret, "/v1/whoami", tok["alice"], ""},
 	} {
 		r := f.do(req.method, req.path, req.token, strings.NewReader(req.body))
@@ -319,7 +315,8 @@ func TestAuditReadNeverShowsWhatARequestSent(t *testing.T) {
 	if !held {
 		t.Fatal("no audit row quotes the secret; the test no longer proves the API holds it back")
 	}
-	rows, bodies := f.auditAll(tok["root"], url.Values{"limit": {"200"}})
+	root := f.token(map[string]any{"user_login": "root", "user_id": "7003", "project_id": "5000", "job_id": "8003"})
+	rows, bodies := f.auditAll(root, url.Values{"limit": {"200"}})
 	if strings.Contains(string(bodies), secret) {
 		t.Fatalf("GET /v1/audit shows the secret: %s", bodies)
 	}
@@ -327,8 +324,8 @@ func TestAuditReadNeverShowsWhatARequestSent(t *testing.T) {
 	for _, r := range rows {
 		other = other || r.Method == "OTHER"
 		if r.Decision != "allowed" && r.Decision != "none" {
-			if r.Reason != "" {
-				t.Fatalf("a %s row shows its reason: %+v", r.Decision, r)
+			if r.Reason == "" || r.Reason != r.Summary {
+				t.Fatalf("a %s row lacks its safe summary: %+v", r.Decision, r)
 			}
 			if r.ReasonWithheld {
 				withheld++
@@ -343,6 +340,107 @@ func TestAuditReadNeverShowsWhatARequestSent(t *testing.T) {
 	}
 	if !other {
 		t.Fatalf("no row shows the method of no standard set as OTHER: %+v", rows)
+	}
+}
+
+func TestAuditRefusalReasonDependsOnViewer(t *testing.T) {
+	f, tok := auditFixture(t)
+	id := keptSpeculative(t, f)
+	r := f.do("POST", "/v1/runs", tok["alice"], runRequest(map[string]any{"plan": id}))
+	if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "no grant gives") {
+		t.Fatalf("apply without an apply grant: %d %s", r.status, r.body)
+	}
+	const summary = "no grant allows apply"
+	for _, tc := range []struct {
+		name, token string
+		raw         bool
+	}{
+		{"row's CI job", tok["alice"], true},
+		{"another job of the same person", f.token(map[string]any{"job_id": "8001"}), false},
+		{"stack reader", f.token(map[string]any{"user_login": "nora", "user_id": "7001", "project_id": "5000", "job_id": "8002"}), false},
+		{"admin", tok["root"], true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			doc, resp := f.auditPage(tc.token, url.Values{"plan": {id}, "op": {"apply"}})
+			if resp.status != http.StatusOK || len(doc.Rows) != 1 {
+				t.Fatalf("audit: %d %s", resp.status, resp.body)
+			}
+			row := doc.Rows[0]
+			if row.Request != r.header.Get("X-Request-Id") || row.Plan != id || row.Summary != summary || row.ReasonWithheld == tc.raw {
+				t.Fatalf("refusal row: %+v", row)
+			}
+			if tc.raw && !strings.Contains(row.Reason, "no grant gives") || !tc.raw && row.Reason != summary {
+				t.Fatalf("reason: %q", row.Reason)
+			}
+		})
+	}
+}
+
+func TestAuditNamesBrowserPlanActionsAndTheirAPIRequests(t *testing.T) {
+	pf := newPeopleFixture(t)
+	mountUI(t, pf.srv)
+	sess := browserSession(t, pf)
+	id := keptSpeculative(t, pf.fixture)
+	var want []string
+	for _, tc := range []struct{ action, route, op string }{
+		{"apply", "/v1/runs", "apply"},
+		{"approve", "/v1/plans/{id}/approvals", "approve"},
+		{"reject", "/v1/plans/{id}/reject", "approve"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/ui/plans/"+id+"/"+tc.action, strings.NewReader("reason=configuration+overlaps"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+			req.AddCookie(sess)
+			resp := handle(pf.fixture, req)
+			if resp.status != http.StatusForbidden {
+				t.Fatalf("form: %d %s", resp.status, resp.body)
+			}
+			parent := resp.header.Get("X-Request-Id")
+			rows, _, err := pf.store.AuditRows(context.Background(), control.AuditFilter{Plan: id, Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var form, api *control.Entry
+			for _, e := range rows {
+				if e.Request == parent {
+					form = &e
+				}
+				if e.ParentRequest == parent && e.Route == tc.route {
+					api = &e
+				}
+			}
+			for _, e := range []*control.Entry{form, api} {
+				if e == nil || e.Plan != id || e.Env != "prod" || !slices.Equal(e.Stacks, []string{"network"}) || e.Op != tc.op {
+					t.Fatalf("plan target missing: form %+v, API %+v", form, api)
+				}
+			}
+			if api.Request == form.Request || form.ParentRequest != "" {
+				t.Fatalf("request ids: form %+v, API %+v", form, api)
+			}
+			want = append(want, api.Request)
+		})
+	}
+	current, err := pf.srv.Session(context.Background(), sess.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"plan": {id}, "order": {"oldest"}, "fold": {"true"}, "changes": {"true"}, "limit": {"1"}}
+	var got []string
+	for range len(want) + 1 {
+		status, body := pf.srv.Call(httptest.NewRequest("GET", "/", nil), current, "/v1/audit?"+q.Encode())
+		var page server.AuditDoc
+		if status != http.StatusOK || json.Unmarshal(body, &page) != nil || len(page.Rows) != 1 {
+			t.Fatalf("timeline page: %d %s", status, body)
+		}
+		got = append(got, page.Rows[0].Request)
+		if page.Next == "" {
+			break
+		}
+		q.Set("cursor", page.Next)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("oldest-first pages: got %v, want the three API requests %v", got, want)
 	}
 }
 

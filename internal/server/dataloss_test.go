@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -75,6 +76,10 @@ grant {
 	r := postAsPerson(f, "/v1/runs", body, "2002")
 	if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "data-loss") {
 		t.Fatalf("apply without data-loss grant: %d %s", r.status, r.body)
+	}
+	rows, _ := f.auditAll(f.token(nil), url.Values{"plan": {p.Plan.ID}, "op": {"apply"}})
+	if len(rows) != 1 || rows[0].Reason != "no grant gives the data-loss risk" || !rows[0].ReasonWithheld {
+		t.Errorf("apply refusal as the CI reader sees it: %+v", rows)
 	}
 }
 

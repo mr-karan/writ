@@ -74,6 +74,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	canStart := s.claim(p.key())
 	noSlot := func() {
 		w.Header().Set(RetryHeader, RetrySlots)
+		req.entry.Summary = "limit: concurrent plans"
 		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusTooManyRequests,
 			"writ serve is running %d plans for %s or %d in all; try again when one ends", s.cfg.Limits.PlansPerPrincipal, p.info.Display, s.cfg.Limits.Plans)
 	}
@@ -236,7 +237,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	}
 	e := control.Entry{At: res.MadeAt, Request: ref, Kind: "plan-finished", Issuer: p.info.Issuer, Subject: p.info.Subject, Person: p.info.Person,
 		Principal: p.info.Display, PrincipalKind: p.info.Kind, Via: p.via(), Teams: p.teams, Op: "plan", Env: env, Stacks: []string{stack},
-		Plan: res.ID, Risks: res.Risks, Decision: control.NoDecision, Reason: string(res.Status), ConfigID: s.configID}
+		Plan: res.ID, Risks: res.Risks, Decision: control.NoDecision, Reason: string(res.Status), Summary: planAuditSummary(res), ConfigID: s.configID}
 	if e.Plan == "" {
 		e.Plan = ref
 	}
@@ -247,7 +248,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		const msg = "the control database could not record the plan; the server's log has the error"
 		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, Text: "writ: " + msg + "\n"}
 		failed.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(diag.StateIO), msg}}})
-		e.Plan, e.Risks, e.Reason = ref, nil, string(control.Failed)
+		e.Plan, e.Risks, e.Reason, e.Summary = ref, nil, string(control.Failed), planAuditSummary(failed)
 		// The first write may have spent its deadline. If this one fails
 		// too, the next start's FailPlanning ends the plan.
 		failCtx, cancelFail := context.WithTimeout(context.Background(), 10*time.Second)

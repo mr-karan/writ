@@ -1,29 +1,29 @@
-{{define "audit-by"}}{{if eq . "ci-job"}}{{template "icon" "ci"}}<span class="sr-only">CI job </span>{{else}}{{template "icon" "person"}}<span class="sr-only">Person </span>{{end}}{{end}}
+{{define "audit-actor"}}{{if .Principal}}<span class="by">{{if eq .ActorKind "ci-job"}}{{template "icon" "ci"}}CI job <code>{{.Actor}}</code>{{else}}{{template "icon" "person"}}<span class="ref" data-field="principal">{{.Actor}}</span>{{end}}</span>{{else}}{{.Actor}}{{end}}{{end}}
 
-{{define "audit-actor"}}{{if .Principal}}<span class="by">{{template "audit-by" .ActorKind}}<span class="ref" data-field="principal">{{.Actor}}</span>{{if .Possessive}}'s{{end}}</span>{{else if .Actor}}{{.Actor}}{{if .Possessive}}'s{{end}}{{end}}{{end}}
+{{define "audit-part"}}{{if .Href}}<a{{if eq .Kind "id"}} class="id"{{end}} href="{{.Href}}">{{.Text}}</a>{{else if eq .Kind "code"}}<code>{{.Text}}</code>{{else if eq .Kind "summary"}}<span class="msg" data-field="summary">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
 
-{{define "audit-part"}}{{if .Href}}<a{{if eq .Kind "id"}} class="id"{{end}} href="{{.Href}}">{{.Text}}</a>{{else if eq .Kind "code"}}<code>{{.Text}}</code>{{else}}{{.Text}}{{end}}{{end}}
-
-{{define "audit-sentence"}}{{$l := .Line}}{{if $l.Refused}}{{template "status" .Decision}} {{end}}{{template "audit-actor" $l}}{{range $l.Parts}} {{template "audit-part" .}}{{end}}{{if $l.Refused}}{{if .Check}} · check <code>{{.Check}}</code>{{end}}{{if .ReasonWithheld}} <span class="chip">reason withheld</span>{{end}}{{end}}{{end}}
+{{define "audit-sentence"}}{{$l := .Line}}{{template "audit-actor" $l}}{{range $l.Parts}}{{if ne .Kind "punct"}} {{end}}{{template "audit-part" .}}{{end}}{{end}}
 
 {{define "audit-details"}}{{$l := .Line}}{{if or $l.Request .Person .Plan .Run .Reason}}
 <details class="audit-more"><summary><span class="audit-line">{{template "audit-sentence" .}}</span><span class="sr-only"> Details</span></summary>
 <dl class="kv">
 {{- if $l.Request}}<div><dt>Request</dt><dd><code>{{$l.Request}}</code> <code>{{.Status}}</code></dd></div>{{end}}
-{{- if .Person}}<div><dt>Person</dt><dd><a class="id" href="{{link "/ui/audit" "person" .Person "reads" .Reads}}">{{.Person}}</a></dd></div>{{end}}
+{{- if .ParentRequest}}<div><dt>Browser request</dt><dd><code>{{.ParentRequest}}</code></dd></div>{{end}}
+{{- if .Check}}<div><dt>Check</dt><dd><code>{{.Check}}</code></dd></div>{{end}}
+{{- if .Person}}<div><dt>Person</dt><dd><a href="{{link "/ui/audit" "person" .Person "plan" .TimelinePlan "reads" .Reads}}">{{if .PersonName}}{{.PersonName}} <code class="muted">{{.Person}}</code>{{else}}<code>{{.Person}}</code>{{end}}</a></dd></div>{{end}}
 {{- if and .Plan (not ($l.Says (print "/ui/plans/" .Plan)))}}<div><dt>Plan</dt><dd><a class="id" href="/ui/plans/{{.Plan}}">{{short .Plan}}</a></dd></div>{{end}}
 {{- if and .Run (not ($l.Says (print "/ui/runs/" .Run)))}}<div><dt>Run</dt><dd><a class="id" href="/ui/runs/{{.Run}}">{{short .Run}}</a></dd></div>{{end}}
 {{- if $l.Version}}<div><dt>State version</dt><dd><code>{{$l.Version}}</code></dd></div>{{end}}
 {{- if $l.Serial}}<div><dt>Serial</dt><dd><code>{{$l.Serial}}</code></dd></div>{{end}}
 {{- if $l.Lineage}}<div><dt>Lineage</dt><dd><code>{{$l.Lineage}}</code></dd></div>{{end}}
-{{- if and .Reason (not $l.StatusSaid)}}<div><dt>Reason</dt><dd><span class="msg" data-field="reason">{{.Reason}}</span></dd></div>{{end}}
+{{- if and .Reason (ne .Reason .Summary) (not $l.ReasonSaid)}}<div><dt>Reason</dt><dd><span class="msg" data-field="reason">{{.Reason}}</span></dd></div>{{end}}
 </dl>
 </details>{{end}}{{end}}
 
 {{define "audit"}}{{template "head" .}}
 {{with .Data}}
 <div class="page-head">
-<h1>Audit log</h1>
+<h1>{{if .Timeline}}Plan timeline{{else}}Audit log{{end}}</h1>
 </div>
 <div class="card">
 <div class="bar">
@@ -37,11 +37,11 @@
 <span class="end"><a class="button small" href="/ui/audit">Clear filters</a></span>
 {{- end}}
 </div>
-{{- if .MoreOpen}}
+{{- if or .MoreOpen .Timeline}}
 <p class="audit-active">
+{{- if .Timeline}}<span>Plan <a href="/ui/plans/{{.Plan}}"><code>{{.Plan}}</code></a></span>{{end -}}
 {{- if .Stack}}<span>stack <code>{{.Stack}}</code></span>{{end -}}
-{{- if .Person}}<span>person <code>{{.Person}}</code></span>{{end -}}
-{{- if .Plan}}<span>plan <code>{{.Plan}}</code></span>{{end -}}
+{{- if .Person}}<span>{{if .PersonName}}{{.PersonName}} <small><code>{{.Person}}</code></small>{{else}}person <code>{{.Person}}</code>{{end}}</span>{{end -}}
 {{- if .Run}}<span>run <code>{{.Run}}</code></span>{{end -}}
 {{- if .Since}}<span>since <code>{{.Since}}</code></span>{{end -}}
 {{- if .Until}}<span>until <code>{{.Until}}</code></span>{{end -}}
@@ -65,7 +65,7 @@
 {{if .Rows}}
 <div class="scroll">
 <table class="list" id="audit-rows">
-<caption class="sr-only">Audit log entries, newest first</caption>
+<caption class="sr-only">Audit log entries, {{if .Timeline}}oldest{{else}}newest{{end}} first</caption>
 <thead><tr><th scope="col">What</th><th scope="col">Target</th><th scope="col" class="end">When</th></tr></thead>
 <tbody>
 {{- range $i, $r := .Rows}}{{$rec := auditRecord $r.AuditRow}}{{$l := $r.Line}}
@@ -78,11 +78,11 @@
 </tbody>
 </table>
 </div>
-{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Rows))}} entries that match</span> <a href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">Older entries</a></p>{{end}}
+{{if .Next}}<p class="card-foot"><a href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>{{end}}
 {{else if .Next}}
-<p class="empty">Writ scanned recent entries and found only entries outside your grants.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">Older entries</a></p>
+<p class="empty">This page is empty.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>
 {{else if .Cursor}}
-<p class="empty">Every older entry that matches is listed before this page.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "reads" .ReadsParam}}">The newest entries</a></p>
+<p class="empty">End of matching entries.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "reads" .ReadsParam}}">First page</a></p>
 {{else}}
 <p class="empty">{{none "no-audit" (exact (len .Rows))}}{{if .Filtered}}<br><a class="button" href="/ui/audit">Clear filters</a>{{end}}</p>
 {{end}}

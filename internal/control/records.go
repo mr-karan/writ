@@ -1013,8 +1013,16 @@ type Entry struct {
 	ConfigID int64
 	Elapsed  time.Duration
 
+	// ParentRequest is the browser request that called the API in process.
+	ParentRequest string
+	// Summary is Writ's description of the outcome, safe for any reader of the row.
+	Summary string
+	// CITokenHash identifies the credential when the CI issuer has no job ID.
+	CITokenHash string
 	// HookProject is the Git host and project id of a webhook audit row.
 	HookProject string
+	// RunStatus is read by AuditRows for a request that started a run.
+	RunStatus string
 }
 
 // Audit writes audit rows, all of them or none.
@@ -1038,11 +1046,11 @@ func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO audit (at, request, kind, method, route, status, remote, issuer, subject, person, principal,
-			principal_kind, via, teams, op, env, stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, config_id, elapsed_ms, hook_project)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			principal_kind, via, teams, op, env, stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, config_id, elapsed_ms, hook_project, parent_request, summary, ci_token_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		e.At.UnixMilli(), e.Request, e.Kind, e.Method, e.Route, e.Status, e.Remote, e.Issuer, e.Subject, e.Person, e.Principal,
 		e.PrincipalKind, e.Via, list(e.Teams), e.Op, e.Env, list(e.Stacks), e.Plan, e.Run, list(e.Addrs), list(e.Risks),
-		string(e.Decision), e.Check, e.Reason, list(e.Grants), cfg, e.Elapsed.Milliseconds(), e.HookProject).Scan(&id)
+		string(e.Decision), e.Check, e.Reason, list(e.Grants), cfg, e.Elapsed.Milliseconds(), e.HookProject, e.ParentRequest, e.Summary, e.CITokenHash).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("write audit row: %w", err)
 	}

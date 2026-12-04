@@ -57,14 +57,13 @@ writ audit --remote --limit 2 --cursor CURSOR_FROM_PREVIOUS_OUTPUT
 
 ## 4. Read the audit log in the control UI
 
-Open `/ui/audit` from the sidebar. It displays the same rows `GET /v1/audit` authorizes, newest first:
+Open **Audit** from the sidebar to see the newest changes. Select **Show reads** to include read requests. Selecting an operation shows all rows for that operation.
 
-- Defaults to **Changes** (`writ audit --remote --changes`); click **Show reads** (`?reads=1`) to include read requests. Selecting a specific **Operation** shows all rows for that operation.
-- The filter bar has pickers for **Environment**, **Operation**, and **Time**. **More filters** adds Stack, Person, Plan, Run, Since, and Until.
-- Filters use GET query parameters (`?env=prod&stack=app`, `?person=...`, `?since=...`), work without JavaScript, and produce shareable URLs.
-- Plan and run pages include an **Audit trail** link to `/ui/audit?plan=ID` or `/ui/audit?run=ID`.
-- Each row is one sentence led by who acted, such as `alice requested plan b0d1a40a`, `alice rejected plan 931d8c00 for prod (app): REASON` (op `approve`, with the person's reason), or `GitLab push queued a read of the default branch`. **Details** under it lists the request's method, path, and status, the person ID, plan and run links, the state version, serial, and lineage, and the reason.
-- Refused rows show their decision and a `reason withheld` chip; client IPs and state hashes aren't displayed.
+Open **Plan timeline** on a plan to see its rows oldest first, including the plan request, policy decision, approvals, refusals, and apply outcome. Open **Audit trail** on a run to filter the log to that run.
+
+Use **More filters** to choose a stack, person, plan, run, or time range. The person filter displays the name from a matching row beside the stable person ID. The filter URLs are shareable.
+
+Expand a row to see its request and links. A browser plan action and its API request appear as one row. Refusal sentences use a summary Writ writes. If you made the request or have `admin` on every stack in the row, expand it to see the full reason.
 
 ## 5. Query JSON or the HTTP API
 
@@ -77,7 +76,7 @@ curl -sS "https://writ.example.com/v1/audit?env=prod&stack=app&limit=50" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /v1/audit` returns `writ.audit/v0` newest first and accepts these query parameters:
+`GET /v1/audit` returns `writ.audit/v0`, newest first by default.
 
 | Parameter | Filter |
 | --- | --- |
@@ -88,19 +87,14 @@ curl -sS "https://writ.example.com/v1/audit?env=prod&stack=app&limit=50" \
 | `op` | `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, `hook` |
 | `changes` | `true` hides routine reads (`read`, `state-read`, allowed read-only `GET`/`HEAD`); incompatible with `op=read` or `op=state-read` |
 | `since`, `until` | RFC 3339 inclusive start and exclusive end |
+| `order` | `newest` (default) or `oldest` |
+| `fold` | `true` omits a browser plan action row when its linked API row also matches |
 | `limit` | `1` to `200` (default `50`) |
 | `cursor` | Opaque encrypted cursor from `next` (invalidated on server restart) |
 
 ### Expected output
 
 ```
-$ writ audit --remote
-AT                    BY          OP    ON       WHAT                    DECISION  PLAN  RUN  REASON
-2026-11-19T15:54:09Z  root (dev)  read  app@dev  GET /v1/applies 200     allowed   -     -    -
-2026-11-19T15:54:09Z  root (dev)  -     -        GET /v1/runs/{id} 404   refused   -     -    (withheld)
-2026-11-19T15:54:09Z  root (dev)  -     -        GET /v1/plans/{id} 404  refused   -     -    (withheld)
-2026-11-19T15:54:09Z  root (dev)  read  dev      GET /v1/applies 200     allowed   -     -    -
-2026-11-19T15:54:09Z  -           -     -        started                 none      -     -    writ v0.1.5-0.20261119155342-d29b2589f15f
 $ writ audit --remote --limit 2
 AT                    BY          OP    ON       WHAT                 DECISION  PLAN  RUN  REASON
 2026-11-19T15:54:09Z  root (dev)  read  -        GET /v1/audit 200    allowed   -     -    -
@@ -118,7 +112,8 @@ Output under `writ serve --dev` in a loopback-only user namespace, 2026-11-19.
 
 To avoid echoing untrusted input or leaking state:
 
-- Refused rows (`refused`, `denied`, `auth-failed`, `error`) return `reason: ""` and `reason_withheld: true` in the API (the full reason stays in Postgres).
+- Refused rows (`refused`, `denied`, `auth-failed`, `error`) include a `summary`. The API returns it in `reason` and sets `reason_withheld` when it replaces the full reason. The row's principal and admins of every named stack can read the full reason.
+- A request made by the control UI includes the browser request ID in `parent_request`.
 - Non-standard HTTP methods are reported as `OTHER`.
 - `state-write` rows omit the state SHA-256 hash from API responses.
 - Client IP addresses are omitted from API responses.
@@ -138,7 +133,7 @@ To avoid echoing untrusted input or leaking state:
 ## Limits
 
 - `/ui/audit` displays 50 rows per page; `writ audit --remote` supports up to `--limit 200`.
-- Full refusal reasons, client IPs, and state SHA-256 hashes require querying Postgres `writ_control.audit` directly. HTTP state backend operations (`state-read`, `state-lock`, `state-unlock`, `state-write`) generate roughly 2 rows per plan and 7 per apply.
+- Client IPs and state SHA-256 hashes are available in the control database. HTTP state backend operations (`state-read`, `state-lock`, `state-unlock`, `state-write`) generate roughly 2 rows per plan and 7 per apply.
 - Audit rows are kept indefinitely unless `retention.audit` is configured ([Server config](../server/config.md)).
 
 ## Next steps

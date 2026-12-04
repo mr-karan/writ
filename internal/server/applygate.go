@@ -63,15 +63,16 @@ func (v ApplyVerdict) Text() string {
 
 type applyCheck struct {
 	ApplyVerdict
-	class     diag.Class
-	status    int
-	repo      *repoError
-	grants    []int
-	policy    policy.Decision
-	override  string
-	staleRef  string
-	newer     string
-	supersede string
+	class        diag.Class
+	status       int
+	repo         *repoError
+	grants       []int
+	policy       policy.Decision
+	override     string
+	staleRef     string
+	newer        string
+	supersede    string
+	auditSummary string
 }
 
 func blockApply(reason ApplyReason, class diag.Class, status int, sentence, fix string) applyCheck {
@@ -237,6 +238,7 @@ func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *prin
 	if !grant.Allowed {
 		denied := blockApply(ApplyNoGrant, diag.Denied, http.StatusForbidden, "You need an override grant covering every risk class in this plan", "Ask an administrator to check your override grants.")
 		denied.Diagnostics = []Diagnostic{{"error", string(diag.Denied), grant.Reason}}
+		denied.auditSummary = "no grant covers this override"
 		return denied
 	}
 	check.grants = append(check.grants, oneBased(grant.Grants)...)
@@ -266,6 +268,7 @@ func (s *Server) applyGrant(p control.Plan, pr *principal) applyCheck {
 	check := blockApply(ApplyNoGrant, diag.Denied, http.StatusForbidden,
 		"You may not apply to "+p.Stack+"@"+p.Env, "Ask an administrator to check your apply grants and risk classes.")
 	check.Diagnostics = []Diagnostic{{"error", string(diag.Denied), d.Reason}}
+	check.auditSummary = applyGrantSummary(d)
 	return check
 }
 
@@ -326,6 +329,7 @@ func approvalVerdict(refused *control.NotApplicableError) applyCheck {
 	c := blockApply(ApplyApprovalsMissing, diag.Denied, http.StatusForbidden,
 		fmt.Sprintf("This plan has %d of the %s its rules need", refused.Have, approvalWords(refused.Need)), "Get the remaining approvals.")
 	c.Overridable = true
+	c.auditSummary = fmt.Sprintf("approvals missing: %d of %d", refused.Have, refused.Need)
 	return c
 }
 
@@ -356,6 +360,49 @@ func (s *Server) refuseVerdict(w http.ResponseWriter, r *http.Request, c applyCh
 	if c.repo != nil {
 		c.repo.retry(w)
 	}
-	reqOf(r).applyVerdict = &c.ApplyVerdict
+	req := reqOf(r)
+	req.applyVerdict = &c.ApplyVerdict
+	req.entry.Summary = c.refusalSummary()
 	s.refuse(w, r, FormatRemoteRun, c.class, c.status, "%s", c.Text())
+	if len(c.Diagnostics) > 0 {
+		var reason strings.Builder
+		reason.WriteString(req.entry.Reason)
+		for _, d := range c.Diagnostics {
+			if d.Severity == "error" {
+				reason.WriteByte('\n')
+				reason.WriteString(d.Message)
+			}
+		}
+		req.entry.Reason = reason.String()
+	}
+}
+
+func (c applyCheck) refusalSummary() string {
+	if c.auditSummary != "" {
+		return c.auditSummary
+	}
+	switch c.Reason {
+	case ApplyStale, ApplySuperseded, ApplySourceChanged:
+		return "plan is stale"
+	case ApplyStateMoved:
+		return "Writ could not verify that the plan matches state"
+	case ApplyNotDefaultBranch:
+		return "the plan must come from the default branch"
+	case ApplyPolicyDenied:
+		return "policy denied the apply"
+	case ApplyPolicyError:
+		return "Writ could not evaluate the policy"
+	case ApplyExpired:
+		return "plan expired"
+	case ApplyBusy:
+		if c.status == http.StatusTooManyRequests {
+			return "limit: concurrent applies"
+		}
+		return "another run is applying to this stack"
+	case ApplyApprovalsChanged:
+		return "approvals changed before the apply could start"
+	case ApplyWrongPipeline:
+		return "the plan belongs to another pipeline"
+	}
+	return ""
 }

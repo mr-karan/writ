@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -549,6 +550,10 @@ func TestTofuPlanRisks(t *testing.T) {
 			}
 			if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusForbidden || r.class() != "denied" {
 				t.Fatalf("an apply with no approval: %d %s", r.status, r.body)
+			}
+			rows, _ := f.auditAll(f.token(nil), url.Values{"plan": {p.Plan.ID}, "op": {"apply"}})
+			if len(rows) != 1 || rows[0].Summary != "approvals missing: 0 of 1" {
+				t.Errorf("apply's missing approvals in the audit log: %+v", rows)
 			}
 			if len(runner.applied) != 0 {
 				t.Fatal("OpenTofu applied a plan with no approval")

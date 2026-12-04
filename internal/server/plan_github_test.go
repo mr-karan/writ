@@ -3,6 +3,7 @@ package server_test
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -102,6 +103,7 @@ grant {
 		}
 		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	}
+	var pullPlan string
 	for _, tc := range []struct {
 		name, sha, ref, event string
 	}{
@@ -113,8 +115,28 @@ grant {
 			if p.Plan.Status != "approved" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "web", Ref: tc.ref, Commit: tc.sha, RefCheck: "on-ref"}) {
 				t.Fatalf("plan %+v: %s", p.Plan, p.Text)
 			}
+			if tc.event == "pull_request" {
+				pullPlan = p.Plan.ID
+			}
 		})
 	}
+	t.Run("another job in the same run sees the summary", func(t *testing.T) {
+		claims := map[string]any{"sha": merge, "ref": "refs/pull/42/merge", "event_name": "pull_request"}
+		caller, other := token(claims), token(claims)
+		refused := f.do("POST", "/v1/runs", caller, runRequest(map[string]any{"plan": pullPlan}))
+		if refused.status != http.StatusForbidden {
+			t.Fatalf("apply: %d %s", refused.status, refused.body)
+		}
+		q := url.Values{"plan": {pullPlan}, "op": {"apply"}}
+		own, _ := f.auditAll(caller, q)
+		seen, _ := f.auditAll(other, q)
+		if len(own) != 1 || own[0].ReasonWithheld || !strings.Contains(own[0].Reason, "no grant gives") {
+			t.Errorf("requester's audit rows: %+v", own)
+		}
+		if len(seen) != 1 || !seen[0].ReasonWithheld || seen[0].Reason != "no grant allows apply" {
+			t.Errorf("other job's audit rows: %+v", seen)
+		}
+	})
 
 	for _, tc := range []struct {
 		name   string

@@ -393,6 +393,7 @@ func (s *Server) mergedSource(ctx context.Context, pr *principal, m *MergedReque
 // that names the plan and starts no run.
 func (s *Server) nothingToApply(w http.ResponseWriter, r *http.Request, p control.Plan, merged, appliedBy string, grants []int) {
 	if merged == "" {
+		reqOf(r).entry.Summary = "the plan changes no resources"
 		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "plan %s changes no resource; there is nothing to apply", p.ID)
 		return
 	}

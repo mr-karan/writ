@@ -560,6 +560,7 @@ td.notes .chip { margin-bottom: 0.125rem; }
 .form .actions { grid-column: 2; margin-top: var(--space-2); }
 .audit-active { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding: 0.5rem var(--inset); border-bottom: 1px solid var(--border); background: var(--faint); font-size: var(--fs-1); color: var(--muted-foreground); }
 .audit-active code { color: var(--foreground); font-weight: 500; }
+.audit-active small code { color: inherit; font-weight: inherit; }
 .audit-filters { border-bottom: 1px solid var(--border); }
 .audit-filters > summary { min-height: 2.375rem; font-size: var(--fs-2); font-weight: 500; color: var(--muted-foreground); }
 .audit-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-3); padding: var(--space-4) var(--inset); background: var(--faint); }
@@ -572,7 +573,6 @@ td.notes .chip { margin-bottom: 0.125rem; }
 .audit-what { font-weight: 400; }
 .audit-line { margin: 0; line-height: 1.6; }
 .audit-line .by { white-space: nowrap; }
-.audit-line .stamp { margin-right: var(--space-1); }
 .audit-more > summary { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; list-style: none; }
 .audit-more > summary::-webkit-details-marker { display: none; }
 .audit-more > summary::after { content: ""; flex: none; align-self: center; width: 0.3125rem; height: 0.3125rem; margin-left: auto; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); opacity: 0.6; transition: transform var(--ease), opacity var(--ease); }

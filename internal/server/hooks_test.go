@@ -577,7 +577,7 @@ grant {
 			}
 			for _, row := range rows {
 				if row.Request == id(passed) && (row.Reason == "" || row.Via != "webhook of repository infra") ||
-					row.Request == id(refused) && (row.Check != "hook-token" || row.Reason != "" || row.Via != "webhook of repository infra") ||
+					row.Request == id(refused) && (row.Check != "hook-token" || row.Reason != "the webhook could not be verified" || !row.ReasonWithheld || row.Via != "webhook of repository infra") ||
 					row.Request == id(unknown) && row.Via != "" {
 					t.Errorf("row %+v", row)
 				}

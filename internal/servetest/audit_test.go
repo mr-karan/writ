@@ -23,7 +23,7 @@ func TestRemoteAudit(t *testing.T) {
 	at := time.Date(2026, 11, 19, 9, 30, 0, 0, time.UTC)
 	for i, e := range []control.Entry{
 		{Request: "R1", Kind: "request", Method: "POST", Route: "/v1/plans", Status: 202, Principal: "tester (dev)", Op: "plan", Env: "dev", Stacks: []string{"app"}, Decision: control.Allowed},
-		{Request: "R2", Kind: "request", Method: "POST", Route: "/v1/runs", Status: 403, Principal: "tester (dev)", Op: "apply", Env: "dev", Stacks: []string{"app"}, Decision: control.Denied, Reason: "what the request sent"},
+		{Request: "R2", Kind: "request", Method: "POST", Route: "/v1/runs", Status: 403, Principal: "tester (dev)", Op: "apply", Env: "dev", Stacks: []string{"app"}, Decision: control.Denied, Reason: "no grant gives the requester the data-loss risk", Summary: "no grant gives the data-loss risk"},
 		{Request: "R3", Kind: "state-unlock", Op: "state-unlock", Env: "dev", Stacks: []string{"db"}, Decision: control.NoDecision, Reason: "released"},
 	} {
 		e.At = at.Add(time.Duration(i) * time.Minute)
@@ -40,7 +40,7 @@ func TestRemoteAudit(t *testing.T) {
 	want := strings.Join([]string{
 		"AT                    BY            OP            ON      WHAT                   DECISION  PLAN  RUN  REASON",
 		"2026-11-19T09:32:00Z  -             state-unlock  db@dev  state-unlock           none      -     -    released",
-		"2026-11-19T09:31:00Z  tester (dev)  apply         app@dev  POST /v1/runs 403      denied    -     -    (withheld)",
+		"2026-11-19T09:31:00Z  tester (dev)  apply         app@dev  POST /v1/runs 403      denied    -     -    no grant gives the requester the data-loss risk",
 		"2026-11-19T09:30:00Z  tester (dev)  plan          app@dev  POST /v1/plans 202     allowed   -     -    -",
 	}, "\n") + "\n"
 	if got := out.String(); squeeze(got) != squeeze(want) {
@@ -69,7 +69,8 @@ func TestRemoteAudit(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	var doc server.AuditDoc
-	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Format != server.FormatAudit || len(doc.Rows) != 1 || doc.Rows[0].Request != "R2" || !doc.Rows[0].ReasonWithheld || doc.Rows[0].Reason != "" {
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil || doc.Format != server.FormatAudit || len(doc.Rows) != 1 || doc.Rows[0].Request != "R2" ||
+		doc.Rows[0].ReasonWithheld || doc.Rows[0].Reason != "no grant gives the requester the data-loss risk" || doc.Rows[0].Summary != "no grant gives the data-loss risk" {
 		t.Fatalf("--json: %v\n%s", err, out.String())
 	}
 

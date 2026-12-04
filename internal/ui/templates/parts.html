@@ -13,7 +13,7 @@
 
 {{define "plan-again"}}{{if .Blocked}}<button type="button" disabled aria-describedby="plan-again-why">{{template "icon" "plans"}}{{.Label}}</button><p class="decide-why" id="plan-again-why">{{.Blocked}}</p>{{else}}<form method="post" action="/ui/stack/plan" data-once><input type="hidden" name="env" value="{{.Env}}"><input type="hidden" name="stack" value="{{.Stack}}"><button type="submit">{{template "icon" "plans"}}{{.Label}}</button></form>{{end}}{{end}}
 
-{{define "started-by"}}{{if eq .StartedBy "writ"}}Writ{{with mergedRequest .Origin}} after the merge of <code>{{.}}</code>{{else}} from the default branch{{end}}{{else if eq .StartedBy "ci"}}{{template "icon" "ci"}}<span class="sr-only">CI job </span>{{else}}{{template "icon" "person"}}<span class="sr-only">Person </span>{{end}}{{end}}
+{{define "started-by"}}{{if eq .StartedBy "writ"}}Writ{{with mergedRequest .Origin}} after the merge of <code>{{.}}</code>{{else}} from the default branch{{end}}{{else if eq .StartedBy "ci"}}{{template "icon" "ci"}}CI job {{else}}{{template "icon" "person"}}{{end}}{{end}}
 
 {{define "plan-table"}}
 <div class="scroll">

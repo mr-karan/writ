@@ -271,6 +271,8 @@ type Decision struct {
 	Grants []int
 	// Reason says what is missing when the decision is a refusal.
 	Reason string
+	// MissingRisk is the risk class that no apply grant covers.
+	MissingRisk string
 }
 
 // Decide says whether a principal in teams may do op on every stack in
@@ -292,7 +294,7 @@ func (p *Policy) Decide(teams []string, op Op, stacks []string, env string, risk
 		for _, r := range risks {
 			j := slices.IndexFunc(idx, func(i int) bool { return slices.Contains(p.Grants[i].Risks, r) })
 			if j < 0 {
-				return Decision{Reason: fmt.Sprintf("no grant gives %s the risk class %s on %s@%s", teamWords(teams), r, st, env)}
+				return Decision{Reason: fmt.Sprintf("no grant gives %s the risk class %s on %s@%s", teamWords(teams), r, st, env), MissingRisk: r}
 			}
 		}
 	}

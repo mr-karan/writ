@@ -127,7 +127,7 @@ func TestPlansByStack(t *testing.T) {
 	if len(lanes) != 2 || lanes[0] != laneOf(t, p.doc, "default") {
 		t.Fatalf("%d lanes, want the default branch's, then the merge request's", len(lanes))
 	}
-	if got := words(lanes[0]); !strings.HasPrefix(got, "main default branch "+short(main)+" approved") || !strings.Contains(got, "Person carol from the CLI") {
+	if got := words(lanes[0]); !strings.HasPrefix(got, "main default branch "+short(main)+" approved") || !strings.Contains(got, "carol from the CLI") {
 		t.Errorf("the default branch's lane: %s", got)
 	}
 

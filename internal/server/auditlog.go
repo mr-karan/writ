@@ -4,7 +4,10 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -16,12 +19,14 @@ import (
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/diag"
+	"github.com/mr-karan/writ/internal/oidc"
+	"github.com/mr-karan/writ/internal/policy"
 )
 
 // FormatAudit is GET /v1/audit.
 const FormatAudit = "writ.audit/v0"
 
-// AuditDoc is GET /v1/audit: a page of the audit log, newest first, only
+// AuditDoc is GET /v1/audit: a page of the audit log, only
 // the rows the principal may see.
 type AuditDoc struct {
 	Format string     `json:"format"`
@@ -32,16 +37,15 @@ type AuditDoc struct {
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
-// AuditRow is one audit row as the API shows it. It has no client
-// address, and the reason only of a row that was allowed or needed no
-// decision, as auditReason says.
+// AuditRow is one audit row as the API shows it, with the reason the reader may see.
 type AuditRow struct {
-	At      string `json:"at"`
-	Request string `json:"request"`
-	Kind    string `json:"kind"`
-	Method  string `json:"method"`
-	Route   string `json:"route"`
-	Status  int    `json:"status"`
+	At            string `json:"at"`
+	Request       string `json:"request"`
+	ParentRequest string `json:"parent_request,omitempty"`
+	Kind          string `json:"kind"`
+	Method        string `json:"method"`
+	Route         string `json:"route"`
+	Status        int    `json:"status"`
 	// Principal is the principal's display name.
 	Principal     string   `json:"principal"`
 	PrincipalKind string   `json:"principal_kind"`
@@ -55,18 +59,19 @@ type AuditRow struct {
 	Stacks        []string `json:"stacks"`
 	Plan          string   `json:"plan"`
 	Run           string   `json:"run"`
+	RunStatus     string   `json:"run_status,omitempty"`
 	Risks         []string `json:"risks"`
 	Decision      string   `json:"decision"`
 	Check         string   `json:"check"`
 	Reason        string   `json:"reason"`
-	// ReasonWithheld is true when the row has a reason the API does not
-	// show.
+	Summary       string   `json:"summary,omitempty"`
+	// ReasonWithheld is true when the API has replaced the raw reason with the summary.
 	ReasonWithheld bool  `json:"reason_withheld"`
 	Grants         []int `json:"grants"`
 	ElapsedMS      int64 `json:"elapsed_ms"`
 }
 
-// listAudit is GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=.
+// listAudit is GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=&order=&fold=.
 // Every filter value it records on its own row is one it checked first,
 // so the row quotes nothing else the request sent.
 func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +114,22 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 		f.Changes = true
 	default:
 		bad("changes must be true or false")
+		return
+	}
+	switch q.Get("order") {
+	case "", "newest":
+	case "oldest":
+		f.OldestFirst = true
+	default:
+		bad("order must be newest or oldest")
+		return
+	}
+	switch q.Get("fold") {
+	case "", "false":
+	case "true":
+		f.FoldPlanActions = true
+	default:
+		bad("fold must be true or false")
 		return
 	}
 	if f.Env != "" {
@@ -183,7 +204,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	doc := AuditDoc{Format: FormatAudit, OK: true, Rows: []AuditRow{}, Next: s.sealCursor(next), Diagnostics: []Diagnostic{}}
 	for _, row := range rows {
-		doc.Rows = append(doc.Rows, auditRow(row))
+		doc.Rows = append(doc.Rows, s.auditRow(row, req.principal, every))
 	}
 	s.reply(w, http.StatusOK, doc)
 }
@@ -267,32 +288,135 @@ func auditOps() []string {
 	return append(ops, "state-read", "state-write", "state-lock", "state-unlock", "hook")
 }
 
-func auditRow(e control.Entry) AuditRow {
-	reason := auditReason(e)
-	return AuditRow{At: stamp(e.At), Request: e.Request, Kind: e.Kind, Method: e.Method, Route: e.Route, Status: e.Status,
+func (s *Server) auditRow(e control.Entry, viewer *principal, every bool) AuditRow {
+	reason, summary, withheld := e.Reason, e.Summary, false
+	if e.Decision != control.Allowed && e.Decision != control.NoDecision {
+		if summary == "" {
+			summary = decisionSummary(e.Decision)
+		}
+		admin := e.Env != "" && e.Env != "*" && len(e.Stacks) != 0 &&
+			(every || s.cfg.Policy.Decide(viewer.teams, authz.Admin, e.Stacks, e.Env, nil).Allowed)
+		if !admin && !ownsAuditRow(viewer, e) {
+			reason, withheld = summary, reason != ""
+		}
+		if reason == "" {
+			reason = summary
+		}
+	}
+	if e.Op == "state-write" {
+		reason = stateHashRE.ReplaceAllString(reason, "")
+	}
+	return AuditRow{At: stamp(e.At), Request: e.Request, ParentRequest: e.ParentRequest, Kind: e.Kind, Method: e.Method, Route: e.Route, Status: e.Status,
 		Principal: e.Principal, PrincipalKind: e.PrincipalKind, Person: e.Person, Issuer: e.Issuer, Subject: e.Subject, Via: e.Via,
-		Teams: orEmpty(e.Teams), Op: e.Op, Env: e.Env, Stacks: orEmpty(e.Stacks), Plan: e.Plan, Run: e.Run, Risks: orEmpty(e.Risks),
-		Decision: string(e.Decision), Check: e.Check, Reason: reason, ReasonWithheld: reason == "" && e.Reason != "",
+		Teams: orEmpty(e.Teams), Op: e.Op, Env: e.Env, Stacks: orEmpty(e.Stacks), Plan: e.Plan, Run: e.Run, RunStatus: e.RunStatus, Risks: orEmpty(e.Risks),
+		Decision: string(e.Decision), Check: e.Check, Reason: reason, Summary: summary, ReasonWithheld: withheld,
 		Grants: orEmptyInts(e.Grants), ElapsedMS: e.Elapsed.Milliseconds()}
 }
 
-// auditReason is the reason the API shows of e. A refusal's reason is the
-// message the request got, and that message can quote what the request
-// sent, such as a path, a field, or a name, in which a client may have
-// put a secret: only that client saw it. So only the reason of a row that
-// was allowed or needed no decision is shown. writ serve composes those
-// from what it holds, except an override's or an adoption's reason, which
-// a person wrote for this log. A state write's reason names the SHA-256
-// of the plaintext state it stored, with which a reader of the stack
-// could test a guess at the whole state, so the API leaves the hash out.
-func auditReason(e control.Entry) string {
-	switch {
-	case e.Decision != control.Allowed && e.Decision != control.NoDecision:
-		return ""
-	case e.Op == "state-write":
-		return stateHashRE.ReplaceAllString(e.Reason, "")
+// A CI job can share the subject and person of other jobs in a pipeline.
+func ownsAuditRow(viewer *principal, e control.Entry) bool {
+	p := viewer.info
+	if e.Issuer == "" || e.Subject == "" || e.Issuer != p.Issuer || e.Subject != p.Subject ||
+		e.Person != p.Person || e.PrincipalKind != p.Kind {
+		return false
 	}
-	return e.Reason
+	if p.Kind != control.CIJob {
+		return true
+	}
+	if viewer.tok == nil {
+		return false
+	}
+	if viewer.tok.Kind == oidc.GitLabCI {
+		return e.Via == viewer.via()
+	}
+	return subtle.ConstantTimeCompare([]byte(e.CITokenHash), []byte(auditTokenHash(viewer.tok))) == 1 && e.CITokenHash != ""
+}
+
+func auditTokenHash(tok *oidc.Token) string {
+	// GitHub Actions proves a run ID, which all jobs in the run share.
+	if tok.Kind == oidc.GitHubActions {
+		return hex.EncodeToString(hashToken(tok.ID))
+	}
+	return ""
+}
+
+func applyGrantSummary(d authz.Decision) string {
+	if slices.Contains(authz.Risks, d.MissingRisk) {
+		return "no grant gives the " + d.MissingRisk + " risk"
+	}
+	return "no grant allows apply"
+}
+
+func planAuditSummary(res control.PlanResult) string {
+	var judgment struct{ Outcome policy.Outcome }
+	if len(res.Policy) > 0 && json.Unmarshal(res.Policy, &judgment) == nil {
+		switch judgment.Outcome {
+		case policy.Pass:
+			return "policy passed"
+		case policy.Warn:
+			return "policy raised warnings"
+		case policy.Deny:
+			return "policy denied the plan"
+		}
+	}
+	if res.Status != control.Failed && res.Status != control.RefusedPlan {
+		return ""
+	}
+	var doc struct {
+		Diagnostics []struct{ Class diag.Class }
+	}
+	if json.Unmarshal(res.Document, &doc) == nil && len(doc.Diagnostics) > 0 {
+		class := doc.Diagnostics[0].Class
+		// OpenTofu step refusals recorded usage before they had their own class.
+		if class == diag.TofuError || class == diag.Usage && res.Status == control.RefusedPlan {
+			return "OpenTofu could not plan"
+		}
+		return diagnosticSummary(class)
+	}
+	if res.Status == control.RefusedPlan {
+		return "OpenTofu could not plan"
+	}
+	return diagnosticSummary(diag.Internal)
+}
+
+func decisionSummary(d control.Decision) string {
+	switch d {
+	case control.Denied:
+		return "permission denied"
+	case control.AuthFailed:
+		return "sign-in could not be verified"
+	case control.Errored:
+		return "Writ could not complete the request"
+	default:
+		return "Writ refused the request"
+	}
+}
+
+func diagnosticSummary(class diag.Class) string {
+	switch class {
+	case diag.Auth:
+		return "sign-in could not be verified"
+	case diag.Denied:
+		return "permission denied"
+	case diag.Policy:
+		return "policy denied the change"
+	case diag.Syntax:
+		return "the configuration has a syntax error"
+	case diag.Provider:
+		return "a provider returned an error"
+	case diag.TofuError:
+		return "OpenTofu returned an error"
+	case diag.SavedPlan:
+		return "the saved plan cannot be used"
+	case diag.State:
+		return "the current state prevents this change"
+	case diag.StateIO:
+		return "Writ could not read or write state"
+	case diag.Usage:
+		return "the request could not be used"
+	default:
+		return "Writ could not complete the request"
+	}
 }
 
 // stateHashRE is the hash in the reason of a state write's row, which

@@ -563,6 +563,12 @@ func TestTofuPlanRefusedByTofu(t *testing.T) {
 			if p.Plan.Status != "refused" || p.OK {
 				t.Fatalf("plan %s:\n%s", p.Plan.Status, p.Text)
 			}
+			rows, _ := f.auditAll(tok, url.Values{"plan": {p.Plan.Ref}, "changes": {"true"}})
+			if !slices.ContainsFunc(rows, func(row server.AuditRow) bool {
+				return row.Kind == "plan-finished" && row.Reason == "refused" && row.Summary == "OpenTofu could not plan"
+			}) {
+				t.Errorf("refused plan's audit rows: %+v", rows)
+			}
 			for _, want := range tc.want {
 				if !strings.Contains(p.Text, want) {
 					t.Errorf("the refused plan's text lacks %q:\n%s", want, p.Text)

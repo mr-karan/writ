@@ -503,6 +503,7 @@ func (s *Server) receiveHook(w http.ResponseWriter, r *http.Request) {
 func (s *Server) hookRefused(w http.ResponseWriter, r *http.Request, check string) {
 	req := reqOf(r)
 	req.entry.Decision, req.entry.Check = control.AuthFailed, check
+	req.entry.Summary = "the webhook could not be verified"
 	s.log.Warn("webhook delivery refused", "request", req.id, "check", check, "remote", req.entry.Remote)
 	s.refuse(w, r, FormatHook, diag.Auth, http.StatusUnauthorized, "the delivery failed verification")
 }

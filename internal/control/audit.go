@@ -32,6 +32,9 @@ type AuditFilter struct {
 	// its static files, and the sign-ins and sign-outs that succeeded. A
 	// refused request of no op and a failed sign-in stay.
 	Changes bool
+	// FoldPlanActions omits a UI form row when its API row matches the query.
+	FoldPlanActions bool
+	OldestFirst     bool
 	// Since keeps rows at or after it, Until rows before it.
 	Since, Until time.Time
 	Limit        int
@@ -44,7 +47,7 @@ type AuditFilter struct {
 	Keep func(Entry) bool
 }
 
-// AuditRows lists audit rows newest first. next is the cursor of the
+// AuditRows lists audit rows in the requested order. next is the cursor of the
 // following page, "" on the last. A page holds fewer than f.Limit rows
 // with next set when AuditScan rows were read before the page filled.
 func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, next string, err error) {
@@ -93,6 +96,34 @@ func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, 
 	if !f.Until.IsZero() {
 		add("at < ?", f.Until.UnixMilli())
 	}
+	if f.FoldPlanActions {
+		// Scope and filter fields must match, so a child that would be
+		// filtered out or unreadable cannot hide a visible form row.
+		child := `SELECT 1 FROM audit AS child
+			WHERE child.parent_request <> '' AND child.parent_request = audit.request
+			AND child.method = 'POST' AND child.op = audit.op
+			AND child.route = CASE audit.route
+				WHEN '/ui/plans/{id}/apply' THEN '/v1/runs'
+				WHEN '/ui/plans/{id}/approve' THEN '/v1/plans/{id}/approvals'
+				WHEN '/ui/plans/{id}/reject' THEN '/v1/plans/{id}/reject'
+			END
+			AND child.plan = audit.plan AND child.run = audit.run
+			AND child.env = audit.env AND child.stacks = audit.stacks AND child.person = audit.person`
+		var bounds []any
+		if !f.Since.IsZero() {
+			child += " AND child.at >= ?"
+			bounds = append(bounds, f.Since.UnixMilli())
+		}
+		if !f.Until.IsZero() {
+			child += " AND child.at < ?"
+			bounds = append(bounds, f.Until.UnixMilli())
+		}
+		add("(method <> 'POST' OR route NOT IN ('/ui/plans/{id}/apply', '/ui/plans/{id}/approve', '/ui/plans/{id}/reject') OR NOT EXISTS ("+child+"))", bounds...)
+	}
+	order, comparison := "DESC", "<"
+	if f.OldestFirst {
+		order, comparison = "ASC", ">"
+	}
 	if f.Cursor != "" {
 		at, rest, err := decodeCursor(f.Cursor)
 		if err != nil {
@@ -102,15 +133,17 @@ func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, 
 		if err != nil {
 			return nil, "", ErrBadCursor
 		}
-		add("(at < ? OR at = ? AND id < ?)", at, at, id)
+		add("(at "+comparison+" ? OR at = ? AND id "+comparison+" ?)", at, at, id)
 	}
 	scan := AuditScan
 	if f.Keep == nil {
 		scan = f.Limit + 1
 	}
 	q := `SELECT id, at, request, kind, method, route, status, remote, issuer, subject, person, principal, principal_kind, via, teams, op, env,
-		stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, coalesce(config_id, 0), elapsed_ms, hook_project FROM audit WHERE ` +
-		strings.Join(where, " AND ") + " ORDER BY at DESC, id DESC LIMIT ?"
+		stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, coalesce(config_id, 0), elapsed_ms, hook_project, parent_request, summary, ci_token_hash,
+		CASE WHEN route = '/v1/runs' AND method = 'POST' AND status = 202 AND run <> ''
+			THEN COALESCE((SELECT status FROM runs WHERE id = audit.run), '') ELSE '' END FROM audit WHERE ` +
+		strings.Join(where, " AND ") + " ORDER BY at " + order + ", id " + order + " LIMIT ?"
 	rows, err := s.db.QueryContext(ctx, q, append(args, scan)...)
 	if err != nil {
 		return nil, "", err
@@ -125,7 +158,7 @@ func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, 
 		var id, at, ms int64
 		var d, teams, stacks, addrs, risks, grants string
 		err := rows.Scan(&id, &at, &e.Request, &e.Kind, &e.Method, &e.Route, &e.Status, &e.Remote, &e.Issuer, &e.Subject, &e.Person, &e.Principal,
-			&e.PrincipalKind, &e.Via, &teams, &e.Op, &e.Env, &stacks, &e.Plan, &e.Run, &addrs, &risks, &d, &e.Check, &e.Reason, &grants, &e.ConfigID, &ms, &e.HookProject)
+			&e.PrincipalKind, &e.Via, &teams, &e.Op, &e.Env, &stacks, &e.Plan, &e.Run, &addrs, &risks, &d, &e.Check, &e.Reason, &grants, &e.ConfigID, &ms, &e.HookProject, &e.ParentRequest, &e.Summary, &e.CITokenHash, &e.RunStatus)
 		if err != nil {
 			return nil, "", err
 		}

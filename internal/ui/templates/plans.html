@@ -47,7 +47,7 @@
 {{with .Data}}{{$p := .Plan}}{{$name := planName $p}}{{$o := offer $p $.Session $.Access}}
 <div class="page-head">
 <h1>Plan <code class="id">{{short $name}}</code> {{template "status" (or (and $o.Stale "stale") $p.Status)}}</h1>
-<a class="button" href="{{link "/ui/audit" "plan" $name}}">Audit trail</a>
+<a class="button" href="{{link "/ui/audit" "plan" $name}}">Plan timeline</a>
 </div>
 <p class="meta">{{range $i, $s := $p.Stacks}}{{if $i}}, {{end}}<a href="{{link "/ui/stack" "stack" $s.Stack "env" $p.Env}}">{{$s.Stack}}</a>{{end}} in {{$p.Env}} · {{if eq $p.StartedBy "writ"}}planned by {{template "started-by" $p}}{{else}}by <span class="by">{{template "started-by" $p}}<span class="ref" data-record="{{planDoc $p}}" data-field="plan.author.display">{{$p.Author.Display}}</span></span>{{with from $p.Origin}} · <span class="ref" data-record="{{planDoc $p}}" data-field="plan.origin.{{.Field}}">{{.Where}}</span>{{with .Kind}} {{.}}{{end}} <span class="id">{{.ID}}</span>{{end}}{{end}}</p>
 {{if .Removals.Changes}}{{with .Removals}}
