@@ -37,8 +37,6 @@ type commentView struct {
 	Older int
 	// More counts the stack@envs past maxCommentStacks.
 	More int
-	// TTL is how long a plan lives, as the config's plan_ttl sets it.
-	TTL time.Duration
 }
 
 // stackView is one plan as the comment shows it.
@@ -48,9 +46,7 @@ type stackView struct {
 	ID         string
 	URL        string
 	Commit     string
-	// Branch is the branch the plan was made from, "" for a pull
-	// request's ref.
-	Branch string
+	Verdict    ApplyVerdict
 	// Resources are its counts and first changes, nil for a plan that
 	// has none.
 	Resources *notify.Resources
@@ -98,11 +94,11 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	if err != nil {
 		return "", err
 	}
-	views, older, err := s.newestViews(ctx, plans, runs)
+	views, older, err := s.newestViews(ctx, plans, runs, ids)
 	if err != nil {
 		return "", err
 	}
-	v := commentView{TTL: s.cfg.PlanTTL}
+	var v commentView
 	if commit != "" {
 		v.Stacks, v.Older = views, older
 		if len(v.Stacks) > maxCommentStacks {
@@ -138,7 +134,11 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 
 // newestViews is the newest of plans, which are newest first, for each
 // stack@env, in the order the plans were made, and how many it left out.
-func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map[string]control.Run) ([]stackView, int, error) {
+func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map[string]control.Run, ids []string) ([]stackView, int, error) {
+	approvals, err := s.store.Approvals(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	seen := map[[2]string]bool{}
 	var out []stackView
 	older := 0
@@ -150,10 +150,7 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 		}
 		seen[k] = true
 		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, ID: p.ID, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
-			Branch: strings.TrimPrefix(p.Source.Ref, "refs/heads/"), Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss)}
-		if v.Branch == p.Source.Ref {
-			v.Branch = ""
-		}
+			Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss)}
 		if p.Tofu != nil {
 			v.Resources = planResources(p.Document)
 			if doc, ok := readPlanGuidance(p.Document); ok {
@@ -167,24 +164,14 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 			}
 			v.Run = &runView{Status: r.Status, By: by, At: r.EndedAt, URL: s.runLink(r.ID)}
 		}
-		// A live plan with a newer plan of its stack@env is stale: Writ
-		// refuses to apply it, so the comment says it was replaced.
-		if p.Status == control.Superseded || p.Status.Live() {
-			newer := p.SupersededBy
-			if newer == p.ID {
-				newer = ""
+		if v.Run == nil && v.Status != control.Planning {
+			check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{})
+			if err != nil {
+				return nil, 0, err
 			}
-			if newer == "" {
-				ref, err := s.staleRef(ctx, p)
-				if err != nil {
-					return nil, 0, err
-				}
-				if newer, err = s.store.NewerPlan(ctx, p, ref); err != nil {
-					return nil, 0, err
-				}
-			}
-			if newer != "" {
-				v.Status, v.NewerURL = control.Superseded, s.planLink(newer)
+			v.Verdict = check.ApplyVerdict
+			if check.newer != "" {
+				v.NewerURL = s.planLink(check.newer)
 			}
 		}
 		out = append(out, v)
@@ -267,7 +254,7 @@ func renderComment(v commentView) string {
 	if len(v.Merged) > 0 {
 		b.WriteString("**Merged.**\n\n")
 		for _, m := range v.Merged {
-			line := fmt.Sprintf("- %s in %s: %s", code(m.Stack), code(m.Env), mergedWords(m, v.TTL))
+			line := fmt.Sprintf("- %s in %s: %s", code(m.Stack), code(m.Env), mergedWords(m))
 			if m.DataLoss {
 				line += " Risk: `data-loss`."
 			}
@@ -279,7 +266,7 @@ func renderComment(v commentView) string {
 		b.WriteString("\n")
 	}
 	for _, st := range v.Stacks {
-		fmt.Fprintf(&b, "#### %s in %s: %s\n\n", code(st.Stack), code(st.Env), statusWords(st, v.TTL))
+		fmt.Fprintf(&b, "#### %s in %s: %s\n\n", code(st.Stack), code(st.Env), statusWords(st))
 		plan := "Plan"
 		if st.URL != "" {
 			plan = "[Plan](" + linkURL(st.URL) + ")"
@@ -378,95 +365,51 @@ func markdownLink(text, u string) string {
 	return "[" + text + "](" + linkURL(u) + ")"
 }
 
-// rerun is where to plan a stack again: on its branch, or in the merge
-// request's pipeline for a pull request's ref.
-func rerun(st stackView) string {
-	if st.Branch == "" {
-		return "re-run the writ-plan job of this merge request"
+func blockedWords(st stackView) string {
+	text := commentSentence(st.Verdict.Text())
+	if st.NewerURL != "" {
+		return commentSentence(st.Verdict.Sentence) + ". " + markdownLink("Open the newer plan", st.NewerURL) + "."
 	}
-	return "re-run the writ-plan job on " + code(st.Branch)
+	if st.Verdict.Reason == ApplyApprovalsMissing || st.Verdict.Reason == ApplyNotDefaultBranch && st.Status == control.Pending {
+		if st.URL == "" {
+			return text + " Run " + code("writ approve --remote "+st.ID) + "."
+		}
+		return text + " Open the plan below and choose **Approve this plan**."
+	}
+	return text
 }
 
-// endedWords is what a plan that can no longer be applied says, with what
-// to do next, "" for a plan that still can.
-func endedWords(st stackView, ttl time.Duration) string {
-	switch st.Status {
-	case control.Superseded:
-		if st.NewerURL != "" {
-			return "superseded: a newer plan replaced this one: " + markdownLink("plan", st.NewerURL)
-		}
-		return "superseded: the stack's state changed after this plan: " + rerun(st)
-	case control.Expired:
-		return "expired: plans expire after " + ttlWords(ttl) + ": " + rerun(st)
-	case control.Failed, control.RefusedPlan:
-		if st.Policy == "denied" {
-			return "refused by policy: fix the code and push"
-		}
-		return string(st.Status) + ": fix the code and push"
-	case control.Rejected:
-		return "rejected: fix the code and push"
-	}
-	return ""
+// Git refs and plan details can contain markup or mentions.
+func commentSentence(text string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "@", "&#64;", "#", "&#35;", "[", "&#91;", "]", "&#93;", "`", "&#96;", "*", "&#42;", "_", "&#95;").Replace(strings.Join(strings.Fields(text), " "))
 }
 
-// statusWords is a merge request's plan's status, or its run's, with what
-// to do next.
-func statusWords(st stackView, ttl time.Duration) string {
-	if st.Run != nil {
+func statusWords(st stackView) string {
+	switch {
+	case st.Run != nil:
 		return runWords(*st.Run)
-	}
-	if w := endedWords(st, ttl); w != "" {
-		return w
-	}
-	switch st.Status {
-	case control.Planning:
+	case st.Status == control.Planning:
 		return "planning: this comment updates when the plan ends"
-	case control.Pending:
-		if st.URL != "" {
-			return "waiting for approval. Open the plan below and choose **Approve this plan**."
-		}
-		return "waiting for approval. Run " + code("writ approve --remote "+st.ID) + "."
-	case control.Approved:
+	case !st.Verdict.Allowed():
+		return blockedWords(st)
+	default:
 		return "approved. Merge when ready, then follow the post-merge Writ comment."
-	case control.NoChanges:
-		return "no changes: nothing to apply"
 	}
-	return string(st.Status)
 }
 
-// mergedWords is what a plan of the merge commit says, with what to do
-// next.
-func mergedWords(st stackView, ttl time.Duration) string {
-	if st.Run != nil {
+func mergedWords(st stackView) string {
+	switch {
+	case st.Run != nil:
 		return runWords(*st.Run)
-	}
-	plan := markdownLink("merged plan", st.URL)
-	if st.URL != "" {
-		switch {
-		case st.Status == control.Expired:
-			return "expired. Open the " + plan + " and choose **Plan again**."
-		case st.Status == control.Superseded && st.NewerURL == "":
-			return "superseded. Open the " + plan + " and choose **Plan again**."
-		case st.Status == control.Pending:
-			return "waiting for approval. Open the " + plan + " and choose **Approve this plan**. Once approved, choose **Apply this plan**."
-		case st.Status == control.Approved:
-			return "approved. Open the " + plan + " and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens."
-		}
-	}
-	if w := endedWords(st, ttl); w != "" {
-		return w
-	}
-	switch st.Status {
-	case control.Pending:
-		return "waiting for approval. Run " + code("writ approve --remote "+st.ID) + "."
-	case control.Approved:
-		return "approved. Run " + code("writ apply --remote "+st.ID) + "."
-	case control.NoChanges:
-		return "nothing to apply: " + markdownLink("plan", st.URL) + "."
-	case control.Planning:
+	case st.Status == control.Planning:
 		return "planning the merged commit: this comment updates when the plan ends"
+	case !st.Verdict.Allowed():
+		return blockedWords(st)
+	case st.URL != "":
+		return "approved. Open the " + markdownLink("merged plan", st.URL) + " and choose **Apply this plan**."
+	default:
+		return "approved. Run " + code("writ apply --remote "+st.ID) + "."
 	}
-	return string(st.Status) + ": " + markdownLink("plan", st.URL)
 }
 
 // runWords is how a run went, with the person who started it, a link, and
@@ -490,17 +433,6 @@ func runWords(r runView) string {
 		return "apply failed" + by + at + ". Open the " + markdownLink("run", r.URL) + ". For a transient failure, choose **Retry** to create a new plan."
 	}
 	return "applying, started" + by + ": " + markdownLink("run", r.URL)
-}
-
-// ttlWords is a plan's lifetime as people say it: 24h, or 90m.
-func ttlWords(d time.Duration) string {
-	switch {
-	case d >= time.Hour && d%time.Hour == 0:
-		return fmt.Sprintf("%dh", d/time.Hour)
-	case d >= time.Minute && d%time.Minute == 0:
-		return fmt.Sprintf("%dm", d/time.Minute)
-	}
-	return d.String()
 }
 
 func warningWords(n int) string {

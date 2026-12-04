@@ -22,7 +22,7 @@ policy {
 }
 ```
 
-Each key, its default, and its limits are in [Server config: policy](../server/config.md#policy). A set's `level` is `"mandatory"` (denies block, the default) or `"advisory"` (denies warn).
+Each key, its default, and its limits are in [Server config: policy](../server/config.md#policy). A set's `level` can be `"mandatory"`, `"advisory"`, or `"overridable"`. The default is `"mandatory"`. An `overridable` set must deny at the apply point too: a rule that checks `input.writ.decision == "plan"` does not refuse the plan, so it never needs an override.
 
 `writ serve` and `writ serve --check` compile every set against Writ's input schema at startup and fail with exact locations on type or built-in errors:
 
@@ -32,16 +32,20 @@ policy set baseline: iam.rego:6:12: rego_type_error: undefined ref: input.planne
 
 ## How policy decisions work
 
-| Result | Mandatory set | Advisory set |
-| --- | --- | --- |
-| `deny` or `violation` message | denies | warns |
-| `warn` message | warns | warns |
-| Evaluation error | denies | warns |
+| Result | Mandatory set | Advisory set | Overridable set |
+| --- | --- | --- | --- |
+| `deny` or `violation` | Blocks | Warns | Keeps the plan for review. At apply, requires an override if the set still denies. |
+| `warn` | Warns | Warns | Warns |
+| Evaluation error | Blocks | Warns on an ordinary apply. Blocks an override. | Blocks |
 
-- **Plan time:** a mandatory deny sets the plan to `refused`, keeps the masked document and decision, and discards the saved plan so it can't be approved or applied.
-- **Apply time:** `POST /v1/runs` re-evaluates live plans against the current policy sets with `decision = "apply"`, the caller, and the counting approvals. A deny returns `403` (`policy`), starts no run, spends no CI token, and leaves the plan `approved`. If sources moved, the state lacks a secret set, or approvals changed before the start commits, Writ returns `409`. A new or tighter policy applies at apply time to plans created earlier.
-- **Not on drift checks:** policies don't run on [drift checks](../use/drift.md).
-- **Nothing overrides a deny:** neither approvals nor `writ apply --remote --override` bypass a mandatory deny. `--override` skips approval rules only.
+A mandatory deny at plan time sets the plan to `refused` and discards the saved plan. Writ keeps the masked document and the policy decision. Replan a refused change after moving its rule to an overridable set.
+
+At apply time, Writ evaluates the live plan against the current sets with `decision = "apply"`, the applicant, and the approvals that count. A policy deny returns `403` with its masked results and leaves the plan available for review. Writ checks the approvals again when it starts the run. A change to the approvals since evaluation returns `409`.
+
+One [override](../use/plan-and-apply.md#apply-with-an-override) can cover missing approvals and policy denies. Every deny must come from an overridable set. Every set must finish evaluation successfully. Put rules that must always hold in mandatory sets.
+
+Writ skips policy evaluation on [drift checks](../use/drift.md).
+
 - **Reading active policies:** `GET /v1/policy` (and the `policy` tool in [`writ mcp`](../agents/agents.md)) returns the active sets as [`writ.policy/v0`](../cli/json-output.md) to any principal with `read` or `admin` on any `stack@env`. **Warning:** never put secrets in Rego files. Policy text isn't masked, and anyone who can read any stack can read it.
 - **Secrets in messages:** policies receive only the masked plan document, and their messages pass through the mask before storage or display. **Limit:** a secret hardcoded in a rule's own message text isn't scrubbed unless it's in the run's mask. Outcomes are decided before masking, so a secret that spells `deny` can't change the verdict.
 
@@ -49,7 +53,7 @@ policy set baseline: iam.rego:6:12: rego_type_error: undefined ref: input.planne
 
 Rules live in `package main` of a policy set directory:
 
-- `deny`, `violation`, `deny_*`, and `violation_*` block the plan or apply when the set's `level` is `mandatory`.
+- `deny`, `violation`, `deny_*`, and `violation_*` follow the set's [level](#how-policy-decisions-work).
 - `warn` and `warn_*` attach warnings without blocking approval or apply.
 - Each rule returns a set of strings or objects with a string `msg` field.
 
@@ -150,7 +154,7 @@ All other OPA v1.22.4 built-ins are excluded:
 
 Each set keeps up to 100 messages. Messages are masked whole and truncated to 1,000 bytes (cutting before any `(sensitive)` marker that would be split).
 
-Evaluation failures fail closed (denying for mandatory sets):
+Evaluation failures block in mandatory or overridable sets. Any evaluation failure blocks an override.
 
 - Process timeout, OOM, crash, or invalid protocol output (errors all sets).
 - Strict built-in error (such as `to_number("seven")`) or panic.

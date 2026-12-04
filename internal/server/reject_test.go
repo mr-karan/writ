@@ -95,7 +95,7 @@ notify "rejects" {
 		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusConflict || !strings.Contains(string(r.body), want) {
 			t.Errorf("approve after reject: %d %s", r.status, r.body)
 		}
-		if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), want) {
+		if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "Rejected by "+doc.Plan.Rejection.Display+": "+why) {
 			t.Errorf("apply after reject: %d %s", r.status, r.body)
 		}
 		if r := reject(bob(f), why); r.status != http.StatusConflict || !strings.Contains(string(r.body), want) {

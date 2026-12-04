@@ -178,7 +178,7 @@ To find a person's `sub`, read it in your IdP or have them run `writ login URL` 
 | `plan` | Create remote plans (`POST /v1/plans`). |
 | `approve` | Approve or withdraw approvals on plans. CI teams need a user claim match (`user_access_level`, `user_id`, or `user_login`). |
 | `apply` | Start applies (`POST /v1/runs`) when `risks` covers every risk class in the plan (across one or more matching grants). |
-| `override` | Apply a plan without required approvals with a recorded 10 to 500 character reason (people only; rejected for CI teams). |
+| `override` | For people only. Covers missing approvals and eligible policy denies with a recorded reason of 10 to 500 characters. Requires the `apply` grant. Both grants must cover the stack, environment, and every risk class in the plan. |
 | `adopt` | Seal a secret set for externally written state with `writ state adopt` (people only; rejected for CI teams). |
 | `admin` | Administrative routes (scope rules below). |
 

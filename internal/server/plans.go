@@ -431,55 +431,17 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			doc.Plan.MergedPlan = merged
 		}
 	}
-	switch p.Status {
-	case control.Expired:
-		doc.Plan.ApplyBlocked = "this plan expired"
-	case control.Superseded:
-		doc.Plan.ApplyBlocked = cmpOr(p.SupersededWhy, "this plan was superseded")
-	case control.RefusedPlan:
-		if policyOutcome(p.Policy) == "denied" {
-			doc.Plan.ApplyBlocked = "a policy denied this plan"
-		}
+	check, err := s.applyGate(ctx, p, viewer, approvals, applyOptions{planDetails: true})
+	if err != nil {
+		return RemotePlan{}, err
+	}
+	doc.Plan.ApplyVerdict = &check.ApplyVerdict
+	// Older clients use apply_blocked before they check the no-op status.
+	if p.Status != control.NoChanges {
+		doc.Plan.ApplyBlocked = check.Text()
 	}
 	if p.Status.Live() {
-		ref, err := s.staleRef(ctx, p)
-		if err != nil {
-			return RemotePlan{}, err
-		}
-		newer, err := s.store.NewerPlan(ctx, p, ref)
-		if err != nil {
-			return RemotePlan{}, err
-		}
-		doc.Plan.NewerPlan = newer
-		if newer != "" {
-			doc.Plan.ApplyBlocked = "a newer plan replaced this one"
-		} else if p.ID != "" && s.defaultBranchOnly(p) {
-			why, applyingRef, err := s.applyFromRefusal(ctx, p)
-			if re, ok := errors.AsType[*repoError](err); ok {
-				// The apply asks again, and refuses if it still cannot
-				// tell; the page says why it offers no apply.
-				why, err = fmt.Sprintf("writ serve could not check that this plan is of its repository's default branch: %s", re.msg), nil
-			}
-			if err != nil {
-				return RemotePlan{}, err
-			}
-			if why != "" && applyingRef == "" && doc.Plan.MergedPlan != "" {
-				why = "this plan was made for review. Use the merged plan to apply"
-			}
-			doc.Plan.ApplyBlocked = why
-			p.Source.Ref = applyingRef
-		}
-		if p.ID != "" && doc.Plan.ApplyBlocked == "" {
-			why, err := s.store.StateMoved(ctx, p)
-			if err != nil {
-				return RemotePlan{}, err
-			}
-			doc.Plan.ApplyBlocked = why
-		}
-		if doc.Plan.ApplyBlocked == "" && doc.Plan.Status == string(control.Approved) && viewer != nil && viewer.sessionVia == viaBrowser &&
-			s.cfg.Policy.Decide(viewer.teams, authz.Apply, []string{p.Stack}, p.Env, p.Risks).Allowed {
-			doc.Plan.ApplyBlocked = s.browserApplyRefusal(ctx, p, viewer, approvals)
-		}
+		doc.Plan.NewerPlan = check.newer
 	}
 	evs, err := s.store.PlanEvents(ctx, p.Ref)
 	if err != nil {
@@ -492,7 +454,7 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 		run, err := s.store.PlanRun(ctx, p.ID)
 		switch {
 		case err == nil:
-			doc.Plan.Run = run.ID
+			doc.Plan.Run, doc.Plan.Override = run.ID, run.Override
 		case !errors.Is(err, control.ErrNotFound):
 			return RemotePlan{}, err
 		}
@@ -500,56 +462,26 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 	return doc, nil
 }
 
-func (s *Server) browserApplyRefusal(ctx context.Context, p control.Plan, viewer *principal, approvals []control.Approval) string {
-	if p.Source.Ref != "" {
-		why, err := s.refMoved(ctx, p)
-		if err != nil {
-			return "Writ could not verify the plan's source. " + err.Error()
-		}
-		if why != "" {
-			return why
-		}
-	}
-	if s.policy != nil && p.Tofu != nil {
-		d, err := s.applyPolicy(ctx, p, viewer, approvals)
-		if err != nil {
-			return "Writ could not evaluate the apply policy"
-		}
-		if d.Outcome.Denies() {
-			for _, r := range d.Results {
-				if r.Outcome.Denies() && r.Message != "" {
-					return "A policy denies this apply. " + r.Message
-				}
-			}
-			return "A policy denies this apply"
-		}
-	}
-	return ""
-}
-
 // StackAccess holds the grant decisions that the control UI can act on.
 type StackAccess struct {
-	Plan, Approve, Apply string
+	Plan, Approve string
 }
 
 // BrowserStackAccess returns the reasons each action is unavailable to
 // this session. An empty reason means the action has the required grants.
-func (s *Server) BrowserStackAccess(session *Session, stack, env string, risks []string) StackAccess {
-	why := func(op authz.Op, risks []string) string {
-		d := s.cfg.Policy.Decide(session.Teams, op, []string{stack}, env, risks)
+func (s *Server) BrowserStackAccess(session *Session, stack, env string) StackAccess {
+	why := func(op authz.Op) string {
+		d := s.cfg.Policy.Decide(session.Teams, op, []string{stack}, env, nil)
 		if d.Allowed {
 			return ""
 		}
 		reason := "You need a grant to " + string(op) + " " + stack + "@" + env + "."
-		if op == authz.Apply && len(risks) > 0 && s.cfg.Policy.Decide(session.Teams, op, []string{stack}, env, nil).Allowed {
-			reason = "You need grants for every risk class in this plan."
-		}
-		if teams := s.cfg.Policy.TeamsWith(op, stack, env, risks); len(teams) > 0 {
+		if teams := s.cfg.Policy.TeamsWith(op, stack, env, nil); len(teams) > 0 {
 			reason += " " + strings.Join(teams, ", ") + " can " + string(op) + " " + stack + "@" + env + "."
 		}
 		return reason
 	}
-	return StackAccess{Plan: why(authz.Plan, nil), Approve: why(authz.Approve, nil), Apply: why(authz.Apply, risks)}
+	return StackAccess{Plan: why(authz.Plan), Approve: why(authz.Approve)}
 }
 
 // listPlans is GET /v1/plans. It filters by environment, stack, status,

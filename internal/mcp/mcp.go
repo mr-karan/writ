@@ -203,7 +203,7 @@ func NewServer(tools Tools, o Options) *sdk.Server {
 			"With dir, it plans the commit checked out there, which must be clean and in a repository the control plane reads; with stack and commit, that commit. " +
 			"The control plane keeps the plan for people to approve and apply; this tool applies nothing, and one plan runs at a time. " +
 			"Returns the masked plan as text, its id, and the approvals it needs, or with json true the writ.remote-plan/v0 document. " +
-			"The text starts with the control plane's policy decision, when a policy judged the plan: each result's outcome, set, level, rule, and message. A plan that a policy denies is refused, and nothing overrides that.",
+			"The text starts with the control plane's policy decision, when a policy judged the plan: each result's outcome, set, level, rule, and message. Mandatory denies refuse the plan. Overridable denies keep it available for review.",
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: closed, OpenWorldHint: open},
 	}, handler(tools.Plan))
 	sdk.AddTool(s, &sdk.Tool{
@@ -310,7 +310,7 @@ func NewServer(tools Tools, o Options) *sdk.Server {
 		Name:  "policy",
 		Title: "Read the policy",
 		Description: "Return the policy sets the control plane judges every OpenTofu plan with, as the writ.policy/v0 document: each set's name, its level, and the text of its .rego files. " +
-			"A mandatory set's deny refuses the plan, and an advisory set's deny only warns. The rules read the masked plan document with OpenTofu's key names, such as input.resource_changes and each change's address, type, change.actions, and change.after. " +
+			"Mandatory denies block the change. Advisory denies warn. Overridable denies keep the plan for review and require a recorded exception if they still deny at apply. The rules read the masked plan document with OpenTofu's key names, such as input.resource_changes and each change's address, type, change.actions, and change.after. " +
 			"Read a set to learn what a rule that denied your plan asks of the code.",
 		Annotations: read,
 	}, handler(func(ctx context.Context, in PolicyInput) (Result, error) {

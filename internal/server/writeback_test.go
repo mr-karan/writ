@@ -174,7 +174,7 @@ func TestWriteBack(t *testing.T) {
 			mainSHA = f.commitNote("main", "second push")
 			f.gitlab.Merge(4242, 42, mainSHA, mrSHA)
 			mainID = f.planAt(mainSHA, "main", 0).Plan.ID
-			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: approved. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Same resource addresses and actions as the reviewed plan.\n")
+			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: approved. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n")
 		}},
 		{"the apply says who applied it", func(t *testing.T) {
 			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": mainID})
@@ -199,7 +199,7 @@ func TestWriteBack(t *testing.T) {
 			sha := f.commitNote("main", "third")
 			f.gitlab.Merge(4242, 43, sha, head)
 			p := f.planAt(sha, "main", 0)
-			f.waitNote(t, 43, mergedNote, "approved. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
+			f.waitNote(t, 43, mergedNote, "approved. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
 			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": p.Plan.ID})
 			if run.Run.Status != "failed" {
 				t.Fatalf("run %+v", run.Run)
@@ -244,7 +244,7 @@ grant {
 	p := f.planAt(sha, "main", 0)
 	link := "[merged plan](" + f.cfg.URL + "/ui/plans/" + p.Plan.ID + ")"
 	const marker = "<!-- writ:merged -->"
-	pending := f.waitNote(t, 42, marker, "waiting for approval. Open the "+link+" and choose **Approve this plan**.")
+	pending := f.waitNote(t, 42, marker, "Open the plan below and choose **Approve this plan**.")
 	if resp := postAsPerson(f, "/v1/plans/"+p.Plan.ID+"/approvals", nil, "3003"); resp.status != http.StatusOK {
 		t.Fatalf("approve: %d %s", resp.status, resp.body)
 	}
@@ -452,11 +452,11 @@ grant {
 	}
 
 	p := plan(merge, "refs/pull/42/merge", "pull_request")
-	wait("the pull request's comment", note("#### `web/network` in `prod`: approved. Merge when ready, then follow the post-merge Writ comment.\n\n[Plan]("+f.cfg.URL+"/ui/plans/"+p.Plan.ID+") of `"+merge[:8]+"`"))
+	wait("the pull request's comment", note("/ui/plans/"+p.Plan.ID+") of `"+merge[:8]+"`"))
 	main := gh.Commit(777001, "main", files)
 	gh.Merge(777001, 42, main, head)
 	m := plan(main, "refs/heads/main", "push")
-	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: approved. Open the [merged plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Same resource addresses and actions as the reviewed plan.\n"))
+	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: approved. Open the [merged plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n"))
 	if st := gh.Statuses(); len(st) != 0 {
 		t.Errorf("a plan set commit statuses %+v", st)
 	}

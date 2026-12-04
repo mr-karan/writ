@@ -12,7 +12,7 @@
 {{if eq .View "source"}}
 {{range $i, $s := .Sets}}
 <section class="card policy-set" id="set-{{$s.Name}}" aria-labelledby="h-set-{{$i}}">
-<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Files))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies#set-{{$s.Name}}">Rules</a></span></div>
+<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Files))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else if eq $s.Level "overridable"}}Denies can be overridden at apply{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies#set-{{$s.Name}}">Rules</a></span></div>
 {{range $s.Files}}
 <div class="sub" id="file-{{$s.Name}}-{{.Name}}"><code>{{.Name}}</code></div>
 {{- range .Parts}}
@@ -36,7 +36,7 @@
 {{end}}
 {{range $i, $s := .Sets}}
 <section class="card policy-set" id="set-{{$s.Name}}" aria-labelledby="h-set-{{$i}}" data-record="name={{$s.Name}}&amp;level={{$s.Level}}">
-<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Rules))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies?view=source#set-{{$s.Name}}">Source</a></span></div>
+<div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Rules))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else if eq $s.Level "overridable"}}Denies can be overridden at apply{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies?view=source#set-{{$s.Name}}">Source</a></span></div>
 <div class="rules-head" aria-hidden="true"><span></span><span>Rule</span><span>Action</span><span class="num">Hits (7 days)</span><span class="end">Last hit</span></div>
 {{range $r := $s.Rules}}
 <details class="rule" data-action="{{$r.Tone}}">

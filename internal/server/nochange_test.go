@@ -200,8 +200,8 @@ func TestNoChangePlanAfterARun(t *testing.T) {
 		f, set := noChangeFixture(t, e)
 		quiet := changed("# a comment\n")
 		n := f.mrPlan(f.gitlab.Commit(4242, "comment", quiet), "comment", "network", "300")
-		if n.Plan.Status != "no-changes" {
-			t.Fatalf("plan %+v", n.Plan)
+		if n.Plan.Status != "no-changes" || n.Plan.ApplyBlocked != "" || n.Plan.ApplyVerdict == nil {
+			t.Fatalf("the no-changes plan must remain a no-op for older clients: %+v", n.Plan)
 		}
 
 		set(tofuPlanJSONOf("[]", outputChange, "[]"))
@@ -220,7 +220,7 @@ func TestNoChangePlanAfterARun(t *testing.T) {
 		}
 
 		r = f.do("POST", "/v1/runs", mainJob(f, f.gitlab.Commit(4242, "main", quiet)), mergedRequest("network"))
-		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), n.Plan.ID) || !strings.Contains(string(r.body), "plan again") {
+		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), n.Plan.ID) || !strings.Contains(string(r.body), "Plan again.") {
 			t.Fatalf("the merge of the no-change plan after a run: %d %s", r.status, r.body)
 		}
 		t.Run("stale plan details require an apply grant", func(t *testing.T) {

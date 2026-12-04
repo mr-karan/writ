@@ -149,7 +149,7 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		body := mustCall(t, f, httptest.NewRequest("GET", "/ui/", nil), browser, "/v1/plans/"+id)
 		var viewed server.RemotePlan
 		if err := json.Unmarshal([]byte(body), &viewed); err != nil || viewed.Plan == nil ||
-			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply. app applied by bob with 1 approvals, near (sensitive)") ||
+			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply") || !strings.Contains(body, "app applied by bob with 1 approvals, near (sensitive)") ||
 			strings.Contains(body, tofuEnvSecret) {
 			t.Fatalf("the browser's apply refusal: %s", body)
 		}
@@ -157,7 +157,7 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		if r.status != http.StatusForbidden || r.class() != "policy" {
 			t.Fatalf("the apply: %d %s", r.status, r.body)
 		}
-		if !strings.Contains(string(r.body), "policy refuses the apply of plan "+id) || !strings.Contains(string(r.body), "deny: [base] app applied by ") ||
+		if !strings.Contains(string(r.body), "A policy denies this apply") || !strings.Contains(string(r.body), "deny: [base] app applied by ") ||
 			!strings.Contains(string(r.body), "with 1 approvals, near (sensitive)") || strings.Contains(string(r.body), tofuEnvSecret) {
 			t.Fatalf("the refusal: %s", r.body)
 		}
@@ -621,7 +621,7 @@ bob_approved if {
 	if armed.Load() {
 		t.Fatal("the approvals did not change between the decision and the run")
 	}
-	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "approvals changed since policy was evaluated; apply again") || len(runner.applied) != 0 {
+	if r.status != http.StatusConflict || decodeApplyVerdict(t, r.body).Reason != server.ApplyApprovalsChanged || len(runner.applied) != 0 {
 		t.Fatalf("the apply: %d %s", r.status, r.body)
 	}
 	if after := f.do("GET", "/v1/plans/"+id, bob(f), nil); !strings.Contains(string(after.body), `"status":"approved"`) {

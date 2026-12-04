@@ -157,7 +157,7 @@ func TestTofuApproveApply(t *testing.T) {
 	if ends := auditKind(f, "apply-finished"); len(ends) != 1 || ends[0].Plan != id || ends[0].Reason != "applied" {
 		t.Fatalf("the apply's audit rows: %+v", ends)
 	}
-	if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "is applied, and only a pending or approved plan is approved or applied") {
+	if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "This plan is applied") {
 		t.Fatalf("a second apply of the plan: %d %s", r.status, r.body)
 	}
 }
@@ -327,7 +327,7 @@ func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 	if r := f.do("POST", "/v1/plans/"+older+"/approvals", job, nil); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
 		t.Fatalf("an approval of the older plan: %d %s", r.status, r.body)
 	}
-	if r := f.do("POST", "/v1/runs", job, runRequest(map[string]any{"plan": older})); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
+	if r := f.do("POST", "/v1/runs", job, runRequest(map[string]any{"plan": older})); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+newer+" of app@prod is newer") {
 		t.Fatalf("an apply of the older plan: %d %s", r.status, r.body)
 	}
 	if len(runner.applied) != 0 {
@@ -430,6 +430,13 @@ func TestTofuStaleApply(t *testing.T) {
 		}
 		if len(runner.applied) != 0 {
 			t.Fatal("OpenTofu ran a stale plan")
+		}
+		p, err := f.store.Plan(t.Context(), older, time.Now())
+		if err != nil || p.Status != control.Superseded {
+			t.Fatalf("the refused plan's stored status is %s, want superseded: %v", p.Status, err)
+		}
+		if saved, err := f.store.SavedPlan(t.Context(), older); err != nil || len(saved) != 0 {
+			t.Fatalf("the superseded plan still has a saved plan: %v", err)
 		}
 		if run := f.tofuRun(bob(f), map[string]any{"plan": newer}); run.Run.Status != "applied" {
 			t.Fatalf("the newer plan: %+v", run.Run)

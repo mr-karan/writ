@@ -217,9 +217,9 @@ type PlanInfo struct {
 	// MergedPlan is the plan of the merge linked to a review plan's stack
 	// and environment. Only GET /v1/plans/{id} fills it.
 	MergedPlan string `json:"merged_plan,omitempty"`
-	// ApplyBlocked is a known apply refusal from GET /v1/plans/{id}.
-	// The control UI also checks the apply policy as the signed-in person.
-	ApplyBlocked string `json:"apply_blocked,omitempty"`
+	// ApplyVerdict and ApplyBlocked report eligibility on GET /v1/plans/{id}.
+	ApplyVerdict *ApplyVerdict `json:"apply_verdict,omitempty"`
+	ApplyBlocked string        `json:"apply_blocked,omitempty"`
 	// Source is what the plan was made from.
 	Source PlanSourceInfo `json:"source"`
 	// SupersededWhy says why the plan was superseded.
@@ -231,6 +231,8 @@ type PlanInfo struct {
 	History []PlanEvent `json:"history,omitempty"`
 	// Run is the run that applied the plan, "" before one began.
 	Run string `json:"run,omitempty"`
+	// Override is the reason recorded on the run that applied this plan.
+	Override string `json:"override,omitempty"`
 	// Rejection is who rejected the plan and why, absent unless its
 	// status is rejected.
 	Rejection *RejectionInfo `json:"rejection,omitempty"`
@@ -322,8 +324,7 @@ type ApprovedPlan struct {
 type RunRequest struct {
 	Format string `json:"format"`
 	Plan   string `json:"plan,omitempty"`
-	// Override applies a plan without the approvals its rules need, with
-	// this reason, of at least 10 characters. Only a person may give one.
+	// Override is a person's reason for applying despite an overridable block.
 	Override string         `json:"override,omitempty"`
 	Env      string         `json:"env,omitempty"`
 	Stacks   []string       `json:"stacks,omitempty"`

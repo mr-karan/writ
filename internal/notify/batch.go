@@ -132,7 +132,9 @@ func batchAttachment(a *slackAttachment, channel Target, events []Event) string 
 		if summary != "" {
 			row += ": " + escapeSlack(summary)
 		}
-		if ev.Event == EventApprovalNeeded && ev.Counts != nil {
+		if ev.ApplyBlocked != "" {
+			row += " · " + escapeSlack(oneLine(ev.ApplyBlocked))
+		} else if ev.Event == EventApprovalNeeded && ev.Counts != nil {
 			row += " · needs " + plural(ev.Counts.Need, "approval")
 		} else if ev.Event == EventReadyToApply && approvals > 0 {
 			row += " · ready to apply"

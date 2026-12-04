@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mr-karan/writ/internal/sqldb"
 )
@@ -429,9 +430,11 @@ type ApplyRequest struct {
 	PlanID string
 	Actor  Principal
 	Via    string
-	// Override is the reason to apply without the approvals the rules
-	// need. It is refused for a plan that has them.
+	// Override records the reason for an exception to approvals or policy.
 	Override string
+	// PolicyOverride is set when the apply policy was denied and the
+	// caller's override covers the denies.
+	PolicyOverride bool
 	// Rules count the plan's approvals.
 	Rules        Rules
 	NamedBy      NamedBy
@@ -466,9 +469,10 @@ type ApplyRequest struct {
 // it would change: it expired, or state changed after it was made. The
 // plan was moved to expired or superseded.
 type StaleError struct {
-	Plan   string
-	Status PlanStatus
-	Reason string
+	Plan     string
+	Status   PlanStatus
+	Reason   string
+	Conflict ApplyConflict
 }
 
 func (e *StaleError) Error() string { return e.Reason }
@@ -484,6 +488,23 @@ type NotApplicableError struct {
 }
 
 func (e *NotApplicableError) Error() string { return e.Msg }
+
+// ApplyApproval checks the approval requirements using a tally of the
+// approvals that count. BeginApply repeats it with the plan locked.
+func (r Rules) ApplyApproval(p Plan, t Tally, override, policyOverride bool) *NotApplicableError {
+	var why string
+	switch {
+	case !r.Approvable(p):
+		why = fmt.Sprintf("plan %s is a speculative plan, of files a client sent, which a team's control plane never applies", p.ID)
+	case !override && t.Status != Approved:
+		why = fmt.Sprintf("plan %s has %d of the %s its rules need", p.ID, len(t.Approvals), approvals(t.Need))
+	case override && t.Status == Approved && !policyOverride:
+		why = fmt.Sprintf("plan %s has the %s its rules need, so an override skips nothing: apply it without one", p.ID, approvals(t.Need))
+	default:
+		return nil
+	}
+	return &NotApplicableError{Plan: p.ID, Status: t.Status, Have: len(t.Approvals), Need: t.Need, Msg: why}
+}
 
 // ErrBusy means another run applies to the same stack@env.
 var ErrBusy = errors.New("another run is applying to this stack@env")
@@ -524,8 +545,8 @@ var ErrCommitUnknown = errors.New("the commit of the run's start returned an err
 // A later check that must hold when the plan starts applying, such as a
 // fresh second factor, belongs in this transaction, beside the approvals.
 func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
-	if r.Override != "" && len(r.Override) < MinOverride {
-		return Run{}, fmt.Errorf("an override's reason needs at least %d characters", MinOverride)
+	if r.Override != "" && !ValidOverrideReason(r.Override) {
+		return Run{}, fmt.Errorf("an override reason needs %d to %d characters", MinOverride, MaxReason)
 	}
 	run := Run{ID: r.RunID, PlanID: r.PlanID, Status: RunApplying, Actor: r.Actor, Via: r.Via, Override: r.Override, NamedBy: r.NamedBy,
 		MergedCommit: r.MergedCommit, RoleSession: r.RoleSession, StartedAt: r.Now, Policy: r.Policy}
@@ -551,33 +572,26 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		run.Env, run.Stack = p.Env, p.Stack
 		ev := event{At: r.Now, Person: r.Actor.Person, Display: r.Actor.Display, Run: r.RunID}
 		if p.Status == Expired {
-			var stored PlanStatus
-			if err := tx.QueryRowContext(ctx, "SELECT status FROM plans WHERE ref = ?", p.Ref).Scan(&stored); err != nil {
+			if err := expireApplyPlan(ctx, tx, p, ev); err != nil {
 				return err
-			}
-			if stored.Live() {
-				ev.Reason = "plan_ttl passed"
-				if err := move(ctx, tx, p.Ref, stored, Expired, ev); err != nil {
-					return err
-				}
 			}
 			stale = &StaleError{Plan: p.ID, Status: Expired, Reason: fmt.Sprintf("plan %s expired at %s: plan again", p.ID, p.ExpiresAt.Format(time.RFC3339))}
 			return spendNothing(ctx, tx, r)
 		}
-		// staleNow moves the plan to superseded for why and refuses the
-		// apply with that move committed.
-		staleNow := func(why string) error {
-			ev.Run, ev.Reason = "", why
+		if why, newer := liveCheck(p); why != "" && newer == "" {
+			return &NotApplicableError{Plan: p.ID, Status: p.Status, Msg: why}
+		}
+		conflict, err := applyConflict(ctx, tx, p, r.StaleRef)
+		if err != nil {
+			return err
+		}
+		if conflict != (ApplyConflict{}) {
+			ev.Run, ev.Reason = conflict.Run, conflict.reason(p)
 			if err := move(ctx, tx, p.Ref, p.Status, Superseded, ev); err != nil {
 				return err
 			}
-			stale = &StaleError{Plan: p.ID, Status: Superseded, Reason: staleReason(p.ID, why)}
+			stale = &StaleError{Plan: p.ID, Status: Superseded, Reason: staleReason(p.ID, ev.Reason), Conflict: conflict}
 			return spendNothing(ctx, tx, r)
-		}
-		if why, newer := liveCheck(p); newer != "" {
-			return staleNow(newer)
-		} else if why != "" {
-			return &NotApplicableError{Plan: p.ID, Status: p.Status, Msg: why}
 		}
 		stored, err := liveApprovals(ctx, tx, p.ID)
 		if err != nil {
@@ -585,37 +599,11 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		}
 		t := r.Rules.Tally(p, stored)
 		have, need := t.Approvals, t.Need
-		switch {
-		case !r.Rules.Approvable(p):
-			return &NotApplicableError{Plan: p.ID, Status: t.Status, Have: len(have), Need: need,
-				Msg: fmt.Sprintf("plan %s is a speculative plan, of files a client sent, which a team's control plane never applies", p.ID)}
-		case r.Override == "" && t.Status != Approved:
-			return &NotApplicableError{Plan: p.ID, Status: t.Status, Have: len(have), Need: need,
-				Msg: fmt.Sprintf("plan %s has %d of the %s its rules need", p.ID, len(have), approvals(need))}
-		case r.Override != "" && t.Status == Approved:
-			return &NotApplicableError{Plan: p.ID, Status: t.Status, Have: len(have), Need: need,
-				Msg: fmt.Sprintf("plan %s has the %s its rules need, so an override skips nothing: apply it without one", p.ID, approvals(need))}
-		case r.PolicyApprovals != "" && ApprovalsDigest(have) != r.PolicyApprovals:
-			return ErrApprovalsChanged
-		}
-		if other, err := overlappingRun(ctx, tx, p.Env, p.Stack, p.ID, p.RequestedAt.UnixMilli()); err != nil {
+		if err := r.Rules.ApplyApproval(p, t, r.Override != "", r.PolicyOverride); err != nil {
 			return err
-		} else if other != "" {
-			ev.Run, ev.Reason = other, fmt.Sprintf("run %s applied to %s@%s after the plan was requested", other, p.Stack, p.Env)
-			if err := move(ctx, tx, p.Ref, p.Status, Superseded, ev); err != nil {
-				return err
-			}
-			stale = &StaleError{Plan: p.ID, Status: Superseded, Reason: fmt.Sprintf("state of %s@%s changed after plan %s was made: %s; plan again", p.Stack, p.Env, p.ID, ev.Reason)}
-			return spendNothing(ctx, tx, r)
 		}
-		if p.Tofu != nil {
-			why, err := staleTofu(ctx, tx, p, r.StaleRef)
-			if err != nil {
-				return err
-			}
-			if why != "" {
-				return staleNow(why)
-			}
+		if r.PolicyApprovals != "" && ApprovalsDigest(have) != r.PolicyApprovals {
+			return ErrApprovalsChanged
 		}
 		ev.Reason = fmt.Sprintf("%d of %d approvals", len(have), need)
 		// The stored status takes the tally's first, so the plan's history
@@ -664,16 +652,8 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 // on writ serve's http backend is not the one p read. It asks no newer
 // plan: a plan reads state and changes none.
 func (s *Store) StateMoved(ctx context.Context, p Plan) (string, error) {
-	run, err := overlappingRun(ctx, s.db, p.Env, p.Stack, p.ID, p.RequestedAt.UnixMilli())
-	switch {
-	case err != nil:
-		return "", err
-	case run != "":
-		return fmt.Sprintf("run %s applied to %s@%s after the plan was requested", run, p.Stack, p.Env), nil
-	case p.Tofu == nil:
-		return "", nil
-	}
-	return stateVersionMoved(ctx, s.db, p)
+	c, err := stateConflict(ctx, s.db, p)
+	return c.State, err
 }
 
 // NewerPlan is the id of the newest plan of p's stack@env made after p,
@@ -702,19 +682,86 @@ func newerPlanID(ctx context.Context, q rowQuerier, p Plan, ref string) (string,
 	return newer, err
 }
 
-// staleTofu says why a plan of an OpenTofu stack may no longer apply, ""
-// when it may: a newer plan of its stack@env was made, by the order of
-// seq, which has no ties, from ref when ref is not "", or the newest
-// version of the stack's state is not the one the plan read. OpenTofu
-// refuses a stale saved plan too, but only after it starts.
-func staleTofu(ctx context.Context, tx *sqldb.Tx, p Plan, ref string) (string, error) {
-	switch newer, err := newerPlanID(ctx, tx, p, ref); {
-	case err != nil:
-		return "", err
-	case newer != "":
-		return newerPlan(p, newer), nil
+// ApplyConflict describes a change since the plan was made. BeginApply
+// reads the same facts with the plan locked and the stack's turn held.
+type ApplyConflict struct {
+	Newer, Run, State string
+}
+
+func (c ApplyConflict) reason(p Plan) string {
+	if c.Newer != "" {
+		return newerPlan(p, c.Newer)
 	}
-	return stateVersionMoved(ctx, tx, p)
+	return c.State
+}
+
+func (s *Store) ApplyConflict(ctx context.Context, p Plan, ref string) (ApplyConflict, error) {
+	return applyConflict(ctx, s.db, p, ref)
+}
+
+// SettleApplyConflict retires a plan refused at apply. A read-only
+// eligibility check leaves the plan alone until someone tries to apply it.
+func (s *Store) SettleApplyConflict(ctx context.Context, id, ref string, actor Principal, now time.Time) error {
+	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		p, err := lockPlan(ctx, tx, id, now)
+		if err != nil {
+			return err
+		}
+		ev := event{At: now, Person: actor.Person, Display: actor.Display}
+		if p.Status == Expired {
+			return expireApplyPlan(ctx, tx, p, ev)
+		}
+		if !p.Status.Live() {
+			return nil
+		}
+		if err := takeTurn(ctx, tx, p.Env, p.Stack); err != nil {
+			return err
+		}
+		conflict, err := applyConflict(ctx, tx, p, ref)
+		if err != nil || conflict == (ApplyConflict{}) {
+			return err
+		}
+		ev.Run, ev.Reason = conflict.Run, conflict.reason(p)
+		return move(ctx, tx, p.Ref, p.Status, Superseded, ev)
+	})
+}
+
+func expireApplyPlan(ctx context.Context, tx *sqldb.Tx, p Plan, ev event) error {
+	var stored PlanStatus
+	if err := tx.QueryRowContext(ctx, "SELECT status FROM plans WHERE ref = ?", p.Ref).Scan(&stored); err != nil {
+		return err
+	}
+	if !stored.Live() {
+		return nil
+	}
+	ev.Reason = "plan_ttl passed"
+	return move(ctx, tx, p.Ref, stored, Expired, ev)
+}
+
+func applyConflict(ctx context.Context, q rowQuerier, p Plan, ref string) (ApplyConflict, error) {
+	if p.SupersededBy != "" && p.SupersededBy != p.ID {
+		return ApplyConflict{Newer: p.SupersededBy}, nil
+	}
+	if p.Tofu != nil {
+		if newer, err := newerPlanID(ctx, q, p, ref); err != nil || newer != "" {
+			return ApplyConflict{Newer: newer}, err
+		}
+	}
+	return stateConflict(ctx, q, p)
+}
+
+func stateConflict(ctx context.Context, q rowQuerier, p Plan) (ApplyConflict, error) {
+	run, err := overlappingRun(ctx, q, p.Env, p.Stack, p.ID, p.RequestedAt.UnixMilli())
+	switch {
+	case err != nil:
+		return ApplyConflict{}, err
+	case run != "":
+		return ApplyConflict{Run: run, State: fmt.Sprintf("run %s applied to %s@%s after the plan was requested", run, p.Stack, p.Env)}, nil
+	case p.Tofu == nil:
+		return ApplyConflict{}, nil
+	}
+	why, err := stateVersionMoved(ctx, q, p)
+	return ApplyConflict{State: why}, err
 }
 
 // stateVersionMoved says why the newest version of the state of plan p's
@@ -784,6 +831,12 @@ func approvals(n int) string {
 
 // MinOverride is the shortest reason an override takes.
 const MinOverride = 10
+
+// ValidOverrideReason reports whether the trimmed reason fits the character limits.
+func ValidOverrideReason(reason string) bool {
+	n := utf8.RuneCountInString(strings.TrimSpace(reason))
+	return n >= MinOverride && n <= MaxReason
+}
 
 type approvalRow struct {
 	Person  string `json:"person"`

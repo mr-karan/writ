@@ -16,7 +16,7 @@ The infrastructure code here is OpenTofu: `.tf` files, one directory for each st
 3. Call the `plan` tool with the stack's directory, such as `{"dir": "pets"}`. On `writ serve --dev` the environment is `dev`. On a team's control plane, pass `env`; if you do not know it, call `drift` and use the environment it lists for the stack. Do not guess one.
 4. Read the result. When the control plane runs a policy, the result starts with its verdict. Then comes OpenTofu's plan, masked: each change with its address and action, and why a resource is replaced. The line under it names the plan's id and the approvals it needs.
 5. If the plan failed, its text says why. Fix the code, commit, and plan again.
-6. If a policy denied the plan, the plan is refused, and nothing overrides a deny: no approval, no person, and no flag. Do not stop to ask for an exception. Fix the code:
+6. If a policy denied the plan, the plan is refused, and nothing an agent does overrides a deny: no approval and no flag. Only a person with the override grant can apply past a deny from an `overridable` set. Do not stop to ask for an exception. Fix the code:
    1. Read each `deny` line. It names the set, its level, the rule, and the message, such as `deny: [baseline, mandatory] deny_rsa: tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048`.
    2. Before you change code, call the `policy` tool with that set, such as `{"set": "baseline"}`, and read the rule. Its conditions say what the code must hold.
    3. Change the code so the rule passes and the user's change stays. Commit, and plan again.
@@ -30,7 +30,7 @@ The infrastructure code here is OpenTofu: `.tf` files, one directory for each st
 - Never run `tofu` or `terraform` yourself: no `init`, `plan`, `apply`, `import`, or `state`. Writ's run holds the credentials and the state lock, and masks every secret in what it returns. A local run uses yours, can write state, and prints secrets.
 - Never put a secret in code or in a `.tfvars` file you commit. Declare a `variable` with `sensitive = true`, mark an output that holds one `sensitive = true`, and do not call `nonsensitive()`.
 - Never commit `.terraform/`, a state file, or a saved plan.
-- Never ask a person to override a policy deny, and never hand back a refused plan as shipped. Writ has no override for a deny.
+- Never ask a person to override a policy deny, and never hand back a refused plan as shipped. An agent has no override for a deny.
 
 ## Read a plan, a run, and a stack
 

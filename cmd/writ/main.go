@@ -363,7 +363,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		j := asJSON()
 		rem, stackName := remote()
 		yes := fs.Bool("yes", false, "skip confirmation when applying the latest plan; with explicit --remote or --server, plan and apply")
-		override := fs.String("override", "", "with --remote ID: apply without the approvals the rules need, for this `reason` of at least 10 characters; needs override")
+		override := fs.String("override", "", "with a plan ID and an override grant, bypass missing approvals or eligible policy denies for this `reason` of 10 to 500 characters")
 		merged := fs.Bool("merged", false, "with --remote: apply the approved plan of --stack whose sources equal a merged commit's, the CI job's own or --commit")
 		repo := fs.String("repo", "", "with --remote: the `repository` of --merged or --yes, as writ repo list names it; a CI job's token names its own")
 		commit := fs.String("commit", "", "with --remote: the commit `SHA` of --merged, or the one --yes plans; a CI job's token names its own")

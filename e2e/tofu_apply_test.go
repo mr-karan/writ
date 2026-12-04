@@ -601,7 +601,7 @@ env "prod" {
 	newer := plan("edit-again", v3)
 	approve(newer.Plan.ID)
 	r := merge(1, v2)
-	if !strings.Contains(r.stdout, "plan "+edit.Plan.ID+" is stale: plan "+newer.Plan.ID+" of app@prod is newer") {
+	if !strings.Contains(r.stdout, "A newer plan replaced this one") || !strings.Contains(r.stdout, newer.Plan.ID) {
 		t.Fatalf("the apply of the stale plan:\n%s", r)
 	}
 	t.Logf("writ apply --remote --merged of a stale plan:\n%s", r.stdout+r.stderr)

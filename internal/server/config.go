@@ -540,8 +540,8 @@ func (d *decoder) policies(blk *hclsyntax.Block) *Policies {
 		s := PolicySet{Name: name, Level: policy.Mandatory}
 		if f, ok := r["level"]; ok {
 			s.Level = policy.Level(d.str(f.value, what+" level"))
-			if s.Level != policy.Mandatory && s.Level != policy.Advisory {
-				d.errorf(f.value, "%s has level %q; use \"mandatory\", whose deny refuses, or \"advisory\", whose deny only warns", what, s.Level)
+			if s.Level != policy.Mandatory && s.Level != policy.Advisory && s.Level != policy.Overridable {
+				d.errorf(f.value, "%s has level %q; use \"mandatory\", \"advisory\", or \"overridable\"", what, s.Level)
 			}
 		}
 		f, ok := r["dir"]

@@ -300,11 +300,12 @@ func (s *Server) Close() {
 
 // request is what one request's handler learns, for its audit row.
 type request struct {
-	id        string
-	start     time.Time
-	route     string
-	principal *principal
-	entry     control.Entry
+	id           string
+	start        time.Time
+	route        string
+	principal    *principal
+	entry        control.Entry
+	applyVerdict *ApplyVerdict
 	// audited is set when the handler wrote the audit row in its own
 	// transaction.
 	audited bool
@@ -924,8 +925,9 @@ type refusal struct {
 	Outcome string `json:"outcome,omitempty"`
 	// KeyClosed is true on a refusal of POST /v1/runs whose key is closed
 	// with no run: no request with the key starts a run.
-	KeyClosed   bool         `json:"key_closed,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
+	KeyClosed    bool          `json:"key_closed,omitempty"`
+	Diagnostics  []Diagnostic  `json:"diagnostics"`
+	ApplyVerdict *ApplyVerdict `json:"apply_verdict,omitempty"`
 }
 
 // refuse answers with a refusal and records it for the audit row.
@@ -947,6 +949,10 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, format string, c
 		s.log.Warn("denied", "request", req.id, "op", req.entry.Op, "env", req.entry.Env, "stacks", req.entry.Stacks, "person", req.entry.Person, "reason", text)
 	}
 	doc := refusal{Format: format, KeyClosed: req.keyClosed, Diagnostics: []Diagnostic{{"error", string(class), text}}}
+	if req.applyVerdict != nil {
+		doc.ApplyVerdict = req.applyVerdict
+		doc.Diagnostics = append(doc.Diagnostics, req.applyVerdict.Diagnostics...)
+	}
 	if status == http.StatusServiceUnavailable {
 		doc.Outcome = req.outcome
 	}

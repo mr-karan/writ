@@ -119,7 +119,11 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 	case EventApprovalNeeded:
 		msg.Text = chatMentions(channel.ApprovalMentions)
 		a.Color, a.Title = colorAmber, "Plan waiting for approval"
-		a.Text = planText(ev.Resources, false, "Needs "+plural(c.Need, "approval")+".")
+		why := ev.ApplyBlocked
+		if why == "" {
+			why = "Needs " + plural(c.Need, "approval") + "."
+		}
+		a.Text = planText(ev.Resources, false, escapeSlack(why))
 		stackFields()
 		f.add("Plan", code(shortID(ev.Plan)))
 		if ev.Resources == nil {
@@ -183,6 +187,9 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 			a.Title = "Plan refused"
 		}
 		a.Text = failedText("plan", ev)
+		if ev.ApplyBlocked != "" {
+			a.Text = escapeSlack(ev.ApplyBlocked)
+		}
 		stackFields()
 		startedBy()
 		mergedBy()
@@ -194,6 +201,9 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 		a.Color, a.Title = colorGrey, "Writ notification"
 		a.Text = escapeSlack(capitalize(ev.Summary))
 		stackFields()
+	}
+	if ev.Override != "" {
+		f.add("Override reason", code(oneLine(ev.Override)))
 	}
 	a.Fields = f.fields
 	a.Fallback = a.Title

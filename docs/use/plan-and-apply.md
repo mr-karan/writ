@@ -106,7 +106,7 @@ writ apply --remote --merged --env ENV --stack NAME --repo REPO --commit MERGED_
 
 Pass `--repo` and `--commit` from a `writ login` session (such as after merging a GitHub pull request). In GitLab CI, the commit comes from the token's `sha` and `--repo` is optional.
 
-Writ applies the newest approved plan whose stack sources match the merged commit, and exits 0 with nothing to apply when a current `no-changes` plan matches. Under `apply_from = "default-branch"`, only a plan of the default branch matches, and a person applies it rather than a CI job; see [Apply only the default branch's plan](#apply-only-the-default-branchs-plan). The control plane enforces this gate, not the CI YAML: without an approved plan, the command refuses even if someone removed the approve job. Matching rules are in [How Writ works](../concepts/how-writ-works.md).
+Writ applies the newest approved plan whose stack sources match the merged commit, and exits 0 with nothing to apply when a current `no-changes` plan matches. Under `apply_from = "default-branch"`, only a plan of the default branch matches; see [Apply only the default branch's plan](#apply-only-the-default-branchs-plan). Writ checks the matching plan's approvals when the job requests the apply. Matching rules are in [How Writ works](../concepts/how-writ-works.md).
 
 ### Apply only the default branch's plan
 
@@ -114,18 +114,11 @@ Set `apply_from = "default-branch"` in `/etc/writ/serve`, or on one `repo` block
 
 1. Any branch, merge request, or CLI session plans, and reviewers approve.
 2. After the merge, plan the default branch. Writ does this automatically with `plan_default_branch = true`. CI can also plan the merged commit, and a person can use `writ plan --remote --default-branch` or **Plan again** in the control UI.
-3. A person applies that plan with **Apply this plan** on its page in the [control UI](control-ui.md), or with `writ apply --remote ID`. CI never applies.
+3. A person applies that plan with **Apply this plan** on its page in the [control UI](control-ui.md), or with `writ apply --remote ID`. A protected default-branch pipeline with the matching grant can use `--merged`.
 
-Under the setting, `writ serve` applies a plan only when it was planned from the repository's default branch and its commit is the branch head Writ last read, or a later head whose sources of the stack are the same. Applies by ID, `--merged`, `--yes`, and the control UI's button all follow the rule. `--merged` then matches only plans of the default branch, never the merge request's plan of the same sources.
+Under the setting, `writ serve` applies a plan only when it was planned from the repository's default branch and its stack sources still match the branch's current head. Applies by ID, `--merged`, `--yes`, and the control UI's button all follow the rule. `--merged` then matches only plans of the default branch, never the merge request's plan of the same sources.
 
-Writ refuses any other plan with `409` `state`, and the plan page shows **Apply this plan** disabled with the same reason:
-
-| Plan | Error |
-| --- | --- |
-| A branch's plan | `plan ID is of branch feat/y; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit` |
-| A plan of a commit a person named with `--commit`, which records no branch | `plan ID is of a commit with no branch; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit` |
-| A plan of the default branch after it moved | `plan ID is of main at abc1234, and main is now at def5678, whose sources of STACK differ: apply the plan of def5678` |
-| A plan of files a client sent, such as under `writ serve --dev` | `plan ID is of files a client sent; this control plane applies only plans of a repository's default branch: merge the change, then apply the plan of the merged commit` |
+The plan page and the apply refusal give the reason and the next step. If you planned a review branch, merge the change and use the plan of the merged commit. If the default branch's stack sources changed, plan the latest commit.
 
 A plan from `writ plan --remote --commit SHA` is refused even when `SHA` is the default branch's head, because the plan records the commit and no branch. Plan with `--default-branch` instead: Writ reads the head itself and records the branch, so the plan applies.
 
@@ -153,34 +146,38 @@ writ show --remote --request KEY
 
 That command asks whether a run started, and closes the key if none did. Run it before you retry. Key and retry rules are in [API](../server/api.md).
 
-## Override the approval rules
+<a id="override-the-approval-rules"></a>
 
-In an emergency, a person with `override` can apply without approvals by giving a reason of 10 to 500 characters:
+## Apply with an override
+
+Use an [override](../concepts/glossary.md) when a plan lacks approvals, an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies it, or both. Your `apply` and `override` grants must each cover the stack, environment, and every risk class of the plan. Only people can use an override.
+
+On the plan page, enter a reason of 10 to 500 characters and choose **Apply with override**. From the CLI, use the plan ID and pass the reason.
 
 ```sh
-writ apply --remote ID --override "bob on leave, rotate leaked key, OPS-112"
+writ apply --remote ID --override "Emergency certificate rotation, OPS-112"
 ```
 
-- `--override` skips approval rules only. You still need `apply` and every risk class of the plan, and mandatory Rego policy denies still block the apply.
-- CI jobs can't use `--override`. If the plan already has its approvals, Writ refuses `--override` as `usage`.
-- Writ records the reason on the run, the plan history, the audit log, the server log (`WARN`), and the stack state.
+Mandatory policy denies and policy evaluation errors block an override. A plan that is ready to apply needs the normal apply action.
+
+Writ shows the reason on the plan and run pages, records it in the audit log, and includes it in configured run notifications.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
 | `403 denied: PRINCIPAL made plan ID and cannot approve it` | Authors can't approve their own plans. Ask a teammate with `approve`. |
-| `403 denied: ... needs 1 approval` on a merged apply | The matching plan lacks approvals. Approve it, then rerun the job. |
-| `409 state: plan ID changes no resource; there is nothing to approve or apply` | The plan is `no-changes`. Nothing needs approval or apply. |
-| `409 state: plan ID is stale` or `expired` | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan and approve again. |
+| The matching plan lacks approvals on a merged apply | Approve the plan, then rerun the job. |
+| Plan status is `no-changes` | Nothing needs approval or apply. |
+| A plan is stale or expired | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan and approve again. |
 | `409 saved-plan: no approved plan matches` | The stack files of the merged commit match no live approved plan. Plan the latest commit and approve it. |
-| `409 state: plan ID is of branch ...; repository REPO applies only plans of its default branch` | The server sets `apply_from = "default-branch"`. Merge the change, then apply the default branch's plan of the merged commit. |
-| `409 state: plan ID is of a commit with no branch; repository REPO applies only plans of its default branch` | You planned with `--commit` on a server that sets `apply_from = "default-branch"`. Plan with `writ plan --remote --stack NAME --default-branch`, or **Plan again** in the control UI, and apply that plan. |
-| `409 state: plan ID is of main at ..., and main is now at ...` | The default branch moved on with other sources of the stack. Apply the plan of the newer commit. |
+| The server refuses a review branch plan | The server sets `apply_from = "default-branch"`. Merge the change, then apply the default branch's plan of the merged commit. |
+| A commit-only plan cannot apply | You planned with `--commit` on a server that sets `apply_from = "default-branch"`. Plan with `writ plan --remote --stack NAME --default-branch`, or **Plan again** in the control UI, and apply that plan. |
+| The default branch moved after planning | The default branch moved on with other sources of the stack. Apply the plan of the newer commit. |
 | `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
-| `403 policy: policy refuses the apply` | A mandatory Rego policy denied it. `--override` doesn't bypass policy. Fix the code and plan again. |
+| A policy denies the apply | Read the policy results. Fix a mandatory deny and plan again. For eligible denies, use an override with a reason. |
 | An approved plan returned to `pending` | An approval was withdrawn, a stricter approval rule now applies, or the issuer's `identity` was renamed. |
-| `409 state: plan ID was rejected by WHO: REASON: plan again` | Someone rejected the plan. Read the reason, change the code if needed, and plan again. |
+| A plan was rejected | Read the reason, change the code if needed, and plan again. |
 | `429` on apply | `limits.applies` concurrent applies are running ([API](../server/api.md)). |
 | Connection dropped mid-request | Run the printed `writ show --remote --request KEY` before you retry. |
 

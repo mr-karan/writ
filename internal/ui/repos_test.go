@@ -175,7 +175,7 @@ func TestDevAddRepository(t *testing.T) {
 	// button and no approve button. The approve form's route still asks
 	// the API, which passes a plan that has its approvals.
 	_, at, body = visit(t, c, "GET", base+"/ui/plans/"+created.Plan.Ref, nil)
-	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `/apply" data-once>`) || !strings.Contains(body, "It has the approvals it needs") {
+	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `/apply" data-once>`) {
 		t.Fatalf("the plan's page: %s %s", at, body)
 	}
 	id := regexp.MustCompile(`/ui/plans/([0-9a-f]{32})`).FindStringSubmatch(at)

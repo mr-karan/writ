@@ -838,7 +838,7 @@ func TestMergedS3RetryAfterOutsideWrite(t *testing.T) {
 
 	serial.Store(5)
 	r = f.do("POST", "/v1/runs", mainJob(f, sha), mergedRequest("app"))
-	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "plan again") {
+	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "Plan again.") {
 		t.Fatalf("retry after outside write: %d %s", r.status, r.body)
 	}
 }

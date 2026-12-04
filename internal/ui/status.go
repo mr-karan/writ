@@ -114,7 +114,8 @@ type offer struct {
 	Mine, Done bool
 	// Apply is set when the page offers to apply the plan: it has its
 	// approvals and both the grant and the plan allow it.
-	Apply bool
+	Apply         bool
+	ApplyOverride bool
 	// Stale is set when a newer plan of the plan's stack@env exists, so
 	// the plan can no longer be approved, applied or rejected.
 	Stale bool
@@ -124,9 +125,9 @@ type offer struct {
 	// Speculative is set for a plan of files a client sent, which takes no
 	// approval.
 	Speculative bool
-	// Blocked is the plan's apply refusal. ApplyGrant and ApproveGrant
-	// explain what the signed-in person needs to perform each action.
-	Blocked, ApplyGrant, ApproveGrant string
+	// Blocked is the plan's apply refusal. ApproveGrant explains why
+	// the signed-in person cannot approve.
+	Blocked, ApproveGrant string
 	// PlanAgain is set when the plan cannot apply and a new plan of its
 	// stack's default branch is the way on: it failed, in the plan or in
 	// its apply, it expired, writ serve superseded it, a newer plan
@@ -136,22 +137,26 @@ type offer struct {
 }
 
 func offerOf(p *server.PlanInfo, s *server.Session, access ...server.StackAccess) offer {
-	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative, Blocked: p.ApplyBlocked}
+	o := offer{Live: server.PlanLive(p.Status), Speculative: p.Source.Kind == server.SourceSpeculative}
+	var reason server.ApplyReason
+	if p.ApplyVerdict != nil {
+		reason, o.Blocked, o.Apply = p.ApplyVerdict.Reason, p.ApplyVerdict.Text(), p.ApplyVerdict.Allowed()
+		o.ApplyOverride = p.ApplyVerdict.CanOverride
+	}
 	if len(access) > 0 {
-		o.ApplyGrant, o.ApproveGrant = access[0].Apply, access[0].Approve
+		o.ApproveGrant = access[0].Approve
 	}
 	if o.Live && p.NewerPlan != "" {
-		o.Live, o.Stale = false, true
+		o.Live, o.Stale, o.Apply, o.ApplyOverride = false, true, false, false
 	}
 	o.Reject = o.Live && p.ID != "" && (o.ApproveGrant == "" || p.Author.Person == s.Person)
 	ended := o.Stale || slices.Contains([]string{server.PlanFailed, server.PlanExpired, server.PlanSuperseded}, p.Status)
-	o.PlanAgain = len(p.Stacks) == 1 && !o.Speculative && (ended || p.ApplyBlocked != "" && p.Source.Ref == "")
+	o.PlanAgain = len(p.Stacks) == 1 && !o.Speculative && (ended || reason == server.ApplySourceChanged || reason == server.ApplyStateMoved || reason == server.ApplyNoSavedPlan || reason == server.ApplyNotDefaultBranch && p.Source.Ref == "")
 	if o.Live && p.Source.Kind == server.SourceCommit {
 		o.Own = p.Author.Person == s.Person
 		o.Mine = slices.ContainsFunc(p.Approvals.ApprovedBy, func(a server.ApprovalInfo) bool { return a.Person == s.Person })
 		o.Done = p.Status == server.PlanApproved
 		o.Approve = !o.Own && !o.Mine && !o.Done && o.ApproveGrant == ""
-		o.Apply = o.Done && o.Blocked == "" && o.ApplyGrant == ""
 	}
 	return o
 }
@@ -195,10 +200,8 @@ func runLine(steps []step) string {
 // runSteps draws where a run is on its plan's line.
 func runSteps(r *server.RunInfo) []step {
 	approve := step{Name: "Approve", State: "done", Given: &figure{N: len(r.ApprovedBy)}, Note: "given"}
-	if r.Override != "" {
-		approve.Given, approve.Note = nil, "override"
-	} else if len(r.ApprovedBy) == 0 {
-		approve.Given, approve.Note = nil, "none needed"
+	if len(r.ApprovedBy) == 0 {
+		approve.Given, approve.Note = nil, "none given"
 	}
 	apply := step{Name: "Apply", State: "done", Note: r.Status}
 	switch r.Status {

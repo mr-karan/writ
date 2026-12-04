@@ -401,8 +401,8 @@ tr:target > * { background: var(--chg-bg); }
 .decide-why { margin-top: calc(-1 * var(--space-1)); color: var(--muted-foreground); font-size: var(--fs-1); }
 /* Opened, the reject control drops to its own line as a red panel. */
 .reject[open] { order: 1; flex-basis: 100%; padding: var(--space-3); border: 1px solid color-mix(in srgb, var(--del) 35%, transparent); border-radius: var(--radius-large); background: var(--err-bg); }
-.reject-form { display: grid; gap: var(--space-2); max-width: 36rem; margin-top: var(--space-3); }
-.reject-form textarea { width: 100%; min-height: 4.5rem; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-medium); background: var(--card); color: var(--foreground); font: inherit; font-size: var(--fs-2); resize: vertical; }
+.reason-form { display: grid; gap: var(--space-2); max-width: 36rem; margin-top: var(--space-3); }
+.reason-form textarea { width: 100%; min-height: 4.5rem; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-medium); background: var(--card); color: var(--foreground); font: inherit; font-size: var(--fs-2); resize: vertical; }
 .reject > summary.button { list-style: none; border-color: color-mix(in srgb, var(--del) 45%, var(--border)); color: var(--del); }
 .reject > summary.button::-webkit-details-marker { display: none; }
 .reject > summary.button:hover { background: var(--err-bg); border-color: var(--del); color: var(--del); }

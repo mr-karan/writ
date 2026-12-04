@@ -107,7 +107,7 @@ func (u *UI) tofuRun(f *fetch, id string) bool {
 	}
 	p := &page{Title: "Run " + short(id), Section: "runs", CLI: "writ runs --remote --env " + rr.Run.Env + " --stack " + rr.Run.Stack}
 	p.Here.Env, p.Here.Stack = rr.Run.Env, rr.Run.Stack
-	p.Access = u.srv.BrowserStackAccess(f.sess, rr.Run.Stack, rr.Run.Env, nil)
+	p.Access = u.srv.BrowserStackAccess(f.sess, rr.Run.Stack, rr.Run.Env)
 	p.Crumbs = []crumb{{rr.Run.Env, link("/ui/", "env", rr.Run.Env)}, {rr.Run.Stack, link("/ui/stack", "stack", rr.Run.Stack, "env", rr.Run.Env)}, {"Run " + short(id), ""}}
 	d := newTofuRun(rr, plan.Plan)
 	if rr.Run.Status == "failed" {

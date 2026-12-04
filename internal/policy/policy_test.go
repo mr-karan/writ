@@ -185,7 +185,7 @@ func TestPolicyCompileRefusals(t *testing.T) {
 		{"a misspelled key of a change", []policy.Set{rules("s", "deny contains r.address if {\n\tsome r in input.resource_changes\n\tr.change.action == \"create\"\n}\n")}, "p.rego:5:2: rego_type_error: undefined ref: r.change.action"},
 		{"a key input.writ lacks", []policy.Set{rules("s", "deny contains \"x\" if input.writ.env == \"prod\"\n")}, "undefined ref: input.writ.env"},
 		{"two sets of one name", []policy.Set{rules("s", "deny contains \"x\" if false\n"), rules("s", "deny contains \"x\" if false\n")}, "two policy sets are named s"},
-		{"a level Writ does not know", []policy.Set{set("s", "soft-mandatory", "p.rego", "package main\n\ndeny contains \"x\" if false\n")}, "has level \"soft-mandatory\"; use mandatory or advisory"},
+		{"a level Writ does not know", []policy.Set{set("s", "soft-mandatory", "p.rego", "package main\n\ndeny contains \"x\" if false\n")}, "has level \"soft-mandatory\"; use mandatory, advisory, or overridable"},
 		{"a set past 1 MiB", []policy.Set{rules("s", "deny contains \"x\" if false\n# "+strings.Repeat("x", 1<<20)+"\n")}, "more than the 1 MiB limit"},
 	}
 	for _, c := range cases {
@@ -485,4 +485,28 @@ func jsonEqual(t *testing.T, a, b json.RawMessage) bool {
 		return false
 	}
 	return reflect.DeepEqual(x, y)
+}
+
+func TestDecisionOverridable(t *testing.T) {
+	eligible := policy.Result{Level: policy.Overridable, Rule: "deny", Outcome: policy.Deny}
+	mandatory := policy.Result{Level: policy.Mandatory, Rule: "deny", Outcome: policy.Deny}
+	warning := policy.Result{Level: policy.Advisory, Rule: "deny", Outcome: policy.Warn}
+	evalError := policy.Result{Level: policy.Advisory, Rule: "error", Outcome: policy.Warn}
+	for _, tc := range []struct {
+		name    string
+		results []policy.Result
+		want    bool
+	}{
+		{"one eligible deny", []policy.Result{eligible}, true},
+		{"warnings with an eligible deny", []policy.Result{warning, eligible}, true},
+		{"no denies", []policy.Result{warning}, false},
+		{"one mandatory deny among eligible denies", []policy.Result{eligible, mandatory, eligible}, false},
+		{"evaluation error alongside an eligible deny", []policy.Result{evalError, eligible}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := (policy.Decision{Results: tc.results}).Overridable(); got != tc.want {
+				t.Fatalf("Overridable = %t, want %t", got, tc.want)
+			}
+		})
+	}
 }

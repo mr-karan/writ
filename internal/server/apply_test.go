@@ -179,7 +179,7 @@ func TestMergeRequestFlow(t *testing.T) {
 		t.Fatalf("the merge request job applied: %d %s", r.status, r.body)
 	}
 	early := f.gitlab.Commit(4242, "main", files)
-	if r := f.do("POST", "/v1/runs", mainJob(f, early), mergedRequest("network")); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "needs 1 approval;") {
+	if r := f.do("POST", "/v1/runs", mainJob(f, early), mergedRequest("network")); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "0 of the 1 approval its rules need") {
 		t.Fatalf("applied with no approval: %d %s", r.status, r.body)
 	}
 
@@ -277,7 +277,7 @@ func TestMergeRequestFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r := f.do("POST", "/v1/runs", mainJob(f, merged), mergedRequest("network")); r.status != http.StatusConflict || r.class() != "state" ||
-		!strings.Contains(string(r.body), "is at version 99, which run "+runID+" did not write: plan again") {
+		!strings.Contains(string(r.body), "is at version 99, which run "+runID+" did not write.") {
 		t.Fatalf("an apply after the state moved: %d %s", r.status, r.body)
 	}
 	t.Run("applied run details require an apply grant", func(t *testing.T) {
@@ -973,7 +973,7 @@ grant {`, 1)
 		f.srv.Handler().ServeHTTP(rec, req)
 		return rec
 	}
-	if rec := mergedApply(); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "needs 2 approvals;") {
+	if rec := mergedApply(); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "1 of the 2 approvals its rules need") {
 		t.Fatalf("the merged apply with one reviewer: %d %s", rec.Code, rec.Body)
 	}
 	stored, err := f.store.Approvals(context.Background(), []string{p.Plan.ID})
@@ -1009,7 +1009,7 @@ func TestApplyGrantBeforeForge(t *testing.T) {
 		want      string
 	}{
 		{"after a merge", deniedMainJob(f, merged), mergedRequest("network"), "may not apply to network@prod"},
-		{"by id", f.token(nil), runRequest(map[string]any{"plan": id}), "may not apply plan " + id},
+		{"by id", f.token(nil), runRequest(map[string]any{"plan": id}), "may not apply to network@prod"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f.gitlab.Calls()

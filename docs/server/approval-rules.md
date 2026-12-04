@@ -73,6 +73,8 @@ Output of `writ serve --check` on the [sample config](config.md#sample-config), 
 
 ## Grants for approvers and CI
 
+A person with an `override` grant can apply a plan that lacks approvals. The grant must cover the stack, environment, and each risk class. Writ counts the approvals the plan already has and evaluates the apply policy with those approvals. Use a mandatory policy when the approvals it requires must hold during an override. See [Apply with an override](../use/plan-and-apply.md#apply-with-an-override).
+
 Which teams can hold `approve`, `override`, and `adopt` is in [Sign-in and access: Grants and admin](sign-in-and-access.md#grants-and-admin). Give issuers for the same Git host or IdP the same `identity` so a plan author can't approve their own CI plan ([Who a person is](sign-in-and-access.md#who-a-person-is)).
 
 ## Troubleshooting

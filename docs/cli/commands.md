@@ -19,7 +19,7 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | `writ approve --remote --pipeline` | In CI, approve all live plans in the current pipeline atomically (passes with no-op if all plans are `no-changes`). |
 | `writ reject --remote ID --reason TEXT` | End a pending or approved plan so it is never approved or applied; for its author or a person who may approve it. Prints `Rejected plan ID for ENV (STACK): REASON.`, or the `writ.remote-plan/v0` document with `--json` ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)). |
 | `writ apply` | In a stack directory, show the latest applicable default-branch plan, ask for confirmation, and follow the run. Pass `--yes` to skip confirmation. |
-| `writ apply ID` | Apply an approved plan and follow it (`--override REASON` skips approval rules for a person with `override`). First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
+| `writ apply ID` | Apply an approved plan and follow it (`--override REASON` covers missing approvals and eligible policy denies for a person with `override`). First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ apply --remote --merged --env ENV --stack NAME` | Apply the approved plan whose sources match the merged default-branch commit (CI token `sha`, or `--repo` + `--commit`). Exits 0 if a current `no-changes` plan matches. |
 | `writ apply --remote --yes` | Plan and immediately apply when the plan needs no approval (exits 0 with no run on `no-changes`). |
 | `writ show --remote ID` | Print a stored plan (by ID or ref) or apply run (by ID). |

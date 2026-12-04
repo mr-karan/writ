@@ -189,7 +189,7 @@ When applying by ID or with `--merged`:
 
 1. **Source match:** `--merged` reads the stack's files at the merged default-branch commit and picks the newest live approved plan with that source digest. This works for merge commits, squash merges, and fast-forwards.
 2. **Staleness checks:** refuse expired plans, plans superseded by a newer plan, plans whose state moved, and branch plans whose branch moved ([details](#why-an-approved-plan-can-still-be-refused)).
-3. **Apply-point policy:** re-evaluate every Rego set with `input.writ.decision == "apply"`, the caller, and the current approvals, binding an approvals digest so approvals can't change before the start. A deny returns `403 policy`, leaves the plan approved, and no override bypasses it ([Write and test policies](../policies/write-a-policy.md)).
+3. **Apply-point policy:** re-evaluate every Rego set with `input.writ.decision == "apply"`, the caller, and the current approvals, binding an approvals digest so approvals can't change before the start. A deny returns `403 policy` and leaves the plan approved. Only a deny from a set with `level = "overridable"` can be passed, by a person with the override grant who gives a written reason ([Plan and apply](../use/plan-and-apply.md)) ([Write and test policies](../policies/write-a-policy.md)).
 4. **Atomic start:** in one transaction, record the CI token `jti` (one apply per token) and the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
 5. **Execution:**
    1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.

@@ -929,7 +929,7 @@ test_delete_elsewhere_warns if {
 
 ### Two approvals to destroy data
 
-Stops an apply that deletes or replaces a stateful resource until two people have approved it. Writ evaluates it at the apply point, where `input.writ.approvals` lists the approvals that count.
+Put this rule in a mandatory set to require two approvals even during an override. Writ evaluates it at the apply point, where `input.writ.approvals` lists the approvals that count.
 
 ```rego
 # METADATA
@@ -984,6 +984,21 @@ approval {
   need   = 2
 }
 ```
+
+### Allow a recorded policy exception
+
+Put rules that can allow an exception in a separate Rego directory and set its level.
+
+```hcl
+policy {
+  set "maintenance" {
+    dir   = "policy/maintenance"
+    level = "overridable"
+  }
+}
+```
+
+A deny keeps the plan available for review. If the rule still denies at apply time, an operator with the matching grant can [apply with an override](../use/plan-and-apply.md#apply-with-an-override). Keep rules that must always hold in mandatory sets.
 
 ### Rego or an approval rule?
 

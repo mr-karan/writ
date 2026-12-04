@@ -103,8 +103,7 @@ const (
 	// ApplyFromAny applies any approved plan of a commit.
 	ApplyFromAny ApplyFrom = "any"
 	// ApplyFromDefaultBranch applies only a plan of the repository's
-	// default branch whose sources are still those of the head writ serve
-	// read.
+	// default branch whose stack sources still match the current head.
 	ApplyFromDefaultBranch ApplyFrom = "default-branch"
 )
 

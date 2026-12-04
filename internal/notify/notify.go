@@ -181,7 +181,9 @@ type Event struct {
 	// Resources is what the plan does to its resources, counted from its
 	// masked plan, on approval-needed, rejected, ready-to-apply, and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.
-	Resources *Resources `json:"resources,omitempty"`
+	Resources    *Resources `json:"resources,omitempty"`
+	Override     string     `json:"override,omitempty"`
+	ApplyBlocked string     `json:"apply_blocked,omitempty"`
 	// Reason is why the person rejected the plan, on rejected: their own
 	// words, on one line and cut to MaxReasonRunes.
 	Reason string `json:"reason,omitempty"`

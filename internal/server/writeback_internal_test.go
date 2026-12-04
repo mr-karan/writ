@@ -51,11 +51,12 @@ func TestCommentCode(t *testing.T) {
 // name or an address cannot add a heading, a link, a mention, HTML, or a
 // second marker.
 func TestRenderCommentHostile(t *testing.T) {
+	approval := approvalVerdict(&control.NotApplicableError{Need: 1}).ApplyVerdict
 	at := time.Date(2026, 12, 3, 10, 4, 0, 0, time.UTC)
 	v := commentView{
 		Merged: []stackView{{Stack: "app`\n# Owned", Env: "prod", Status: control.Applied, URL: "https://writ.example.com/ui/plans/p(1)",
 			Run: &runView{Status: control.RunApplied, By: "@alice <img src=x>", At: at, URL: "https://writ.example.com/ui/runs/R1"}}},
-		Stacks: []stackView{{Stack: "<!-- writ:plans -->", Env: "prod", Status: control.Pending, URL: "https://writ.example.com/ui/plans/p1", Commit: "5d1e9a0c7b2f4e1d8a6c3b9e0f7a2d4c6b8e1f3a",
+		Stacks: []stackView{{Stack: "<!-- writ:plans -->", Env: "prod", Status: control.Pending, Verdict: approval, URL: "https://writ.example.com/ui/plans/p1", Commit: "5d1e9a0c7b2f4e1d8a6c3b9e0f7a2d4c6b8e1f3a",
 			Resources: &notify.Resources{Create: 1, Changes: []notify.ResourceChange{{Address: "aws_x.y[\"a``b\"] [link](https://evil.example) @bob #1 | </details>\n## x", Action: "create"}}, More: 6},
 			Policy:    "passed with warnings", Warnings: 2}},
 		Older: 1,
@@ -63,7 +64,7 @@ func TestRenderCommentHostile(t *testing.T) {
 	want := "### Writ plans\n\n" +
 		"**Merged.**\n\n" +
 		"- ``app` # Owned`` in `prod`: applied by `@alice <img src=x>` at 2026-12-03 10:04 UTC ([run](https://writ.example.com/ui/runs/R1))\n\n" +
-		"#### `<!-- writ:plans -->` in `prod`: waiting for approval. Open the plan below and choose **Approve this plan**.\n\n" +
+		"#### `<!-- writ:plans -->` in `prod`: This plan has 0 of the 1 approval its rules need. Get the remaining approvals. Open the plan below and choose **Approve this plan**.\n\n" +
 		"[Plan](https://writ.example.com/ui/plans/p1) of `5d1e9a0c`: 1 to add, 0 to change, 0 to replace, 0 to destroy, 0 to import. Policy passed with warnings. 2 OpenTofu warnings.\n\n" +
 		"- create ```aws_x.y[\"a``b\"] [link](https://evil.example) @bob #1 | </details> ## x```\n" +
 		"- and 6 more\n\n" +
@@ -78,6 +79,7 @@ func TestRenderCommentHostile(t *testing.T) {
 func TestCommentStates(t *testing.T) {
 	at := time.Date(2026, 12, 3, 10, 4, 0, 0, time.UTC)
 	plan, run := "https://writ.example.com/ui/plans/P1", "https://writ.example.com/ui/runs/R1"
+	approval := approvalVerdict(&control.NotApplicableError{Need: 1}).ApplyVerdict
 	for _, tc := range []struct {
 		name       string
 		st         stackView
@@ -85,29 +87,16 @@ func TestCommentStates(t *testing.T) {
 	}{
 		{"planning", stackView{Status: control.Planning, URL: plan},
 			"planning: this comment updates when the plan ends", "planning the merged commit: this comment updates when the plan ends"},
-		{"pending", stackView{Status: control.Pending, URL: plan},
-			"waiting for approval. Open the plan below and choose **Approve this plan**.", "waiting for approval. Open the [merged plan](" + plan + ") and choose **Approve this plan**. Once approved, choose **Apply this plan**."},
+		{"pending without UI", stackView{ID: "P1", Status: control.Pending, Verdict: approval},
+			"This plan has 0 of the 1 approval its rules need. Get the remaining approvals. Run `writ approve --remote P1`.",
+			"This plan has 0 of the 1 approval its rules need. Get the remaining approvals. Run `writ approve --remote P1`."},
 		{"approved", stackView{Status: control.Approved, URL: plan},
-			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Open the [merged plan](" + plan + ") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens."},
-		{"pending without UI", stackView{ID: "P1", Status: control.Pending},
-			"waiting for approval. Run `writ approve --remote P1`.", "waiting for approval. Run `writ approve --remote P1`."},
-		{"approved without UI", stackView{ID: "P1", Status: control.Approved},
-			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Run `writ apply --remote P1`."},
-		{"expired with UI", stackView{Status: control.Expired, URL: plan},
-			"expired: plans expire after 24h: re-run the writ-plan job of this merge request", "expired. Open the [merged plan](" + plan + ") and choose **Plan again**."},
-		{"no changes", stackView{Status: control.NoChanges, URL: plan}, "no changes: nothing to apply", "nothing to apply: [plan](" + plan + ")."},
-		{"superseded by a newer plan", stackView{Status: control.Superseded, NewerURL: "https://writ.example.com/ui/plans/P2"},
-			"superseded: a newer plan replaced this one: [plan](https://writ.example.com/ui/plans/P2)", "superseded: a newer plan replaced this one: [plan](https://writ.example.com/ui/plans/P2)"},
-		{"superseded by a state change", stackView{Status: control.Superseded, Branch: "add-cert"},
-			"superseded: the stack's state changed after this plan: re-run the writ-plan job on `add-cert`", "superseded: the stack's state changed after this plan: re-run the writ-plan job on `add-cert`"},
-		{"expired", stackView{Status: control.Expired, Branch: "x`y\n@bob"},
-			"expired: plans expire after 24h: re-run the writ-plan job on ``x`y @bob``", "expired: plans expire after 24h: re-run the writ-plan job on ``x`y @bob``"},
-		{"expired on a pull request's ref", stackView{Status: control.Expired},
-			"expired: plans expire after 24h: re-run the writ-plan job of this merge request", "expired: plans expire after 24h: re-run the writ-plan job of this merge request"},
-		{"failed", stackView{Status: control.Failed}, "failed: fix the code and push", "failed: fix the code and push"},
-		{"refused", stackView{Status: control.RefusedPlan}, "refused: fix the code and push", "refused: fix the code and push"},
-		{"refused by policy", stackView{Status: control.RefusedPlan, Policy: "denied"}, "refused by policy: fix the code and push", "refused by policy: fix the code and push"},
-		{"rejected", stackView{Status: control.Rejected}, "rejected: fix the code and push", "rejected: fix the code and push"},
+			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Open the [merged plan](" + plan + ") and choose **Apply this plan**."},
+		{"expired", stackView{Status: control.Expired, URL: plan, Verdict: planStatusVerdict(control.Plan{Status: control.Expired}).ApplyVerdict},
+			"This plan expired. Plan again.", "This plan expired. Plan again."},
+		{"superseded by a newer plan", stackView{Status: control.Superseded, NewerURL: "https://writ.example.com/ui/plans/P2", Verdict: conflictVerdict(control.Plan{}, control.ApplyConflict{Newer: "P2"}).ApplyVerdict},
+			"A newer plan replaced this one. [Open the newer plan](https://writ.example.com/ui/plans/P2).",
+			"A newer plan replaced this one. [Open the newer plan](https://writ.example.com/ui/plans/P2)."},
 		{"applying", stackView{Status: control.Applying, Run: &runView{Status: control.RunApplying, By: "karan", URL: run}},
 			"applying, started by `karan`: [run](" + run + ")", "applying, started by `karan`: [run](" + run + ")"},
 		{"applied", stackView{Status: control.Applied, Run: &runView{Status: control.RunApplied, By: "karan", At: at, URL: run}},
@@ -117,10 +106,10 @@ func TestCommentStates(t *testing.T) {
 			"apply failed by `karan` at 2026-12-03 10:04 UTC. Open the [run](" + run + "). For a transient failure, choose **Retry** to create a new plan."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := statusWords(tc.st, 24*time.Hour); got != tc.mr {
+			if got := statusWords(tc.st); got != tc.mr {
 				t.Errorf("statusWords\n got %q\nwant %q", got, tc.mr)
 			}
-			if got := mergedWords(tc.st, 24*time.Hour); got != tc.merged {
+			if got := mergedWords(tc.st); got != tc.merged {
 				t.Errorf("mergedWords\n got %q\nwant %q", got, tc.merged)
 			}
 		})

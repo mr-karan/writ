@@ -188,7 +188,7 @@ resource "random_pet" "name" {
 	gitIn(t, repoDir, "add", ".")
 	gitIn(t, repoDir, "commit", "-q", "-m", "a long name")
 	text, isError = call("plan", map[string]any{"dir": "app"})
-	verdict := "Policy: denied, so this plan cannot be approved or applied, and nothing overrides a deny.\n" +
+	verdict := "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.\n" +
 		"  deny: [pets, mandatory] deny_long_pet: random_pet.long: a pet name has at most 3 words\n\nOpenTofu 1.13.9 plan of app@dev\n"
 	if !isError || !strings.HasPrefix(text, verdict) || strings.Count(text, "at most 3 words") != 1 || !strings.Contains(text, "is refused.") {
 		t.Fatalf("the plan a policy refuses: isError %v\n%s", isError, text)

@@ -66,12 +66,12 @@ func (a *App) defaultBranchPlan(ctx context.Context, r *remote, repo server.Repo
 			}
 			p := plan.Plan
 			switch {
-			case p.ApplyBlocked != "":
+			case p.ApplyVerdict != nil && p.ApplyVerdict.Reason == server.ApplyApprovalsMissing:
+				a.try("writ show " + p.ID)
+				return nil, nil, fmt.Errorf("plan %s cannot apply: %s", p.ID, p.ApplyVerdict.Text())
+			case p.ApplyBlocked != "" && (p.ApplyVerdict == nil || p.ApplyVerdict.Reason != server.ApplyNoChanges):
 				a.try(replan)
 				return nil, nil, fmt.Errorf("plan %s cannot apply: %s", p.ID, p.ApplyBlocked)
-			case p.NewerPlan != "":
-				a.try("writ apply")
-				return nil, nil, fmt.Errorf("plan %s was replaced by %s during selection", p.ID, p.NewerPlan)
 			case p.Status == "pending":
 				a.try("writ show " + p.ID)
 				return nil, nil, fmt.Errorf("plan %s still needs approval", p.ID)

@@ -649,6 +649,13 @@ func (s *Store) SavedPlan(ctx context.Context, id string) (saved []byte, err err
 	return saved, err
 }
 
+// HasSavedPlan reports whether the plan has a saved form without reading it.
+func (s *Store) HasSavedPlan(ctx context.Context, id string) (bool, error) {
+	var present bool
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(length(saved), 0) > 0 FROM plans WHERE id = ?", id).Scan(&present)
+	return present, err
+}
+
 // PlanFilter narrows Plans. Empty fields match every plan.
 type PlanFilter struct {
 	Env, Stack   string

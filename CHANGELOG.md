@@ -4,17 +4,23 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Added
+
+- One recorded override can cover missing approvals and denies from `overridable` policy sets. The plan page offers **Apply with override** to people whose grants cover the plan. Writ records the reason with the run and includes it in run notifications.
+
 ### Changed
 
 - Slack and Mattermost group plan updates for a merge request into one message each 60-second window. The message lists each stack's changes, imports, or required approvals.
 - Requests reuse current default branch plans for the same sources. Writ sends one ready notification for each stack, environment, commit, and source digest.
 - Ready notifications suppress drift alerts for unapplied code on the same commit. Drift alerts still report changes outside OpenTofu.
 - Default branch failure messages mention the merger when configured. OpenTofu failures name the failed operation and include a diagnostic heading when safe for chat.
+- Apply refusals use the same reason in the API, plan page, merge request comment, and chat for the checks they share. Apply and override grants must each cover every risk class in the plan.
 
 ### Fixed
 
 - Writ discards drift checks interrupted by shutdown or a crash and checks their stacks again after startup.
 - Failed drift checks retry after 15 minutes or at their regular interval, whichever comes first. Writ sends one notification per series of failures. The control UI shows a short explanation and keeps the diagnostic on the check's detail page.
+- With `apply_from = "default-branch"`, a merged apply checks the Git host's current default branch head before starting.
 
 ## 0.1.31 - 2026-12-04
 

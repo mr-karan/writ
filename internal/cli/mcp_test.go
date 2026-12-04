@@ -744,7 +744,7 @@ func TestMCPReadsThePolicy(t *testing.T) {
 
 	t.Run("a refused plan's text starts with its decision", func(t *testing.T) {
 		text, isError := callTool(t, cs, "get_plan", map[string]any{"id": "P2"})
-		want := "Policy: denied, so this plan cannot be approved or applied, and nothing overrides a deny.\n" +
+		want := "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.\n" +
 			"  deny: [baseline, mandatory] deny_rsa: tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048\n" +
 			"  warn: [advice, advisory] warn_file_permission: local_file.note: file_permission is 0777\n" +
 			"\nOpenTofu 1.13.9 plan of net@dev\n\n  + tls_private_key.key (create)\n\nPlan: 1 to add, 0 to change, 0 to destroy.\nPlan P2 for dev"

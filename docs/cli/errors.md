@@ -110,9 +110,9 @@ Common messages:
 
 ## `policy`
 
-Returns `policy refuses the apply of plan ID` followed by one diagnostic per result (`OUTCOME: [SET] MESSAGE`).
+The apply refusal gives the policy decision and one diagnostic per result (`OUTCOME: [SET] MESSAGE`).
 
-**Recovery:** Update the stack code to satisfy the Rego rule, commit, and plan again ([Write and test policies](../policies/write-a-policy.md)).
+Update the stack code to satisfy the rule, or give a reason for an [eligible override](../use/plan-and-apply.md#apply-with-an-override).
 
 ## `state`
 

@@ -39,13 +39,13 @@ const (
 	ApplyPoint Point = "apply"
 )
 
-// Level is what a set's deny does. A mandatory set's deny refuses; an
-// advisory set's deny only warns.
+// Level controls when a set's denies block a change.
 type Level string
 
 const (
-	Mandatory Level = "mandatory"
-	Advisory  Level = "advisory"
+	Mandatory   Level = "mandatory"
+	Advisory    Level = "advisory"
+	Overridable Level = "overridable"
 )
 
 // Set is one policy set: a name, a level, and its .rego files by name. An
@@ -83,6 +83,30 @@ type Decision struct {
 	// Approvals is the digest of the approvals the apply point judged,
 	// which the run's start checks against the approvals it records.
 	Approvals string `json:"approvals,omitempty"`
+}
+
+// EvaluationFailed reports whether the policy worker returned an error
+// for any set, including an advisory set.
+func (d Decision) EvaluationFailed() bool {
+	return slices.ContainsFunc(d.Results, func(r Result) bool { return r.Rule == "error" })
+}
+
+// Overridable reports whether the decision has denies and every deny is
+// from an overridable set. A result from a failed evaluation never qualifies.
+func (d Decision) Overridable() bool {
+	if d.EvaluationFailed() {
+		return false
+	}
+	var found bool
+	for _, r := range d.Results {
+		if r.Outcome.Denies() {
+			if r.Level != Overridable {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 // Result is one message of one set. Rule is the Rego rule that gave it,
@@ -188,8 +212,8 @@ func Compile(sets []Set, opts Options) (*Engine, error) {
 		case seen[s.Name]:
 			errs = append(errs, fmt.Sprintf("two policy sets are named %s", s.Name))
 			continue
-		case level != Mandatory && level != Advisory:
-			errs = append(errs, fmt.Sprintf("policy set %s has level %q; use mandatory or advisory", s.Name, level))
+		case level != Mandatory && level != Advisory && level != Overridable:
+			errs = append(errs, fmt.Sprintf("policy set %s has level %q; use mandatory, advisory, or overridable", s.Name, level))
 			continue
 		case size > maxSetBytes:
 			errs = append(errs, fmt.Sprintf("policy set %s holds %d bytes of Rego, more than the %d MiB limit", s.Name, size, maxSetBytes>>20))
@@ -264,7 +288,7 @@ func (d *Decision) CutMessages(marker string) {
 
 // Decide evaluates every set on in and merges the results. It never
 // fails: a set that fails has the result error, which denies at a
-// mandatory set's level and warns at an advisory one's. One deadline, the
+// mandatory or overridable set's level and warns at an advisory one's. One deadline, the
 // engine's timeout, covers the whole call. It keeps at most 100 messages
 // of each set, each whole: see CutMessages.
 func (e *Engine) Decide(ctx context.Context, in Input) Decision {
@@ -291,7 +315,9 @@ func (e *Engine) Decide(ctx context.Context, in Input) Decision {
 				outcome = Warn
 			}
 			d.Results = append(d.Results, Result{Set: s.name, Level: s.level, Rule: rule, Outcome: outcome, Message: msg})
-			denied = denied || outcome == Deny
+			// Keep the plan for review. A rule that still denies at apply
+			// needs an explicit override.
+			denied = denied || outcome == Deny && (s.level != Overridable || rule == "error" || in.point != PlanPoint)
 		}
 		r := results[i]
 		if r.err != "" {
@@ -300,7 +326,11 @@ func (e *Engine) Decide(ctx context.Context, in Input) Decision {
 		}
 		for n, m := range r.messages {
 			if n == maxMessages {
-				add(m.rule, m.outcome(), fmt.Sprintf("and %d more messages of set %s, cut", len(r.messages)-n, s.name))
+				outcome := Warn
+				if slices.ContainsFunc(r.messages[n:], func(m message) bool { return m.outcome() == Deny }) {
+					outcome = Deny
+				}
+				add(m.rule, outcome, fmt.Sprintf("and %d more messages of set %s, cut", len(r.messages)-n, s.name))
 				break
 			}
 			add(m.rule, m.outcome(), m.text)

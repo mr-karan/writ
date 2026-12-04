@@ -217,7 +217,7 @@ See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `ad
 | `grant` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
 | `grant` | `envs` | Non-empty list of configured environment names or `["*"]`. |
 | `grant` | `can` | Non-empty list from `read`, `plan`, `approve`, `apply`, `override`, `adopt`, `admin`. |
-| `grant` | `risks` | Optional list from `create`, `update`, `replace`, `delete`, `data-loss` (checked for `apply`; default `[]`). |
+| `grant` | `risks` | Optional list from `create`, `update`, `replace`, `delete`, `data-loss` (checked for `apply` and `override`, default `[]`). |
 | `approval` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
 | `approval` | `envs` | Non-empty list of configured environment names or `["*"]`. |
 | `approval` | `risks` | Non-empty list from `create`, `update`, `replace`, `delete`, `data-loss`. |
@@ -302,7 +302,7 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 | `memory` | Max added address space for the policy worker (`>= 64MiB`) | `"1GiB"` |
 | `set "NAME"` | One or more policy sets (`[a-z0-9_-]+`) | |
 | `set.dir` | Directory of `.rego` files (relative to config file; excludes `*_test.rego`; max `1 MiB` per set) | |
-| `set.level` | `"mandatory"` (denies block) or `"advisory"` (denies warn) | `"mandatory"` |
+| `set.level` | `"mandatory"` (denies block), `"advisory"` (denies warn), or `"overridable"` (keeps the plan for review and allows a recorded override at apply) | `"mandatory"` |
 
 ## writ serve --dev defaults
 

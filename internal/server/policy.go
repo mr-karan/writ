@@ -3,9 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -122,37 +120,6 @@ func (s *Server) judgeTofuPlan(ctx context.Context, res *control.PlanResult, doc
 	}
 }
 
-// judgeApply judges a live plan of an OpenTofu stack at the apply point,
-// for p with the approvals that count now. It answers a deny itself and
-// returns false; otherwise it returns the decision to keep with the run
-// and the digest of the approvals it judged, which the run's start
-// checks, both empty when no policy judges the apply.
-func (s *Server) judgeApply(w http.ResponseWriter, r *http.Request, plan control.Plan, p *principal) (json.RawMessage, string, bool) {
-	if s.policy == nil || plan.Tofu == nil || !plan.Status.Live() {
-		return nil, "", true
-	}
-	approvals, err := s.store.Approvals(r.Context(), []string{plan.ID})
-	if err != nil {
-		s.dbFailed(w, r, FormatRemoteRun, err)
-		return nil, "", false
-	}
-	d, err := s.applyPolicy(r.Context(), plan, p, approvals[plan.ID])
-	if err != nil {
-		class, status := diag.Internal, http.StatusInternalServerError
-		if ce, ok := errors.AsType[*classedError](err); ok {
-			class, status = ce.class, http.StatusConflict
-		}
-		s.refuse(w, r, FormatRemoteRun, class, status, "judge the policy of plan %s: %v", plan.ID, err)
-		return nil, "", false
-	}
-	if d.Outcome.Denies() {
-		s.refusePolicy(w, r, plan, d)
-		return nil, "", false
-	}
-	b, _ := json.Marshal(d)
-	return b, d.Approvals, true
-}
-
 func (s *Server) applyPolicy(ctx context.Context, plan control.Plan, p *principal, approvals []control.Approval) (policy.Decision, error) {
 	have := s.rules().Tally(plan, approvals).Approvals
 	var counted []policy.Approval
@@ -209,28 +176,6 @@ func (s *Server) applyPointMask(ctx context.Context, plan control.Plan) (*mask.M
 	return mask.New(append(values(vars), learned...)), nil
 }
 
-// refusePolicy answers an apply that a policy denies at the apply point:
-// 403, a diagnostic of class policy that names the plan, and one for each
-// result.
-func (s *Server) refusePolicy(w http.ResponseWriter, r *http.Request, plan control.Plan, d policy.Decision) {
-	req := reqOf(r)
-	req.entry.Decision = control.Refused
-	head := fmt.Sprintf("policy refuses the apply of plan %s", plan.ID)
-	diags := []Diagnostic{{"error", string(diag.Policy), head}}
-	var denies []string
-	for _, res := range d.Results {
-		severity := "warning"
-		if res.Outcome.Denies() {
-			severity = "error"
-			denies = append(denies, res.Message)
-		}
-		diags = append(diags, Diagnostic{severity, string(diag.Policy), resultText(res)})
-	}
-	req.entry.Reason = head + ": " + strings.Join(denies, "; ")
-	s.log.Info("policy refused an apply", "request", req.id, "plan", plan.ID, "env", plan.Env, "stack", plan.Stack, "person", req.entry.Person, "denies", len(denies))
-	s.reply(w, http.StatusForbidden, refusal{Format: FormatRemoteRun, Diagnostics: diags})
-}
-
 func policyActor(p *principal) policy.Actor {
 	return policy.Actor{Person: p.info.Person, Display: p.info.Display, Kind: p.info.Kind, Teams: slices.Clone(p.teams)}
 }
@@ -251,6 +196,8 @@ func PolicyText(d policy.Decision) string {
 	switch {
 	case d.Outcome.Denies():
 		b.WriteString("denied, so this plan cannot be approved or applied.\n")
+	case d.Overridable():
+		b.WriteString("overridable denies found. Writ rechecks them at apply.\n")
 	case d.Outcome == policy.Warn:
 		b.WriteString("passed with warnings.\n")
 	default:

@@ -152,6 +152,12 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 		ev.ErrorClass, ev.TofuSummary = notificationError(res.Document)
 		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
 		s.notificationMerger(&ev, res.Merge)
+		if res.Status == control.RefusedPlan {
+			check := planStatusVerdict(control.Plan{Status: res.Status, Policy: res.Policy})
+			if check.Reason == ApplyPolicyDenied || check.Reason == ApplyPolicyError {
+				ev.ApplyBlocked = check.Text()
+			}
+		}
 	case res.Status == control.Pending && res.Need > 0:
 		ev.Event = notify.EventApprovalNeeded
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -163,6 +169,14 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 				return
 			}
 			s.planContext(ctx, &ev, plan)
+			approvals, err := s.store.Approvals(ctx, []string{plan.ID})
+			if err != nil {
+				s.log.Warn("read approvals for a plan notification", "plan", key, "err", err)
+			} else if check, err := s.applyGate(ctx, plan, nil, approvals[plan.ID], applyOptions{}); err != nil {
+				s.log.Warn("check a plan for its notification", "plan", key, "err", err)
+			} else {
+				ev.ApplyBlocked = check.Text()
+			}
 		}
 		ev.Summary = fmt.Sprintf("plan needs %s: %s", approvalWords(res.Need), changeWords(res.Changes))
 		if len(res.Risks) > 0 {
@@ -196,22 +210,21 @@ func (s *Server) notifyReadyPlan(id string) {
 		s.log.Warn("read a ready plan for its notification", "plan", id, "err", err)
 		return
 	}
-	if p.Status != control.Approved || p.Tofu == nil {
-		return
-	}
-	why, ref, err := s.applyFromRefusal(ctx, p)
+	approvals, err := s.store.Approvals(ctx, []string{p.ID})
 	if err != nil {
-		s.log.Warn("check the default branch for a ready notification", "plan", id, "err", err)
+		s.log.Warn("read approvals for a ready notification", "plan", id, "err", err)
 		return
 	}
-	if why != "" {
+	check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{defaultBranch: true})
+	if err != nil {
+		s.log.Warn("check a plan for a ready notification", "plan", id, "err", err)
 		return
 	}
-	if !s.defaultBranchOnly(p) {
-		ref = ""
+	if !check.Allowed() {
+		return
 	}
 	now := s.now()
-	claimed, err := s.store.ClaimReadyNotification(ctx, id, ref, now)
+	claimed, err := s.store.ClaimReadyNotification(ctx, id, check.staleRef, now)
 	if err != nil {
 		s.log.Warn("record a ready notification", "plan", id, "err", err)
 		return
@@ -242,9 +255,9 @@ func (s *Server) notifyRejected(p control.Plan, pr *principal, reason string) {
 
 // notifyRun emits applied or apply-failed for a run that ended. An apply
 // that added, changed, destroyed, imported, and forgot nothing, such as
-// one that only wrote outputs, emits nothing.
+// one that only wrote outputs, emits nothing unless it used an override.
 func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunResult, p *principal) {
-	ev := notify.Event{At: res.EndedAt, Stack: plan.Stack, Env: plan.Env, Status: string(res.Status), StartedBy: actorOf(p), Plan: plan.ID, Run: run.ID, URL: s.runLink(run.ID)}
+	ev := notify.Event{At: res.EndedAt, Stack: plan.Stack, Env: plan.Env, Status: string(res.Status), StartedBy: actorOf(p), Plan: plan.ID, Run: run.ID, URL: s.runLink(run.ID), Override: run.Override}
 	switch res.Status {
 	case control.RunApplied:
 		ev.Event, ev.Summary = notify.EventApplied, "applied"
@@ -254,7 +267,7 @@ func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunRe
 		var doc TofuApply
 		if json.Unmarshal(res.Document, &doc) == nil && doc.Summary != nil {
 			sum := doc.Summary
-			if *sum == (TofuApplySummary{}) && (ev.Resources == nil || ev.Resources.Forget == 0) {
+			if run.Override == "" && *sum == (TofuApplySummary{}) && (ev.Resources == nil || ev.Resources.Forget == 0) {
 				return
 			}
 			ev.Summary = fmt.Sprintf("applied: %d added, %d changed, %d destroyed", sum.Add, sum.Change, sum.Remove)

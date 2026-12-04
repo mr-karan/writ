@@ -20,7 +20,7 @@ const (
 	Plan     Op = "plan"     // remote plans
 	Apply    Op = "apply"    // runs of approved plans
 	Approve  Op = "approve"  // approvals of plans
-	Override Op = "override" // applies that skip the approval rules
+	Override Op = "override" // applies that skip an overridable block
 	Adopt    Op = "adopt"    // secret sets for states no apply sealed one with
 	Admin    Op = "admin"    // sessions
 )
@@ -77,7 +77,7 @@ type Team struct {
 	Match  []Rule
 }
 
-// Grant gives Teams the operations Can, and for apply the risk classes
+// Grant gives Teams the operations Can, and for apply or override the risk classes
 // Risks, on every stack that matches Stacks (see ParsePattern) in every
 // environment in Envs ("*" for all).
 type Grant struct {
@@ -274,7 +274,7 @@ type Decision struct {
 }
 
 // Decide says whether a principal in teams may do op on every stack in
-// stacks in env. For apply, every risk class in risks must be granted on
+// stacks in env. For apply or override, every risk class in risks must be granted on
 // every stack too, from one grant or several.
 func (p *Policy) Decide(teams []string, op Op, stacks []string, env string, risks []string) Decision {
 	used := map[int]bool{}
@@ -286,7 +286,7 @@ func (p *Policy) Decide(teams []string, op Op, stacks []string, env string, risk
 		for _, i := range idx {
 			used[i] = true
 		}
-		if op != Apply {
+		if op != Apply && op != Override {
 			continue
 		}
 		for _, r := range risks {

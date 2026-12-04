@@ -21,7 +21,7 @@ The component in `ci/gitlab/templates` provides three templates, each setting `G
 | `writ-approve.yml` | `writ-approve` | Merge request pipelines (manual, blocking) | `writ approve --remote --pipeline` |
 | `writ-apply.yml` | `writ-apply-STACK-ENV` | Push to default branch | `writ apply --remote --merged` |
 
-If `writ serve` sets `apply_from = "default-branch"`, leave out `writ-apply.yml`: CI plans, and a person applies the default branch's plan. See [Plan on the default branch, apply from Writ](#plan-on-the-default-branch-apply-from-writ).
+With `apply_from = "default-branch"`, the apply job needs a plan of the default branch. Run `writ plan --remote` from the protected default-branch pipeline before the apply job. To apply from the control UI, see [Plan on the default branch, apply from Writ](#plan-on-the-default-branch-apply-from-writ).
 
 See [`ci/gitlab/example.gitlab-ci.yml`](../../ci/gitlab/example.gitlab-ci.yml) for a complete example. Enable **Pipelines must succeed** in GitLab so the manual `writ-approve` job blocks merging until every plan in the pipeline has its required approvals.
 
@@ -157,7 +157,7 @@ The plan job prints each plan in its log. To also see them on the merge request,
 | `403 denied` when the MR author runs `writ-approve` | Authors can't approve their own plans whenever an approval rule applies. Have a teammate in `infra_reviewers` run the job or approve in the control UI. |
 | No-op merge request or retried apply job | Both succeed with no new apply when sources match current state; on S3 or moved state, Writ asks for a new plan. See [How Writ works](../concepts/how-writ-works.md) and [Plan and apply](../use/plan-and-apply.md). |
 | Version skew warning or `which this writ cannot use` | Update the CI image tag to match `writ serve`'s version. |
-| `409 state: ... applies only plans of its default branch` on `writ-apply` | The server sets `apply_from = "default-branch"`, so CI doesn't apply. Remove the job and apply the default branch's plan from Writ. |
+| `409 state: ... applies only plans of its default branch` on `writ-apply` | Plan the merged commit from the default branch. Check that the branch still has the same stack sources, then rerun the job. |
 | `saved-plan: no approved plan matches` on `main` | The branch changed after the approved plan (for example after a rebase). Plan and approve the latest commit. |
 
 ## Next steps

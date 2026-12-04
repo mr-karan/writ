@@ -54,12 +54,12 @@ Key fields in `writ.remote-plan/v0`:
 
 ## Policy
 
-Server-configured Rego policies check every plan. A mandatory deny sets status to `refused` with no override; fix the code, commit, and re-plan. Advisory denies and `warn` rules only warn.
+Server-configured Rego policies check every plan. A mandatory deny sets status to `refused` with no override; fix the code, commit, and re-plan. A deny from an `overridable` set can be passed only by a person with the override grant, never by an agent. Advisory denies and `warn` rules only warn.
 
 `plan` and `get_plan` prepend the verdict (`passed`, `passed with warnings`, or `denied`) and up to 20 results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first):
 
 ```
-Policy: denied, so this plan cannot be approved or applied, and nothing overrides a deny.
+Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.
   deny: [pets, mandatory] deny_long_pet: random_pet.long: a pet name has at most 3 words
 
 OpenTofu 1.13.9 plan of app@dev

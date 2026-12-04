@@ -97,8 +97,8 @@ func TestNoScriptWalk(t *testing.T) {
 	// with no secret set, or a failure reaches.
 	if p := b.post("/ui/plans/"+id+"/approve", url.Values{}, "same-origin"); p.status != 200 || !strings.Contains(text(p.doc), "Approved by") {
 		t.Fatalf("approve: %d %s", p.status, text(p.doc))
-	} else if strings.Contains(p.body, `/apply" data-once>`) || !strings.Contains(p.body, `disabled aria-describedby="apply-grant"`) ||
-		!strings.Contains(text(p.doc), "infra_mr can apply network@prod.") {
+	} else if strings.Contains(p.body, `/apply" data-once>`) || !strings.Contains(p.body, `disabled aria-describedby="apply-why"`) ||
+		!strings.Contains(text(p.doc), "You may not apply to network@prod.") {
 		t.Fatalf("Apply without the grant is not disabled with its reason: %s", text(p.doc))
 	}
 	run := f.apply(id)
@@ -109,7 +109,7 @@ func TestNoScriptWalk(t *testing.T) {
 	}
 	// No grant lets bob apply, so writ serve refuses the apply form and the
 	// page says why.
-	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "bob may not apply plan "+id) {
+	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "You may not apply to network@prod") {
 		t.Fatalf("apply without a grant: %d %s", p.status, text(p.doc))
 	} else {
 		checkPage(t, p, cookieValue)
@@ -363,10 +363,10 @@ func TestSupersededAndPlanning(t *testing.T) {
 	newer := f.plan(nil)
 	b := f.browser()
 	p := b.signIn("/ui/plans/" + old)
-	if !strings.Contains(text(p.doc), "A newer plan replaced this one:") || !strings.Contains(p.body, `href="/ui/plans/`+newer+`"`) || !strings.Contains(p.body, "status-stale") {
+	if !strings.Contains(text(p.doc), "Newer plan") || !strings.Contains(p.body, `href="/ui/plans/`+newer+`"`) || !strings.Contains(p.body, "status-stale") {
 		t.Fatal("the older plan does not point to the newer one")
 	}
-	if p := b.get("/ui/plans/" + newer); strings.Contains(text(p.doc), "A newer plan replaced this one:") {
+	if p := b.get("/ui/plans/" + newer); strings.Contains(text(p.doc), "Newer plan") {
 		t.Fatal("the newest plan says a newer one exists")
 	}
 }

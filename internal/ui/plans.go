@@ -369,7 +369,7 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if len(doc.Plan.Stacks) == 1 {
 		st := doc.Plan.Stacks[0].Stack
 		p.Here.Env, p.Here.Stack = doc.Plan.Env, st
-		p.Access = u.srv.BrowserStackAccess(s, st, doc.Plan.Env, doc.Plan.Risks)
+		p.Access = u.srv.BrowserStackAccess(s, st, doc.Plan.Env)
 		p.Crumbs = append(p.Crumbs, crumb{st, link("/ui/stack", "stack", st, "env", doc.Plan.Env)})
 	}
 	p.Crumbs = append(p.Crumbs, crumb{Name: p.Title})
@@ -462,7 +462,7 @@ func (u *UI) planAgain(w http.ResponseWriter, r *http.Request, s *server.Session
 // goes to the run's page; refused, the page says why.
 func (u *UI) apply(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	id := r.PathValue("id")
-	body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: id})
+	body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: id, Override: r.PostFormValue("override")})
 	status, resp := u.api(r, s, http.MethodPost, "/v1/runs", body)
 	var started server.RemoteRun
 	if (status == http.StatusAccepted || status == http.StatusOK) && json.Unmarshal(resp, &started) == nil {

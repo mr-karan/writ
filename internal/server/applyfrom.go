@@ -66,66 +66,64 @@ func (s *Server) staleRefs(ctx context.Context, plans []control.Plan) (map[strin
 	return out, nil
 }
 
-// applyFromRefusal says why a live plan p may not apply under
-// apply_from = "default-branch", "" when it may, with the ref it applies
-// from: the default branch. A plan applies only when a request made it
-// from its repository's default branch, and its commit is the head writ
-// serve last read or has that head's sources of the plan's stack. When
-// they differ, it reads the head from the forge once more, since a merge
-// can be newer than the last poll.
-func (s *Server) applyFromRefusal(ctx context.Context, p control.Plan) (why, ref string, err error) {
-	if p.Source.Commit == "" || p.Source.Repo == "" {
-		return fmt.Sprintf("plan %s is of files a client sent; this control plane applies only plans of a repository's default branch: merge the change, then apply the plan of the merged commit", p.ID), "", nil
+// applyDefaultBranch checks that a request made the plan from its
+// repository's default branch and that the branch's current head has
+// the stack sources the plan read.
+func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyCheck, error) {
+	const merge = "Merge the change and apply the plan of the merged commit."
+	refuse := func(sentence, fix string) applyCheck {
+		return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict, sentence, fix)
+	}
+	if p.Source.Commit == "" {
+		return refuse("This plan is of files a client sent", merge), nil
+	}
+	if p.Source.Repo == "" {
+		return refuse("This plan has no repository", "Plan from the repository's default branch."), nil
 	}
 	rp, err := s.store.Repo(ctx, p.Source.Repo)
 	if errors.Is(err, control.ErrNotFound) {
-		return fmt.Sprintf("plan %s is of repository %s, which this control plane no longer reads, so it cannot tell whether the plan is of the default branch", p.ID, p.Source.Repo), "", nil
+		return refuse("This plan's repository is no longer configured", "Ask an administrator to check the repository."), nil
 	}
 	if err != nil {
-		return "", "", err
+		return applyCheck{}, err
 	}
-	ref = "refs/heads/" + rp.DefaultBranch
+	ref := "refs/heads/" + rp.DefaultBranch
 	commits, err := s.store.RefCommits(ctx, p.ID, rp.Name, ref)
 	if err != nil {
-		return "", "", err
+		return applyCheck{}, err
 	}
 	if len(commits) == 0 {
-		return fmt.Sprintf("plan %s is of %s; repository %s applies only plans of its default branch, %s: merge the change, then apply the plan of the merged commit",
-			p.ID, refWords(p.Source.Ref), rp.Name, rp.DefaultBranch), "", nil
+		why := fmt.Sprintf("This plan is of %s and repository %s applies only plans of its default branch, %s",
+			refWords(p.Source.Ref), rp.Name, rp.DefaultBranch)
+		fix := merge
+		if p.Source.Ref == "" {
+			fix = "Plan the default branch with writ plan --remote --default-branch."
+		}
+		return refuse(why, fix), nil
 	}
 	c, err := s.clientOf(rp)
 	if err != nil {
-		return "", "", &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: err.Error()}
-	}
-	same := func(head string) (bool, error) {
-		if slices.Contains(commits, head) {
-			return true, nil
-		}
-		sources, err := s.commitSources(ctx, rp, c, head, p.Stack)
-		if err != nil {
-			return false, forgeRefusal(err)
-		}
-		return sources.Digest == p.SourceDigest, nil
-	}
-	head := rp.Head
-	if head != "" {
-		if ok, err := same(head); ok || err != nil {
-			return "", ref, err
-		}
+		return applyCheck{}, &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: err.Error()}
 	}
 	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
 	live, err := c.Head(cctx, rp.ProjectID, rp.DefaultBranch)
 	cancel()
 	if err != nil {
-		return "", "", forgeRefusal(err)
+		return applyCheck{}, forgeRefusal(err)
 	}
-	if live != head {
-		if ok, err := same(live); ok || err != nil {
-			return "", ref, err
-		}
+	if slices.Contains(commits, live) {
+		return applyCheck{}, nil
 	}
-	return fmt.Sprintf("plan %s is of %s at %s, and %s is now at %s, whose sources of %s differ: apply the plan of %s",
-		p.ID, rp.DefaultBranch, forge.Short(commits[len(commits)-1]), rp.DefaultBranch, forge.Short(live), p.Stack, forge.Short(live)), "", nil
+	sources, err := s.commitSources(ctx, rp, c, live, p.Stack)
+	if err != nil {
+		return applyCheck{}, forgeRefusal(err)
+	}
+	if sources.Digest == p.SourceDigest {
+		return applyCheck{}, nil
+	}
+	why := fmt.Sprintf("This plan is of %s at %s, and %s is now at %s, with different sources for %s",
+		rp.DefaultBranch, forge.Short(commits[len(commits)-1]), rp.DefaultBranch, forge.Short(live), p.Stack)
+	return blockApply(ApplySourceChanged, diag.State, http.StatusConflict, why, "Apply the plan of "+forge.Short(live)+"."), nil
 }
 
 // refWords names a plan's ref for a person: branch feat/y, or the ref.
@@ -137,4 +135,49 @@ func refWords(ref string) string {
 		return "a commit with no branch"
 	}
 	return ref
+}
+
+// applySource checks that the branch still has the stack sources the plan read.
+func (s *Server) applySource(ctx context.Context, p control.Plan) (applyCheck, error) {
+	branch, ok := strings.CutPrefix(p.Source.Ref, "refs/heads/")
+	if !ok {
+		return blockApply(ApplySourceUnavailable, diag.SavedPlan, http.StatusConflict,
+			"This plan was made from "+p.Source.Ref+", which Writ cannot verify as a branch", "After a merge, apply with --merged."), nil
+	}
+	rp, err := s.store.Repo(ctx, p.Source.Repo)
+	if err != nil {
+		return applyCheck{}, &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: fmt.Sprintf("repository %s: %v", p.Source.Repo, err)}
+	}
+	c, err := s.clientOf(rp)
+	if err != nil {
+		return applyCheck{}, &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: err.Error()}
+	}
+	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
+	head, err := c.Head(cctx, rp.ProjectID, branch)
+	cancel()
+	if errors.Is(err, forge.ErrNotFound) {
+		why := fmt.Sprintf("The branch %s of repository %s is gone", branch, rp.Name)
+		return sourceChangedVerdict(why, "Plan from a branch that still exists."), nil
+	}
+	if err != nil {
+		return applyCheck{}, forgeRefusal(err)
+	}
+	if head == p.Source.Commit {
+		return applyCheck{}, nil
+	}
+	sources, err := s.commitSources(ctx, rp, c, head, p.Stack)
+	if err != nil {
+		return applyCheck{}, forgeRefusal(err)
+	}
+	if sources.Digest == p.SourceDigest {
+		return applyCheck{}, nil
+	}
+	why := fmt.Sprintf("%s moved to %s, whose sources of %s differ from the plan made at %s", p.Source.Ref, forge.Short(head), p.Stack, forge.Short(p.Source.Commit))
+	return sourceChangedVerdict(why, "Plan the new commit."), nil
+}
+
+func sourceChangedVerdict(why, fix string) applyCheck {
+	c := blockApply(ApplySourceChanged, diag.SavedPlan, http.StatusConflict, why, fix)
+	c.supersede = why
+	return c
 }

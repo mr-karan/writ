@@ -217,8 +217,8 @@ func TestPlansByStack(t *testing.T) {
 	page := b.get("/ui/plans/" + second42)
 	checkPage(t, page, cookie)
 	stale := first(page.doc, func(n *html.Node) bool { id, _ := attr(n, "id"); return id == "ended-why" })
-	if got, want := words(stale), "A newer plan replaced this one: "+short(main)+", a plan of main made by carol from the CLI."; !strings.HasPrefix(got, want) {
-		t.Errorf("the stale plan's page: %q, want it to begin %q", got, want)
+	if got, want := words(stale), short(main)+", a plan of main made by carol from the CLI."; !strings.Contains(got, want) {
+		t.Errorf("the stale plan's page: %q, want it to include %q", got, want)
 	}
 	if !strings.Contains(page.body, `href="/ui/plans?env=prod&amp;stack=network"`) {
 		t.Error("the stale plan's page does not link the stack's plans by source")

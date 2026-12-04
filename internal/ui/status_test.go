@@ -231,9 +231,9 @@ func TestPlanOffer(t *testing.T) {
 	// disabled, beside the reason.
 	// A plan with its approvals offers its apply button, and a plan that a
 	// newer plan of its stack@env replaced offers nothing.
-	const approve, own, mine, done, speculative, apply = `<button type="submit" class="approve">`, "You made this plan, so someone else must approve it.",
-		"Your approval counts. It cannot count twice.", "It has the approvals it needs, so it can apply.", "A speculative plan, of files a client sent", "writ apply --remote"
-	const applyButton, stale = `/apply" data-once><button type="submit" class="primary">`, "A newer plan replaced this one:"
+	const approve, own, mine, speculative, apply = `<button type="submit" class="approve">`, "You made this plan, so someone else must approve it.",
+		"Your approval counts.", "A speculative plan, of files a client sent", "writ apply --remote"
+	const applyButton, stale = `/apply" data-once><button type="submit" class="primary">`, "A newer plan replaced this one."
 	me, other := "gitlab/user/2002", "gitlab/user/1001"
 	byMe := []server.ApprovalInfo{{Person: me, Display: "bob"}}
 	for _, tc := range []struct {
@@ -242,15 +242,15 @@ func TestPlanOffer(t *testing.T) {
 		want                 []string
 		newer                string
 	}{
-		{"pending", "commit", other, nil, []string{approve, apply}, ""},
-		{"pending", "commit", other, byMe, []string{mine, apply}, ""},
-		{"approved", "commit", other, nil, []string{done, applyButton, apply}, ""},
-		{"approved", "commit", other, byMe, []string{done, applyButton, apply}, ""},
-		{"pending", "commit", me, nil, []string{own, apply}, ""},
-		{"approved", "commit", me, nil, []string{done, applyButton, apply}, ""},
+		{"pending", "commit", other, nil, []string{approve}, ""},
+		{"pending", "commit", other, byMe, []string{mine}, ""},
+		{"approved", "commit", other, nil, []string{applyButton, apply}, ""},
+		{"approved", "commit", other, byMe, []string{applyButton, apply}, ""},
+		{"pending", "commit", me, nil, []string{own}, ""},
+		{"approved", "commit", me, nil, []string{applyButton, apply}, ""},
 		{"approved", "commit", me, nil, []string{stale}, strings.Repeat("b", 32)},
 		{"pending", "commit", other, nil, []string{stale}, strings.Repeat("b", 32)},
-		{"pending", "speculative", other, nil, []string{speculative, apply}, ""},
+		{"pending", "speculative", other, nil, []string{speculative}, ""},
 		{"applied", "speculative", other, nil, []string{speculative}, ""},
 		{"planning", "commit", other, nil, nil, ""},
 		{"applying", "commit", other, nil, nil, ""},
@@ -266,11 +266,17 @@ func TestPlanOffer(t *testing.T) {
 		t.Run(fmt.Sprint(tc.status, " ", tc.kind, " ", tc.author, " ", len(tc.approvedBy)), func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref1", Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, Origin: json.RawMessage(`{}`),
 				Author: server.Principal{Person: tc.author, Display: "alice"}, Source: server.PlanSourceInfo{Kind: tc.kind}, Approvals: server.PlanApprovals{Need: 2, ApprovedBy: tc.approvedBy}, NewerPlan: tc.newer}
+			switch {
+			case tc.newer != "":
+				p.ApplyVerdict = &server.ApplyVerdict{Reason: server.ApplyStale, Sentence: stale[:len(stale)-1]}
+			case tc.status == server.PlanApproved:
+				p.ApplyVerdict = &server.ApplyVerdict{}
+			}
 			var b bytes.Buffer
 			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: me}, Data: newPlanView(&p, "", 1)}); err != nil {
 				t.Fatal(err)
 			}
-			for _, line := range []string{approve, own, mine, done, speculative, apply, applyButton, stale} {
+			for _, line := range []string{approve, own, mine, speculative, apply, applyButton, stale} {
 				if got, want := strings.Contains(b.String(), line), slices.Contains(tc.want, line); got != want {
 					t.Errorf("the page shows %q: %v, want %v", line, got, want)
 				}
@@ -292,7 +298,7 @@ func TestPlanLinksToMergedPlan(t *testing.T) {
 		ID: strings.Repeat("a", 32), MergedPlan: strings.Repeat("b", 32),
 		Env: "prod", Status: server.PlanApproved, Stacks: []server.PlanStack{{Stack: "app"}},
 		Source:       server.PlanSourceInfo{Kind: server.SourceCommit, Ref: "refs/heads/topic"},
-		ApplyBlocked: "this plan was made for review. Use the merged plan to apply",
+		ApplyVerdict: &server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch, Sentence: "Use the merged plan to apply"},
 	}
 	var b bytes.Buffer
 	if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{}, Data: newPlanView(&p, "", 1)}); err != nil {
@@ -320,9 +326,7 @@ func TestPlanOfferBlocked(t *testing.T) {
 	const why = "plan aaaa is of branch feat/y; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit"
 	const (
 		applyButton = `/apply" data-once><button type="submit" class="primary">`
-		disabled    = `<button type="button" class="primary" disabled aria-describedby="approve-why">`
-		doneWhy     = "It has the approvals it needs, but it cannot apply: "
-		waitWhy     = "Approving it does not let it apply: "
+		disabled    = `<button type="button" class="primary" disabled aria-describedby="apply-why">`
 		approve     = `<button type="submit" class="approve">`
 		command     = "writ apply --remote"
 	)
@@ -331,20 +335,25 @@ func TestPlanOfferBlocked(t *testing.T) {
 		name, status, blocked string
 		want                  []string
 	}{
-		{"approved and blocked", "approved", why, []string{disabled, doneWhy, why}},
-		{"pending and blocked", "pending", why, []string{approve, waitWhy, why}},
+		{"approved and blocked", "approved", why, []string{disabled, why}},
+		{"pending and blocked", "pending", why, []string{approve, why}},
 		{"approved", "approved", "", []string{applyButton, command}},
-		{"pending", "pending", "", []string{approve, command}},
+		{"pending", "pending", "", []string{approve}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref1", Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, Origin: json.RawMessage(`{}`),
-				Author: server.Principal{Person: other, Display: "alice"}, Source: server.PlanSourceInfo{Kind: "commit"}, Approvals: server.PlanApprovals{Need: 1}, ApplyBlocked: tc.blocked}
+				Author: server.Principal{Person: other, Display: "alice"}, Source: server.PlanSourceInfo{Kind: "commit"}, Approvals: server.PlanApprovals{Need: 1}, ApplyVerdict: &server.ApplyVerdict{}}
+			if tc.blocked != "" {
+				p.ApplyVerdict = &server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch, Sentence: tc.blocked}
+			} else if tc.status == server.PlanPending {
+				p.ApplyVerdict = &server.ApplyVerdict{Reason: server.ApplyApprovalsMissing}
+			}
 			var b bytes.Buffer
 			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: me}, Data: newPlanView(&p, "", 1)}); err != nil {
 				t.Fatal(err)
 			}
 			page := strings.Join(strings.Fields(b.String()), " ")
-			for _, line := range []string{applyButton, disabled, doneWhy, waitWhy, why, approve, command} {
+			for _, line := range []string{applyButton, disabled, why, approve, command} {
 				if got, want := strings.Contains(page, line), slices.Contains(tc.want, line); got != want {
 					t.Errorf("the page shows %q: %v, want %v", line, got, want)
 				}
@@ -442,8 +451,13 @@ func TestPlanOfferPlanAgain(t *testing.T) {
 		{"a plan of files a client sent", server.PlanFailed, "", "", "", server.SourceSpeculative, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := server.PlanInfo{ID: strings.Repeat("a", 32), Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, NewerPlan: tc.newer, ApplyBlocked: tc.blocked,
+			p := server.PlanInfo{ID: strings.Repeat("a", 32), Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, NewerPlan: tc.newer,
 				Source: server.PlanSourceInfo{Kind: tc.kind, Ref: tc.ref}}
+			if tc.newer != "" {
+				p.ApplyVerdict = &server.ApplyVerdict{Reason: server.ApplyStale}
+			} else if tc.blocked != "" {
+				p.ApplyVerdict = &server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch, Sentence: tc.blocked}
+			}
 			if got := offerOf(&p, &server.Session{Person: "gitlab/user/2002"}).PlanAgain; got != tc.want {
 				t.Errorf("the page offers Plan again: %v, want %v", got, tc.want)
 			}

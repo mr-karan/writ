@@ -79,7 +79,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 		want   string
 	}{
 		{"a branch's plan under the setting", setting, "feat/y", pet("a"), nil, http.StatusConflict, "state",
-			"is of branch feat/y; repository infra applies only plans of its default branch, main: merge the change, then apply the plan of the merged commit"},
+			"is of branch feat/y and repository infra applies only plans of its default branch, main. Merge the change and apply the plan of the merged commit."},
 		{"a branch's plan without the setting", "", "feat/y", pet("a"), nil, http.StatusAccepted, "", ""},
 		{"the plan of main's head", setting, "main", pet("b"), nil, http.StatusAccepted, "", ""},
 		{"the plan of main after main moved", setting, "main", pet("c"), pet("d"), http.StatusConflict, "state", "and main is now at"},
@@ -109,8 +109,8 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 				return
 			}
 			// The plan page says why, and offers no apply.
-			got := f.waitPlan(f.token(nil), p.Plan.ID)
-			if got.Plan.Status != "approved" || !strings.Contains(got.Plan.ApplyBlocked, c.want) {
+			got := f.waitPlan(f.token(map[string]any{"pipeline_id": "20"}), p.Plan.ID)
+			if got.Plan.Status != "approved" || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
 				t.Fatalf("the plan says it may apply: %+v", got.Plan)
 			}
 			if n := len(f.tofu.appliedSoFar()); n != 0 {
@@ -143,6 +143,19 @@ func TestApplyFromMerged(t *testing.T) {
 	}
 	if run := f.waitRun(job, r.doc["run"].(map[string]any)["id"].(string)); run.Run.Plan != main.Plan.ID || run.Run.Status != "applied" {
 		t.Fatalf("run %+v, want plan %s", run.Run, main.Plan.ID)
+	}
+}
+
+func TestApplyFromMergedChecksLiveHead(t *testing.T) {
+	f, _ := applyFromFixture(t, `apply_from = "default-branch"`)
+	merged := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"first\" {}\n"))
+	f.srv.Poll()
+	f.mrPlan(merged, "main", "network", "31")
+	f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"second\" {}\n"))
+	job := f.token(map[string]any{"sha": merged, "ref": "main", "ref_path": "refs/heads/main", "pipeline_id": "31"})
+	r := f.do("POST", "/v1/runs", job, mergedRequest("network"))
+	if r.status != http.StatusConflict || decodeApplyVerdict(t, r.body).Reason != server.ApplySourceChanged {
+		t.Fatalf("apply of an older merge: %d %s", r.status, r.body)
 	}
 }
 
@@ -179,8 +192,8 @@ func TestApplyFromStaleness(t *testing.T) {
 			files := changed("resource \"random_pet\" \"s\" {}\n")
 			files["README.md"] = forgetest.File{Content: "a new readme\n"}
 			return files
-		}(), http.StatusConflict, "is stale"},
-		{"a branch's push without the setting", "", "feat/z", changed("resource \"random_pet\" \"z\" {}\n"), http.StatusConflict, "is stale"},
+		}(), http.StatusConflict, "A newer plan replaced this one"},
+		{"a branch's push without the setting", "", "feat/z", changed("resource \"random_pet\" \"z\" {}\n"), http.StatusConflict, "A newer plan replaced this one"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f, _ := applyFromFixture(t, c.setting)
@@ -269,7 +282,7 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 		t.Fatalf("the plan of a commit carol named is of %+v", named.Source)
 	}
 	status, out := post("/v1/runs", runRequest(map[string]any{"plan": named.ID}))
-	if want := "is of a commit with no branch; repository infra applies only plans of its default branch, main"; status != http.StatusConflict || !strings.Contains(string(out), want) {
+	if want := "is of a commit with no branch and repository infra applies only plans of its default branch, main"; status != http.StatusConflict || !strings.Contains(string(out), want) {
 		t.Fatalf("an apply of the plan of a commit carol named: %d %s, want 409 with %q", status, out, want)
 	}
 

@@ -63,9 +63,9 @@
 {{end}}
 {{with $p.MergedPlan}}<div class="note" role="note"><p><a href="/ui/plans/{{.}}">Open merged plan</a></p></div>{{end}}
 {{if and $p.SupersededBy (not $o.Stale)}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><strong>A newer plan exists.</strong> <a class="id" href="/ui/plans/{{$p.SupersededBy}}">{{short $p.SupersededBy}}</a></div></div>{{end}}
-{{if eq $p.Status "expired"}}<div class="note" role="note" id="ended-why"><p>Expired {{template "time" $p.ExpiresAt}}. It can no longer be applied.</p></div>{{end}}
-{{if eq $p.Status "superseded"}}<p class="note" id="ended-why">Superseded: {{$p.SupersededWhy}}. It can no longer be applied.</p>{{end}}
-{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>A newer plan replaced this one:</strong> <a class="id" href="/ui/plans/{{$p.NewerPlan}}">{{short $p.NewerPlan}}</a>{{with .Newer}}, a plan of {{template "plan-source" .Source}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}} by source</a>{{end}}{{end}}</p></div></div>{{end}}
+{{if eq $p.Status "expired"}}<div class="note" role="note" id="ended-why"><p>{{$o.Blocked}} {{template "time" $p.ExpiresAt}}</p></div>{{end}}
+{{if eq $p.Status "superseded"}}<p class="note" id="ended-why">{{$o.Blocked}} {{$p.SupersededWhy}}</p>{{end}}
+{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>{{if eq $p.ApplyVerdict.Reason "stale"}}{{$p.ApplyVerdict.Sentence}}.{{else}}Newer plan{{end}}</strong> <a class="id" href="/ui/plans/{{$p.NewerPlan}}">{{short $p.NewerPlan}}</a>{{with .Newer}}, a plan of {{template "plan-source" .Source}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}} by source</a>{{end}}{{end}}</p></div></div>{{end}}
 {{with $p.Rejection}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><p><strong>Rejected by <span class="ref" data-record="{{planDoc $p}}" data-field="plan.rejection.display">{{.Display}}</span>:</strong> <span class="msg" data-record="{{planDoc $p}}" data-field="plan.rejection.reason">{{.Reason}}</span></p><p>It can no longer be approved or applied.</p></div></div>{{end}}
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
 
@@ -80,37 +80,41 @@
 {{- end}}
 </ul>{{end}}
 {{if $p.Run}}<p>Run <a class="id" href="/ui/runs/{{$p.Run}}?env={{$p.Env}}&amp;stack={{range $i, $s := $p.Stacks}}{{if not $i}}{{$s.Stack}}{{end}}{{end}}">{{$p.Run}}</a> {{.RunLine}}.</p>{{end}}
+{{with $p.Override}}<p><strong>Override reason</strong> <span class="msg">{{.}}</span></p>{{end}}
 </section>
 {{if or .DocError .Older $o.Live $o.Speculative}}
 <div class="next">
 {{if .DocError}}<p class="note note-error" role="alert">Writ could not read this plan's document, so this page offers no approval: <span class="msg">{{.DocError}}</span>. Review it with <code>writ show --remote {{$p.ID}}</code>.</p>
 {{else if .Older}}<p>An older Writ made this plan, so this page offers no approval.</p>
 {{else if $o.Speculative}}<p>A speculative plan, of files a client sent, never applies on a team's control plane, so it takes no approval.</p>{{end}}
-{{$ok := and (not .DocError) (not .Older)}}{{$approve := and $ok $o.Approve}}{{$own := and $ok (not $o.Done) $o.Own}}{{$apply := and $ok $o.Apply}}{{$why := and $ok (or $o.Mine $o.Done $o.Own)}}
+{{$ok := and (not .DocError) (not .Older)}}{{$approve := and $ok $o.Approve}}{{$own := and $ok (not $o.Done) $o.Own}}{{$apply := and $ok $o.Apply}}{{$override := and $ok $o.ApplyOverride}}
 {{$approveGrant := and $ok $o.Live (not $o.Speculative) (not $o.Done) (not $o.Mine) (not $o.Own) $o.ApproveGrant}}
-{{$applyGrant := and $ok $o.Live (not $o.Speculative) $o.ApplyGrant}}
-{{if or $approve $why $o.Reject $approveGrant $applyGrant}}<div class="decide">
+{{if or $apply $approve $own $o.Reject $approveGrant (and $ok $o.Live $o.Blocked)}}<div class="decide">
 {{if $apply}}<form method="post" action="/ui/plans/{{$p.ID}}/apply" data-once><button type="submit" class="primary">{{template "icon" "runs"}}Apply this plan</button></form>
-{{else if and $ok $o.Done $o.Blocked}}<button type="button" class="primary" disabled aria-describedby="approve-why">{{template "icon" "runs"}}Apply this plan</button>
-{{else if $applyGrant}}<button type="button" class="primary" disabled aria-describedby="apply-grant">{{template "icon" "runs"}}Apply this plan</button>{{end}}
+{{else if and $ok $o.Done $o.Blocked (not $override)}}<button type="button" class="primary" disabled aria-describedby="apply-why">{{template "icon" "runs"}}Apply this plan</button>{{end}}
 {{if $approve}}<form method="post" action="/ui/plans/{{$p.ID}}/approve" data-once><button type="submit" class="approve">{{template "icon" "check"}}Approve this plan</button></form>
 {{else if $approveGrant}}<button type="button" class="approve" disabled aria-describedby="approve-grant">{{template "icon" "check"}}Approve this plan</button>
 {{else if and $o.Mine (not $o.Done)}}<button type="button" class="approve" disabled aria-describedby="approve-why">{{template "icon" "check"}}You approved this plan</button>
 {{else if $own}}<button type="button" class="approve" disabled aria-describedby="approve-why">{{template "icon" "check"}}Approve this plan</button>{{end}}
 {{if $o.Reject}}<details class="reject"><summary class="button">{{template "icon" "fail"}}Reject this plan</summary>
-<form method="post" action="/ui/plans/{{$p.ID}}/reject" class="reject-form" data-once>
+<form method="post" action="/ui/plans/{{$p.ID}}/reject" class="reason-form" data-once>
 <label for="reject-reason">Why it should not apply</label>
 <textarea id="reject-reason" name="reason" required minlength="10" maxlength="500" rows="3"></textarea>
 <div class="cmd-line"><button type="submit" class="danger">Reject</button> <span class="muted">No one can approve or apply it after.</span></div>
 </form></details>{{end}}
 <span class="muted decide-as">as <span class="ref">{{$.Session.Display}}</span></span>
 </div>
-{{if and $why (or $o.Blocked (not $o.Done) $apply)}}<p class="decide-why" id="approve-why">{{if and $o.Done $o.Blocked}}It has the approvals it needs, but it cannot apply: <span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span>.{{else if $o.Done}}It has the approvals it needs, so it can apply.{{else if $o.Mine}}Your approval counts. It cannot count twice.{{else}}You made this plan, so someone else must approve it.{{end}}</p>{{end}}
+{{if and $o.Live $o.Blocked}}<p class="decide-why" id="apply-why"><span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span></p>{{end}}
+{{with $p.ApplyVerdict}}{{if and $o.Live .Diagnostics}}<ul class="decide-why">{{range .Diagnostics}}<li>{{.Message}}</li>{{end}}</ul>{{end}}{{end}}
 {{if $approveGrant}}<p class="decide-why" id="approve-grant">{{$approveGrant}}</p>{{end}}
-{{if $applyGrant}}<p class="decide-why" id="apply-grant">{{$applyGrant}}</p>{{end}}
+{{if and $o.Live (not $o.Done) $o.Mine}}<p class="decide-why" id="approve-why">Your approval counts.</p>{{else if $own}}<p class="decide-why" id="approve-why">You made this plan, so someone else must approve it.</p>{{end}}
 {{end}}
-{{if and $o.Live $o.Blocked (not $o.Done)}}<p class="decide-why">Approving it does not let it apply: <span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span>.</p>
-{{else if and $o.Live (not $o.Blocked) (not $o.ApplyGrant)}}<p class="cmd-line"><span class="muted">{{if $apply}}Or apply it with{{else}}Once approved, apply it with{{end}}</span> <code class="cmd">writ apply --remote {{$p.ID}}</code> <span class="muted">or the apply job, after the merge</span></p>{{end}}
+{{if $override}}<form method="post" action="/ui/plans/{{$p.ID}}/apply" class="reason-form" data-once>
+<label for="override-reason">Override reason</label>
+<textarea id="override-reason" name="override" required minlength="10" maxlength="500" rows="3"></textarea>
+<div><button type="submit" class="primary">{{template "icon" "runs"}}Apply with override</button></div>
+</form>{{end}}
+{{if $apply}}<p class="cmd-line"><span class="muted">Or apply it with</span> <code class="cmd">writ apply --remote {{$p.ID}}</code></p>{{end}}
 </div>
 {{end}}
 {{$ended := or $o.Stale (eq $p.Status "expired" "superseded")}}

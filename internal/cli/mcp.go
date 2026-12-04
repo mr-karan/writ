@@ -328,7 +328,9 @@ func policyFirst(w io.Writer, doc []byte) ([]byte, error) {
 	p.Text = strings.TrimSuffix(p.Text, server.PolicyText(d))
 	switch {
 	case d.Outcome.Denies():
-		fmt.Fprintln(w, "Policy: denied, so this plan cannot be approved or applied, and nothing overrides a deny.")
+		fmt.Fprintln(w, "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.")
+	case d.Overridable():
+		fmt.Fprintln(w, "Policy: overridable denies found. Writ rechecks them at apply.")
 	case d.Outcome == policy.Warn:
 		fmt.Fprintln(w, "Policy: passed with warnings.")
 	default:

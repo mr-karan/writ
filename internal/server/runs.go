@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
@@ -70,7 +69,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var ok bool
-		if plan, ok = s.planByID(w, r, FormatRemoteRun, body.Plan); !ok || !s.byPlan(w, r, plan, body.Override) {
+		if plan, ok = s.planByID(w, r, FormatRemoteRun, body.Plan); !ok {
 			return
 		}
 	case body.Merged != nil:
@@ -90,69 +89,67 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	pr := req.principal
 	e := &req.entry
 	e.Env, e.Stacks = plan.Env, []string{plan.Stack}
-	if merged.commit == "" {
-		e.Plan, e.Risks = plan.ID, plan.Risks
-	}
-	env, ok := s.envOf(plan.Env)
-	if !ok {
-		s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusConflict, "plan %s is of env %s, which this config no longer serves", plan.ID, trunc(plan.Env))
-		return
-	}
-	d := s.cfg.Policy.Decide(pr.teams, authz.Apply, []string{plan.Stack}, plan.Env, plan.Risks)
-	if !d.Allowed {
-		if merged.commit != "" {
-			s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not apply to %s@%s", pr.info.Display, plan.Stack, plan.Env)
-			return
-		}
-		s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not apply plan %s: %s", pr.info.Display, plan.ID, d.Reason)
-		return
-	}
 	e.Plan, e.Risks = plan.ID, plan.Risks
-	if refusal := merged.refusal; refusal != nil {
-		s.refuse(w, r, FormatRemoteRun, refusal.class, refusal.status, "%s", refusal.msg)
-		return
-	}
-	if merged.commit != "" && merged.appliedBy == "" && plan.Status.Live() && s.defaultBranchOnly(plan) {
-		why, _, err := s.applyFromRefusal(r.Context(), plan)
-		if !s.answerApplyFrom(w, r, plan, why, err) {
-			return
+	env, _ := s.envOf(plan.Env)
+	if merged.appliedBy != "" {
+		grant := s.applyGrant(plan, pr)
+		switch {
+		case !grant.Allowed():
+			s.refuseVerdict(w, r, grant)
+		case merged.stateMoved != "":
+			s.refuseVerdict(w, r, stateMovedVerdict(plan, merged.stateMoved))
+		default:
+			s.nothingToApply(w, r, plan, merged.commit, merged.appliedBy, grant.grants)
 		}
-	}
-	// A plan of an OpenTofu stack made before writ serve kept saved plans
-	// has none.
-	if saved, err := s.store.SavedPlan(r.Context(), plan.ID); err != nil {
-		s.dbFailed(w, r, FormatRemoteRun, err)
-		return
-	} else if len(saved) == 0 && plan.Status.Live() {
-		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "plan %s keeps no saved plan, so it cannot apply: plan its commit again", plan.ID)
 		return
 	}
-	grants := oneBased(d.Grants)
-	if plan.Status == control.NoChanges || merged.appliedBy != "" {
-		s.nothingToApply(w, r, plan, merged.commit, merged.appliedBy, grants)
-		return
-	}
-	if body.Override != "" {
-		o := s.cfg.Policy.Decide(pr.teams, authz.Override, []string{plan.Stack}, plan.Env, nil)
-		if !o.Allowed {
-			s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not override the approval rules of plan %s: %s", pr.info.Display, plan.ID, o.Reason)
-			return
-		}
-		grants = append(grants, oneBased(o.Grants)...)
-	}
-	decision, judged, ok := s.judgeApply(w, r, plan, pr)
-	if !ok {
-		return
-	}
-	// Under apply_from = "default-branch" only a newer plan of the default
-	// branch makes a plan of it stale.
-	staleRef, err := s.staleRef(r.Context(), plan)
+	approvals, err := s.store.Approvals(r.Context(), []string{plan.ID})
 	if err != nil {
 		s.dbFailed(w, r, FormatRemoteRun, err)
 		return
 	}
+	opts := applyOptions{byMerged: merged.commit != "", override: body.Override}
+	check, err := s.applyGate(r.Context(), plan, pr, approvals[plan.ID], opts)
+	if err != nil {
+		s.dbFailed(w, r, FormatRemoteRun, err)
+		return
+	}
+	if check.Reason == ApplyNoChanges {
+		s.nothingToApply(w, r, plan, merged.commit, "", check.grants)
+		return
+	}
+	if !check.Allowed() {
+		// Another request using this key may have started the run while
+		// this one was checking the plan.
+		switch row, err := s.store.Key(r.Context(), key.Key); {
+		case err == nil:
+			s.answerKey(w, r, row, key)
+			return
+		case !errors.Is(err, control.ErrNotFound):
+			s.dbFailed(w, r, FormatRemoteRun, err)
+			return
+		}
+		switch {
+		case check.supersede != "":
+			err = s.store.Supersede(r.Context(), plan.ID, check.supersede, s.now())
+		case check.Reason == ApplyExpired, check.Reason == ApplyStale, check.Reason == ApplyStateMoved:
+			actor := control.Principal{Person: pr.info.Person, Display: pr.info.Display}
+			err = s.store.SettleApplyConflict(r.Context(), plan.ID, check.staleRef, actor, s.now())
+		}
+		if err != nil {
+			s.dbFailed(w, r, FormatRemoteRun, err)
+			return
+		}
+		s.refuseVerdict(w, r, check)
+		return
+	}
+	grants := check.grants
+	var decision json.RawMessage
+	if check.policy.Outcome != "" {
+		decision, _ = json.Marshal(check.policy)
+	}
 	if !s.claimApply() {
-		s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusTooManyRequests, "writ serve is running %d applies; try again when one ends", s.cfg.Limits.Applies)
+		s.refuseVerdict(w, r, blockApply(ApplyBusy, diag.Usage, http.StatusTooManyRequests, fmt.Sprintf("Writ is running %d applies", s.cfg.Limits.Applies), "Try again when one ends."))
 		return
 	}
 	runID := newID()
@@ -164,16 +161,16 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	e.Run, e.Decision, e.Grants, e.At, e.Status = runID, control.Allowed, grants, req.start, http.StatusAccepted
 	e.Elapsed = now.Sub(req.start)
-	if body.Override != "" {
-		e.Reason = "override: " + body.Override
+	if check.override != "" {
+		e.Reason = "override: " + check.override
 	}
 	s.pend(runID)
 	run, err := s.store.BeginApply(r.Context(), control.ApplyRequest{
-		RunID: runID, PlanID: plan.ID, Via: pr.via(), Override: body.Override, Rules: rules, NamedBy: named, MergedCommit: merged.commit, Now: now,
+		RunID: runID, PlanID: plan.ID, Via: pr.via(), Override: check.override, PolicyOverride: check.policy.Outcome.Denies(), Rules: rules, NamedBy: named, MergedCommit: merged.commit, Now: now,
 		Actor: control.Principal{Issuer: pr.info.Issuer, Subject: pr.info.Subject, Person: pr.info.Person, Display: pr.info.Display, Detail: pr.detail()},
 		Use:   pr.use("apply"), Audit: *e,
 		RoleSession: s.roleSessionOf(plan.Env, plan.Stack, runID, pr),
-		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: judged, StaleRef: staleRef,
+		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: check.policy.Approvals, StaleRef: check.staleRef,
 	})
 	work := func() { s.work(run, plan, env, pr) }
 	switch {
@@ -207,8 +204,8 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	work()
 	attrs := []any{"request", req.id, "run", runID, "plan", plan.ID, "env", plan.Env, "stack", plan.Stack, "actor", pr.info.Person,
 		"named_by", named, "approvals", len(run.Approvals), "need", rules.Tally(plan, nil).Need}
-	if body.Override != "" {
-		s.log.Warn("apply started with an override", append(attrs, "reason", body.Override)...)
+	if check.override != "" {
+		s.log.Warn("apply started with an override", append(attrs, "reason", check.override)...)
 	} else {
 		s.log.Info("apply started", attrs...)
 	}
@@ -216,143 +213,11 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, http.StatusAccepted, s.remoteRun(run))
 }
 
-// byPlan checks an apply by plan id: a speculative plan applies only under
-// --dev, an override is a person's, a CI job applies only a plan of its
-// own pipeline, and the plan's ref must not have moved since the plan.
-func (s *Server) byPlan(w http.ResponseWriter, r *http.Request, p control.Plan, override string) bool {
-	req := reqOf(r)
-	pr := req.principal
-	// Apply on the stack@env comes before any call to the forge, with
-	// writ serve's token; the plan's risks are checked after. The audit
-	// row names the target even when this refuses.
-	req.entry.Env, req.entry.Stacks = p.Env, []string{p.Stack}
-	if d := s.cfg.Policy.Decide(pr.teams, authz.Apply, []string{p.Stack}, p.Env, nil); !d.Allowed {
-		s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not apply plan %s: %s", pr.info.Display, p.ID, d.Reason)
-		return false
-	}
-	if !s.rules().Approvable(p) {
-		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "plan %s is a speculative plan, of files a client sent, which a team's control plane never applies: push the commit and plan it", p.ID)
-		return false
-	}
-	if p.Status.Live() && s.defaultBranchOnly(p) {
-		why, ref, err := s.applyFromRefusal(r.Context(), p)
-		if !s.answerApplyFrom(w, r, p, why, err) {
-			return false
-		}
-		// The plan applies from the default branch, so that is the ref
-		// that must not have moved.
-		p.Source.Ref = ref
-	}
-	if override != "" {
-		if pr.tok != nil {
-			s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "an override is a person's: a CI job cannot give one")
-			return false
-		}
-		if len(override) < control.MinOverride || len(override) > 500 {
-			s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusBadRequest, "an override's reason needs %d to 500 characters, such as the ticket and why the approvers are away", control.MinOverride)
-			return false
-		}
-	}
-	if pr.tok != nil {
-		owns, err := s.ownsPlan(r.Context(), pr, p)
-		if err != nil {
-			s.dbFailed(w, r, FormatRemoteRun, err)
-			return false
-		}
-		if !owns {
-			s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "a CI job applies by id only a plan of its own pipeline; after a merge, apply with merged")
-			return false
-		}
-	}
-	if !p.Status.Live() || p.Source.Commit == "" || p.Source.Ref == "" {
-		return true
-	}
-	why, err := s.refMoved(r.Context(), p)
-	if err != nil {
-		var re *repoError
-		if errors.As(err, &re) {
-			re.retry(w)
-			s.refuse(w, r, FormatRemoteRun, re.class, re.status, "writ serve could not check that %s has not moved since plan %s, so it refuses the apply: %s", p.Source.Ref, p.ID, re.msg)
-			return false
-		}
-		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "%v", err)
-		return false
-	}
-	if why != "" {
-		if err := s.store.Supersede(r.Context(), p.ID, why, s.now()); err != nil {
-			s.dbFailed(w, r, FormatRemoteRun, err)
-			return false
-		}
-		s.refuse(w, r, FormatRemoteRun, diag.SavedPlan, http.StatusConflict, "plan %s is superseded: %s; plan the new commit", p.ID, why)
-		return false
-	}
-	return true
-}
-
-// answerApplyFrom refuses the apply of plan p when apply_from refused it
-// with why, or could not tell with err, and reports whether it may go on.
-func (s *Server) answerApplyFrom(w http.ResponseWriter, r *http.Request, p control.Plan, why string, err error) bool {
-	if re, ok := errors.AsType[*repoError](err); ok {
-		re.retry(w)
-		s.refuse(w, r, FormatRemoteRun, re.class, re.status, "writ serve could not check that plan %s is of its repository's default branch, so it refuses the apply: %s", p.ID, re.msg)
-		return false
-	}
-	if err != nil {
-		s.dbFailed(w, r, FormatRemoteRun, err)
-		return false
-	}
-	if why != "" {
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "%s", why)
-		return false
-	}
-	return true
-}
-
-// refMoved reports why a commit plan's ref no longer holds what the plan
-// was made from: the branch is gone, or its head now has other sources for
-// the plan's stack. A branch whose head moved with no change to the
-// stack's sources has not moved for the plan. A ref that is not a branch
-// cannot be read, so it is an error.
-func (s *Server) refMoved(ctx context.Context, p control.Plan) (string, error) {
-	branch, ok := strings.CutPrefix(p.Source.Ref, "refs/heads/")
-	if !ok {
-		return "", fmt.Errorf("plan %s was made from %s, which is not a branch, so writ serve cannot tell whether it moved: apply it after the merge with merged", p.ID, p.Source.Ref)
-	}
-	rp, err := s.store.Repo(ctx, p.Source.Repo)
-	if err != nil {
-		return "", &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: fmt.Sprintf("repository %s: %v", p.Source.Repo, err)}
-	}
-	c, err := s.clientOf(rp)
-	if err != nil {
-		return "", &repoError{status: http.StatusConflict, class: diag.SavedPlan, msg: err.Error()}
-	}
-	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
-	head, err := c.Head(cctx, rp.ProjectID, branch)
-	cancel()
-	if errors.Is(err, forge.ErrNotFound) {
-		return fmt.Sprintf("branch %s of repository %s is gone", branch, rp.Name), nil
-	}
-	if err != nil {
-		return "", forgeRefusal(err)
-	}
-	if head == p.Source.Commit {
-		return "", nil
-	}
-	sources, err := s.commitSources(ctx, rp, c, head, p.Stack)
-	if err != nil {
-		return "", forgeRefusal(err)
-	}
-	if sources.Digest == p.SourceDigest {
-		return "", nil
-	}
-	return fmt.Sprintf("%s moved to %s, whose sources of %s differ from the plan's, made at %s", p.Source.Ref, forge.Short(head), p.Stack, forge.Short(p.Source.Commit)), nil
-}
-
 type mergedApply struct {
-	plan      control.Plan
-	commit    string
-	appliedBy string
-	refusal   *repoError
+	plan       control.Plan
+	commit     string
+	appliedBy  string
+	stateMoved string
 }
 
 // byMerged finds the plan an apply after a merge names. Refusals that
@@ -375,8 +240,8 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 	// nothing of the repository; the plan's risks are checked after. The
 	// audit row names the target even when this refuses.
 	reqOf(r).entry.Env, reqOf(r).entry.Stacks = env, []string{stack}
-	if d := s.cfg.Policy.Decide(pr.teams, authz.Apply, []string{stack}, env, nil); !d.Allowed {
-		s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not apply to %s@%s", pr.info.Display, stack, env)
+	if grant := s.applyGrant(control.Plan{Stack: stack, Env: env}, pr); !grant.Allowed() {
+		s.refuseVerdict(w, r, grant)
 		return mergedApply{}, false
 	}
 	in, rerr := s.mergedSource(ctx, pr, body.Merged)
@@ -409,8 +274,11 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 	// the sources again, even if the plan's repository was removed.
 	p.Source.Repo = rp.Name
 	match := mergedApply{plan: p, commit: commit}
+	matched := err == nil
 	switch {
-	case err == nil && t.Status == control.NoChanges:
+	case matched && t.Status != control.NoChanges:
+		return match, true
+	case matched:
 		why, err := s.store.StateMoved(ctx, p)
 		if err != nil {
 			s.dbFailed(w, r, FormatRemoteRun, err)
@@ -419,16 +287,6 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 		if why == "" {
 			return match, true
 		}
-		match.refusal = &repoError{status: http.StatusConflict, class: diag.State, msg: fmt.Sprintf(
-			"plan %s of %s@%s matches the sources at %s and changes no resource, but %s: plan again",
-			p.ID, stack, env, forge.Short(commit), why)}
-	case err == nil && t.Status == control.Approved:
-		return match, true
-	case err == nil:
-		match.refusal = &repoError{status: http.StatusForbidden, class: diag.Denied, msg: fmt.Sprintf(
-			"plan %s of %s@%s matches the sources at %s and needs %s; approve it with writ approve --remote %s",
-			p.ID, stack, env, forge.Short(commit), approvalWords(t.Need), p.ID)}
-		return match, true
 	case !errors.Is(err, control.ErrNotFound):
 		s.dbFailed(w, r, FormatRemoteRun, err)
 		return mergedApply{}, false
@@ -444,16 +302,12 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 		if sources.Backend == nil || sources.Backend.Type != control.BackendHTTP {
 			moved = "writ serve cannot verify that state outside its http backend stayed at the run's version"
 		}
-		if moved != "" {
-			retry.refusal = &repoError{status: http.StatusConflict, class: diag.State, msg: fmt.Sprintf(
-				"run %s applied plan %s of %s@%s, which has the sources of %s at %s, but %s: plan again",
-				run, last.ID, stack, env, rp.Name, forge.Short(commit), moved)}
-		}
+		retry.stateMoved = moved
 		return retry, true
 	case err != nil && !errors.Is(err, control.ErrNotFound):
 		s.dbFailed(w, r, FormatRemoteRun, err)
 		return mergedApply{}, false
-	case match.refusal != nil:
+	case matched:
 		return match, true
 	}
 	if onRef != "" {
@@ -563,18 +417,21 @@ func (s *Server) refuseApply(w http.ResponseWriter, r *http.Request, p control.P
 	switch {
 	case errors.Is(err, control.ErrReplay):
 		s.authFail(w, r, FormatRemoteRun, "replay", "this token already applied; each CI token applies once")
+	case errors.As(err, &stale) && stale.Status == control.Expired:
+		p.Status = stale.Status
+		s.refuseVerdict(w, r, planStatusVerdict(p))
 	case errors.As(err, &stale):
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "%s", stale.Reason)
-	case errors.As(err, &na) && na.Need > na.Have:
-		s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s: approve it with writ approve --remote %s, or apply with an override", na.Msg, p.ID)
+		s.refuseVerdict(w, r, conflictVerdict(p, stale.Conflict))
 	case errors.As(err, &na) && na.Status.Live():
-		s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusBadRequest, "%s", na.Msg)
+		s.refuseVerdict(w, r, approvalVerdict(na))
 	case errors.As(err, &na):
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "%s", na.Msg)
+		p.Status = na.Status
+		s.refuseVerdict(w, r, planStatusVerdict(p))
 	case errors.Is(err, control.ErrBusy):
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "another run is applying to %s@%s; try again when it ends", p.Stack, p.Env)
+		s.refuseVerdict(w, r, blockApply(ApplyBusy, diag.State, http.StatusConflict, "Another run is applying to "+p.Stack+"@"+p.Env, "Try again when it ends."))
 	case errors.Is(err, control.ErrApprovalsChanged):
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "%v", err)
+		s.refuseVerdict(w, r, blockApply(ApplyApprovalsChanged, diag.State, http.StatusConflict, "Approvals changed after Writ evaluated the policy", "Apply again."))
+
 	default:
 		s.dbFailed(w, r, FormatRemoteRun, err)
 	}
