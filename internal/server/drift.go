@@ -226,14 +226,14 @@ func (s *Server) driftRepo(ctx context.Context, env, stack string) (control.Repo
 }
 
 // driftChanges lists what a masked plan changes: each resource OpenTofu
-// read changed outside OpenTofu, from resource_drift, and each change an
+// read changed outside OpenTofu in a way that matters (OutsideDrift), and each change an
 // apply would make, from resource_changes, at most maxDriftChanges of
 // them, and counts each kind.
 func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code int, err error) {
 	for _, kind := range []string{control.DriftOutside, control.DriftCode} {
 		rcs := p.ResourceChanges
 		if kind == control.DriftOutside {
-			rcs = p.ResourceDrift
+			rcs = OutsideDrift(p)
 		}
 		for _, rc := range rcs {
 			action, _, err := TofuChange(rc)

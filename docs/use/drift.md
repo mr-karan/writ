@@ -59,7 +59,7 @@ curl -sS "https://writ.example.com/v1/drift?env=prod&stack=app" \
 
 `GET /v1/drift` returns `writ.drift/v0` with the latest completed check per readable stack, separating changes into:
 
-- **`outside`**: resources modified or deleted outside OpenTofu.
+- **`outside`**: resources modified or deleted outside OpenTofu. A modification counts only when the plan also changes the resource or the configuration relies on a changed attribute (OpenTofu's `relevant_attributes`), so a value the provider moves on its own, such as a recurring autoscaling schedule's next `start_time`, is not drift.
 - **`code`**: changes applying the default branch head would make (unapplied merges or external S3 state writes).
 
 Drift results never store attribute values, only resource addresses, actions, and changed top-level attribute names passed through [the mask](../server/secrets.md):

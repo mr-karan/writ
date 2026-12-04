@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,11 +17,16 @@ import (
 )
 
 // tofuPlanJSONOf is a plan of OpenTofu with the given resource_changes,
-// output_changes, and resource_drift, each a JSON value.
-func tofuPlanJSONOf(resources, outputs, drift string) func() (tofu.Plan, error) {
+// output_changes, and resource_drift, each a JSON value, and the
+// relevant_attributes JSON array relevant, if given.
+func tofuPlanJSONOf(resources, outputs, drift string, relevant ...string) func() (tofu.Plan, error) {
+	rel := ""
+	if len(relevant) > 0 {
+		rel = `,"relevant_attributes":` + relevant[0]
+	}
 	return func() (tofu.Plan, error) {
 		return tofu.Plan{File: []byte("saved"), JSON: []byte(`{"format_version":"1.2","terraform_version":"1.13.9",
- "resource_changes":` + resources + `,"output_changes":` + outputs + `,"resource_drift":` + drift + `}`)}, nil
+ "resource_changes":` + resources + `,"output_changes":` + outputs + `,"resource_drift":` + drift + rel + `}`)}, nil
 	}
 }
 
@@ -33,6 +39,8 @@ const (
    "change":{"actions":["read"],"before":null,"after":{},"after_unknown":{"id":true},"before_sensitive":false,"after_sensitive":{}}}`
 	petDrifted = `{"address":"random_pet.q","mode":"managed","type":"random_pet","name":"q","provider_name":"registry.opentofu.org/hashicorp/random",
    "change":{"actions":["update"],"before":{"length":2},"after":{"length":3},"after_unknown":{},"before_sensitive":{},"after_sensitive":{}}}`
+	petGone = `{"address":"random_pet.q","mode":"managed","type":"random_pet","name":"q","provider_name":"registry.opentofu.org/hashicorp/random",
+   "change":{"actions":["delete"],"before":{"length":2},"after":null,"after_unknown":{},"before_sensitive":{},"after_sensitive":false}}`
 	outputSame   = `{"region":{"actions":["no-op"],"before":"eu-west-1","after":"eu-west-1","after_unknown":false,"before_sensitive":false,"after_sensitive":false}}`
 	outputChange = `{"region":{"actions":["create"],"before":null,"after":"eu-west-1","after_unknown":false,"before_sensitive":false,"after_sensitive":false}}`
 )
@@ -148,27 +156,31 @@ func TestNoChangePlan(t *testing.T) {
 	})
 }
 
-// Only a plan whose apply would change nothing is no-changes, as OpenTofu
-// decides that a saved plan has something to apply: a move, a read at
-// apply time, an output that changes, or an object that changed outside
-// OpenTofu each keeps the plan live.
+// Only a plan whose apply would change nothing is no-changes: a move, a
+// read at apply time, an output that changes, or an object that changed
+// outside OpenTofu in an attribute the configuration relies on each keeps
+// the plan live. A value the provider moved on its own, which nothing
+// relies on, does not.
 func TestNoChangeIsOpenTofusNothingToApply(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f, set := noChangeFixture(t, e)
 		for i, tc := range []struct {
 			name                      string
 			resources, outputs, drift string
+			relevant                  string
 			status                    string
 		}{
-			{"no resource", "[]", "{}", "[]", "no-changes"},
-			{"a no-op and the same output", "[" + petNoOp + "]", outputSame, "[]", "no-changes"},
-			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "approved"},
-			{"a move", "[" + petMoved + "]", "{}", "[]", "approved"},
-			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "approved"},
-			{"a change outside OpenTofu", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", "approved"},
+			{"no resource", "[]", "{}", "[]", "", "no-changes"},
+			{"a no-op and the same output", "[" + petNoOp + "]", outputSame, "[]", "", "no-changes"},
+			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "", "approved"},
+			{"a move", "[" + petMoved + "]", "{}", "[]", "", "approved"},
+			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "", "approved"},
+			{"a change outside OpenTofu the code relies on", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["length"]}]`, "approved"},
+			{"a value that moved on its own", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["id"]}]`, "no-changes"},
+			{"a deletion outside OpenTofu", "[]", "{}", "[" + petGone + "]", "", "approved"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				set(tofuPlanJSONOf(tc.resources, tc.outputs, tc.drift))
+				set(tofuPlanJSONOf(tc.resources, tc.outputs, tc.drift, cmp.Or(tc.relevant, "[]")))
 				branch := fmt.Sprintf("case-%d", i)
 				p := f.mrPlan(f.gitlab.Commit(4242, branch, changed(fmt.Sprintf("# case %d\n", i))), branch, "network", fmt.Sprint(400+i))
 				if p.Plan.Status != tc.status {

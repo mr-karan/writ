@@ -213,7 +213,7 @@ func newTofuView(p *mask.Plan, v *planView) (*tofuView, error) {
 		}
 		t.Modules[len(t.Modules)-1].Changes = append(t.Modules[len(t.Modules)-1].Changes, c)
 	}
-	for i, c := range p.ResourceDrift {
+	for i, c := range server.OutsideDrift(p) {
 		kind, _, err := server.TofuChange(c)
 		if err != nil {
 			return nil, err

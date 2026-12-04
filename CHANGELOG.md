@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.26 - 2026-12-04
+
+### Fixed
+
+- A value the provider moves on its own, such as the next `start_time` of a recurring `aws_autoscaling_schedule`, no longer marks a stack drifted or makes a plan with no changes need an apply. An object changed outside OpenTofu counts only when it was created or deleted, the plan also changes it, or the configuration relies on a changed attribute, as OpenTofu's `relevant_attributes` lists them. The plan page lists the same.
+
 ## 0.1.25 - 2026-12-04
 
 ### Changed

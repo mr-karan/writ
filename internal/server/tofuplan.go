@@ -653,11 +653,11 @@ func tofuChanges(p *mask.Plan, dataLossTypes []string) (int, []string, error) {
 	return n, risks, nil
 }
 
-// tofuApplyable reports whether applying a plan would change anything,
-// as OpenTofu decides that a saved plan has something to apply: an action
-// other than no-op, a move, or an import of a resource, an output that
-// changes, or an object that changed outside OpenTofu, whose new values
-// the apply writes to state.
+// tofuApplyable reports whether applying a plan would change anything:
+// an action other than no-op, a move, or an import of a resource, an
+// output that changes, or an object that changed outside OpenTofu in a way
+// that matters to the plan (OutsideDrift), whose new values the apply
+// writes to state.
 func tofuApplyable(p *mask.Plan) bool {
 	for _, c := range p.ResourceChanges {
 		if strings.Join(c.Change.Actions, ",") != "no-op" || c.PreviousAddress != "" || c.Change.Importing != nil {
@@ -669,7 +669,48 @@ func tofuApplyable(p *mask.Plan) bool {
 			return true
 		}
 	}
-	return len(p.ResourceDrift) > 0
+	return len(OutsideDrift(p)) > 0
+}
+
+// OutsideDrift lists the objects OpenTofu read changed outside it that
+// matter to the plan: one created or deleted outside OpenTofu, one the
+// plan also changes, or one with a changed attribute that the
+// configuration relies on, as relevant_attributes lists them. OpenTofu
+// shows only these as changed outside it. The rest are values a provider
+// computes and moves on its own, such as the next start_time of a
+// recurring autoscaling schedule, and are not drift.
+func OutsideDrift(p *mask.Plan) []mask.ResourceChange {
+	changing := map[string]bool{}
+	for _, c := range p.ResourceChanges {
+		if strings.Join(c.Change.Actions, ",") != "no-op" {
+			changing[c.Address] = true
+		}
+	}
+	var out []mask.ResourceChange
+	for _, rc := range p.ResourceDrift {
+		if strings.Join(rc.Change.Actions, ",") != "update" || changing[rc.Address] || relevantChange(p.RelevantAttributes, rc) {
+			out = append(out, rc)
+		}
+	}
+	return out
+}
+
+// relevantChange reports whether a changed top-level attribute of rc, or
+// rc as a whole, is among the attributes the configuration relies on.
+func relevantChange(relevant []mask.RelevantAttribute, rc mask.ResourceChange) bool {
+	changed := changedAttributes(rc.Change)
+	for _, ra := range relevant {
+		if ra.Resource != rc.Address {
+			continue
+		}
+		if len(ra.Attribute) == 0 {
+			return true
+		}
+		if name, ok := ra.Attribute[0].(string); ok && slices.Contains(changed, name) {
+			return true
+		}
+	}
+	return false
 }
 
 var changeMarks = map[string]string{"create": "+", "update": "~", "delete": "-", "replace": "-/+", "forget": "~", "import": "<-"}
