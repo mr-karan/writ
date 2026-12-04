@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.29 - 2026-12-04
+
+### Added
+
+- `writ import accept` accepts imports into resources inside module calls. An import in the imports file names its module instance in `module`, such as `module.zone["a"]`, and matches the plan's change by its full address, module keys included ([Imports into module calls](docs/use/import.md#imports-into-module-calls)).
+
 ## 0.1.28 - 2026-12-04
 
 ### Fixed

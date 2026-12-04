@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/mr-karan/writ/internal/addr"
 	"github.com/mr-karan/writ/internal/mask"
+	"github.com/zclconf/go-cty/cty"
 )
 
 // ImportsFormat is the format of the imports file that writ import bulk
@@ -19,11 +23,15 @@ import (
 const ImportsFormat = "writ.import-selected/v0"
 
 // Import is one object that writ import bulk selected in an OpenTofu
-// stack: the resource instance in the root module that its import block
-// adopts it as, and its import id.
+// stack: the resource instance that its import block adopts it as, and its
+// import id.
 type Import struct {
-	Type string `json:"type"`
-	Name string `json:"name"`
+	// Module is the module instance the resource is in, as OpenTofu writes
+	// it, such as module.zone["x"] or module.a[0].module.b; "" for the root
+	// module.
+	Module string `json:"module,omitempty"`
+	Type   string `json:"type"`
+	Name   string `json:"name"`
 	// Key is the for_each key, nil for a resource without for_each.
 	Key *string `json:"key"`
 	ID  string  `json:"id"`
@@ -32,9 +40,11 @@ type Import struct {
 // Addr is the import's resource address as OpenTofu writes it.
 func (i Import) Addr() string { return i.instance().address() }
 
-// instance names a resource instance of the root module by its parts, so
-// no quoting of a key decides whether two addresses are equal.
+// instance names a resource instance by its parts, so no quoting of a key
+// decides whether two addresses are equal. module is the module instance
+// as moduleAddress writes it, "" for the root module.
 type instance struct {
+	module    string
 	typ, name string
 	keyed     bool
 	key       string
@@ -43,6 +53,9 @@ type instance struct {
 // address is the instance's address as OpenTofu writes it in a plan.
 func (in instance) address() string {
 	a := in.typ + "." + in.name
+	if in.module != "" {
+		a = in.module + "." + a
+	}
 	if in.keyed {
 		a += "[" + tofuQuote(in.key) + "]"
 	}
@@ -88,7 +101,8 @@ func tofuQuote(s string) string {
 }
 
 func (i Import) instance() instance {
-	in := instance{typ: i.Type, name: i.Name}
+	module, _ := moduleAddress(i.Module)
+	in := instance{module: module, typ: i.Type, name: i.Name}
 	if i.Key != nil {
 		in.keyed, in.key = true, *i.Key
 	}
@@ -96,13 +110,14 @@ func (i Import) instance() instance {
 }
 
 // changeInstance is the instance a resource change is about, false when
-// no import can name it: a data source, a module's resource, or a count
-// index.
+// no import can name it: a data source, a module address that does not
+// parse, or a count index.
 func changeInstance(c mask.ResourceChange) (instance, bool) {
-	if c.Mode != "managed" || c.ModuleAddress != "" {
+	module, ok := moduleAddress(c.ModuleAddress)
+	if c.Mode != "managed" || !ok {
 		return instance{}, false
 	}
-	in := instance{typ: c.Type, name: c.Name}
+	in := instance{module: module, typ: c.Type, name: c.Name}
 	switch k := c.Index.(type) {
 	case nil:
 	case string:
@@ -111,6 +126,65 @@ func changeInstance(c mask.ResourceChange) (instance, bool) {
 		return instance{}, false
 	}
 	return in, true
+}
+
+// moduleAddress is the module instance address s, such as
+// module.zone["x"] or module.a[0].module.b, in the form OpenTofu writes,
+// so that two spellings of one key compare equal. "" is the root module.
+// It is false when s is not a module instance address.
+func moduleAddress(s string) (string, bool) {
+	if s == "" {
+		return "", true
+	}
+	path, diags := hclsyntax.ParseTraversalAbs([]byte(s), "", hcl.InitialPos)
+	if diags.HasErrors() || len(path) < 2 {
+		return "", false
+	}
+	var b strings.Builder
+	for i := 0; i < len(path); {
+		var step string
+		switch t := path[i].(type) {
+		case hcl.TraverseRoot:
+			step = t.Name
+		case hcl.TraverseAttr:
+			step = t.Name
+		}
+		if step != "module" || i+1 >= len(path) {
+			return "", false
+		}
+		name, ok := path[i+1].(hcl.TraverseAttr)
+		if !ok || !addr.IsIdent(name.Name) {
+			return "", false
+		}
+		if b.Len() > 0 {
+			b.WriteByte('.')
+		}
+		b.WriteString("module." + name.Name)
+		i += 2
+		if i < len(path) {
+			if idx, ok := path[i].(hcl.TraverseIndex); ok {
+				switch k := idx.Key; {
+				case k.Type() == cty.String && k.IsKnown() && !k.IsNull():
+					b.WriteString("[" + tofuQuote(k.AsString()) + "]")
+				case k.Type() == cty.Number && k.IsKnown() && !k.IsNull():
+					n, acc := k.AsBigFloat().Int64()
+					if acc != big.Exact || n < 0 {
+						return "", false
+					}
+					b.WriteString("[" + strconv.FormatInt(n, 10) + "]")
+				default:
+					return "", false
+				}
+				i++
+			}
+		}
+	}
+	return b.String(), true
+}
+
+func validModule(s string) bool {
+	_, ok := moduleAddress(s)
+	return ok
 }
 
 type importsFile struct {
@@ -163,6 +237,8 @@ func checkImports(imps []Import) error {
 		switch {
 		case !addr.IsIdent(imp.Type) || !addr.IsIdent(imp.Name):
 			return fmt.Errorf("imports[%d]: its type and name must be identifiers", i)
+		case !validModule(imp.Module):
+			return fmt.Errorf("imports[%d]: its module must be a module instance address, such as module.name or module.name[\"key\"]", i)
 		case imp.ID == "":
 			return fmt.Errorf("imports[%d] has no id", i)
 		case seen[imp.instance()]:

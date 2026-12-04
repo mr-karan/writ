@@ -123,10 +123,10 @@ You can also pass a JSON plan file or `-` on stdin (a masked plan, `writ plan --
 A plan is accepted only when:
 
 - The plan didn't error.
-- Every object in `--imports` is imported once at its exact root-module address and import ID, as a no-op or an allow-listed provider-only update.
+- Every object in `--imports` is imported once at its exact address and import ID, as a no-op or an allow-listed provider-only update. The address includes the module instance, so an import into one key of a module call is not an import into another.
 - No extra imports or resource changes exist (existing state resources must be `no-op`).
 
-Any mismatch (wrong address, module import, duplicate import, wrong ID, missing object, or non-allow-listed change) is refused with the offending address.
+Any mismatch (wrong address, duplicate import, wrong ID, missing object, or non-allow-listed change) is refused with the offending address.
 
 ### Provider-only settings
 
@@ -144,6 +144,22 @@ Each setting prints one line, such as `~ nomad_job.nomad_job_import_web_default:
 - Writ compares raw `tofu show -json` diffs before masking so two different sensitive values can't look equal, then masks everything it prints.
 - After the apply, the next plan shows no changes.
 - Launch templates with `update_default_version = true` aren't allow-listed, because the update moves the live default version.
+
+
+### Imports into module calls
+
+`writ import bulk` writes imports of root-module resources. To import into a resource inside a module call, write the imports file yourself and give each import its `module`, the module instance as OpenTofu writes it:
+
+```json
+{
+  "format": "writ.import-selected/v0",
+  "imports": [
+    { "module": "module.zone[\"example\"]", "type": "aws_route53_zone", "name": "this", "key": null, "id": "Z0000000000000000001" }
+  ]
+}
+```
+
+Leave `module` out for a root-module resource. A nested call is `module.a.module.b`; a call with `count` uses its index, such as `module.app[0]`.
 
 ## Refusals and skips
 

@@ -420,3 +420,95 @@ func TestParseImportsRefuses(t *testing.T) {
 		}
 	}
 }
+
+// inModule is c as a resource of module instance module, as OpenTofu
+// writes a change of a resource inside a module call.
+func inModule(module string, c mask.ResourceChange) mask.ResourceChange {
+	c.ModuleAddress = module
+	c.Address = module + "." + c.Address
+	return c
+}
+
+func selectedIn(module, name, key, id string) importer.Import {
+	imp := selected(name, key, id)
+	imp.Module = module
+	return imp
+}
+
+// An import can adopt an object as a resource inside a module call, keyed
+// by the call's for_each or count. The module instance is part of the
+// address, so an import into another key of the call is not the selected
+// one.
+func TestAcceptPlanImportsIntoModules(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		plan    []mask.ResourceChange
+		want    []importer.Import
+		imports int
+		refused []string
+	}{
+		{name: "a module call with for_each", imports: 2,
+			want: []importer.Import{selectedIn(`module.zone["a"]`, "this", "", "id-a"), selectedIn(`module.zone["b"]`, "this", "", "id-b")},
+			plan: []mask.ResourceChange{
+				inModule(`module.zone["a"]`, change("this", "", "id-a", "no-op")),
+				inModule(`module.zone["b"]`, change("this", "", "id-b", "no-op")),
+			}},
+		{name: "a nested call with a count index", imports: 1,
+			want: []importer.Import{selectedIn(`module.app[0].module.role`, "u", "k", "id-k")},
+			plan: []mask.ResourceChange{inModule(`module.app[0].module.role`, change("u", "k", "id-k", "no-op"))}},
+		{name: "another key of the call",
+			want: []importer.Import{selectedIn(`module.zone["a"]`, "this", "", "id-a")},
+			plan: []mask.ResourceChange{inModule(`module.zone["b"]`, change("this", "", "id-a", "no-op"))},
+			refused: []string{
+				`module.zone["b"].random_uuid.this: imports an object, and the import did not select this address`,
+				`module.zone["a"].random_uuid.this: the import selected the object with id "id-a", and the plan does not import it`,
+			}},
+		{name: "the root module is not a module call",
+			want: []importer.Import{selected("this", "", "id-a")},
+			plan: []mask.ResourceChange{inModule(`module.zone["a"]`, change("this", "", "id-a", "no-op"))},
+			refused: []string{
+				`module.zone["a"].random_uuid.this: imports an object, and the import did not select this address`,
+				`random_uuid.this: the import selected the object with id "id-a", and the plan does not import it`,
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			acc, err := importer.AcceptPlan(&mask.Plan{ResourceChanges: tc.plan}, tc.want, importer.QuoteIDs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, r := range acc.Refusals {
+				got = append(got, r.Address+": "+r.Reason)
+			}
+			if acc.Imports != tc.imports || !slices.Equal(got, tc.refused) {
+				t.Fatalf("imports %d, refusals %q; want %d, %q", acc.Imports, got, tc.imports, tc.refused)
+			}
+		})
+	}
+}
+
+// The imports file names a module instance as OpenTofu writes it, and a
+// plan of tofu show -json that imports into a module call with for_each
+// is accepted.
+func TestAcceptTofuJSONImportsIntoAModuleCall(t *testing.T) {
+	raw := `{"format_version":"1.2","terraform_version":"1.13.9","resource_changes":[` +
+		`{"address":"module.zone[\"a\"].random_uuid.this","module_address":"module.zone[\"a\"]","mode":"managed","type":"random_uuid","name":"this","provider_name":"registry.opentofu.org/hashicorp/random",` +
+		`"change":{"actions":["no-op"],"before":{"id":"id-a"},"after":{"id":"id-a"},"after_unknown":{},"before_sensitive":{},"after_sensitive":{},"importing":{"id":"id-a"}}}]}`
+	imports, err := importer.ParseImports([]byte(`{"format":"` + importer.ImportsFormat + `","imports":[{"module":"module.zone[\"a\"]","type":"random_uuid","name":"this","key":null,"id":"id-a"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	acc, err := importer.AcceptTofuJSON([]byte(raw), imports, importer.QuoteIDs)
+	if err != nil || acc.Imports != 1 || len(acc.Refusals) != 0 {
+		t.Fatalf("acceptance = %+v, %v", acc, err)
+	}
+}
+
+func TestParseImportsRefusesABadModule(t *testing.T) {
+	for _, module := range []string{"zone", "module", `module.zone["a"].random_uuid`, "module.1x", "module.zone[-1]", "data.x.module.y"} {
+		raw := fmt.Sprintf(`{"format":%q,"imports":[{"module":%q,"type":"random_uuid","name":"u","key":null,"id":"i"}]}`, importer.ImportsFormat, module)
+		if _, err := importer.ParseImports([]byte(raw)); err == nil || !strings.Contains(err.Error(), "module instance address") {
+			t.Errorf("module %q: err = %v", module, err)
+		}
+	}
+}
