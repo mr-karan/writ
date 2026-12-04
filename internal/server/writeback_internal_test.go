@@ -59,11 +59,10 @@ func TestRenderCommentHostile(t *testing.T) {
 			Policy:    "passed with warnings", Warnings: 2}},
 		Older: 1,
 	}
-	want := "<!-- writ:plans -->\n" +
-		"### Writ plans\n\n" +
+	want := "### Writ plans\n\n" +
 		"**Merged.**\n\n" +
 		"- ``app` # Owned`` in `prod`: applied by `@alice <img src=x>` at 2026-12-03 10:04 UTC ([run](https://writ.example.com/ui/runs/R1))\n\n" +
-		"#### `<!-- writ:plans -->` in `prod`: waiting for approval: approve it on the plan's page\n\n" +
+		"#### `<!-- writ:plans -->` in `prod`: waiting for approval. Open the plan below and choose **Approve this plan**.\n\n" +
 		"[Plan](https://writ.example.com/ui/plans/p1) of `5d1e9a0c`: 1 to add, 0 to change, 0 to replace, 0 to destroy, 0 to import. Policy passed with warnings. 2 OpenTofu warnings.\n\n" +
 		"- create ```aws_x.y[\"a``b\"] [link](https://evil.example) @bob #1 | </details> ## x```\n" +
 		"- and 6 more\n\n" +
@@ -86,9 +85,15 @@ func TestCommentStates(t *testing.T) {
 		{"planning", stackView{Status: control.Planning, URL: plan},
 			"planning: this comment updates when the plan ends", "planning the merged commit: this comment updates when the plan ends"},
 		{"pending", stackView{Status: control.Pending, URL: plan},
-			"waiting for approval: approve it on the plan's page", "ready to apply after approval: approve and apply it on the [plan](" + plan + ")."},
+			"waiting for approval. Open the plan below and choose **Approve this plan**.", "waiting for approval. Open the [merged plan](" + plan + ") and choose **Approve this plan**. Once approved, choose **Apply this plan**."},
 		{"approved", stackView{Status: control.Approved, URL: plan},
-			"approved: merge when ready, then apply the default branch's plan", "ready to apply: press Apply on the [plan](" + plan + ")."},
+			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Open the [merged plan](" + plan + ") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens."},
+		{"pending without UI", stackView{ID: "P1", Status: control.Pending},
+			"waiting for approval. Run `writ approve --remote P1`.", "waiting for approval. Run `writ approve --remote P1`."},
+		{"approved without UI", stackView{ID: "P1", Status: control.Approved},
+			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Run `writ apply --remote P1`."},
+		{"expired with UI", stackView{Status: control.Expired, URL: plan},
+			"expired: plans expire after 24h: re-run the writ-plan job of this merge request", "expired. Open the [merged plan](" + plan + ") and choose **Plan again**."},
 		{"no changes", stackView{Status: control.NoChanges, URL: plan}, "no changes: nothing to apply", "nothing to apply: [plan](" + plan + ")."},
 		{"superseded by a newer plan", stackView{Status: control.Superseded, NewerURL: "https://writ.example.com/ui/plans/P2"},
 			"superseded: a newer plan replaced this one: [plan](https://writ.example.com/ui/plans/P2)", "superseded: a newer plan replaced this one: [plan](https://writ.example.com/ui/plans/P2)"},
@@ -107,8 +112,8 @@ func TestCommentStates(t *testing.T) {
 		{"applied", stackView{Status: control.Applied, Run: &runView{Status: control.RunApplied, By: "karan", At: at, URL: run}},
 			"applied by `karan` at 2026-12-03 10:04 UTC ([run](" + run + "))", "applied by `karan` at 2026-12-03 10:04 UTC ([run](" + run + "))"},
 		{"apply failed", stackView{Status: control.Failed, Run: &runView{Status: control.RunFailed, By: "karan", At: at, URL: run}},
-			"apply failed by `karan` at 2026-12-03 10:04 UTC: open the [run](" + run + "). Fix it in a new merge request, or re-run the default branch's writ-plan job to retry.",
-			"apply failed by `karan` at 2026-12-03 10:04 UTC: open the [run](" + run + "). Fix it in a new merge request, or re-run the default branch's writ-plan job to retry."},
+			"apply failed by `karan` at 2026-12-03 10:04 UTC. Open the [run](" + run + "). For a transient failure, choose **Retry** to create a new plan.",
+			"apply failed by `karan` at 2026-12-03 10:04 UTC. Open the [run](" + run + "). For a transient failure, choose **Retry** to create a new plan."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := statusWords(tc.st, 24*time.Hour); got != tc.mr {
@@ -159,7 +164,7 @@ func TestCompareWords(t *testing.T) {
 		ok     bool
 		want   string
 	}{
-		{"same", doc(`"create" random_pet.p`, `"delete","create" random_id.i`), true, "Same changes as the plan you reviewed."},
+		{"same", doc(`"create" random_pet.p`, `"delete","create" random_id.i`), true, "Same resource addresses and actions as the reviewed plan."},
 		{"more", doc(`"create" random_pet.p`, `"create" random_pet.q`, `"delete","create" random_id.i`), true, "Differs: create 2 (was 1)."},
 		{"other actions", doc(`"create" random_pet.p`, `"update" random_id.i`), true, "Differs: update 1 (was 0), replace 0 (was 1)."},
 		{"other addresses", doc(`"create" random_pet.z`, `"delete","create" random_id.i`), true, "Differs: the same counts, on other addresses."},

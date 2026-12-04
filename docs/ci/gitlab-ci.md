@@ -145,7 +145,7 @@ Use `writ plan --remote --json` for machine-readable output (`writ.remote-plan/v
 
 ## See plans on the merge request
 
-The plan job prints each plan in its log. To also see them on the merge request, give the `gitlab` forge a `write_token_file`: Writ then keeps one comment on each merge request with every stack's plan and the next step, says when the default branch's plan is ready to apply after the merge, and sets a `writ/apply: STACK@ENV` commit status for each apply. The `writ-plan` job's `--hint-merge-request "$CI_MERGE_REQUEST_IID"` tells Writ which merge request a plan belongs to. See [Merge request comments](merge-request-comments.md).
+The plan job prints each plan in its log. To also see them on the merge request, give the `gitlab` forge a `write_token_file`: Writ posts one comment per reviewed commit on the merge request. After merge, a new comment lists the default branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. The `writ-plan` job's `--hint-merge-request "$CI_MERGE_REQUEST_IID"` tells Writ which merge request a plan belongs to. See [Merge request comments](merge-request-comments.md).
 
 ## Troubleshooting
 

@@ -188,7 +188,7 @@ See [Plan and apply](../use/plan-and-apply.md) for merged applies and approval w
 
 ## See plans on the pull request
 
-The plan job prints each plan in its log. To also see them on the pull request, give the `github` forge a `write_token_file` with **Commit statuses: write** and **Pull requests: write**: Writ then keeps one comment on each pull request with every stack's plan and the next step, says when the default branch's plan is ready to apply after the merge, and sets a `writ/apply: STACK@ENV` commit status for each apply. A plan of a `pull_request` run belongs to the pull request its `refs/pull/N/merge` ref names. See [Merge request comments](merge-request-comments.md).
+The plan job prints each plan in its log. To also see them on the pull request, give the `github` forge a `write_token_file` with **Commit statuses: write** and **Pull requests: write**: Writ posts one comment per reviewed commit on the pull request. After merge, a new comment lists the default branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. A plan of a `pull_request` run belongs to the pull request its `refs/pull/N/merge` ref names. See [Merge request comments](merge-request-comments.md).
 
 ## Troubleshooting
 

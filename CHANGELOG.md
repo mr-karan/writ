@@ -2,6 +2,16 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.31 - 2026-12-04
+
+### Added
+
+- Slack and Mattermost notifiers can mention configured reviewers when a plan needs approval. Set `approval_mentions` on a notifier that subscribes to `approval-needed`.
+
+### Changed
+
+- Writ posts one plan comment per reviewed commit on a merge request or pull request. The post-merge comment links to the default branch's plan and gives the next step for approval, apply, and retry.
+
 ## 0.1.30 - 2026-12-04
 
 ### Changed

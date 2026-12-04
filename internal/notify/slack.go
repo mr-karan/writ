@@ -13,9 +13,9 @@ import (
 
 // A Slack message is one attachment, which Slack and Mattermost both
 // render: a colored bar, a title linked to the control UI, a sentence or
-// two of context, short fields, and a footer. The top-level text is left
-// out, so Mattermost does not print the same line above the attachment;
-// both use the attachment's fallback for push and desktop notifications.
+// two of context, short fields, and a footer. The attachment's fallback
+// supplies the notification text. Configured approval mentions sit above
+// the attachment.
 //
 // The title is Writ's own fixed words. Every name and count that goes into
 // the text, the fields, or the fallback is made one line and escaped, and a
@@ -31,6 +31,7 @@ const (
 )
 
 type slackMessage struct {
+	Text        string            `json:"text,omitempty"`
 	Attachments []slackAttachment `json:"attachments"`
 }
 
@@ -55,15 +56,16 @@ type slackField struct {
 // FormatSlack encodes ev as a Slack incoming webhook JSON payload of one
 // message attachment, escaping Slack mrkdwn control characters in every
 // untrusted text field.
-func FormatSlack(ev Event) ([]byte, error) { return formatSlack(ev, nil) }
+func FormatSlack(ev Event) ([]byte, error) { return formatSlack(ev, Target{}) }
 
-func formatSlack(ev Event, mentions map[string]string) ([]byte, error) {
+func formatSlack(ev Event, channel Target) ([]byte, error) {
 	ev.Stack, ev.Env, ev.Summary, ev.StartedBy.Display = oneLine(ev.Stack), oneLine(ev.Env), oneLine(ev.Summary), oneLine(ev.StartedBy.Display)
 	ev.ErrorClass = oneLine(ev.ErrorClass)
 	var c Counts
 	if ev.Counts != nil {
 		c = *ev.Counts
 	}
+	var msg slackMessage
 	a := slackAttachment{TitleLink: linkURL(ev.URL), MrkdwnIn: []string{"text", "fields"}}
 	if !ev.At.IsZero() {
 		a.Ts = ev.At.Unix()
@@ -108,6 +110,13 @@ func formatSlack(ev Event, mentions map[string]string) ([]byte, error) {
 		}
 		stackFields()
 	case EventApprovalNeeded:
+		var mentions []string
+		for _, handle := range channel.ApprovalMentions {
+			if mention := ChatMention(handle); mention != "" && !slices.Contains(mentions, mention) {
+				mentions = append(mentions, mention)
+			}
+		}
+		msg.Text = strings.Join(mentions, " ")
 		a.Color, a.Title = colorAmber, "Plan waiting for approval"
 		a.Text = planText(ev.Resources, false, fmt.Sprintf("%s made this plan. It needs %s.", code(ev.StartedBy.Display), plural(c.Need, "approval")))
 		stackFields()
@@ -128,7 +137,7 @@ func formatSlack(ev Event, mentions map[string]string) ([]byte, error) {
 			f.add("Changes", strconv.Itoa(c.Changes))
 		}
 		if ev.MergedBy != nil {
-			who := ChatMention(mentions[ev.MergedBy.Person])
+			who := ChatMention(channel.Mentions[ev.MergedBy.Person])
 			if who == "" {
 				who = code(oneLine(ev.MergedBy.Display))
 			}
@@ -199,7 +208,8 @@ func formatSlack(ev Event, mentions map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(slackMessage{Attachments: []slackAttachment{a}}); err != nil {
+	msg.Attachments = []slackAttachment{a}
+	if err := enc.Encode(msg); err != nil {
 		return nil, err
 	}
 	b := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))

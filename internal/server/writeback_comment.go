@@ -45,6 +45,7 @@ type commentView struct {
 type stackView struct {
 	Stack, Env string
 	Status     control.PlanStatus
+	ID         string
 	URL        string
 	Commit     string
 	// Branch is the branch the plan was made from, "" for a pull
@@ -75,23 +76,20 @@ type runView struct {
 	URL    string
 }
 
-// mrComment makes the comment of merge request n of repo, "" when no
-// plan of it is kept.
-func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64) (string, error) {
+// mrComment renders the plans of one reviewed commit, or the default branch
+// plans linked to the merge request when commit is empty.
+func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, commit string) (string, error) {
 	now := s.now()
-	planned, err := s.store.MergeRequestPlans(ctx, repo.Name, n, control.MergeRequestPlanned, now, maxCommentPlans)
-	if err != nil {
-		return "", err
+	kind, limit := control.MergeRequestPlanned, maxCommentPlans
+	if commit == "" {
+		kind, limit = control.MergeRequestMerged, maxMergedPlans
 	}
-	merged, err := s.store.MergeRequestPlans(ctx, repo.Name, n, control.MergeRequestMerged, now, maxMergedPlans)
-	if err != nil {
+	plans, err := s.store.MergeRequestPlans(ctx, repo.Name, n, kind, commit, now, limit)
+	if err != nil || len(plans) == 0 {
 		return "", err
-	}
-	if len(planned)+len(merged) == 0 {
-		return "", nil
 	}
 	var ids []string
-	for _, p := range append(planned, merged...) {
+	for _, p := range plans {
 		if p.ID != "" {
 			ids = append(ids, p.ID)
 		}
@@ -100,11 +98,21 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64) (str
 	if err != nil {
 		return "", err
 	}
-	v := commentView{TTL: s.cfg.PlanTTL}
-	if v.Stacks, v.Older, err = s.newestViews(ctx, planned, runs); err != nil {
+	views, older, err := s.newestViews(ctx, plans, runs)
+	if err != nil {
 		return "", err
 	}
-	if v.Merged, _, err = s.newestViews(ctx, merged, runs); err != nil {
+	v := commentView{TTL: s.cfg.PlanTTL}
+	if commit != "" {
+		v.Stacks, v.Older = views, older
+		if len(v.Stacks) > maxCommentStacks {
+			v.More, v.Stacks = len(v.Stacks)-maxCommentStacks, v.Stacks[:maxCommentStacks]
+		}
+		return renderComment(v), nil
+	}
+
+	planned, err := s.store.MergeRequestPlans(ctx, repo.Name, n, control.MergeRequestPlanned, "", now, maxCommentPlans)
+	if err != nil {
 		return "", err
 	}
 	// The plan reviewed for a stack@env is the newest of the merge
@@ -115,20 +123,15 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64) (str
 			reviewed[[2]string{p.Stack, p.Env}] = p
 		}
 	}
+	v.Merged = views[:min(len(views), maxCommentStacks)]
 	for i, m := range v.Merged {
-		for _, p := range merged {
+		for _, p := range plans {
 			if p.Stack == m.Stack && p.Env == m.Env {
 				r, ok := reviewed[[2]string{p.Stack, p.Env}]
 				v.Merged[i].Compare = compareWords(r, p, ok)
 				break
 			}
 		}
-	}
-	if len(v.Stacks) > maxCommentStacks {
-		v.More, v.Stacks = len(v.Stacks)-maxCommentStacks, v.Stacks[:maxCommentStacks]
-	}
-	if len(v.Merged) > maxCommentStacks {
-		v.Merged = v.Merged[:maxCommentStacks]
 	}
 	return renderComment(v), nil
 }
@@ -146,7 +149,7 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 			continue
 		}
 		seen[k] = true
-		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
+		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, ID: p.ID, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
 			Branch: strings.TrimPrefix(p.Source.Ref, "refs/heads/"), Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss)}
 		if v.Branch == p.Source.Ref {
 			v.Branch = ""
@@ -231,7 +234,7 @@ func compareWords(reviewed, merged control.Plan, ok bool) string {
 		return ""
 	}
 	if maps.Equal(re, me) {
-		return "Same changes as the plan you reviewed."
+		return "Same resource addresses and actions as the reviewed plan."
 	}
 	var diff []string
 	for _, k := range changeKinds {
@@ -245,11 +248,9 @@ func compareWords(reviewed, merged control.Plan, ok bool) string {
 	return "Differs: " + strings.Join(diff, ", ") + "."
 }
 
-// renderComment writes a comment's Markdown. It starts with
-// commentMarker.
+// renderComment writes a comment's visible Markdown.
 func renderComment(v commentView) string {
 	var b strings.Builder
-	b.WriteString(commentMarker + "\n")
 	b.WriteString("### Writ plans\n\n")
 	for _, st := range v.Merged {
 		writeRemovals(&b, st, " after merge")
@@ -421,9 +422,12 @@ func statusWords(st stackView, ttl time.Duration) string {
 	case control.Planning:
 		return "planning: this comment updates when the plan ends"
 	case control.Pending:
-		return "waiting for approval: approve it on the plan's page"
+		if st.URL != "" {
+			return "waiting for approval. Open the plan below and choose **Approve this plan**."
+		}
+		return "waiting for approval. Run " + code("writ approve --remote "+st.ID) + "."
 	case control.Approved:
-		return "approved: merge when ready, then apply the default branch's plan"
+		return "approved. Merge when ready, then follow the post-merge Writ comment."
 	case control.NoChanges:
 		return "no changes: nothing to apply"
 	}
@@ -436,14 +440,27 @@ func mergedWords(st stackView, ttl time.Duration) string {
 	if st.Run != nil {
 		return runWords(*st.Run)
 	}
+	plan := markdownLink("merged plan", st.URL)
+	if st.URL != "" {
+		switch {
+		case st.Status == control.Expired:
+			return "expired. Open the " + plan + " and choose **Plan again**."
+		case st.Status == control.Superseded && st.NewerURL == "":
+			return "superseded. Open the " + plan + " and choose **Plan again**."
+		case st.Status == control.Pending:
+			return "waiting for approval. Open the " + plan + " and choose **Approve this plan**. Once approved, choose **Apply this plan**."
+		case st.Status == control.Approved:
+			return "approved. Open the " + plan + " and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens."
+		}
+	}
 	if w := endedWords(st, ttl); w != "" {
 		return w
 	}
 	switch st.Status {
 	case control.Pending:
-		return "ready to apply after approval: approve and apply it on the " + markdownLink("plan", st.URL) + "."
+		return "waiting for approval. Run " + code("writ approve --remote "+st.ID) + "."
 	case control.Approved:
-		return "ready to apply: press Apply on the " + markdownLink("plan", st.URL) + "."
+		return "approved. Run " + code("writ apply --remote "+st.ID) + "."
 	case control.NoChanges:
 		return "nothing to apply: " + markdownLink("plan", st.URL) + "."
 	case control.Planning:
@@ -467,7 +484,10 @@ func runWords(r runView) string {
 	case control.RunApplied:
 		return "applied" + by + at + " (" + markdownLink("run", r.URL) + ")"
 	case control.RunFailed:
-		return "apply failed" + by + at + ": open the " + markdownLink("run", r.URL) + ". Fix it in a new merge request, or re-run the default branch's writ-plan job to retry."
+		if r.URL == "" {
+			return "apply failed" + by + at + ". Fix the cause, then plan the default branch again."
+		}
+		return "apply failed" + by + at + ". Open the " + markdownLink("run", r.URL) + ". For a transient failure, choose **Retry** to create a new plan."
 	}
 	return "applying, started" + by + ": " + markdownLink("run", r.URL)
 }

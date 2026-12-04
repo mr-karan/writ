@@ -122,15 +122,16 @@ func (c *Config) ApplyFromOf(repo string) ApplyFrom {
 // Notifier is one notification target writ serve sends events to. Its
 // webhook URL and optional HMAC signing secret stay in files.
 type Notifier struct {
-	Name       string
-	Kind       notify.Kind
-	URLFile    string
-	SecretFile string
-	Events     []notify.EventKind
-	Envs       []string
-	Stacks     []string
-	DriftMode  notify.DriftMode
-	Mentions   map[string]string
+	Name             string
+	Kind             notify.Kind
+	URLFile          string
+	SecretFile       string
+	Events           []notify.EventKind
+	Envs             []string
+	Stacks           []string
+	DriftMode        notify.DriftMode
+	Mentions         map[string]string
+	ApprovalMentions []string
 }
 
 // defaultProviderRegistries is provider_registries when the config sets

@@ -229,8 +229,11 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request, plans, unchange
 	}
 	req.audited = true
 	for _, p := range out {
-		if p.Status == control.Approved && s.wantReadyNotification(p.Env, p.Stack) {
-			s.notifyReadyPlan(p.ID)
+		if p.Status == control.Approved {
+			if s.wantReadyNotification(p.Env, p.Stack) {
+				s.notifyReadyPlan(p.ID)
+			}
+			s.refreshPlanComments(p)
 		}
 	}
 	doc, err := s.approveDoc(r, append(out, unchanged...))
@@ -273,6 +276,7 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.audited = true
+	s.refreshPlanComments(got)
 	s.log.Info("approval withdrawn", "request", req.id, "plan", p.ID, "person", pr.info.Person, "status", got.Status)
 	doc, err := s.approveDoc(r, []control.Plan{got})
 	if err != nil {
@@ -389,6 +393,7 @@ func (s *Server) rejectPlan(w http.ResponseWriter, r *http.Request) {
 	req.audited = true
 	s.log.Info("rejected", "request", req.id, "plan", got.ID, "person", pr.info.Person, "via", pr.via(), "author", author)
 	s.notifyRejected(got, pr, body.Reason)
+	s.refreshPlanComments(got)
 	doc, err := s.planDoc(r.Context(), got, nil)
 	if err != nil {
 		s.dbFailed(w, r, FormatRemotePlan, err)

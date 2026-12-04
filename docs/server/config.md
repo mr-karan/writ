@@ -286,6 +286,7 @@ See [Configure notifications](../ci/notifications.md) for payload formats, signi
 | `url_file` | File containing an `https://` (or loopback `http://`) URL with no embedded credentials (read at startup). Required. |
 | `secret_file` | Optional HMAC-SHA256 signing key file (`kind = "webhook"` only; read at startup). |
 | `mentions` | Optional map of stable person IDs to Slack user IDs or Mattermost `@username` handles. Used for `ready-to-apply` with `kind = "slack"`. |
+| `approval_mentions` | Optional list of Slack user IDs or Mattermost `@username` handles. Requires `kind = "slack"` and the `approval-needed` event. |
 | `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`, `ready-to-apply`. |
 | `envs` | Optional environment names or `["*"]` (default: all). |
 | `stacks` | Optional [stack patterns](#stack-patterns) (default: all). |

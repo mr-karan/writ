@@ -24,8 +24,8 @@ var mainPipeline = map[string]any{"pipeline_id": "1849290"}
 
 // writeBackFixture is a control plane with repository infra at the
 // GitLab stand-in, which main's pipelines may plan and the reviewers
-// apply, and no approval rule. write sets the forge's write_token_file.
-func writeBackFixture(t *testing.T, runner *fakeTofu, write bool, setup ...func(*server.Options)) *fixture {
+// apply. write sets the forge's write_token_file.
+func writeBackFixture(t *testing.T, runner *fakeTofu, write bool, extra string, setup ...func(*server.Options)) *fixture {
 	t.Helper()
 	tokFile := writeSecretFile(t, "gitlab_write", gitlabWriteToken+"\n")
 	forge := withForge(t, `team "infra_main" {
@@ -45,7 +45,7 @@ grant {
 		if write {
 			text = strings.Replace(text, "  read_token_file = ", fmt.Sprintf("  write_token_file = %q\n  read_token_file = ", tokFile), 1)
 		}
-		return withReviewers(text) + peopleUI(t)
+		return withReviewers(text) + peopleUI(t) + extra
 	}, setup...)
 	f.gitlab.SetWriteToken(gitlabWriteToken)
 	f.gitlab.Commit(4242, "main", tofuFiles())
@@ -88,20 +88,17 @@ func (f *fixture) mrPlanOf(branch, note string, mr int) (server.RemotePlan, stri
 	return f.planAt(sha, branch, mr), sha
 }
 
-// waitNote waits for merge request mr to have exactly one note, Writ's,
-// that holds each of want, and returns its body.
+// waitNote waits for a bot note on merge request mr that contains each
+// of want and returns its body.
 func (f *fixture) waitNote(t *testing.T, mr int64, want ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		notes := f.gitlab.Notes(4242, mr)
-		if len(notes) == 1 && notes[0].Author == forgetest.BotID {
-			ok := true
-			for _, w := range want {
-				ok = ok && strings.Contains(notes[0].Body, w)
-			}
-			if ok {
-				return notes[0].Body
+		for _, note := range notes {
+			if note.Author == forgetest.BotID &&
+				!slices.ContainsFunc(want, func(w string) bool { return !strings.Contains(note.Body, w) }) {
+				return note.Body
 			}
 		}
 		if time.Now().After(deadline) {
@@ -135,14 +132,15 @@ func (f *fixture) waitStatuses(t *testing.T, sha string, want []forgetest.Status
 
 // TestWriteBack follows one merge request from its first plan to an
 // applied merge, and a second to a failed apply of a merge whose changes
-// differ: Writ keeps one comment on each, edits it as plans and runs end,
-// and sets a commit status for each apply only.
+// differ. Writ posts one note per reviewed commit, updates a post-merge
+// note as applies finish, and sets a commit status for each apply.
 func TestWriteBack(t *testing.T) {
 	runner := &fakeTofu{}
-	f := writeBackFixture(t, runner, true)
+	f := writeBackFixture(t, runner, true, "")
 	ui := f.cfg.URL + "/ui/"
 	ctx := "writ/apply: app@prod"
-	var mrID, mrSHA, mainSHA, mainID string
+	var firstBody, mrSHA, mainSHA, mainID string
+	const mergedNote = "<!-- writ:merged -->"
 
 	steps := []struct {
 		name string
@@ -153,22 +151,20 @@ func TestWriteBack(t *testing.T) {
 			if n := strings.Count(p.Text, "\nWarning: "); n != 1 {
 				t.Fatalf("the plan's text has %d warnings, want 1:\n%s", n, p.Text)
 			}
-			body := f.waitNote(t, 42, "#### `app` in `prod`: approved: merge when ready, then apply the default branch's plan\n",
+			firstBody = f.waitNote(t, 42, "<!-- writ:plans:"+sha+" -->", "#### `app` in `prod`: approved. Merge when ready, then follow the post-merge Writ comment.\n",
 				"**Destroys 1 of 1 resources.**\n\n- replace `module.cert.random_id.i` because of `byte_length`\n",
 				"[Plan]("+ui+"plans/"+p.Plan.ID+") of `"+sha[:8]+"`",
 				"1 to add, 0 to change, 1 to replace, 0 to destroy, 0 to import. 1 OpenTofu warning.",
 				"- create `random_pet.p`\n")
-			if !strings.HasPrefix(body, "<!-- writ:plans -->\n") {
-				t.Errorf("the comment does not start with its marker:\n%s", body)
-			}
 		}},
-		{"a second push edits the comment", func(t *testing.T) {
+		{"a second push adds a separate note", func(t *testing.T) {
 			var p server.RemotePlan
 			p, mrSHA = f.mrPlanOf("add-cert", "second push", 42)
-			mrID = p.Plan.ID
-			body := f.waitNote(t, 42, "of `"+mrSHA[:8]+"`", "_1 stale plan is hidden: a newer plan of its stack replaced it._")
-			if strings.Count(body, "#### ") != 1 || !strings.Contains(body, mrID) {
-				t.Errorf("the comment shows the stale plan:\n%s", body)
+			marker := "<!-- writ:plans:" + mrSHA + " -->"
+			f.waitNote(t, 42, marker, "[Plan]("+ui+"plans/"+p.Plan.ID+") of `"+mrSHA[:8]+"`")
+			notes := f.gitlab.Notes(4242, 42)
+			if len(notes) != 2 || !slices.ContainsFunc(notes, func(n forgetest.Note) bool { return n.Body == firstBody }) {
+				t.Fatalf("want a new note and the unchanged first note, got %+v", notes)
 			}
 			if st := f.gitlab.Statuses(); len(st) != 0 {
 				t.Errorf("a plan set commit statuses %+v", st)
@@ -178,15 +174,14 @@ func TestWriteBack(t *testing.T) {
 			mainSHA = f.commitNote("main", "second push")
 			f.gitlab.Merge(4242, 42, mainSHA, mrSHA)
 			mainID = f.planAt(mainSHA, "main", 0).Plan.ID
-			f.waitNote(t, 42, "**Merged.**\n\n- `app` in `prod`: ready to apply: press Apply on the [plan]("+ui+"plans/"+mainID+"). Same changes as the plan you reviewed.\n",
-				"#### `app` in `prod`: superseded: a newer plan replaced this one: [plan]("+ui+"plans/"+mainID+")\n")
+			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: approved. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Same resource addresses and actions as the reviewed plan.\n")
 		}},
 		{"the apply says who applied it", func(t *testing.T) {
 			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": mainID})
 			if run.Run.Status != "applied" {
 				t.Fatalf("run %+v", run.Run)
 			}
-			f.waitNote(t, 42, "- `app` in `prod`: applied by `gitlab acme/infra #1849290 (bob)` at ", "([run]("+ui+"runs/"+run.Run.ID+"))")
+			f.waitNote(t, 42, mergedNote, "- `app` in `prod`: applied by `gitlab acme/infra #1849290 (bob)` at ", "([run]("+ui+"runs/"+run.Run.ID+"))")
 			f.waitStatuses(t, mainSHA, []forgetest.Status{
 				{State: "pending", Context: ctx, Description: "Applying", TargetURL: ui + "runs/" + run.Run.ID},
 				{State: "success", Context: ctx, Description: "Applied", TargetURL: ui + "runs/" + run.Run.ID},
@@ -194,7 +189,7 @@ func TestWriteBack(t *testing.T) {
 		}},
 		{"a failed apply says so", func(t *testing.T) {
 			_, head := f.mrPlanOf("add-db", "third", 43)
-			f.waitNote(t, 43, "#### `app` in `prod`: approved")
+			f.waitNote(t, 43, "<!-- writ:plans:"+head+" -->", "#### `app` in `prod`: approved")
 			runner.mu.Lock()
 			runner.plan = importPlan(1)
 			runner.apply = func(context.Context, stateCall) ([]byte, error) {
@@ -204,13 +199,13 @@ func TestWriteBack(t *testing.T) {
 			sha := f.commitNote("main", "third")
 			f.gitlab.Merge(4242, 43, sha, head)
 			p := f.planAt(sha, "main", 0)
-			f.waitNote(t, 43, "ready to apply: press Apply on the [plan]("+ui+"plans/"+p.Plan.ID+"). Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
+			f.waitNote(t, 43, mergedNote, "approved. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
 			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": p.Plan.ID})
 			if run.Run.Status != "failed" {
 				t.Fatalf("run %+v", run.Run)
 			}
-			f.waitNote(t, 43, "- `app` in `prod`: apply failed by `gitlab acme/infra #1849290 (bob)` at ",
-				": open the [run]("+ui+"runs/"+run.Run.ID+"). Fix it in a new merge request, or re-run the default branch's writ-plan job to retry.\n")
+			f.waitNote(t, 43, mergedNote, "- `app` in `prod`: apply failed by `gitlab acme/infra #1849290 (bob)` at ",
+				". Open the [run]("+ui+"runs/"+run.Run.ID+"). For a transient failure, choose **Retry** to create a new plan.\n")
 			f.waitStatuses(t, sha, []forgetest.Status{
 				{State: "pending", Context: ctx, Description: "Applying", TargetURL: ui + "runs/" + run.Run.ID},
 				{State: "failed", Context: ctx, Description: "Apply failed", TargetURL: ui + "runs/" + run.Run.ID},
@@ -222,8 +217,41 @@ func TestWriteBack(t *testing.T) {
 			t.FailNow()
 		}
 	}
-	if n := f.gitlab.Notes(4242, 42); len(n) != 1 {
-		t.Errorf("merge request 42 has %d notes, want 1", len(n))
+	if n := f.gitlab.Notes(4242, 42); len(n) != 3 {
+		t.Errorf("merge request 42 has %d notes, want 3", len(n))
+	}
+}
+
+func TestWriteBackAfterApproval(t *testing.T) {
+	f := writeBackFixture(t, &fakeTofu{plan: createOnly}, true, `
+approval {
+  stacks = ["app"]
+  envs = ["prod"]
+  risks = ["create"]
+  need = 1
+}
+
+grant {
+  teams = ["reviewers"]
+  stacks = ["app"]
+  envs = ["prod"]
+  can = ["approve"]
+}
+`)
+	_, head := f.mrPlanOf("add-cert", "topic", 42)
+	sha := f.commitNote("main", "merge")
+	f.gitlab.Merge(4242, 42, sha, head)
+	p := f.planAt(sha, "main", 0)
+	link := "[merged plan](" + f.cfg.URL + "/ui/plans/" + p.Plan.ID + ")"
+	const marker = "<!-- writ:merged -->"
+	pending := f.waitNote(t, 42, marker, "waiting for approval. Open the "+link+" and choose **Approve this plan**.")
+	if resp := postAsPerson(f, "/v1/plans/"+p.Plan.ID+"/approvals", nil, "3003"); resp.status != http.StatusOK {
+		t.Fatalf("approve: %d %s", resp.status, resp.body)
+	}
+	f.waitNote(t, 42, marker, "approved. Open the "+link+" and choose **Apply this plan**.")
+	notes := f.gitlab.Notes(4242, 42)
+	if slices.ContainsFunc(notes, func(n forgetest.Note) bool { return n.Body == pending }) {
+		t.Fatal("approval left the pending instructions on the merge request")
 	}
 }
 
@@ -242,7 +270,7 @@ func TestWriteBackFailures(t *testing.T) {
 		{"a token that may not write", http.StatusForbidden, 1, "the forge answered 403; the token needs the api scope and at least the Developer role"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := writeBackFixture(t, &fakeTofu{}, true, func(o *server.Options) {
+			f := writeBackFixture(t, &fakeTofu{}, true, "", func(o *server.Options) {
 				o.WriteBackBackoff = []time.Duration{time.Millisecond, 2 * time.Millisecond}
 			})
 			f.gitlab.FailWrites(1000, tc.status)
@@ -289,7 +317,7 @@ func TestWriteBackFailures(t *testing.T) {
 // TestWriteBackNoToken holds a forge with no write_token_file to no call
 // that writes, and no read of what only a write needs.
 func TestWriteBackNoToken(t *testing.T) {
-	f := writeBackFixture(t, &fakeTofu{}, false)
+	f := writeBackFixture(t, &fakeTofu{}, false, "")
 	f.gitlab.Calls()
 	f.mrPlanOf("quiet", "no token", 42)
 	sha := f.commitNote("main", "no token")
@@ -390,17 +418,18 @@ grant {
 	}
 	note := func(want string) func() bool {
 		return func() bool {
-			n := gh.Notes(777001, 42)
-			return len(n) == 1 && n[0].Author == forgetest.BotID && strings.Contains(n[0].Body, want)
+			return slices.ContainsFunc(gh.Notes(777001, 42), func(n forgetest.Note) bool {
+				return n.Author == forgetest.BotID && strings.Contains(n.Body, want)
+			})
 		}
 	}
 
 	p := plan(merge, "refs/pull/42/merge", "pull_request")
-	wait("the pull request's comment", note("#### `web/network` in `prod`: approved: merge when ready, then apply the default branch's plan\n\n[Plan]("+f.cfg.URL+"/ui/plans/"+p.Plan.ID+") of `"+merge[:8]+"`"))
+	wait("the pull request's comment", note("#### `web/network` in `prod`: approved. Merge when ready, then follow the post-merge Writ comment.\n\n[Plan]("+f.cfg.URL+"/ui/plans/"+p.Plan.ID+") of `"+merge[:8]+"`"))
 	main := gh.Commit(777001, "main", files)
 	gh.Merge(777001, 42, main, head)
 	m := plan(main, "refs/heads/main", "push")
-	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: ready to apply: press Apply on the [plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+"). Same changes as the plan you reviewed.\n"))
+	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: approved. Open the [merged plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+") and choose **Apply this plan**. If the apply window is closed, reload the plan after it opens. Same resource addresses and actions as the reviewed plan.\n"))
 	if st := gh.Statuses(); len(st) != 0 {
 		t.Errorf("a plan set commit statuses %+v", st)
 	}

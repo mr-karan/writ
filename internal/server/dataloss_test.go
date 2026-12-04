@@ -79,13 +79,13 @@ grant {
 }
 
 func TestWriteBackDataLossRisk(t *testing.T) {
-	f := writeBackFixture(t, &fakeTofu{plan: destructivePlan("aws_dynamodb_table", "delete")}, true)
+	f := writeBackFixture(t, &fakeTofu{plan: destructivePlan("aws_dynamodb_table", "delete")}, true, "")
 	_, branch := f.mrPlanOf("topic", "remove storage", 42)
 	f.waitNote(t, 42, "Risk: `data-loss`.")
 	head := f.commitNote("main", "remove storage")
 	f.gitlab.Merge(4242, 42, head, branch)
 	p := f.planAt(head, "main", 0)
-	f.waitNote(t, 42, "/ui/plans/"+p.Plan.ID+"). Risk: `data-loss`.")
+	f.waitNote(t, 42, "[merged plan]("+f.cfg.URL+"/ui/plans/"+p.Plan.ID+")", "Risk: `data-loss`.")
 	run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != server.RunApplied {
 		t.Fatalf("apply with data-loss grant: %+v; %s", run.Run, run.Text)

@@ -45,6 +45,20 @@ notify "ready" {
 }
 ```
 
+### Mention reviewers when a plan needs approval
+
+Set `approval_mentions` on a notifier that subscribes to `approval-needed`. Use Slack user IDs or Mattermost `@username` handles. Set `envs` and `stacks` to route alerts to the reviewers for those plans.
+
+```hcl
+notify "prod-approvals" {
+  kind              = "slack"
+  url_file          = "/etc/writ/approvals.url"
+  events            = ["approval-needed"]
+  envs              = ["prod"]
+  approval_mentions = ["@alice", "@bob"]
+}
+```
+
 ### What a Slack or Mattermost message shows
 
 Each message is one attachment, which both Slack and Mattermost render:
@@ -68,7 +82,7 @@ Each message is one attachment, which both Slack and Mattermost render:
 - Short fields for the facts the event has: stack, environment, who started it, the plan and run as 8-character IDs, a plan's risks, the repository and short commit it was made from, and its merge request or pull request, linked when Writ knows the repository's web address. An import adds the `create` [risk class](../concepts/how-writ-works.md), so a plan that only imports shows `import` in the Risks field; approval rules still match it as `create`.
 - A footer of "Writ" and the host of the server's `url`, with the event's time.
 
-The attachment's `fallback`, such as `Apply failed: app@prod`, is the text of push and desktop notifications. The message has no top-level `text`, so Mattermost doesn't print the same line twice.
+The attachment's `fallback`, such as `Apply failed: app@prod`, is the text of push and desktop notifications. Approval mentions, when configured, appear above the attachment.
 
 Writ escapes `<`, `>`, and `&`, collapses newlines to spaces, and puts stack, environment, display, repository names, and resource addresses in inline code, so an untrusted name can't add a link, a mention, or formatting. An `approval-needed` message for a plan that only imports:
 

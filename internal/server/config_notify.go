@@ -25,7 +25,7 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(blk.LabelRanges[0], "notify name %q must be lowercase letters, digits, _ and -", name)
 		}
 		what := "notify " + name
-		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode", "mentions")
+		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode", "mentions", "approval_mentions")
 		n := Notifier{Name: name, DriftMode: notify.DriftOnChange}
 		if f, ok := r["kind"]; !ok {
 			d.errorf(blk, "%s needs kind, \"slack\" or \"webhook\"", what)
@@ -117,6 +117,17 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 				n.Mentions[person] = handle
 			}
 		}
+		if f, ok := r["approval_mentions"]; ok {
+			if n.Kind != notify.KindSlack || !slices.Contains(n.Events, notify.EventApprovalNeeded) {
+				d.errorf(f.key, "%s: approval_mentions needs kind slack and the approval-needed event", what)
+			}
+			for _, handle := range d.strs(f.value, what+" approval_mentions") {
+				if notify.ChatMention(handle) == "" {
+					d.errorf(f.value, "%s: approval_mentions entries must be Slack user ids or Mattermost @usernames", what)
+				}
+				n.ApprovalMentions = append(n.ApprovalMentions, handle)
+			}
+		}
 		cfg.Notifiers = append(cfg.Notifiers, n)
 	}
 	slices.SortFunc(cfg.Notifiers, func(a, b Notifier) int { return strings.Compare(a.Name, b.Name) })
@@ -165,7 +176,7 @@ func LoadNotifiers(cfg *Config) ([]notify.Target, error) {
 				return nil, fmt.Errorf("notify %s: secret_file %s is empty", n.Name, n.SecretFile)
 			}
 		}
-		out = append(out, notify.Target{Name: n.Name, Kind: n.Kind, URL: u, Secret: secret, Events: slices.Clone(n.Events), DriftMode: n.DriftMode, Mentions: maps.Clone(n.Mentions), Match: n.matches})
+		out = append(out, notify.Target{Name: n.Name, Kind: n.Kind, URL: u, Secret: secret, Events: slices.Clone(n.Events), DriftMode: n.DriftMode, Mentions: maps.Clone(n.Mentions), ApprovalMentions: slices.Clone(n.ApprovalMentions), Match: n.matches})
 	}
 	return out, nil
 }

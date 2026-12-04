@@ -301,7 +301,8 @@ type Target struct {
 	Events    []EventKind
 	DriftMode DriftMode
 	// Mentions maps stable person IDs to Slack or Mattermost handles.
-	Mentions map[string]string
+	Mentions         map[string]string
+	ApprovalMentions []string
 	// Match filters by environment and stack when non-nil.
 	Match func(env, stack string) bool
 }
@@ -728,7 +729,7 @@ func sendOnce(ctx context.Context, client *http.Client, target Target, ev Event,
 	var err error
 	switch target.Kind {
 	case KindSlack:
-		body, err = formatSlack(ev, target.Mentions)
+		body, err = formatSlack(ev, target)
 	case KindWebhook:
 		body, err = FormatWebhook(ev)
 	default:

@@ -1,6 +1,6 @@
 # Post plans to merge requests and pull requests
 
-With a write token, Writ posts each plan back to the merge request or pull request it came from. It keeps one comment on each merge request up to date, so the comment is the one place to look: read the plan, merge, see that the default branch's plan is ready to apply, press **Apply**, and see who applied it. Every state ends with the next step. Writ also sets a commit status for each apply.
+With a write token, Writ posts one plan comment per reviewed commit on a merge request or pull request. After merge, Writ posts a comment with the default branch's plans and updates it with the apply results. Writ also sets a commit status for each apply.
 
 ## Before you begin
 
@@ -48,7 +48,7 @@ With a write token, Writ posts each plan back to the merge request or pull reque
 
 ## The comment
 
-Writ finds its comment by the hidden marker `<!-- writ:plans -->` at its start, posted by the write token's own user, and edits it in place. Another user's comment that copies the marker is ignored. For each stack and environment the merge request planned, the comment shows:
+A new commit gets a new plan comment. When more plans finish for the same commit, Writ updates that commit's comment. Writ uses a hidden marker with the full commit SHA to find the write token user's comment. For each stack and environment planned at the commit, the comment shows these details.
 
 - the status of the newest plan, or of its run, and what to do next
 - what the plan adds, changes, replaces, destroys, and imports
@@ -56,43 +56,21 @@ Writ finds its comment by the hidden marker `<!-- writ:plans -->` at its start, 
 - the policy result (`passed`, `passed with warnings`, or `denied`) when a policy evaluated the plan, and the count of OpenTofu warnings
 - a link to the plan's page
 
-A plan replaced by a newer plan of the same stack and environment is left out, and a note counts them. Stack names, environment names, addresses, and the name of whoever applied are put in code spans, so they can't add a link, a mention, or formatting.
-
-After two pushes to merge request 42 and its merge, the comment reads:
-
-```markdown
-<!-- writ:plans -->
-### Writ plans
-
-**Merged.**
-
-- `app` in `prod`: ready to apply: press Apply on the [plan](http://127.0.0.1:8080/ui/plans/9b37103ffb0766ae7d00f56d50b41b51). Same changes as the plan you reviewed.
-
-#### `app` in `prod`: superseded: a newer plan replaced this one: [plan](http://127.0.0.1:8080/ui/plans/9b37103ffb0766ae7d00f56d50b41b51)
-
-[Plan](http://127.0.0.1:8080/ui/plans/194482b0af83f98b18dd7c28c794b0a5) of `11109cb9`: 1 to add, 0 to change, 1 to replace, 0 to destroy, 0 to import. 1 OpenTofu warning.
-
-- create `random_pet.p`
-- replace `module.cert.random_id.i`
-
-_1 stale plan is hidden: a newer plan of its stack replaced it._
-```
-
-Output of a test run against the GitLab stand-in, 2026-12-03. The server URL and IDs belong to the test, as in every example below.
+If the same commit has several plans for a stack and environment, the comment shows the newest one and counts the older plans. Stack names, environment names, addresses, and the name of whoever applied are put in code spans, so they can't add a link, a mention, or formatting.
 
 ### What each state says
 
 | State | The stack's line ends with |
 | --- | --- |
-| Waiting for approval | `waiting for approval: approve it on the plan's page` |
-| Approved | `approved: merge when ready, then apply the default branch's plan` |
+| Waiting for approval | Open the plan and choose **Approve this plan**. |
+| Approved | Merge when ready and follow the post-merge Writ comment. |
 | No changes | `no changes: nothing to apply` |
 | Replaced by a newer plan | `superseded: a newer plan replaced this one:` and a link to it |
 | Replaced by a change of state | `superseded: the stack's state changed after this plan: re-run the writ-plan job on BRANCH` |
 | Expired | `expired: plans expire after 24h: re-run the writ-plan job on BRANCH`, with the config's `plan_ttl` |
 | Failed, refused, or rejected | `failed: fix the code and push`, or `refused by policy: fix the code and push` when a policy denied it |
 | Applied | `applied by NAME at TIME` and a link to the run |
-| Apply failed | `apply failed by NAME at TIME: open the run. Fix it in a new merge request, or re-run the default branch's writ-plan job to retry.` |
+| Apply failed | Open the run for the cause. For a transient failure, choose **Retry** to create a new plan. |
 
 An expired plan, from a test run that moved its clock a day:
 
@@ -110,29 +88,15 @@ A failed plan:
 
 ### After the merge
 
-The **Merged.** section shows the default branch's plan for each stack. A plan you can apply says so, and says whether it makes the same resource changes, by action and address, as the newest plan of that stack in the merge request:
+The **Merged.** comment links the default branch's plan for each stack. Read that plan, give any approvals it still needs, and choose **Apply this plan**. If the apply window is closed, reload the plan after the window opens. If the plan expires, choose **Plan again** to plan the newest commit of the default branch.
 
-```markdown
-- `app` in `prod`: ready to apply: press Apply on the [plan](http://127.0.0.1:8080/ui/plans/52051b6527635a205739076e4efca0e5). Differs: import 1 (was 0).
-```
-
-After the apply:
-
-```markdown
-- `app` in `prod`: applied by `gitlab acme/infra #1849290 (bob)` at 2026-12-03 10:37 UTC ([run](http://127.0.0.1:8080/ui/runs/BZ72J5UWGPXU5EDVYTWUCWAVJC))
-```
-
-Or, when it failed:
-
-```markdown
-- `app` in `prod`: apply failed by `gitlab acme/infra #1849290 (bob)` at 2026-12-03 10:38 UTC: open the [run](http://127.0.0.1:8080/ui/runs/436T6GVTRUNQ3EIXXL5LEBZ4U6). Fix it in a new merge request, or re-run the default branch's writ-plan job to retry.
-```
+The comment compares resource addresses and actions with the reviewed plan. Open the merged plan for the attribute changes. The comment links to the run once the apply finishes.
 
 ### How Writ finds the merge
 
-When a plan of the default branch's commit ends, Writ asks the Git host which merged merge request or pull request made that commit. That's one call: GitLab's `GET /projects/:id/repository/commits/:sha/merge_requests`, or GitHub's `GET /repos/:owner/:repo/commits/:sha/pulls`. A merge commit, a squash commit, or a fast-forward to the merge request's head all match. The merge request's comment then lists that plan under **Merged.** as ready to apply, and later the run that applied it or failed.
+When a plan of the default branch's commit ends, Writ asks the Git host which merged merge request or pull request made that commit. That's one call: GitLab's `GET /projects/:id/repository/commits/:sha/merge_requests`, or GitHub's `GET /repos/:owner/:repo/commits/:sha/pulls`. A merge commit, a squash commit, or a fast-forward to the merge request's head all match. The merge request's comment then lists that plan under **Merged.** with the next action and, after the apply, a link to the run.
 
-An apply of the merge request's own plan, such as `writ apply --remote --merged`, shows on its stack's line too.
+An apply of the merge request's own plan, such as `writ apply --remote --merged`, updates the stack's line in the reviewed commit's comment.
 
 ## Commit statuses
 
@@ -164,8 +128,8 @@ The **Settings** page shows each forge with a write token as "posts plans back",
 ## Limits
 
 - Writ knows a merge request only from a GitLab merge request pipeline with `--hint-merge-request`, or a GitHub Actions run of a pull request (`refs/pull/N/merge` or `refs/pull/N/head`). A plan from `writ plan --remote` by a person isn't posted to a merge request.
-- A comment shows up to 20 stacks, from the newest 100 plans of the merge request and the newest 20 of its merge commit.
+- A comment shows up to 20 stacks. Writ reads up to 100 plans of the reviewed commit or 20 plans linked to the merge for the post-merge comment.
 - Writ looks for its own comment among the first 2,000 comments of a merge request.
 - Each write token queues up to 256 writes. A full queue drops a write, and Settings counts it as failed. Writes still queued when `writ serve` stops are not sent.
-- A comment is posted when a plan or a run ends, so a plan that expires shows as expired at the comment's next update.
+- Writ posts or updates a comment when a plan or run ends, a plan gets its final approval, an approval is withdrawn, or a plan is rejected. A plan that expires shows as expired on the next update.
 - Comments and statuses are verified against local GitLab and GitHub stand-ins, not live instances.

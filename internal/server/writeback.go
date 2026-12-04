@@ -17,15 +17,12 @@ import (
 )
 
 // Write-back posts plans and applies back to the forge with a
-// write_token_file: one comment on each merge request or pull request,
-// kept up to date, and a commit status for each stack@env's apply. Each
+// write_token_file: one comment per reviewed commit, one for the merge,
+// and a commit status for each stack@env's apply. Each
 // forge's token has its own queue and goroutine, so a plan or an apply
 // never waits on the forge, and a failure there never fails one. A failed call
 // is retried with the notifier's backoff, logged, and recorded for the
 // Settings page under writeBackName.
-
-// commentMarker starts Writ's comment, which is how Writ finds it again.
-const commentMarker = "<!-- writ:plans -->"
 
 const (
 	// writeQueueSize bounds the calls one token's queue holds.
@@ -68,15 +65,22 @@ type writer struct {
 	// from the control database when it is sent, so one in the queue
 	// sends every change made before then.
 	mu      sync.Mutex
-	queued  map[control.MergeRequestRef]bool
+	queued  map[commentKey]bool
 	dropped atomic.Int64
+}
+
+type commentKey struct {
+	repo   string
+	number int64
+	commit string
 }
 
 // writeJob is one write: a commit status, a merge request's comment, or a
 // check whether a default branch's commit is a merge request's merge.
 type writeJob struct {
 	repo control.Repo
-	// status is set on a commit status, on commit sha.
+	// sha is the commit for a status, a merge lookup, or a plan comment.
+	// An empty sha on a comment means the merge request's post-merge note.
 	status *forge.Status
 	sha    string
 	// comment is the number of the merge request whose comment to post.
@@ -112,7 +116,7 @@ func (s *Server) initWriteBack(opts Options) error {
 		if err != nil {
 			return fmt.Errorf("forge %s: %w", f.Name, err)
 		}
-		wb.writers[key] = &writer{forge: f.Name, client: c, queue: make(chan writeJob, writeQueueSize), queued: map[control.MergeRequestRef]bool{}}
+		wb.writers[key] = &writer{forge: f.Name, client: c, queue: make(chan writeJob, writeQueueSize), queued: map[commentKey]bool{}}
 		return nil
 	}
 	for _, f := range s.cfg.Forges {
@@ -193,7 +197,7 @@ func (s *Server) writes(name string) bool {
 // enqueue queues j without waiting. A comment already in the queue is not
 // queued again. A full queue drops j, and the writer records the drop.
 func (s *Server) enqueue(w *writer, j writeJob) {
-	k := control.MergeRequestRef{Repo: j.repo.Name, Number: j.comment}
+	k := commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha}
 	if j.comment != 0 {
 		w.mu.Lock()
 		if w.queued[k] {
@@ -237,7 +241,7 @@ func (s *Server) write(w *writer, j writeJob) {
 	ctx := s.writeBack.ctx
 	if j.comment != 0 {
 		w.mu.Lock()
-		delete(w.queued, control.MergeRequestRef{Repo: j.repo.Name, Number: j.comment})
+		delete(w.queued, commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha})
 		w.mu.Unlock()
 	}
 	var err error
@@ -278,7 +282,7 @@ func (s *Server) writeOnce(w *writer, j writeJob) error {
 	case j.status != nil:
 		return w.client.SetStatus(ctx, j.repo.ProjectID, j.sha, *j.status)
 	case j.comment != 0:
-		return s.postComment(ctx, w, j.repo, j.comment)
+		return s.postComment(ctx, w, j.repo, j.comment, j.sha)
 	}
 	n, err := w.client.MergedRequest(ctx, j.repo.ProjectID, j.sha)
 	if err != nil || n == 0 {
@@ -287,17 +291,21 @@ func (s *Server) writeOnce(w *writer, j writeJob) error {
 	if err := s.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: j.repo.Name, Number: n, Ref: j.mergeRef, Kind: control.MergeRequestMerged, At: s.now()}); err != nil {
 		return err
 	}
-	return s.postComment(ctx, w, j.repo, n)
+	return s.postComment(ctx, w, j.repo, n, "")
 }
 
 // postComment makes merge request n's comment from the control database
 // and posts it.
-func (s *Server) postComment(ctx context.Context, w *writer, repo control.Repo, n int64) error {
-	body, err := s.mrComment(ctx, repo, n)
+func (s *Server) postComment(ctx context.Context, w *writer, repo control.Repo, n int64, commit string) error {
+	body, err := s.mrComment(ctx, repo, n, commit)
 	if err != nil || body == "" {
 		return err
 	}
-	return w.client.Comment(ctx, repo.ProjectID, n, commentMarker, body)
+	marker := "<!-- writ:merged -->"
+	if commit != "" {
+		marker = "<!-- writ:plans:" + commit + " -->"
+	}
+	return w.client.Comment(ctx, repo.ProjectID, n, marker, marker+"\n"+body)
 }
 
 // recordWrite keeps how a write ended, for the Settings page. failed
@@ -339,15 +347,16 @@ func (s *Server) postPlan(ref string) {
 		return
 	}
 	n, kind := mergeRequestOf(plan.Origin), control.MergeRequestPlanned
+	commit := plan.Source.Commit
 	if plan.Merge.Number > 0 {
-		n, kind = plan.Merge.Number, control.MergeRequestMerged
+		n, kind, commit = plan.Merge.Number, control.MergeRequestMerged, ""
 	}
 	if n > 0 {
 		if err := s.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: repo.Name, Number: n, Ref: ref, Kind: kind, At: s.now()}); err != nil {
 			s.log.Error("link a plan to its merge request", "plan", ref, "err", err)
 			return
 		}
-		s.enqueue(w, writeJob{repo: repo, comment: n})
+		s.enqueue(w, writeJob{repo: repo, comment: n, sha: commit})
 	} else if plan.Source.Ref == "refs/heads/"+repo.DefaultBranch {
 		s.enqueue(w, writeJob{repo: repo, sha: plan.Source.Commit, mergeRef: ref})
 	}
@@ -389,6 +398,16 @@ func (s *Server) postRun(run control.Run, plan control.Plan, res control.RunResu
 			}
 		}
 	}
+	s.refreshPlanComments(plan)
+}
+
+// refreshPlanComments updates the notes that refer to a plan whose status changed.
+func (s *Server) refreshPlanComments(plan control.Plan) {
+	if s.writeBack == nil || plan.ID == "" || plan.Source.Commit == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	mrs, err := s.store.MergeRequestsOf(ctx, plan.ID)
 	if err != nil {
 		s.log.Error("read the merge requests of a plan", "plan", plan.ID, "err", err)
@@ -400,7 +419,11 @@ func (s *Server) postRun(run control.Run, plan control.Plan, res control.RunResu
 			continue
 		}
 		if w := s.writerOf(repo); w != nil {
-			s.enqueue(w, writeJob{repo: repo, comment: m.Number})
+			commit := plan.Source.Commit
+			if m.Kind == control.MergeRequestMerged {
+				commit = ""
+			}
+			s.enqueue(w, writeJob{repo: repo, comment: m.Number, sha: commit})
 		}
 	}
 }

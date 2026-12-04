@@ -124,6 +124,9 @@ notify "pager" {
 		{"empty stacks", `stacks = []`, "stacks needs at least one pattern"},
 		{"drift_mode", `drift_mode = "always"`, "not on-change or every-check"},
 		{"drift_mode without drift", `drift_mode = "every-check"` + "\n" + `events = ["applied"]`, "sets drift_mode, and its events do not list drift"},
+		{"approval_mentions on webhook", `events = ["approval-needed"]` + "\n" + `approval_mentions = ["@alice"]`, "approval_mentions needs kind slack"},
+		{"approval_mentions without approval-needed", `kind = "slack"` + "\n" + `approval_mentions = ["@alice"]`, "approval_mentions needs kind slack and the approval-needed event"},
+		{"approval_mentions broadcast", `kind = "slack"` + "\n" + `events = ["approval-needed"]` + "\n" + `approval_mentions = ["@channel"]`, "approval_mentions entries must be Slack user ids or Mattermost @usernames"},
 		{"unknown attribute", `url = "https://hooks.example.com"`, "url"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -374,6 +377,7 @@ notify "ops-slack" {
   kind     = "slack"
   url_file = %q
   events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed"]
+  approval_mentions = ["@approver", "U123ABC", "@approver"]
 }
 
 notify "drift-every" {
@@ -557,9 +561,16 @@ notify "other-stacks" {
 				} `json:"attachments"`
 			}
 			err := json.Unmarshal(rec.raw, &doc)
-			if err != nil || doc.Text != "" || len(doc.Attachments) != 1 || rec.headers.Get("X-Writ-Signature-256") != "" {
+			if err != nil || len(doc.Attachments) != 1 || rec.headers.Get("X-Writ-Signature-256") != "" {
 				t.Errorf("a Slack message: %s %v", rec.raw, rec.headers)
 				continue
+			}
+			wantMention := ""
+			if doc.Attachments[0].Title == "Plan waiting for approval" {
+				wantMention = "@approver <@U123ABC>"
+			}
+			if doc.Text != wantMention {
+				t.Errorf("%s chat mention text = %q, want %q", doc.Attachments[0].Title, doc.Text, wantMention)
 			}
 			if a := doc.Attachments[0]; a.Fallback == "" || a.Title == "" || !strings.HasPrefix(a.TitleLink, f.cfg.URL+"/ui/") || !strings.HasPrefix(a.Footer, "Writ · ") {
 				t.Errorf("a Slack message's attachment: %s", rec.raw)

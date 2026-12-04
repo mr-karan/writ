@@ -8,7 +8,7 @@ import (
 )
 
 // The three quoting rules write three languages: addr.Quote Writ's address
-// syntax, tofuQuote a key of an address as OpenTofu prints it, and
+// syntax, tfcode.QuoteAddressKey a key of an address as OpenTofu prints it, and
 // tfcode.Quoted an HCL literal. The last two share hclwrite's escapes and
 // differ only on a string not in NFC.
 func TestQuotingRules(t *testing.T) {
@@ -39,8 +39,8 @@ func TestQuotingRules(t *testing.T) {
 			if got := addr.Quote(tc.in); got != tc.addr {
 				t.Errorf("addr.Quote(%q) = %q, want %q", tc.in, got, tc.addr)
 			}
-			if got := tofuQuote(tc.in); got != tc.tofu {
-				t.Errorf("tofuQuote(%q) = %q, want %q", tc.in, got, tc.tofu)
+			if got := tfcode.QuoteAddressKey(tc.in); got != tc.tofu {
+				t.Errorf("tfcode.QuoteAddressKey(%q) = %q, want %q", tc.in, got, tc.tofu)
 			}
 			if got := tfcode.Quoted(tc.in); got != tc.tfcodeOut {
 				t.Errorf("tfcode.Quoted(%q) = %q, want %q", tc.in, got, tc.tfcodeOut)
