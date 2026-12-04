@@ -349,6 +349,12 @@ var errLongID = fmt.Errorf("the template builds an import id longer than the lim
 // is null or missing gives an *errSkip; one whose value is a secret gives
 // errSecretID; an id longer than MaxIDBytes gives errLongID.
 func (t *Template) Expand(vars value.Value) (string, error) {
+	return t.expand(vars, nil)
+}
+
+// expand is Expand with each string a placeholder finds passed through
+// piece first, when piece is not nil.
+func (t *Template) expand(vars value.Value, piece func(string) string) (string, error) {
 	var b strings.Builder
 	write := func(s string) error {
 		if b.Len()+len(s) > MaxIDBytes {
@@ -378,22 +384,25 @@ func (t *Template) Expand(vars value.Value) (string, error) {
 		if v.IsSecret() || v.HasSecret() {
 			return "", errSecretID
 		}
-		var piece string
+		var text string
 		switch v.Kind() {
 		case value.String:
-			piece = v.AsString()
+			text = v.AsString()
+			if piece != nil {
+				text = piece(text)
+			}
 		case value.Int:
-			piece = strconv.FormatInt(v.AsInt(), 10)
+			text = strconv.FormatInt(v.AsInt(), 10)
 		case value.Float:
-			piece = value.FormatFloat(v.AsFloat())
+			text = value.FormatFloat(v.AsFloat())
 		case value.Bool:
-			piece = strconv.FormatBool(v.AsBool())
+			text = strconv.FormatBool(v.AsBool())
 		case value.Null:
 			return "", &errSkip{placeholder: strings.Join(p.path, ".")}
 		default:
 			return "", fmt.Errorf("{%s} is a %s, and an id is built from strings and numbers", strings.Join(p.path, "."), v.Kind())
 		}
-		if err := write(piece); err != nil {
+		if err := write(text); err != nil {
 			return "", err
 		}
 	}

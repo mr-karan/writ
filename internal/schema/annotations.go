@@ -215,6 +215,7 @@ func aws() providerAnnotations {
 	// Listeners, their rules, and certificates have ARNs for ids and no
 	// name attribute.
 	listenerLabel := &Label{Parent: "load_balancer_arn", Format: "{protocol}_{port}"}
+	targetLabel := &Label{Format: "{target_group_arn}_{target_id}"}
 	ruleLabel := &Label{Parent: "listener_arn", Format: "priority_{priority}"}
 	pa := providerAnnotations{
 		Families: []family{
@@ -329,7 +330,7 @@ func aws() providerAnnotations {
 			"aws_lb":                          {Refs: map[string]string{"subnets": "aws_subnet"}},
 			"aws_alb":                         {Refs: map[string]string{"subnets": "aws_subnet"}},
 			"aws_elb":                         {Refs: map[string]string{"subnets": "aws_subnet"}},
-			"aws_autoscaling_attachment":      {Refs: map[string]string{"lb_target_group_arn": "aws_lb_target_group"}},
+			"aws_autoscaling_attachment":      {Refs: map[string]string{"lb_target_group_arn": "aws_lb_target_group"}, Label: &Label{Format: "{autoscaling_group_name}_{lb_target_group_arn}"}},
 			"aws_lb_listener":                 {Refs: lb, Label: listenerLabel, ImportDisabled: map[string]DisabledWhen{"mutual_authentication": {Field: "mode", Value: "off"}, "default_action.forward.stickiness": {Field: "enabled", Value: "false"}}},
 			"aws_alb_listener":                {Refs: lb, Label: listenerLabel},
 			"aws_lb_listener_rule":            {SettlingReadVersion: "6.70.0", Refs: rule, Label: ruleLabel, ImportDisabled: map[string]DisabledWhen{"action.forward.stickiness": {Field: "enabled", Value: "false"}}},
@@ -337,15 +338,15 @@ func aws() providerAnnotations {
 			"aws_acm_certificate":             {Label: &Label{Format: "{domain_name}"}},
 			"aws_lb_listener_certificate":     {Refs: listenerCert},
 			"aws_alb_listener_certificate":    {Refs: listenerCert},
-			"aws_lb_target_group_attachment":  {Refs: attachment},
-			"aws_alb_target_group_attachment": {Refs: attachment},
+			"aws_lb_target_group_attachment":  {Refs: attachment, Label: targetLabel},
+			"aws_alb_target_group_attachment": {Refs: attachment, Label: targetLabel},
 			"aws_iam_instance_profile":        {Refs: map[string]string{"role": "aws_iam_role"}},
 			"aws_iam_role_policy":             {Refs: map[string]string{"role": "aws_iam_role"}},
-			"aws_iam_role_policy_attachment":  {Refs: map[string]string{"role": "aws_iam_role", "policy_arn": "aws_iam_policy"}},
+			"aws_iam_role_policy_attachment":  {Refs: map[string]string{"role": "aws_iam_role", "policy_arn": "aws_iam_policy"}, Label: &Label{Format: "{role}_{policy_arn}"}},
 			"aws_iam_policy_attachment":       {Refs: map[string]string{"roles": "aws_iam_role", "policy_arn": "aws_iam_policy"}},
-			"aws_iam_user_policy_attachment":  {Refs: policyArn},
-			"aws_iam_group_policy_attachment": {Refs: policyArn},
-			"aws_volume_attachment":           {Refs: map[string]string{"volume_id": "aws_ebs_volume"}},
+			"aws_iam_user_policy_attachment":  {Refs: policyArn, Label: &Label{Format: "{user}_{policy_arn}"}},
+			"aws_iam_group_policy_attachment": {Refs: policyArn, Label: &Label{Format: "{group}_{policy_arn}"}},
+			"aws_volume_attachment":           {Refs: map[string]string{"volume_id": "aws_ebs_volume"}, Label: &Label{Format: "{instance_id}_{device_name}"}},
 			"aws_nat_gateway":                 {Refs: map[string]string{"allocation_id": "aws_eip"}},
 			"aws_eip_association":             {Refs: map[string]string{"allocation_id": "aws_eip"}},
 			// An alias names the hosted zone of its target, such as a load

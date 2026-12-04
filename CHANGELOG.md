@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.30 - 2026-12-04
+
+### Changed
+
+- `writ import bulk` names AWS attachments by what they join, such as `app-apply_administratoraccess` for a role policy attachment or `web_i-0123456789abcdef0` for a target group attachment, in place of keys numbered from 1. A name inside an ARN is used, never the ARN or its account id. Role, user, and group policy attachments, target group attachments, volume attachments, and autoscaling attachments get these names.
+
 ## 0.1.29 - 2026-12-04
 
 ### Added

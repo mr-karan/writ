@@ -79,7 +79,7 @@ func (l labeler) derive(n *bnode, depth int) string {
 		}
 		// An attribute the format reads may be null or secret, and then
 		// the object has no label of its own.
-		if own, err = t.Expand(n.state); err != nil {
+		if own, err = t.expand(n.state, arnName); err != nil {
 			return ""
 		}
 	}
@@ -92,6 +92,33 @@ func (l labeler) derive(n *bnode, depth int) string {
 	}
 	return plain(strings.ToLower(own))
 }
+
+// arnName is the name an ARN ends with, s itself when s is not an ARN, so
+// a label can name a policy or a target group without its account id:
+// arn:aws:iam::123456789012:policy/team/Deploy is Deploy, and a target
+// group's arn:...:targetgroup/web/0123456789abcdef is web. The hex id that
+// ends some ARNs is skipped for the name before it.
+func arnName(s string) string {
+	if !strings.HasPrefix(s, "arn:") {
+		return s
+	}
+	parts := strings.SplitN(s, ":", 6)
+	if len(parts) < 6 {
+		return s
+	}
+	segs := strings.FieldsFunc(parts[5], func(r rune) bool { return r == '/' || r == ':' })
+	if len(segs) == 1 {
+		return segs[0]
+	}
+	for i := len(segs) - 1; i > 0; i-- {
+		if !hexID.MatchString(segs[i]) {
+			return segs[i]
+		}
+	}
+	return s
+}
+
+var hexID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // plain is label, or "" when it holds an ARN or a run of exactly twelve
 // digits, as an AWS account id is. An import id often holds both, and
