@@ -264,3 +264,62 @@ func TestPoliciesPageEmpty(t *testing.T) {
 		t.Error("the empty page does not link the guide to writing a policy")
 	}
 }
+
+func TestPolicyHitAvailability(t *testing.T) {
+	f := policyUIFixture(t)
+	seedPolicyPlans(t, f)
+	b := signInGroup(f, "7002", "rita", "acme/all-readers")
+	raw := controltest.Raw(t, f.loc)
+	for _, tc := range []struct {
+		name, setup string
+		partial     bool
+	}{
+		{"partial read", `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001)
+			INSERT INTO plan_policy_rule (plan_ref, set_name, rule_name, outcome, env, stack, requested_at)
+			SELECT p.plan_ref, 'retired', 'warn_' || n.i, 'warn', p.env, p.stack, p.requested_at - 1000000
+			FROM n CROSS JOIN (SELECT * FROM plan_policy_rule LIMIT 1) p`, true},
+		{"failed read", "ALTER TABLE plan_policy_rule RENAME TO unavailable_policy_hits", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := raw.ExecContext(context.Background(), tc.setup); err != nil {
+				t.Fatal(err)
+			}
+			p := b.get("/ui/policies")
+			if p.status != http.StatusOK {
+				t.Fatalf("GET /ui/policies returned %d", p.status)
+			}
+			if strings.Contains(words(p.doc), "No hits yet.") {
+				t.Error("a partial or failed hit read reported no hits")
+			}
+			for _, label := range []string{"Denies", "Warnings"} {
+				stat := first(p.doc, func(n *html.Node) bool {
+					return hasClass(n, "stat-box") && folded(first(n, classed("stat-label"))) == label
+				})
+				if stat == nil {
+					t.Fatalf("missing %s summary", label)
+				}
+				count := first(stat, classed("n"))
+				if tc.partial {
+					if got, ok := readFig(count); !ok || !got.floor || got.n == 0 {
+						t.Errorf("%s has count %s, want a positive floor", label, got)
+					}
+				} else if count != nil || !strings.Contains(words(stat), "Unavailable") {
+					t.Errorf("%s must report unavailable without a count: %q", label, words(stat))
+				}
+			}
+			if tc.partial {
+				hits := everyOf(p.doc, classed("rule-hits"))
+				if len(hits) == 0 {
+					t.Fatal("missing per-rule hit figures")
+				}
+				for _, hit := range hits {
+					if got, ok := readFig(first(hit, classed("n"))); !ok || !got.floor {
+						t.Errorf("per-rule count %q lacks a floor", words(hit))
+					}
+				}
+			} else if !strings.Contains(words(p.doc), "Writ could not read recent policy hits.") {
+				t.Error("the page lacks a note about the failed hit read")
+			}
+		})
+	}
+}

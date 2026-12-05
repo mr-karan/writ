@@ -41,11 +41,17 @@ func inDelegatedScope(t *testing.T, test string, props []string, env ...string) 
 // itself and can confine with properties such as RestrictNamespaces, as it
 // does writ serve's unit. The service gets env and this process's TMPDIR,
 // and no other environment, and the module's UMask=0077, whatever the
-// user's service manager would give it.
+// user's service manager would give it. Under internal/archtest/loopback.sh
+// it gets the host's TMPDIR, because systemd starts it outside the
+// namespaces that hold this process's own.
 func inDelegatedService(t *testing.T, test string, props []string, env ...string) {
 	t.Helper()
 	self := systemdRunSelf(t)
-	args := []string{"--user", "--wait", "--pipe", "--quiet", "--collect", "-p", "Delegate=yes", "-p", "UMask=0077", "--setenv=TMPDIR=" + os.TempDir()}
+	tmp := os.TempDir()
+	if host := os.Getenv("WRIT_TEST_HOST_TMPDIR"); host != "" {
+		tmp = host
+	}
+	args := []string{"--user", "--wait", "--pipe", "--quiet", "--collect", "-p", "Delegate=yes", "-p", "UMask=0077", "--setenv=TMPDIR=" + tmp}
 	for _, p := range props {
 		args = append(args, "-p", p)
 	}

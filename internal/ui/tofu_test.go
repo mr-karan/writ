@@ -757,9 +757,23 @@ func TestTofuStackWithoutIndex(t *testing.T) {
 	if got := classTexts(byID(t, doc, "main"), "stamp-none"); !slices.Equal(got, []string{"not checked"}) {
 		t.Errorf("the stack header has pills %q", got)
 	}
-	if got := words(byID(t, doc, "no-index")); got != ui.Nones["unindexed"] {
-		t.Errorf("the stack's resources: %s", got)
-	}
+	t.Run("state without an index", func(t *testing.T) {
+		if got := words(byID(t, doc, "no-index")); got != ui.Nones["unindexed"] {
+			t.Errorf("the stack's resources: %s", got)
+		}
+	})
+	t.Run("indexed state without resources", func(t *testing.T) {
+		ok, err := x.store.ReplaceIndex(context.Background(), control.IndexWrite{
+			Env: server.DevEnv, Stack: "app", Backend: control.BackendHTTP, Version: 1, At: time.Now(),
+		})
+		if err != nil || !ok {
+			t.Fatalf("write the empty state index: %v, %v", ok, err)
+		}
+		_, doc := x.page(path)
+		if got := folded(first(byID(t, doc, "main"), classed("empty"))); got != ui.Nones["no-resource"] {
+			t.Errorf("the stack's resources: %q, want %q", got, ui.Nones["no-resource"])
+		}
+	})
 	if _, drift := x.page(path + "&view=drift"); !strings.Contains(words(byID(t, drift, "main")), ui.Nones["unchecked"]) {
 		t.Errorf("the stack's drift: %s", words(byID(t, drift, "main")))
 	}
@@ -812,6 +826,13 @@ func TestTofuRunLogFollows(t *testing.T) {
 	x := newTofuUI(t)
 	p := x.plan(second)
 	hold := make(chan struct{})
+	defer func() {
+		select {
+		case <-hold:
+		default:
+			close(hold)
+		}
+	}()
 	x.tofu.mu.Lock()
 	x.tofu.hold = hold
 	x.tofu.mu.Unlock()
@@ -839,6 +860,24 @@ func TestTofuRunLogFollows(t *testing.T) {
 	pre := first(doc, func(n *html.Node) bool { got, _ := attr(n, "id"); return got == "run-log" })
 	if pre == nil {
 		t.Fatalf("the page of the run that applies shows no log:\n%s", words(doc))
+	}
+	if log := up(pre, isTag("details")); log == nil || !hasAttr(log, "open") {
+		t.Error("the run's log must start open")
+	}
+	_, overview := x.page("/ui/")
+	section := first(overview, labelledBy("h-applying"))
+	row := first(section, classed("row"))
+	if row == nil {
+		t.Fatal("the overview is missing the applying run")
+	}
+	href, _ := attr(row, "href")
+	at := first(row, isTag("time"))
+	if at == nil {
+		t.Fatal("the applying row has no start time")
+	}
+	date, _ := attr(at, "datetime")
+	if href != "/ui/runs/"+id || date != started.Run.StartedAt || date == "" {
+		t.Errorf("applying row links to %q and dates from %q, want run %s started at %s", href, date, id, started.Run.StartedAt)
 	}
 	if follow, _ := attr(pre, "data-follow"); follow != "/ui/runs/"+id+"/log" {
 		t.Errorf("the log follows %q", follow)

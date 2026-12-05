@@ -34,7 +34,7 @@ func (c sayCtx) zero(what string) bool {
 // fact reports whether the page knows what to be true.
 func (c sayCtx) fact(what string) bool { return c.page[what] == 1 }
 
-// guards are when each sentence of nones holds, by the DESIGN table.
+// guards define when each absence claim holds for the reader.
 var guards = map[string]func(c sayCtx) bool{
 	"nothing":   func(c sayCtx) bool { return c.view.live() == 0 && c.view.stacks == 0 },
 	"calm":      func(c sayCtx) bool { return c.view.driftAlerts+c.view.failed+c.view.expiring+c.w.pollsFailed == 0 },

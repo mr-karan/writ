@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -212,6 +213,71 @@ func TestContrast(t *testing.T) {
 		}
 		if cats != 12 {
 			t.Errorf("%d category colors, want the twelve of the resources view", cats)
+		}
+	}
+}
+
+// rawSizes are the font sizes of writ.css that are not a step of the type
+// scale: a chip's text, a step under --fs-1, and the page's title on a
+// phone.
+var rawSizes = []string{"0.6875rem", "1.25rem"}
+
+// stylesheetProblems returns where a stylesheet leaves the design's
+// tokens: a color that is not a light-dark() pair of hex values, so that
+// TestContrast cannot check it; a font size that is neither a step of the
+// scale, --fs-1 to --fs-6, nor relative to its parent; uppercase or
+// tracked-out text, where the design sets labels in sentence case; and a
+// font or another stylesheet, since the UI loads neither.
+func stylesheetProblems(css string) []string {
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	var out []string
+	rules := regexp.MustCompile(`(?s)(--fs-\d+|font-size|font|letter-spacing|text-transform)\s*:\s*([^;{}]+)`)
+	relative := regexp.MustCompile(`^(inherit|[0-9.]+em)$`)
+	for _, m := range rules.FindAllStringSubmatch(css, -1) {
+		prop, value := m[1], strings.TrimSpace(m[2])
+		switch {
+		case prop == "font-size" && !strings.HasPrefix(value, "var(--fs-") && !relative.MatchString(value) && !slices.Contains(rawSizes, value):
+			out = append(out, "font-size: "+value+" is not a step of the type scale, var(--fs-1) to var(--fs-6)")
+		case prop == "font" && value != "inherit" && !strings.Contains(value, "var(--fs-"):
+			out = append(out, "font: "+value+" sets a size that is not a step of the type scale")
+		case prop == "letter-spacing" && !strings.HasPrefix(value, "-") && value != "0" && value != "normal":
+			out = append(out, "letter-spacing: "+value+" tracks text out; labels are set in sentence case, untracked")
+		case prop == "text-transform" && value == "uppercase":
+			out = append(out, "text-transform: uppercase; labels are set in sentence case")
+		}
+	}
+	rest := regexp.MustCompile(`light-dark\(\s*#[0-9a-fA-F]{3,8}\s*,\s*#[0-9a-fA-F]{3,8}\s*\)`).ReplaceAllString(css, "")
+	for _, m := range regexp.MustCompile(`:[^;{}]*?(#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^)]*\))`).FindAllStringSubmatch(rest, -1) {
+		out = append(out, "the color "+m[1]+" is not a light-dark() pair of hex values on a custom property")
+	}
+	for _, m := range regexp.MustCompile(`@import|@font-face|url\(`).FindAllString(css, -1) {
+		out = append(out, m+": the UI loads no font and no file its Content Security Policy does not name")
+	}
+	return out
+}
+
+// TestStylesheetKeepsTheTokens holds writ.css to stylesheetProblems, and
+// stylesheetProblems to each rule it names.
+func TestStylesheetKeepsTheTokens(t *testing.T) {
+	b, err := os.ReadFile("static/writ.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range stylesheetProblems(string(b)) {
+		t.Errorf("writ.css: %s", problem)
+	}
+	for css, want := range map[string]int{
+		":root { --x: light-dark(#fff, #000000); --fs-1: 0.75rem; } p { font-size: var(--fs-1); letter-spacing: -0.01em; } code { font-size: 0.9em; }": 0,
+		"p { font-size: 13px; }":                                    1,
+		"p { font: 600 1rem/1.5 serif; }":                           1,
+		"th { text-transform: uppercase; letter-spacing: 0.06em; }": 2,
+		"p { color: #333; }":                                        1,
+		"p { background: rgb(0 0 0 / 50%); }":                       1,
+		"@font-face { font-family: X; src: url(x.woff2); }":         2,
+		"/* #fff, 13px, url(x) */ p { margin: 0; }":                 0,
+	} {
+		if got := stylesheetProblems(css); len(got) != want {
+			t.Errorf("stylesheetProblems(%q) found %d problems, want %d: %q", css, len(got), want, got)
 		}
 	}
 }

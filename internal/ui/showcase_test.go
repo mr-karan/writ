@@ -115,7 +115,7 @@ func showcaseSites(t *testing.T) []showSite {
 				"plans":          {`href="#i-person"`, `href="#i-ci"`},
 				"stack-drift":    {"Drift check, every <time"},
 				"drift-check":    {"Drift check, every <time"},
-				"audit-filtered": {"reason withheld", `href="#i-ci"`},
+				"audit-filtered": {"approvals missing: 0 of 1", `href="#i-ci"`},
 			}[name] {
 				if s.Name == "full" && !strings.Contains(body, mark) {
 					t.Errorf("%s: %s %s lacks %s", s.Name, name, path, mark)
@@ -530,7 +530,7 @@ func (x *showcase) seed() map[string]string {
 	seedOutsideWrite(t, x.store, showcaseEnv, 5)
 
 	// An apply of the CI job's plan before its approval is refused, so its
-	// audit trail holds a row whose reason the page withholds.
+	// audit trail shows the missing approval.
 	if status := x.call(x.srv, http.MethodPost, "/v1/runs", map[string]any{"format": "writ.run-request/v1", "plan": ci}, nil); status != http.StatusForbidden {
 		t.Fatalf("apply the CI job's plan before its approval: %d", status)
 	}

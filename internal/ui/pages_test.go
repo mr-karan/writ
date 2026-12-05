@@ -258,6 +258,12 @@ func checkPage(t *testing.T, p page, session string) {
 				ids[a.Val] = true
 			}
 		}
+		// A card is the one box of the UI: a note or a group inside one
+		// is a line or a row of it, never a second box.
+		if hasClass(n, "card") && up(n, classed("card")) != nil {
+			class, _ := attr(n, "class")
+			t.Errorf("a card inside a card: <%s class=%q>", n.Data, class)
+		}
 		switch n.Data {
 		case "script":
 			if src, _ := attr(n, "src"); !strings.HasPrefix(src, "/ui/static/") || n.FirstChild != nil {

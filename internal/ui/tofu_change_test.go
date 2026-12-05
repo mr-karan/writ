@@ -1,10 +1,14 @@
 package ui
 
 import (
+	"bytes"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/mr-karan/writ/internal/mask"
+	"github.com/mr-karan/writ/internal/server"
 )
 
 func TestTofuChangeMap(t *testing.T) {
@@ -52,6 +56,42 @@ func TestTofuChangeMap(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Attrs, tt.attrs) || !reflect.DeepEqual(got.Same, tt.same) {
 				t.Errorf("changed %+v, want %+v\nunchanged %+v, want %+v", got.Attrs, tt.attrs, got.Same, tt.same)
+			}
+		})
+	}
+}
+
+func TestRunLogEmptyStates(t *testing.T) {
+	assets, err := loadAssets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl, err := parseTemplates(&UI{assets: assets, now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, status, want string
+		log                *server.RunLog
+		hasOutput          bool
+	}{
+		{"waiting for an event", server.RunApplying, "waiting for OpenTofu's first event", &server.RunLog{Status: server.RunApplying}, true},
+		{"ended without events", server.RunApplied, "", &server.RunLog{Status: server.RunApplied}, false},
+		{"log read failed", server.RunApplied, "Writ could not read this run's log.", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := tofuRunData{Run: &server.RunInfo{ID: "RUN00000000000000000000000", Status: tc.status}, Log: tc.log}
+			var body bytes.Buffer
+			if err := tmpl.ExecuteTemplate(&body, "tofu-run", &page{Data: d}); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(body.String(), `id="run-log"`); got != tc.hasOutput {
+				t.Errorf("run log output present = %v, want %v", got, tc.hasOutput)
+			}
+			for _, msg := range []string{"waiting for OpenTofu's first event", "Writ could not read this run's log."} {
+				if got := strings.Contains(body.String(), msg); got != (tc.want == msg) {
+					t.Errorf("message %q present = %v, want %v", msg, got, tc.want == msg)
+				}
 			}
 		})
 	}

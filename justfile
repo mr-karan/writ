@@ -6,13 +6,18 @@ build:
 
 # Format, vet, lint, and run the unit tests. Fail, without running Nix,
 # when go.mod, go.sum, or flake.lock changed since vendorHash in
-# deploy/nix/package.nix was last computed.
+# deploy/nix/package.nix was last computed. Every test binary runs through
+# internal/archtest/loopback.sh, where no network exists but loopback, so a
+# test that reaches a real host fails. internal/runas runs outside it: its
+# tests map subordinate uids, which a user namespace of one uid cannot, and
+# it imports no cloud SDK. Needs unshare, ip and pivot_root.
 check:
 	deploy/nix/vendor-hash.sh stamp
 	test -z "$(gofmt -l $(git ls-files '*.go'))" || (gofmt -l $(git ls-files '*.go'); exit 1)
 	go vet ./...
 	go run {{staticcheck}} ./...
-	go test -race -timeout 20m ./...
+	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $(go list ./... | grep -v '/internal/runas$')
+	go test -race -timeout 20m ./internal/runas
 
 # Generate Go code for both plugin protocols into internal/tfplugin5 and internal/tfplugin6.
 # The Go plugins are built at pinned versions; protoc comes from nixpkgs.

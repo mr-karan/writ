@@ -16,7 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/net/html"
+
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/ui"
 )
@@ -255,5 +258,65 @@ func TestRepoWebhook(t *testing.T) {
 			t.Fatalf("%s: %d, the page lacks %q: %s", pg.path, p.status, pg.want, text(p.doc))
 		}
 		checkPage(t, p, "")
+	}
+}
+
+func TestRepositoryStackCount(t *testing.T) {
+	f := newFixtureOn(t, controltest.SQLite, "")
+	ctx := context.Background()
+	now := f.clock.Now()
+	repo := control.Repo{Name: "empty", Kind: control.GitLab, Project: "acme/empty", ProjectID: "999", Origin: control.FromConfig, DefaultBranch: "main", AddedAt: now}
+	entry := control.Entry{At: now, Kind: "test", Decision: control.Allowed}
+	if err := f.store.AddRepo(ctx, repo, control.Commit{}, entry, nil); err != nil {
+		t.Fatal(err)
+	}
+	// AddRepo writes a commit row even for a blank SHA. Remove the fixture
+	// row to model a repository whose head has no read result.
+	raw := controltest.Raw(t, f.loc)
+	if _, err := raw.ExecContext(ctx, "DELETE FROM repo_commits WHERE repo = ? AND sha = ''", repo.Name); err != nil {
+		t.Fatal(err)
+	}
+	b := f.browser()
+	b.signIn("/ui/repos")
+	for _, tc := range []struct {
+		name, cell string
+		commit     bool
+	}{
+		{"no commit read", "not read", false},
+		{"commit without stacks", "0", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.commit {
+				c := control.Commit{Repo: repo.Name, SHA: strings.Repeat("a", 40), ReadAt: now}
+				if err := f.store.RecordHead(ctx, c, now, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p := b.get("/ui/repos")
+			if p.status != http.StatusOK {
+				t.Fatalf("GET /ui/repos returned %d", p.status)
+			}
+			link := first(p.doc, func(n *html.Node) bool {
+				href, _ := attr(n, "href")
+				return n.Data == "a" && href == "/ui/repos/empty"
+			})
+			if link == nil {
+				t.Fatal("the repository table lacks the empty repository")
+			}
+			cell := first(up(link, isTag("tr")), func(n *html.Node) bool {
+				label, _ := attr(n, "data-label")
+				return label == "Stacks"
+			})
+			if got := folded(cell); got != tc.cell {
+				t.Errorf("Stacks cell is %q, want %q", got, tc.cell)
+			}
+			if tc.commit {
+				p := b.get("/ui/repos/empty")
+				section := first(p.doc, labelledBy("h-found"))
+				if p.status != http.StatusOK || folded(first(section, classed("empty"))) != ui.Nones["no-found"] {
+					t.Error("the repository page must say the commit contains no stacks")
+				}
+			}
+		})
 	}
 }

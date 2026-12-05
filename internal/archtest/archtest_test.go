@@ -46,6 +46,25 @@ var owned = []struct {
 	// which no Writ package may use.
 	{"github.com/open-policy-agent/opa", []string{"internal/policy"}},
 	{"github.com/lestrrat-go/jwx", nil},
+	// The provider client speaks the plugin protocol itself: go-plugin
+	// would bring hclog and yamux with it.
+	{"github.com/hashicorp/go-plugin", nil},
+	// The standard library's flag package parses every command.
+	{"github.com/spf13/cobra", nil},
+	{"github.com/spf13/pflag", nil},
+}
+
+// exact lists imports, by their whole path, that only some packages may
+// use. An empty list of owners allows none.
+var exact = []struct {
+	path   string
+	owners []string
+	why    string
+}{
+	{"C", nil, "writ is one static binary, built with CGO_ENABLED=0"},
+	{"log", []string{"internal/egress", "internal/tofu", "bench/skilleval"}, "Writ logs through log/slog; a log.Logger is only what silences an http.Server's ErrorLog"},
+	{"math/rand", nil, "a token or an id comes from crypto/rand"},
+	{"math/rand/v2", []string{"internal/cli"}, "a token or an id comes from crypto/rand; only the jitter of a retry may be guessable"},
 }
 
 // pure lists the packages of the value and schema model that the importer
@@ -129,6 +148,15 @@ func check(t reporter, file, pkg, imp string) {
 			t.Errorf("%s imports %s; no Writ package may", file, imp)
 		default:
 			t.Errorf("%s imports %s; only %v may", file, imp, o.owners)
+		}
+	}
+	for _, e := range exact {
+		switch {
+		case imp != e.path || contains(e.owners, pkg):
+		case len(e.owners) == 0:
+			t.Errorf("%s imports %s; no Writ package may: %s", file, imp, e.why)
+		default:
+			t.Errorf("%s imports %s; only %v may: %s", file, imp, e.owners, e.why)
 		}
 	}
 	// A policy reads only the masked plan document, as bytes, so

@@ -58,6 +58,7 @@
   --cat-cfg: light-dark(#566375, #637082);
   --cat-other: light-dark(#6f7785, #6f7785);
 
+  /* System faces suit a daily tool and add no font downloads. */
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
@@ -623,8 +624,10 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
   .tally { margin-left: 0; }
 }
 
-/* A phone: a list sets each row as a block, an attribute its before
-   over its after, and a resource its ID under its address. */
+/* List rows wrap into blocks so their values fit on a phone. Some
+   browsers can lose table roles with this layout. The labels supplied
+   by data-label are visual, so check the result with a screen reader
+   when changing the mobile table layout. */
 @media (max-width: 40rem) {
   :root { --inset: 0.875rem; }
   .page-head h1 { font-size: 1.25rem; }

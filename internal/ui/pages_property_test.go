@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/sqldb"
+	"github.com/mr-karan/writ/internal/ui"
 )
 
 // pageEstates are the overview's estates and one where the reader's own
@@ -79,6 +81,68 @@ func TestPagesPropertyCrowdsStaging(t *testing.T) {
 // stacks that pass 200 in every list.
 func TestPagesPropertyCrowdsEveryList(t *testing.T) {
 	pagesProperty(t, estatesWhere(pageEstates, func(name string) bool { return name == crowded[1] }), false)
+}
+
+func TestListEmptyStates(t *testing.T) {
+	f := newFixtureOn(t, controltest.SQLite, "")
+	b := f.browser()
+	b.signIn("/ui/")
+	check := func(path string, want ...string) {
+		t.Helper()
+		t.Run(path, func(t *testing.T) {
+			p := b.get(path)
+			if p.status != http.StatusOK || p.doc == nil {
+				t.Fatalf("GET %s returned %d", path, p.status)
+			}
+			empty := append(classTexts(p.doc, "empty"), classTexts(p.doc, "calm")...)
+			for _, msg := range want {
+				if !slices.ContainsFunc(empty, func(s string) bool { return strings.Contains(s, msg) }) {
+					t.Errorf("missing %q in the page's empty states %q", msg, empty)
+				}
+			}
+		})
+	}
+	for _, tc := range []struct {
+		path string
+		keys []string
+	}{
+		{"/ui/", []string{"nothing", "calm", "waiting", "applying", "stateless"}},
+		{"/ui/stacks", []string{"no-stack"}},
+		{"/ui/approvals?env=prod", []string{"no-others", "no-mine"}},
+		{"/ui/plans?env=prod&view=all", []string{"no-plan"}},
+		{"/ui/plans?env=prod&view=apply", []string{"no-apply"}},
+		{"/ui/stack?env=prod&stack=network&view=plans", []string{"no-stack-plan"}},
+	} {
+		var want []string
+		for _, key := range tc.keys {
+			want = append(want, ui.Nones[key])
+		}
+		check(tc.path, want...)
+	}
+	if p := b.get("/ui/start"); p.status != http.StatusOK || !strings.Contains(folded(first(p.doc, isTag("main"))), ui.Nones["no-plan-yet"]) {
+		t.Error("Getting started must report that there are no plans after a complete empty read")
+	}
+
+	const filtered = "/ui/plans?env=prod&q=missing"
+	id := f.plan(nil)
+	check(filtered, "Every plan is filtered out.")
+	raw := controltest.Raw(t, f.loc)
+	copyRow(t, raw, "plans", id, 200, func(i int, col string, v any) any {
+		return planCopy(col, v, "prod", "network", 1000+i)
+	})
+	check(filtered, "Every plan of the newest 200 is filtered out. An older plan may match.")
+
+	p := b.get("/ui/plans?env=prod&view=all")
+	older := first(p.doc, func(n *html.Node) bool { return n.Data == "a" && folded(n) == "Older plans" })
+	if older == nil {
+		t.Fatal("the first page does not link the older plans")
+	}
+	href, _ := attr(older, "href")
+	next := mustURL(href)
+	q := next.Query()
+	q.Set("status", "failed")
+	next.RawQuery = q.Encode()
+	check(next.String(), "Every older plan that matches is listed before this page.")
 }
 
 // pagesProperty checks the pages over estates, and the pages that read
@@ -508,6 +572,20 @@ func (pc *pageCheck) runs(env string) {
 	if got := rowsOf(main); got != min(count, runsPage) {
 		pc.t.Errorf("(p) %s: lists %d of %d runs", path, got, count)
 	}
+	heading := first(main, labelledBy("h-applies"))
+	got, ok := readFig(first(first(heading, isTag("h2")), classed("n")))
+	want := fig{n: min(count, runsPage), floor: count > runsPage}
+	if !ok || got != want {
+		pc.t.Errorf("(p) %s: runs count is %s, want %s", path, got, want)
+	}
+	pc.checkOlderRuns(path, main, count)
+}
+
+func (pc *pageCheck) checkOlderRuns(path string, main *html.Node, count int) {
+	shown := strings.Contains(folded(first(main, classed("card-foot"))), "Older runs are left out.")
+	if shown != (count > runsPage) {
+		pc.t.Errorf("(p) %s: %d runs and an older runs notice: %v", path, count, shown)
+	}
 }
 
 // tabEnv is the environment of the tab whose count n is.
@@ -648,7 +726,9 @@ func (pc *pageCheck) stack(env, stack string) {
 	runs := pc.rows.countRuns(env, stack)
 	facts["runs"] = runs
 	base.Set("view", "runs")
-	main = pc.page("/ui/stack?"+base.Encode(), facts, drift)
+	path := "/ui/stack?" + base.Encode()
+	main = pc.page(path, facts, drift)
+	pc.checkOlderRuns(path, main, runs)
 	if got := rowsOf(main); got != min(runs, runsPage) {
 		pc.t.Errorf("(p) %s@%s runs: lists %d of %d", stack, env, got, runs)
 	}
