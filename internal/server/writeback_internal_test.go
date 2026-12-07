@@ -92,6 +92,8 @@ func TestCommentStates(t *testing.T) {
 			"This plan has 0 of the 1 approval its rules need. Get the remaining approvals. Run `writ approve --remote P1`."},
 		{"approved", stackView{Status: control.Approved, URL: plan},
 			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Open the [merged plan](" + plan + ") and choose **Apply this plan**."},
+		{"approved without UI", stackView{Status: control.Approved},
+			"approved. Merge when ready, then follow the post-merge Writ comment.", "approved. Open the merged plan in Writ and choose **Apply this plan**."},
 		{"expired", stackView{Status: control.Expired, URL: plan, Verdict: planStatusVerdict(control.Plan{Status: control.Expired}).ApplyVerdict},
 			"This plan expired. Plan again.", "This plan expired. Plan again."},
 		{"superseded by a newer plan", stackView{Status: control.Superseded, NewerURL: "https://writ.example.com/ui/plans/P2", Verdict: conflictVerdict(control.Plan{}, control.ApplyConflict{Newer: "P2"}).ApplyVerdict},

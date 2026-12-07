@@ -263,7 +263,7 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 // pages, and run pages.
 func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 	f := auditUIFixture(t)
-	planID := f.plan(nil)
+	planID := f.planMain()
 	rita := signInGroup(f, "7002", "rita", "acme/all-readers")
 	root := signInGroup(f, "7003", "root", "acme/admins")
 

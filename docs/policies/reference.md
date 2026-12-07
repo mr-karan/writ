@@ -42,7 +42,7 @@ A mandatory deny at plan time sets the plan to `refused` and discards the saved 
 
 At apply time, Writ evaluates the live plan against the current sets with `decision = "apply"`, the applicant, and the approvals that count. A policy deny returns `403` with its masked results and leaves the plan available for review. Writ checks the approvals again when it starts the run. A change to the approvals since evaluation returns `409`.
 
-One [override](../use/plan-and-apply.md#apply-with-an-override) can cover missing approvals and policy denies. Every deny must come from an overridable set. Every set must finish evaluation successfully. Put rules that must always hold in mandatory sets.
+An [override](../use/plan-and-apply.md#apply-with-an-override) can cover policy denies. Every deny must come from an overridable set. Every set must finish evaluation successfully. Put rules that must always hold in mandatory sets.
 
 Writ skips policy evaluation on [drift checks](../use/drift.md).
 

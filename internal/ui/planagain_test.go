@@ -31,7 +31,7 @@ func planAgainForm(body, stack, env string) bool {
 // offers none.
 func TestPlanAgain(t *testing.T) {
 	f := newFixtureOn(t, controltest.Default(), planGrant)
-	live := f.plan(nil)
+	live := f.planMain()
 	b := f.browser()
 	b.signIn("/ui/")
 	cookie := ""

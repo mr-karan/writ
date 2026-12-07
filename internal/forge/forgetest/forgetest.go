@@ -128,6 +128,13 @@ func (g *host) Commit(projectID int, branch string, files map[string]File) strin
 	return sha
 }
 
+// PointBranch moves a branch to an existing commit.
+func (g *host) PointBranch(projectID int, branch, commit string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.projects[strconv.Itoa(projectID)].branches[branch] = commit
+}
+
 // DeleteBranch removes a branch, as a merged merge request's source
 // branch is removed. Its commits stay.
 func (g *host) DeleteBranch(projectID int, branch string) {

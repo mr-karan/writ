@@ -126,11 +126,11 @@ func TestStateMoveSameRepository(t *testing.T) {
 	if p, err := f.store.Plan(t.Context(), before.Plan.ID, time.Now()); err != nil || p.Status != control.Superseded || !strings.Contains(p.SupersededWhy, "use web@prod because writ state move") {
 		t.Fatalf("pre-move plan was not superseded: %+v, %v", p, err)
 	}
-	if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": before.Plan.ID})); r.status != http.StatusConflict ||
+	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": before.Plan.ID})); r.status != http.StatusConflict ||
 		!strings.Contains(string(r.body), "superseded") {
 		t.Fatalf("applying the pre-move plan returned %d %s", r.status, r.body)
 	}
-	r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": applied.Run.Plan}))
+	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": applied.Run.Plan}))
 	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "use web@prod because writ state move") {
 		t.Fatalf("applying under the old name returned %d %s", r.status, r.body)
 	}

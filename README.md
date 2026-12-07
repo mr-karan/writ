@@ -32,7 +32,7 @@ writ serve --dev
 
 # 3. In a second terminal, register a Git repo of OpenTofu stacks and plan a commit
 writ repo add /path/to/repo
-cd /path/to/repo/app && writ plan --remote
+cd /path/to/repo/app && writ plan --remote --default-branch
 
 # 4. Apply the printed plan ID
 writ apply --remote PLAN_ID

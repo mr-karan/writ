@@ -135,7 +135,7 @@ Claim matching rules:
 - **Path wildcards:** A listed value ending in `/*` matches one extra `/`-separated segment (`acme/*` matches `acme/web`, not `acme` or `acme/web/api`). A value ending in `/**` matches the base itself or any path beneath it (`acme/**` matches `acme`, `acme/web`, and `acme/web/api`).
 - **Missing claims:** A missing claim never matches. A team with no `match` rule has no members.
 - **Where claims come from:** For `people` issuers, claims come from the ID token; when `groups = "userinfo"`, Writ fetches `groups` from the userinfo endpoint and places it into `groups`.
-- **CI teams:** Match immutable numeric IDs (`repository_id`, `project_id`) rather than mutable paths, and match a ref, pipeline source, or environment on CI teams granted `apply` (`writ serve --check` warns otherwise).
+- **CI teams:** Match immutable numeric IDs (`repository_id`, `project_id`) rather than mutable paths, and match the pipeline source to scope a team to merge requests. Give apply grants to teams on a `people` issuer.
 
 ### Invite only: match named people by user ID
 
@@ -177,8 +177,8 @@ To find a person's `sub`, read it in your IdP or have them run `writ login URL` 
 | `read` | View plans, runs, drift checks, state index, repositories, config, policies, and scoped audit rows. |
 | `plan` | Create remote plans (`POST /v1/plans`). |
 | `approve` | Approve or withdraw approvals on plans. CI teams need a user claim match (`user_access_level`, `user_id`, or `user_login`). |
-| `apply` | Start applies (`POST /v1/runs`) when `risks` covers every risk class in the plan (across one or more matching grants). |
-| `override` | For people only. Covers missing approvals and eligible policy denies with a recorded reason of 10 to 500 characters. Requires the `apply` grant. Both grants must cover the stack, environment, and every risk class in the plan. |
+| `apply` | Sign in to start a default-branch apply (`POST /v1/runs`) when `risks` covers every risk class in the plan (across one or more matching grants). |
+| `override` | For people only. Covers overridable policy denies with a recorded reason of 10 to 500 characters. Requires the `apply` grant. Both grants must cover the stack, environment, and every risk class in the plan. |
 | `adopt` | Seal a secret set for externally written state with `writ state adopt` (people only; rejected for CI teams). |
 | `admin` | Administrative routes (scope rules below). |
 

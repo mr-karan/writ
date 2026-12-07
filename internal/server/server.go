@@ -279,8 +279,6 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	s.wg.Go(func() { s.sweepRuns(s.ctx) })
 	if s.exec != nil {
 		s.wg.Go(func() { s.refreshIndexes(s.ctx) })
-	}
-	if s.exec != nil && s.cfg.hasDefaultBranchPlanning() {
 		s.wg.Go(func() { s.planDefaultBranches(s.ctx) })
 	}
 	if s.exec != nil && s.cfg.DriftEvery > 0 {
@@ -1128,7 +1126,7 @@ func (s *Server) readBody(r *http.Request, v any) error {
 		return errTooLarge{limit}
 	}
 	if err != nil {
-		return errBadBody{"the body is not the JSON document this route takes: " + err.Error()}
+		return fmt.Errorf("the body is not the JSON document this route takes: %w", err)
 	}
 	if dec.More() {
 		return errBadBody{"the body holds more than one JSON document"}

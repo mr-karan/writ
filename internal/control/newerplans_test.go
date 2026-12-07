@@ -3,7 +3,6 @@ package control_test
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,56 +97,6 @@ func TestNewerPlansAgree(t *testing.T) {
 		}
 		if none, err := s.NewerPlans(ctx, nil, nil); err != nil || len(none) != 0 {
 			t.Errorf("NewerPlans of no plan: %v, %v", none, err)
-		}
-	})
-}
-
-// PlansOfRef finds the plans a request made from a ref, a request that
-// repeated a plan made from another ref included, as RefCommits does for
-// one plan.
-func TestPlansOfRef(t *testing.T) {
-	each(t, func(t *testing.T, s *control.Store, loc string) {
-		ctx := context.Background()
-		l := newLifecycle(t, s)
-		const main, branch = "refs/heads/main", "refs/heads/feat/z"
-		onMain := l.refPlan("app", main, t0)
-		onBranch := l.refPlan("app", branch, t0.Add(time.Minute))
-		merged := l.refPlan("network", branch, t0.Add(2*time.Minute))
-		// The default branch moved to the branch's commit, so a request
-		// from main made the plan the branch's request made.
-		again := newPlan("REFAGAIN", l.cfg, "prod", "network", t0.Add(3*time.Minute))
-		again.Source = control.PlanSource{Repo: "infra", Ref: main, Commit: strings.Repeat("c", 40)}
-		if err := s.CreatePlan(ctx, again, control.TokenUse{}, l.entry("plan")); err != nil {
-			t.Fatal(err)
-		}
-		res := control.PlanResult{ID: merged.ID, Status: control.Approved, MadeAt: t0.Add(3 * time.Minute), ExpiresAt: t0.Add(24 * time.Hour), Tofu: &control.TofuPlan{}}
-		if err := s.FinishPlan(ctx, again.Ref, res, l.entry("plan")); err != nil {
-			t.Fatal(err)
-		}
-		ids := []string{onMain.ID, onBranch.ID, merged.ID}
-		got, err := s.PlansOfRef(ctx, ids, "infra", main)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, id := range ids {
-			commits, err := s.RefCommits(ctx, id, "infra", main)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got[id] != (len(commits) > 0) {
-				t.Errorf("PlansOfRef says a request made plan %s from main: %v, and RefCommits finds %d commits", id, got[id], len(commits))
-			}
-		}
-		var of []string
-		for id := range got {
-			of = append(of, id)
-		}
-		slices.Sort(of)
-		if want := slices.Sorted(slices.Values([]string{onMain.ID, merged.ID})); !slices.Equal(of, want) {
-			t.Errorf("the plans of main are %q, want %q", of, want)
-		}
-		if other, err := s.PlansOfRef(ctx, ids, "other", main); err != nil || len(other) != 0 {
-			t.Errorf("the plans of main of another repository: %v, %v", other, err)
 		}
 	})
 }

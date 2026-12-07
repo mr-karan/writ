@@ -3,7 +3,6 @@ package server_test
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -120,21 +119,11 @@ grant {
 			}
 		})
 	}
-	t.Run("another job in the same run sees the summary", func(t *testing.T) {
+	t.Run("a pull request job cannot apply", func(t *testing.T) {
 		claims := map[string]any{"sha": merge, "ref": "refs/pull/42/merge", "event_name": "pull_request"}
-		caller, other := token(claims), token(claims)
-		refused := f.do("POST", "/v1/runs", caller, runRequest(map[string]any{"plan": pullPlan}))
-		if refused.status != http.StatusForbidden {
+		refused := f.do("POST", "/v1/runs", token(claims), runRequest(runPlanID(pullPlan)))
+		if refused.status != http.StatusForbidden || decodeApplyVerdict(t, refused.body).Reason != server.ApplyPersonRequired {
 			t.Fatalf("apply: %d %s", refused.status, refused.body)
-		}
-		q := url.Values{"plan": {pullPlan}, "op": {"apply"}}
-		own, _ := f.auditAll(caller, q)
-		seen, _ := f.auditAll(other, q)
-		if len(own) != 1 || own[0].ReasonWithheld || !strings.Contains(own[0].Reason, "no grant gives") {
-			t.Errorf("requester's audit rows: %+v", own)
-		}
-		if len(seen) != 1 || !seen[0].ReasonWithheld || seen[0].Reason != "no grant allows apply" {
-			t.Errorf("other job's audit rows: %+v", seen)
 		}
 	})
 

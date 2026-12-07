@@ -1,36 +1,15 @@
 # How Writ works
 
-Every change follows one chain: a Git commit produces a [sealed](glossary.md) (encrypted with the environment's key) saved plan, reviewers approve that exact plan ID, and `writ serve` applies that saved plan and nothing else.
+Writ applies a [sealed](glossary.md) saved plan for a repository's default branch. The environment's key encrypts the saved plan.
 
 For commands, see [Plan and apply](../use/plan-and-apply.md). To review plans in a browser, see [Control UI](../use/control-ui.md).
 
 ## End-to-end flow
 
-```
-MR commit ──▶ writ plan --remote ──▶ writ serve fetches commit from Git host
-                                           │
-                                           ▼
-                                  tofu plan (plan_role, -lock=false, provider UID)
-                                           │
-                                           ▼
-                                  mask.Plan ──▶ OPA policy (plan point)
-                                           │
-                                           ▼
-                                  plan ID = SHA-256(masked plan + saved plan + commit + stack + env)
-                                  saved plan sealed under env key (never served via API)
-                                           │
-                                           ▼
-                        Reviewer approves plan ID (author excluded)
-                                           │
-                                           ▼
-MR merged ──▶ writ apply --remote --merged ──▶ OPA policy (apply point)
-                                           │
-                                           ▼
-                                  tofu apply saved plan (apply_role, state lock, provider UID)
-                                           │
-                                           ▼
-                                  state version + secret set sealed ──▶ state index updated ──▶ audit log
-```
+1. CI requests a preview plan for the merge request.
+2. Review and merge the change on the Git host.
+3. Writ plans changed stacks on the default branch.
+4. A person with the apply grant applies the saved plan. Writ checks the live default branch and runs the plan with the environment's apply role.
 
 ## Planning
 
@@ -87,7 +66,7 @@ For live plans, Writ computes the effective status (`pending` or `approved`) aga
 | `planning` | `superseded` | Another apply ran on the same `stack@env` during planning. |
 | `pending` | `approved` | Required approvals met, or a config change restores the count. |
 | `approved` | `pending` | An approval is withdrawn, or a config change makes the count short. |
-| `pending`, `approved` | `applying` | A run starts (from `pending` only with `--override`). |
+| `pending`, `approved` | `applying` | A run starts once its approval requirements are met. |
 | `pending`, `approved` | `expired` | `plan_ttl` elapsed. |
 | `pending`, `approved` | `superseded` | Another run ended, or the apply found the plan stale. |
 | `pending`, `approved` | `rejected` | Its author, or a person with `approve` on its `stack@env`, rejects it ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)). |
@@ -101,8 +80,7 @@ A `no-changes` plan:
 
 - never expires and stores no saved plan;
 - refuses a direct `approve` or `apply` by ID with `state`;
-- is skipped by `writ approve --remote --pipeline`, which approves the pipeline's other plans;
-- makes `writ apply --remote --merged` exit 0 with nothing to apply if no run or state write came after it. If one did, Writ checks whether the newest run applied those sources and wrote the current HTTP state version, and otherwise asks for a fresh plan.
+- is skipped by `writ approve --remote --pipeline`, which approves the pipeline's other plans.
 
 ### A rejected plan
 
@@ -110,7 +88,7 @@ A rejected plan keeps who rejected it and why. Approving it, withdrawing an appr
 
 ## What the plan ID covers
 
-A plan ID is the first 32 hex characters of SHA-256 over the masked plan document, the SHA-256 of the saved plan file, the commit SHA, the stack name, and the env.
+A plan ID is the first 32 hex characters of SHA-256 over the masked plan document, the SHA-256 of the saved plan file, the commit SHA, the stack name, and the env. Writ also binds new default-branch plans to their request. A fast-forward merge keeps the preview and default-branch plan IDs distinct.
 
 Writ seals the `tofu plan -out` file with AES-256-GCM under a key derived from the env's `key` file, with an HKDF label separate from state's and the plan ID, stack, and env as associated data. No API route serves the saved plan, and Writ deletes it when the plan leaves live status.
 
@@ -143,54 +121,20 @@ Before an apply starts, Writ checks that the plan still matches current code and
 | --- | --- | --- |
 | Expired | `state` | `plan_ttl` elapsed. The plan becomes `expired`. |
 | State changed | `state` | A run was applying on `stack@env` at or after the plan's request time. The plan becomes `superseded`. Finishing any run also supersedes every other live plan of that `stack@env`. |
-| Branch moved | `saved-plan` | For a branch plan applied by ID, Writ checks the branch head on the Git host. If the stack's files differ or the branch was deleted, the plan becomes `superseded`. Non-branch refs apply only with `--merged`. |
-| A newer plan exists | `state` | Only the newest plan of a `stack@env` can apply, ordered by a per-stack sequence number. A plan superseded by a newer one in the same merge request can't be approved either. |
+| Default branch sources changed | `state` | Apply the plan of the current default branch. |
+| A newer plan exists | `state` | Only the newest default-branch plan of a `stack@env` can apply, ordered by a per-stack sequence number. A plan superseded by a newer one in the same merge request can't be approved either. |
 | State version moved | `state` | On Writ's HTTP backend, the newest state version must match what the plan read. On S3, `tofu apply` itself refuses if the serial or lineage moved. |
 | OpenTofu's own check | run fails | If state changed after planning, OpenTofu refuses the saved plan: `OpenTofu refused plan ID: the state of STACK@ENV changed after the plan was made; plan again`. |
 
-Example refusals:
-
-```
-error: saved-plan: plan b9a409594e580d10863ee1bd40f99e14 is superseded: refs/heads/main moved to 552091ed, whose sources of app differ from the plan's, made at b1b6861d; plan the new commit
-error: state: plan 767f1426f30110318fdd547324fe200b is stale: plan d695de3fbecf1d88f2f865938cd7ca00 of app@prod is newer; plan again
-```
-
-Real runs, 2026-11-16 (under `writ serve --dev`, and against a local GitLab stand-in).
-
-Starting a run is atomic: Writ checks token reuse, status, expiry, approvals, and active runs before it sets `applying`. A refusal never spends the caller's CI token. At most one run executes per plan, and at most one `applying` run per `stack@env`.
-
-## How a merged apply picks a plan
-
-For `writ apply --remote --merged --env ENV --stack NAME`:
-
-- The commit is the token's `sha` on the default branch in GitLab CI. Outside CI, pass `--repo` and `--commit`. Either way, `writ serve` checks with the Git host that the commit is on the default branch.
-- `writ serve` reads the stack's files at the merged commit, finds live commit plans for that `stack@env` with the same source digest, and applies the newest approved match.
-- A newer unapproved plan doesn't shadow an older approved plan with the same sources.
-- Matching by source digest, not commit SHA, makes merge commits, squash merges, and fast-forward merges all work.
-
-When no approved plan matches and there is no current `no-changes` plan:
-
-| Case | Result |
-| --- | --- |
-| A matching plan lacks approvals | `403 denied`, with its plan ID once the caller's `apply` grant is verified. |
-| The newest run on `stack@env` applied these exact sources and wrote the current state version on Writ's HTTP backend | A retried job exits 0 with no new run. |
-| State moved since, or the stack uses S3 | `state`: plan again. |
-| A newer `applying` or `failed` run exists | It blocks matching a retry against the earlier success. |
-| No plan matches the commit's sources | `saved-plan`: `no approved plan of app@dev matches the sources of demo at de72518e: plan the merge request again after a rebase, and approve the new plan` |
-| The newest plan for the merged sources is `no-changes` and current | Exit 0, nothing to apply: `Plan ID of app@prod has the sources of infra at 2357a3f0 and changes no resource: there is nothing to apply.` A direct `writ approve` of it fails with `state: plan ID changes no resource; there is nothing to approve or apply`. |
-
-If another run applied or state moved after that `no-changes` plan was requested, Writ checks whether the newest run applied those sources and wrote the current HTTP state version before it asks for a fresh plan ([A plan that changes nothing](#a-plan-that-changes-nothing)).
-
-The control plane enforces the gate, not the CI YAML. If someone removes the approve job from a branch and merges, the default-branch apply job still refuses to run without an approved plan.
+Starting a run is atomic. Writ checks status, expiry, approvals, and active runs before it sets `applying`. At most one run executes per plan. Only one run can be `applying` per stack and environment.
 
 ## Apply-point checks and execution
 
-When applying by ID or with `--merged`:
+1. **Source match.** Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
+2. **Staleness checks.** Check the plan's expiry, newer default-branch plans, and state changes.
 
-1. **Source match:** `--merged` reads the stack's files at the merged default-branch commit and picks the newest live approved plan with that source digest. This works for merge commits, squash merges, and fast-forwards.
-2. **Staleness checks:** refuse expired plans, plans superseded by a newer plan, plans whose state moved, and branch plans whose branch moved ([details](#why-an-approved-plan-can-still-be-refused)).
 3. **Apply-point policy:** re-evaluate every Rego set with `input.writ.decision == "apply"`, the caller, and the current approvals, binding an approvals digest so approvals can't change before the start. A deny returns `403 policy` and leaves the plan approved. Only a deny from a set with `level = "overridable"` can be passed, by a person with the override grant who gives a written reason ([Plan and apply](../use/plan-and-apply.md)) ([Write and test policies](../policies/write-a-policy.md)).
-4. **Atomic start:** in one transaction, record the CI token `jti` (one apply per token) and the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
+4. **Atomic start:** in one transaction, record the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
 5. **Execution:**
    1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.
    2. Decrypt the sealed saved plan into a sealed in-memory file.
@@ -231,7 +175,7 @@ Writ keeps a resource index per `stack@env`, served at `GET /v1/index` and shown
 
 ## What a run records
 
-- **Database:** plan ID, actor (`ci-job`, `person`, or `dev`), counting approvals, override reason, apply mode (by ID or merged), role session, structured document, and masked output. Read it with `writ show --remote RUN` or `GET /v1/runs/{id}`.
+- **Database:** plan ID, actor, counting approvals, override reason, role session, structured document, and masked output. Read it with `writ show --remote RUN` or `GET /v1/runs/{id}`.
 - **Listing:** `writ runs --remote` lists runs, newest first:
 
   ```

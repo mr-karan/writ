@@ -114,7 +114,6 @@
 <textarea id="override-reason" name="override" required minlength="10" maxlength="500" rows="3"></textarea>
 <div><button type="submit" class="primary">{{template "icon" "runs"}}Apply with override</button></div>
 </form>{{end}}
-{{if $apply}}<p class="cmd-line"><span class="muted">Or apply it with</span> <code class="cmd">writ apply --remote {{$p.ID}}</code></p>{{end}}
 </div>
 {{end}}
 {{$ended := or $o.Stale (eq $p.Status "expired" "superseded")}}

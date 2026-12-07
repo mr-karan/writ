@@ -14,7 +14,7 @@ import (
 // principal is a verified token, or a person's session, and what the
 // config makes of it.
 type principal struct {
-	tok   *oidc.Token // nil for a session
+	tok   *oidc.Token // set for verified CI tokens
 	info  Principal
 	teams []string
 	// matched holds the claims the principal's teams matched on, for the
@@ -67,6 +67,10 @@ func sessionPrincipal(sess *Session, via string) *principal {
 	}
 }
 
+func (p *principal) isPerson() bool {
+	return p.info.Kind == "dev" || p.info.Kind == "person" && p.session != ""
+}
+
 // personID is the stable id of user id at identity: IDENTITY/user/ID.
 // The identity is a name the config gives, never a URL's host, so no
 // spelling of an issuer's URL gives one person two ids. It is "" when
@@ -99,8 +103,7 @@ func (s *Server) knownIdentity(person string) bool {
 // rules are the config's approval rules. An approval counts only when its
 // person is of an identity the config defines, so a person whose
 // identity was renamed, and who approved again under the new name, counts
-// once. --dev serves one person, checks no identity, and applies a
-// speculative plan that needs no approval.
+// once. --dev serves one person and checks no identity.
 func (s *Server) rules() control.Rules {
 	return control.Rules{
 		Counts:      func(person string) bool { return s.cfg.Dev || s.knownIdentity(person) },

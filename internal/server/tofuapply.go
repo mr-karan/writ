@@ -79,11 +79,9 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	if err != nil {
 		return ApplyOutput{}, &classedError{diag.SavedPlan, err}
 	}
-	var automaticRef string
-	if plan.Author.Person == defaultPlanPrincipal.info.Person {
-		automaticRef = plan.Ref
-	}
-	if tofuPlanID(plan.Document, saved, plan.Source.Commit, plan.Stack, plan.Env, planBindings(automaticRef, plan.Risks)...) != plan.ID {
+	// Older manually requested default-branch plans omit the request ref.
+	if tofuPlanID(plan.Document, saved, plan.Source.Commit, plan.Stack, plan.Env, planBindings(plan.Ref, plan.Risks)...) != plan.ID &&
+		tofuPlanID(plan.Document, saved, plan.Source.Commit, plan.Stack, plan.Env, planBindings("", plan.Risks)...) != plan.ID {
 		return ApplyOutput{}, &classedError{diag.SavedPlan, fmt.Errorf("the saved plan of plan %s is not the one its id names", plan.ID)}
 	}
 	ts, dir, err := s.tofuSourcesOf(startCtx, plan)

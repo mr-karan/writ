@@ -38,7 +38,7 @@ func newerServer(t *testing.T, version string, status int, doc any) *httptest.Se
 // with --json, the failure document.
 func TestRemoteUnknownAnswerIsAnError(t *testing.T) {
 	const id = "d3f700d860a97483a7ad509c31fe9e28"
-	nothing := server.RemoteRun{Format: server.FormatRemoteRun, OK: true, Plan: id, Document: json.RawMessage("null"), Diagnostics: []server.Diagnostic{}}
+	nothing := server.RemoteRun{Format: server.FormatRemoteRun, OK: true, Document: json.RawMessage("null"), Diagnostics: []server.Diagnostic{}}
 	for _, c := range []struct {
 		name    string
 		version string
@@ -49,7 +49,7 @@ func TestRemoteUnknownAnswerIsAnError(t *testing.T) {
 	}{
 		{"an apply answered with a status writ does not know", "v0.1.7", http.StatusCreated, nothing,
 			func(a *App, asJSON bool) error {
-				return a.RemoteApply(context.Background(), RemoteApplyOptions{JSON: asJSON, Merged: true, Stack: "network"})
+				return a.RemoteApply(context.Background(), RemoteApplyOptions{JSON: asJSON, ID: id})
 			},
 			"writ serve is v0.1.7 and this writ is v0.1.5: install writ v0.1.7"},
 		{"an approval refused with no error", "", http.StatusConflict, map[string]any{"format": server.FormatApprove, "ok": false, "diagnostics": []any{}},

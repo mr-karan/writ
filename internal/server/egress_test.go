@@ -118,7 +118,7 @@ func TestTofuEgressEnforce(t *testing.T) {
 		out := []byte(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Post \"https://evil.example.org/\": writ egress refused evil.example.org:443: not in the list"}}` + "\n")
 		return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: out}
 	}
-	p, _ := f.planCommit(tofuFiles(), "egress")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -182,7 +182,7 @@ func TestTofuEgressEnforce(t *testing.T) {
 	if n := networkOf(t, json.RawMessage(mustJSON(t, got.doc["network"]))); n.Mode != "enforce" || len(n.Destinations) != 0 {
 		t.Errorf("a clean plan's network %+v", n)
 	}
-	run := f.tofuRun(bob(f), map[string]any{"plan": id})
+	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 	if run.Run.Status != "applied" {
 		t.Fatalf("run %+v\n%s", run.Run, run.Text)
 	}
@@ -371,8 +371,8 @@ func TestTofuEgressStatePortLimit(t *testing.T) {
 		own = f.do("GET", "/v1/whoami", f.token(nil), nil).status
 		return createOnly()
 	}
-	f.planCommit(tofuFiles(), "flood")
-	f.planCommit(tofuFiles(), "after")
+	f.planCommit(tofuFiles(), "main")
+	f.planCommit(tofuFiles(), "main")
 	refused := 0
 	for _, c := range flood {
 		if c == http.StatusTooManyRequests {
@@ -428,7 +428,7 @@ func TestTofuEgressMaskRefusesPlan(t *testing.T) {
 			connectVia(t, serveRunPort(t, s.Net.Ports[3128]), tofuCanary+".example.org:443")
 			return tofu.Plan{File: []byte("saved"), JSON: []byte(unreadable)}, nil
 		}
-		p, _ := f.planCommit(tofuFiles(), "withheld")
+		p, _ := f.planCommit(tofuFiles(), "main")
 		if p.Plan.Status != "failed" || !strings.Contains(p.Text, "the mask refused the plan") {
 			t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 		}
@@ -446,7 +446,7 @@ func TestTofuEgressMaskRefusesPlan(t *testing.T) {
 			return nil, nil
 		}
 		runner.mu.Unlock()
-		run := f.tofuRun(bob(f), map[string]any{"plan": id})
+		run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 		if !strings.Contains(run.Text, "the mask could not read the saved plan") {
 			t.Fatalf("run %+v\n%s", run.Run, run.Text)
 		}
@@ -538,7 +538,7 @@ func TestTofuEgressInstall(t *testing.T) {
 				connectVia(t, serveRunPort(t, s.Net.Ports[3128]), "127.0.0.1:5432")
 				return createOnly()
 			}
-			p, _ := f.planCommit(tofuFiles(), "install")
+			p, _ := f.planCommit(tofuFiles(), "main")
 			if p.Plan.Status != "pending" {
 				t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 			}
@@ -581,7 +581,7 @@ func TestTofuEgressInstall(t *testing.T) {
 				return errors.New("tofu init exited with code 1")
 			}
 			runner.mu.Unlock()
-			p, _ = f.planCommit(tofuFiles(), "install-fails")
+			p, _ = f.planCommit(tofuFiles(), "main")
 			want = []server.NetworkDestination{{Step: "install", Host: "169.254.169.254", Port: 80, Verdict: "refused", Reason: "a link-local address, where the instance metadata service is", Count: 1}}
 			if n := networkOf(t, p.Network); p.Plan.Status != "failed" || !slices.Equal(n.Destinations, want) {
 				t.Errorf("a failed install's plan %+v kept network %+v, want %+v\n%s", p.Plan, n.Destinations, want, p.Text)

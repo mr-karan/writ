@@ -96,8 +96,6 @@ The comment compares resource addresses and actions with the reviewed plan. Open
 
 When a plan of the default branch's commit ends, Writ asks the Git host which merged merge request or pull request made that commit. That's one call: GitLab's `GET /projects/:id/repository/commits/:sha/merge_requests`, or GitHub's `GET /repos/:owner/:repo/commits/:sha/pulls`. A merge commit, a squash commit, or a fast-forward to the merge request's head all match. The merge request's comment then lists that plan under **Merged.** with the next action and, after the apply, a link to the run.
 
-An apply of the merge request's own plan, such as `writ apply --remote --merged`, updates the stack's line in the reviewed commit's comment.
-
 ## Commit statuses
 
 Writ sets one commit status for each apply, named `writ/apply: STACK@ENV`, on the commit of the applied plan: the merged commit for the default branch's plan. Plans set no status.

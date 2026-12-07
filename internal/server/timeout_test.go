@@ -131,8 +131,8 @@ func TestApplyStartTimeout(t *testing.T) {
 	f := planFixtureUIDs(t, twoUIDs(t)+"\n", withApprovals(t, limits), withheldAfter(2))
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	sha := f.gitlab.Commit(4242, "mr", files)
-	p := f.mrPlan(sha, "mr", "network", "400")
+	sha := f.gitlab.Commit(4242, "main", files)
+	p := f.mrPlan(sha, "main", "network", "400")
 	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "400"}), nil); res.status != http.StatusOK {
 		t.Fatalf("approve: %d %s", res.status, res.body)
 	}
@@ -143,10 +143,9 @@ func TestApplyStartTimeout(t *testing.T) {
 	if p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)); p.Plan.Status != "pending" {
 		t.Fatalf("second plan: %s %s", p.Plan.Status, p.Document)
 	}
-	merged := f.gitlab.Commit(4242, "main", files)
-	main := mainJob(f, merged)
+	main := f.person("3003", "infra_main")
 	start := time.Now()
-	res := f.do("POST", "/v1/runs", main, mergedRequest("network"))
+	res := f.do("POST", "/v1/runs", main, runRequest(runPlanID(p.Plan.ID)))
 	if res.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", res.status, res.body)
 	}

@@ -127,6 +127,8 @@ type RemotePlanOptions struct {
 	// plan with 429 because its plan slots are busy; 0 asks as a command
 	// always does, a few times over about 30 seconds.
 	SlotWait time.Duration
+	// MCP accepts an explicit commit for a preview.
+	commitPreview bool
 }
 
 // RemotePlan sends a plan to writ serve, waits for it, and prints it. The
@@ -193,6 +195,10 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 		}
 		source = "the newest commit of the default branch of " + of
 	case o.Commit != "" || o.Repo != "":
+		ci := (r.tokenFrom == tokenCI || r.tokenFrom == tokenActions) && !strings.HasPrefix(r.token, server.SessionPrefix)
+		if !ci && !o.commitPreview {
+			return nil, nil, usageHintf("writ plan --remote --default-branch --repo REPO --stack STACK", "--commit is for CI jobs")
+		}
 		if o.Stack == "" {
 			return nil, nil, usagef("--commit and --repo name a commit to plan, and no file is read, so name the stack with --stack")
 		}
@@ -320,7 +326,7 @@ func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error 
 			plan := p.Plan
 			command := fmt.Sprintf("writ plan --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
 			if plan.Source.Repo != "" && plan.Source.Commit != "" {
-				command += " --repo " + plan.Source.Repo + " --commit " + plan.Source.Commit
+				command += " --default-branch --repo " + plan.Source.Repo
 			}
 			a.try(command)
 		}
@@ -374,12 +380,10 @@ func printApprovals(w io.Writer, p *server.PlanInfo) {
 		by = append(by, escapeHuman(a.Display, false))
 	}
 	switch {
-	case p.Source.Kind != "commit" && p.Status == "pending":
-		return
-	case ap.Need == 0:
-		fmt.Fprintf(w, "It needs no approval. Apply it with: writ apply --remote %s\n", p.ID)
+	case ap.Need == 0, p.Source.Kind != server.SourceCommit && p.Status == server.PlanPending:
+		fmt.Fprintln(w, "Open the plan in Writ.")
 	case len(ap.ApprovedBy) >= ap.Need:
-		fmt.Fprintf(w, "It has %d of %d approvals (%s). Apply it with: writ apply --remote %s\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "), p.ID)
+		fmt.Fprintf(w, "It has %d of %d approvals (%s). Open the plan in Writ.\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "))
 	case len(by) > 0:
 		fmt.Fprintf(w, "It has %d of %d approvals (%s). Approve it with: writ approve --remote %s\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "), p.ID)
 	case len(ap.Rules) == 0:

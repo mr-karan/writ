@@ -42,20 +42,20 @@ func TestStackRolesReachEveryRun(t *testing.T) {
 
 	// A plan of the state the bucket held, which writ serve never wrote,
 	// fails, and an adoption of it lets the next plan read it.
-	if p, _ := f.planCommit(tofuS3Files(), "before"); p.Plan.Status != "failed" {
+	if p, _ := f.planCommit(tofuS3Files(), "main"); p.Plan.Status != "failed" {
 		t.Fatalf("a plan before the adoption: %+v\n%s", p.Plan, p.Text)
 	}
 	if r := adopt(f, "", []string{"stewards"}, map[string]any{"version": nil, "serial": 5}); r.status != http.StatusOK {
 		t.Fatalf("the adoption: %d %s", r.status, r.body)
 	}
-	p, _ := f.planCommit(tofuS3Files(), "after")
+	p, _ := f.planCommit(tofuS3Files(), "main")
 	if p.Plan.Status != "pending" {
 		t.Fatalf("a plan after the adoption: %+v\n%s", p.Plan, p.Text)
 	}
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
-	run := f.tofuRun(bob(f), map[string]any{"plan": p.Plan.ID})
+	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != "applied" {
 		t.Fatalf("the apply: %+v\n%s", run.Run, run.Text)
 	}

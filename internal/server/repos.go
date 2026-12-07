@@ -654,7 +654,7 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
 		return
 	}
 	var changes *control.DefaultPlanChanges
-	if s.exec != nil && s.cfg.planDefaultBranchOf(r.Name) {
+	if s.exec != nil {
 		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit)
 		if err != nil {
 			fail(err)

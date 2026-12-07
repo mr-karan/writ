@@ -203,6 +203,13 @@ func (inv *invocation) run(args []string) int {
 	}
 	inv.command, inv.pos = name, rest
 	pos, err := parseInterleaved(fs, rest)
+	if name == "apply" && err != nil {
+		switch err.Error() {
+		case "flag provided but not defined: -merged", "flag provided but not defined: -yes",
+			"flag provided but not defined: -repo", "flag provided but not defined: -commit", "flag provided but not defined: -stack":
+			return inv.stopped(&cli.UsageError{Msg: err.Error() + ". Open the default-branch plan in Writ or run writ apply --remote PLAN_ID"})
+		}
+	}
 	if errors.Is(err, flag.ErrHelp) {
 		printHelp(stdout, name, pos, fs)
 		return cli.ExitOK
@@ -347,7 +354,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		rem, stackName := remote()
 		mr := fs.Int("hint-merge-request", 0, "record the merge request `IID` in a merge-request pipeline")
 		repo := fs.String("repo", "", "select the `repository` by its name in writ repo list")
-		commit := fs.String("commit", "", "plan this full commit `SHA` from the Git host")
+		commit := fs.String("commit", "", "in CI, verify the job token names this full commit `SHA`")
 		defaultBranch := fs.Bool("default-branch", false, "plan the newest commit of the repository's default branch")
 		slotWait := fs.Duration("slot-wait", 0, "wait for a plan slot or Git host rate limit, such as 15m, up to 1h")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
@@ -361,28 +368,16 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		}, nil
 	case "apply":
 		j := asJSON()
-		rem, stackName := remote()
-		yes := fs.Bool("yes", false, "skip confirmation when applying the latest plan; with explicit --remote or --server, plan and apply")
-		override := fs.String("override", "", "with a plan ID and an override grant, bypass missing approvals or eligible policy denies for this `reason` of 10 to 500 characters")
-		merged := fs.Bool("merged", false, "with --remote: apply the approved plan of --stack whose sources equal a merged commit's, the CI job's own or --commit")
-		repo := fs.String("repo", "", "with --remote: the `repository` of --merged or --yes, as writ repo list names it; a CI job's token names its own")
-		commit := fs.String("commit", "", "with --remote: the commit `SHA` of --merged, or the one --yes plans; a CI job's token names its own")
+		rem := fs.Bool("remote", true, "use the control plane (the default)")
+		override := fs.String("override", "", "with an override grant, apply despite an overridable policy deny for this `reason` of 10 to 500 characters")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if len(pos) > 1 {
-				return &cli.UsageError{Msg: "apply takes at most one plan id"}
+			if len(pos) != 1 {
+				return &cli.UsageError{Msg: "apply requires one plan ID. Use writ apply --remote PLAN_ID"}
 			}
 			if err := remoteOnly(rem); err != nil {
 				return err
 			}
-			o := cli.RemoteApplyOptions{JSON: *j, Override: *override, Merged: *merged, Stack: *stackName, Repo: *repo, Commit: *commit, Yes: *yes}
-			if len(pos) == 1 {
-				o.ID = pos[0]
-			} else if !o.Merged {
-				legacyYes := o.Yes && (flagSet(fs, "remote") || fs.Lookup("server").Value.String() != "" || o.Repo != "" || o.Commit != "")
-				o.Latest = !legacyYes
-			}
-			o.Plan = cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, Repo: *repo, Commit: *commit}
-			return app.RemoteApply(ctx, o)
+			return app.RemoteApply(ctx, cli.RemoteApplyOptions{JSON: *j, Override: *override, ID: pos[0]})
 		}, nil
 	case "approve":
 		j := asJSON()

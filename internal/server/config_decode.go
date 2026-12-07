@@ -221,18 +221,6 @@ func (d *decoder) literal(e hclsyntax.Node) string {
 	return string(d.src[l.SrcRange.Start.Byte:l.SrcRange.End.Byte])
 }
 
-func (d *decoder) boolean(e hclsyntax.Node, what string) bool {
-	switch d.literal(e) {
-	case "true":
-		return true
-	case "false":
-		return false
-	default:
-		d.errorf(e, "%s must be true or false", what)
-		return false
-	}
-}
-
 // isEmptyString reports whether e is the string "".
 func isEmptyString(e hclsyntax.Node) bool {
 	s, ok := literalString(e)

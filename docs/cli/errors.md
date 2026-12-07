@@ -6,8 +6,8 @@ Every error Writ prints carries a `class` (such as `saved-plan` or `denied`) so 
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Succeeded (including `no-changes` merged/`--yes` applies and warnings). |
-| `1` | Operation failed: diagnostic, refused/failed plan or apply, server refusal, `--yes` needing approval, or runtime error. |
+| `0` | Succeeded. |
+| `1` | Operation failed: diagnostic, refused/failed plan or apply, server refusal, or runtime error. |
 | `2` | Invalid command line or preconditions (unknown flag, missing arg, non-stack directory, no control plane). Note: `writ agent init` may write `AGENTS.md` before exiting 2 on a later symlink error. |
 | `130` | Interrupted by `SIGINT` or `SIGTERM`. |
 
@@ -15,14 +15,7 @@ With `--json`, stdout always contains one JSON document on exit codes 0, 1, and 
 
 ## How an error looks
 
-Server refusals print `error: CLASS: MESSAGE`:
-
-```
-$ writ apply --remote --merged --stack app --repo demo --commit 7b47f2783365eda0f616386d196f42cf4fdf1897
-error: saved-plan: no approved plan of app@dev matches the sources of demo at 7b47f278: plan the merge request again after a rebase, and approve the new plan
-```
-
-Output under `writ serve --dev`, 2026-11-16. Control characters in server messages are escaped; warnings print `warning:` and don't fail. With `--json`, stdout carries the server document ([JSON output: Diagnostic](json-output.md#diagnostic)).
+Server refusals print `error: CLASS: MESSAGE`. With `--json`, stdout carries the server document. See [Diagnostic](json-output.md#diagnostic).
 
 Local file checks (`writ serve --check`, `writ import bulk`) print `error[CLASS] FILE:LINE:COL`:
 
@@ -85,7 +78,6 @@ Common messages:
 - `the Authorization header is not Bearer TOKEN`
 - `the session ended, ran out, or is not one writ login gave: sign in again with writ login URL`
 - `the sign-in is unknown, finished, or ran out: run writ login again`
-- `this token already applied; each CI token applies once`
 - `the delivery failed verification` (any [webhook](../ci/webhooks.md) failure, including a body over 1 MiB; inspect the audit row's `check`)
 
 **Recovery:** Re-run `writ login`, re-run the CI job for a fresh OIDC token, or check the webhook secret and audit `check` ([API](../server/api.md)).
@@ -96,11 +88,7 @@ Common messages:
 
 - `PRINCIPAL may not apply plan ID: REASON`, `PRINCIPAL may not approve plan ID: REASON`
 - `PRINCIPAL made plan ID and cannot approve it: it needs 1 approval from someone else`
-- `plan ID of STACK@ENV matches the sources at COMMIT and needs 1 approval; approve it with writ approve --remote ID`
-- `a CI job applies by id only a plan of its own pipeline; after a merge, apply with merged`
-- `a CI job applies its own commit: the token names COMMIT, not COMMIT`
-- `commit COMMIT is not on REF of repository REPO, so it is not merged`
-- `an override is a person's: a CI job cannot give one`
+- Writ refuses apply requests from CI jobs. Remove the CI apply job. Open the default-branch plan in Writ, or run `writ apply --remote PLAN_ID` from a signed-in session.
 - `the key KEY started a run of another principal`
 - `PRINCIPAL may not reject plan ID: only its author or a person who may approve it may: REASON`
 - `a rejection is a person's, and PRINCIPAL names no person`
@@ -118,13 +106,12 @@ Update the stack code to satisfy the rule, or give a reason for an [eligible ove
 
 Common messages:
 
-- `plan ID is stale: plan ID of STACK@ENV is newer; plan again`
+- A newer plan replaced this one. Open the newer plan.
 - `plan ID expired at TIME: plan again`
 - `plan ID was rejected by WHO: REASON: plan again`
 - `plan ID is STATUS, and only a pending or approved plan can be rejected`
 - `plan ID changes no resource; there is nothing to apply` / `nothing to approve or apply`
-- `plan ID of STACK@ENV matches the sources at COMMIT and changes no resource, but run RUN applied to STACK@ENV after the plan was requested: plan again`
-- `run RUN applied plan ID of STACK@ENV, which has the sources of REPO at COMMIT, but the state of STACK@ENV is at version N, which run RUN did not write: plan again`
+- Writ could not verify that the plan still matches state. Plan again.
 - `another run is applying to STACK@ENV; try again when it ends`
 - `plan ID is a drift check of STACK@ENV, which writ serve never approves or applies: plan the stack to change it`
 - `plan ID is a speculative plan, of files a client sent, which writ serve never approves: push the commit and plan it`
@@ -138,12 +125,10 @@ Common messages:
 
 Common messages:
 
-- `no approved plan of STACK@ENV matches the sources of REPO at COMMIT: plan the merge request again after a rebase, and approve the new plan`
-- `plan ID is superseded: REF moved to COMMIT, whose sources of STACK differ from the plan's, made at COMMIT; plan the new commit`
-- `plan ID keeps no saved plan, so it cannot apply: plan its commit again`
-- `plan ID is a speculative plan, of files a client sent, which a team's control plane never applies: push the commit and plan it`
+- Writ has no saved plan to apply. Plan the default branch again.
+- For a speculative plan, push the commit, merge it, and plan the default branch.
 
-**Recovery:** Plan the current commit and get the new plan approved ([Plan and apply](../use/plan-and-apply.md)).
+**Recovery:** Plan the current default branch and get the new plan approved ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `state-io`
 

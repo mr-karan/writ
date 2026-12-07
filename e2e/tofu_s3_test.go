@@ -439,7 +439,8 @@ grant {
   teams  = ["stewards"]
   stacks = ["app"]
   envs   = ["prod"]
-  can    = ["read", "adopt"]
+  can    = ["read", "adopt", "apply"]
+  risks  = ["create", "update", "replace", "delete"]
 }
 
 approval {
@@ -479,6 +480,22 @@ env "prod" {
 		}
 	}
 
+	env := []string{"XDG_CONFIG_HOME=" + t.TempDir(), "XDG_DATA_HOME=" + t.TempDir(), "WRIT_SERVER=" + s.url, "WRIT_ID_TOKEN="}
+	if out := signIn(t, s, env); !strings.Contains(out, "Signed in to "+s.url+" as bob (") {
+		t.Fatalf("writ login printed:\n%s", out)
+	}
+	asBob := func(want int, args ...string) result {
+		t.Helper()
+		r := s.stack.exec(env, args...)
+		s.outsMu.Lock()
+		s.outs = append(s.outs, r.stdout, r.stderr)
+		s.outsMu.Unlock()
+		if r.code != want {
+			t.Fatalf("want exit %d\n%s\nserve log:\n%s", want, r, s.log.String())
+		}
+		return r
+	}
+
 	pipeline := 1849400
 	pipelines := map[string]string{}
 	plan := func(branch string, files map[string]forgetest.File) tofuPlanDoc {
@@ -506,7 +523,8 @@ env "prod" {
 	// apply waits for writ serve to read the merged commit.
 	applied := func(files map[string]forgetest.File) tofuRun {
 		t.Helper()
-		merged := g.Commit(4242, "main", files)
+		main := plan("main", files)
+		merged := main.Plan.Source.Commit
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 			if code, doc := s.api("GET", "/v1/repos/infra", s.token(nil), nil); code == 200 {
 				if c, _ := doc["commit"].(map[string]any); c != nil && c["sha"] == merged {
@@ -517,15 +535,13 @@ env "prod" {
 				t.Fatalf("writ serve did not read the merged commit %s:\n%s", merged, s.log.String())
 			}
 		}
-		pipeline++
-		tok := s.token(map[string]any{"sha": merged, "ref": "main", "ref_path": "refs/heads/main", "ref_protected": "true",
-			"pipeline_source": "push", "pipeline_id": fmt.Sprint(pipeline)})
+		approve(main.Plan.ID)
 		var run tofuRun
-		r := s.writ(0, tok, "apply", "--remote", "--json", "--merged", "--env", "prod", "--stack", "app")
+		r := asBob(0, "apply", "--remote", "--json", main.Plan.ID)
 		if err := json.Unmarshal([]byte(r.stdout), &run); err != nil || run.Document == nil {
 			t.Fatalf("the apply after the merge: %v\n%s", err, r)
 		}
-		t.Logf("writ apply --remote --merged:\n%s", run.Text)
+		t.Logf("writ apply --remote:\n%s", run.Text)
 		return run
 	}
 	// mainHead is the head of main that writ serve read.
@@ -778,21 +794,6 @@ env "prod" {
 	// values the state marks sensitive. The drift check the adoption
 	// makes due knows the drift again, and a plan of it is approvable and
 	// applies from that serial.
-	env := []string{"XDG_CONFIG_HOME=" + t.TempDir(), "XDG_DATA_HOME=" + t.TempDir(), "WRIT_SERVER=" + s.url, "WRIT_ID_TOKEN="}
-	if out := signIn(t, s, env); !strings.Contains(out, "Signed in to "+s.url+" as bob (") {
-		t.Fatalf("writ login printed:\n%s", out)
-	}
-	asBob := func(want int, args ...string) result {
-		t.Helper()
-		r := s.stack.exec(env, args...)
-		s.outsMu.Lock()
-		s.outs = append(s.outs, r.stdout, r.stderr)
-		s.outsMu.Unlock()
-		if r.code != want {
-			t.Fatalf("want exit %d\n%s\nserve log:\n%s", want, r, s.log.String())
-		}
-		return r
-	}
 	before := gw.objects()
 	r = asBob(1, "state", "adopt", "app", "--env", "prod", "--serial", fmt.Sprint(written-1), "--reason", "a tofu apply from a laptop, OPS-311")
 	if !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("is not the newest that writ serve read, serial %d", written)) {

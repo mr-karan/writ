@@ -154,17 +154,6 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		fmt.Fprintln(w, "tofu: no tofu block, so stacks of .tf files are refused")
 	}
 	fmt.Fprintf(w, "listen: %s\n", cfg.Listen)
-	switch cfg.ApplyFrom {
-	case server.ApplyFromDefaultBranch:
-		fmt.Fprintln(w, "apply_from: default-branch; writ serve applies only a plan of a repository's default branch whose sources are those of the branch's head")
-	default:
-		fmt.Fprintln(w, "apply_from: any; writ serve applies any approved plan of a commit")
-	}
-	for _, r := range cfg.Repos {
-		if r.ApplyFrom != "" {
-			fmt.Fprintf(w, "apply_from: repo %s: %s\n", r.Name, r.ApplyFrom)
-		}
-	}
 	if cfg.DriftEvery > 0 {
 		fmt.Fprintf(w, "drift: each stack@env is checked every %s\n", strings.TrimSuffix(strings.TrimSuffix(cfg.DriftEvery.String(), "0s"), "0m"))
 	} else {

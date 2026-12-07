@@ -429,7 +429,7 @@ notify "other-stacks" {
 			return webhook.waitFor(kind)
 		}
 
-		p1, _ := f.planCommit(tofuFiles(), "mr-1")
+		p1, _ := f.planCommit(tofuFiles(), "main")
 		if p1.Plan.Status != "pending" {
 			t.Fatalf("plan 1 is %s, want pending", p1.Plan.Status)
 		}
@@ -450,12 +450,12 @@ notify "other-stacks" {
 		if r := f.do("POST", "/v1/plans/"+p1.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 			t.Fatalf("approve: %d %s", r.status, r.body)
 		}
-		run1 := f.tofuRun(bob(f), map[string]any{"plan": p1.Plan.ID})
+		run1 := f.tofuRun(f.reviewer(), map[string]any{"plan": p1.Plan.ID})
 		if run1.Run.Status != "applied" {
 			t.Fatalf("run 1 is %s, want applied", run1.Run.Status)
 		}
 		got = both(notify.EventApplied)
-		if ev := got.event; ev.Run != run1.Run.ID || ev.Plan != p1.Plan.ID || ev.Status != "applied" || ev.StartedBy.Kind != "ci" || !strings.HasPrefix(ev.Summary, "applied") ||
+		if ev := got.event; ev.Run != run1.Run.ID || ev.Plan != p1.Plan.ID || ev.Status != "applied" || ev.StartedBy.Kind != "person" || !strings.HasPrefix(ev.Summary, "applied") ||
 			ev.URL != f.cfg.URL+"/ui/runs/"+run1.Run.ID {
 			t.Errorf("applied: %s", got.raw)
 		}
@@ -469,7 +469,12 @@ notify "other-stacks" {
 		runner.mu.Unlock()
 		files := tofuFiles()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# a second commit\n"}
-		p2, _ := f.planCommit(files, "mr-2")
+		branch, _ := f.planCommit(files, "mr-2")
+		if branch.Plan.Status != server.PlanFailed && branch.Plan.Status != server.PlanRefused {
+			t.Fatalf("merge request plan is %s, want an OpenTofu failure", branch.Plan.Status)
+		}
+		webhook.quiet()
+		p2, _ := f.planCommit(files, "main")
 		got = both(notify.EventPlanFailed)
 		key := p2.Plan.ID
 		if key == "" {
@@ -489,12 +494,12 @@ notify "other-stacks" {
 		}
 		runner.mu.Unlock()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# a third commit\n"}
-		p3, _ := f.planCommit(files, "mr-3")
+		p3, _ := f.planCommit(files, "main")
 		both(notify.EventApprovalNeeded)
 		if r := f.do("POST", "/v1/plans/"+p3.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 			t.Fatalf("approve 3: %d %s", r.status, r.body)
 		}
-		run3 := f.tofuRun(bob(f), map[string]any{"plan": p3.Plan.ID})
+		run3 := f.tofuRun(f.reviewer(), map[string]any{"plan": p3.Plan.ID})
 		if run3.Run.Status != "failed" {
 			t.Fatalf("run 3 is %s, want failed", run3.Run.Status)
 		}
@@ -588,6 +593,9 @@ notify "other-stacks" {
 
 		canaries := []string{tofuCanary, tofuEnvSecret, tofuOutside, secret, "WEBHOOK_SECRET_PATH", "SLACK_SECRET_PATH", gitlabToken}
 		for _, rec := range slices.Concat(webhook.all(), slack.all(), every.all()) {
+			if rec.event.Plan == branch.Plan.Ref {
+				t.Errorf("failed merge request plan sent a notification: %s", rec.raw)
+			}
 			for _, c := range canaries {
 				for _, enc := range []string{c, base64.StdEncoding.EncodeToString([]byte(c)), hex.EncodeToString([]byte(c)), url.QueryEscape(c)} {
 					if strings.Contains(string(rec.raw), enc) || strings.Contains(fmt.Sprint(rec.headers), enc) {
@@ -671,7 +679,7 @@ notify "flaky" {
 	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 		t.Fatalf("add repo: %d %s", r.status, r.body)
 	}
-	f.planCommit(tofuFiles(), "mr-1")
+	f.planCommit(tofuFiles(), "main")
 	var ids []string
 	for range 3 {
 		ids = append(ids, sink.waitFor(notify.EventApprovalNeeded).headers.Get("X-Writ-Delivery"))
@@ -731,12 +739,16 @@ notify "slow" {
 		files := tofuFiles()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# plan " + strconv.Itoa(i) + "\n"}
 		start := time.Now()
-		p, _ := f.planCommit(files, "queue-"+strconv.Itoa(i))
+		p, _ := f.planCommit(files, "main")
 		if p.Plan.Status != "pending" || time.Since(start) > 5*time.Second {
 			t.Fatalf("plan %d is %s after %v", i, p.Plan.Status, time.Since(start))
 		}
 		if i == 0 {
-			<-reached
+			select {
+			case <-reached:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the plan notification did not reach the sink")
+			}
 		}
 	}
 }
@@ -775,8 +787,8 @@ notify "ops" {
 		t.Helper()
 		files := tofuFiles()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# " + branch + "\n"}
-		sha := f.gitlab.Commit(4242, branch, files)
-		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/" + branch})
+		sha := f.gitlab.Commit(4242, "main", files)
+		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/main"})
 		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
 			delete(m, "bundle")
 			m["source"], m["stacks"], m["hints"] = map[string]any{}, []string{"app"}, map[string]any{"merge_request": mr}
@@ -791,7 +803,7 @@ notify "ops" {
 		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusOK {
 			t.Fatalf("approve: %d %s", r.status, r.body)
 		}
-		if run := f.tofuRun(bob(f), map[string]any{"plan": id}); run.Run.Status != "applied" {
+		if run := f.tofuRun(f.reviewer(), map[string]any{"plan": id}); run.Run.Status != "applied" {
 			t.Fatalf("run is %s, want applied", run.Run.Status)
 		}
 	}
@@ -1062,8 +1074,7 @@ grant {
 	if other.Plan.ID != p.Plan.ID || other.Plan.Ref != p.Plan.Ref {
 		t.Fatalf("the new pipeline did not reuse plan %s: %+v", p.Plan.ID, other.Plan)
 	}
-	job := f.token(map[string]any{"sha": head, "pipeline_id": "106", "ref_path": "refs/heads/main", "ref": "main"})
-	if run := f.tofuRun(job, map[string]any{"plan": p.Plan.ID}); run.Run.Status != "failed" {
+	if run := f.tofuRun(f.person("2002", "infra_mr"), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "failed" {
 		t.Fatalf("run: %+v", run.Run)
 	}
 	got = chat.waitFor(notify.EventApplyFailed)

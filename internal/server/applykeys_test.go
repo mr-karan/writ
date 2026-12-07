@@ -18,27 +18,16 @@ import (
 	"github.com/mr-karan/writ/internal/server"
 )
 
-// mainSub is the subject of the jobs on main, a principal other than the
-// merge request jobs'.
-const mainSub = "project_path:acme/infra:ref_type:branch:ref:main"
-
-// mainApplier is the apply job on main after a merge, with the subject
-// GitLab gives a job of main.
-func mainApplier(f *fixture, sha string) string {
-	return f.token(map[string]any{"sha": sha, "ref": "main", "ref_path": "refs/heads/main", "ref_protected": "true",
-		"pipeline_source": "push", "pipeline_id": "1849290", "job_id": "9922150", "sub": mainSub})
-}
-
 // approvedMerge plans a change on a merge request's branch, has bob
 // approve it, merges it, and returns the merged commit.
-func approvedMerge(f *fixture, branch, pipeline, extra string) string {
+func approvedMainPlan(f *fixture, pipeline, extra string) string {
 	f.t.Helper()
 	files := changed(extra)
-	p := f.mrPlan(f.gitlab.Commit(4242, branch, files), branch, "network", pipeline)
+	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", pipeline)
 	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": pipeline}), nil); res.status != http.StatusOK {
 		f.t.Fatalf("approve: %d %s", res.status, res.body)
 	}
-	return f.gitlab.Commit(4242, "main", files)
+	return p.Plan.ID
 }
 
 // apply sends POST /v1/runs with a key.
@@ -58,8 +47,8 @@ func runOf(r response) string {
 	return id
 }
 
-func merged() map[string]any {
-	return map[string]any{"env": "prod", "stacks": []string{"network"}, "merged": map[string]any{}}
+func runPlanID(id string) map[string]any {
+	return map[string]any{"plan": id}
 }
 
 // A repeat of a key that started a run answers 202 with the same run, from
@@ -71,26 +60,26 @@ func TestApplyKeyRepeat(t *testing.T) {
 	gate := holdApplies(f.tofu)
 	defer close(gate)
 	f.addInfra()
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
-	tok := mainApplier(f, sha)
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	tok := f.person("3003", "infra_main")
 	key := server.NewApplyKey(time.Now())
-	first := f.apply(tok, key, merged())
+	first := f.apply(tok, key, runPlanID(id))
 	if first.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", first.status, first.body)
 	}
-	again := f.apply(tok, key, merged())
+	again := f.apply(tok, key, runPlanID(id))
 	if again.status != http.StatusAccepted || runOf(again) != runOf(first) {
 		t.Fatalf("a repeat of the key: %d %s", again.status, again.body)
 	}
 	var uses int
-	if err := controltest.Raw(t, f.loc).QueryRowContext(context.Background(), "SELECT count(*) FROM token_uses WHERE op = 'apply'").Scan(&uses); err != nil || uses != 1 {
-		t.Fatalf("%d token uses after a repeat, %v; want 1", uses, err)
+	if err := controltest.Raw(t, f.loc).QueryRowContext(context.Background(), "SELECT count(*) FROM token_uses WHERE op = 'apply'").Scan(&uses); err != nil || uses != 0 {
+		t.Fatalf("%d token uses after a repeat, %v; want 0", uses, err)
 	}
-	other := map[string]any{"env": "prod", "stacks": []string{"network"}, "merged": map[string]any{"repo": "infra"}}
+	other := map[string]any{"plan": strings.Repeat("0", 32)}
 	if res := f.apply(tok, key, other); res.status != http.StatusBadRequest || res.class() != "usage" || !strings.Contains(string(res.body), "another request") {
 		t.Fatalf("the key with another request: %d %s", res.status, res.body)
 	}
-	if res := f.apply(bob(f), key, merged()); res.status != http.StatusForbidden {
+	if res := f.apply(f.reviewer(), key, runPlanID(id)); res.status != http.StatusForbidden {
 		t.Fatalf("the key from another principal: %d %s", res.status, res.body)
 	}
 	// The run reaches OpenTofu, where the gate holds it, in its own time.
@@ -105,14 +94,14 @@ func TestApplyKeyRepeat(t *testing.T) {
 	dr := &fakeTofu{}
 	dgate := holdApplies(dr)
 	defer close(dgate)
-	d, devTok := devServer(t, dr)
-	id := d.devPlan(devTok).Plan.ID
+	d, devTok := devServer(t, dr, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
+	id = d.devPlan(devTok).Plan.ID
 	both := server.NewApplyKey(time.Now())
 	var wg sync.WaitGroup
 	runs := make([]string, 2)
 	for i := range runs {
 		wg.Go(func() {
-			res := d.apply(devTok, both, map[string]any{"plan": id, "override": "a race of one key, OPS-1"})
+			res := d.apply(devTok, both, map[string]any{"plan": id})
 			if res.status != http.StatusAccepted {
 				t.Errorf("request %d: %d %s", i, res.status, res.body)
 			}
@@ -132,11 +121,11 @@ func TestApplyKeyRolledBack(t *testing.T) {
 	f := planFixture(t, withApprovals(t))
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	p := f.mrPlan(f.gitlab.Commit(4242, "mr", files), "mr", "network", "400")
-	sha := f.gitlab.Commit(4242, "main", files)
-	tok := mainApplier(f, sha)
+	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", "400")
+	id := p.Plan.ID
+	tok := f.person("3003", "infra_main")
 	first := server.NewApplyKey(time.Now())
-	if res := f.apply(tok, first, merged()); res.status != http.StatusForbidden {
+	if res := f.apply(tok, first, runPlanID(id)); res.status != http.StatusForbidden {
 		t.Fatalf("before the approval: %d %s", res.status, res.body)
 	}
 	if _, err := f.store.Key(context.Background(), first); !errors.Is(err, control.ErrNotFound) {
@@ -149,14 +138,14 @@ func TestApplyKeyRolledBack(t *testing.T) {
 	if res := f.outcome(tok, closed); res.status != http.StatusOK || res.doc["outcome"] != "none" || res.doc["run"] != nil {
 		t.Fatalf("the outcome of a new key: %d %s", res.status, res.body)
 	}
-	res := f.apply(tok, closed, merged())
+	res := f.apply(tok, closed, runPlanID(id))
 	if res.status != http.StatusConflict || res.class() != "state" || !strings.Contains(string(res.body), "closed with no run") {
 		t.Fatalf("a closed key: %d %s", res.status, res.body)
 	}
 	if got, _ := f.store.Plan(context.Background(), p.Plan.ID, time.Now()); got.Status != control.Approved {
 		t.Fatalf("the plan is %s after a closed key", got.Status)
 	}
-	if res := f.apply(tok, first, merged()); res.status != http.StatusAccepted {
+	if res := f.apply(tok, first, runPlanID(id)); res.status != http.StatusAccepted {
 		t.Fatalf("the refused request's key, with the same token: %d %s", res.status, res.body)
 	}
 }
@@ -168,8 +157,8 @@ func TestApplyOutcomeAuthorization(t *testing.T) {
 	gate := holdApplies(f.tofu)
 	defer close(gate)
 	f.addInfra()
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
-	tok := mainApplier(f, sha)
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	tok := f.person("3003", "infra_main")
 	stranger := f.token(nil)
 
 	// The key of a request not sent yet, which the job printed, is closed
@@ -178,7 +167,7 @@ func TestApplyOutcomeAuthorization(t *testing.T) {
 	if res := f.outcome(stranger, disclosed); res.status != http.StatusOK || res.doc["outcome"] != "none" {
 		t.Fatalf("another principal closes a disclosed key: %d %s", res.status, res.body)
 	}
-	if res := f.apply(tok, disclosed, merged()); res.status != http.StatusConflict || !strings.Contains(string(res.body), "closed with no run") {
+	if res := f.apply(tok, disclosed, runPlanID(id)); res.status != http.StatusConflict || !strings.Contains(string(res.body), "closed with no run") {
 		t.Fatalf("an apply with the closed key: %d %s", res.status, res.body)
 	}
 	if n := len(f.tofu.appliedSoFar()); n != 0 {
@@ -186,7 +175,7 @@ func TestApplyOutcomeAuthorization(t *testing.T) {
 	}
 
 	key := server.NewApplyKey(time.Now())
-	started := f.apply(tok, key, merged())
+	started := f.apply(tok, key, runPlanID(id))
 	if started.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", started.status, started.body)
 	}
@@ -244,7 +233,7 @@ func TestApplyCommitError(t *testing.T) {
 		{"durable, never settled", durable, -1, http.StatusServiceUnavailable, "unknown", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f, tok := devServer(t, &fakeTofu{})
+			f, tok := devServer(t, &fakeTofu{}, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
 			var fails, calls atomic.Int32
 			fails.Store(int32(c.fails))
 			looked := make(chan struct{})
@@ -265,7 +254,7 @@ func TestApplyCommitError(t *testing.T) {
 			}, 50*time.Millisecond, 2*time.Second)
 			id := f.devPlan(tok).Plan.ID
 			key := server.NewApplyKey(time.Now())
-			res := f.apply(tok, key, map[string]any{"plan": id, "override": "a lost commit, OPS-2"})
+			res := f.apply(tok, key, map[string]any{"plan": id})
 			if res.status != c.status || (res.doc["outcome"] != nil || c.outcome != "") && res.doc["outcome"] != c.outcome {
 				t.Fatalf("answer %d %s; want %d with outcome %q", res.status, res.body, c.status, c.outcome)
 			}
@@ -321,7 +310,7 @@ func TestRestartWithAnUnresolvedCommit(t *testing.T) {
 	}
 	f := planFixture(t, withApprovals(t))
 	f.addInfra()
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	held, release, dead := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(dead) })
 	f.srv.HoldCommit(func(commit func() error) error {
@@ -335,8 +324,8 @@ func TestRestartWithAnUnresolvedCommit(t *testing.T) {
 	key := server.NewApplyKey(time.Now())
 	go func() {
 		c := http.Client{Timeout: 2 * time.Second}
-		req, _ := http.NewRequest("POST", f.http.URL+"/v1/runs", runRequest(merged()))
-		req.Header.Set("Authorization", "Bearer "+mainApplier(f, sha))
+		req, _ := http.NewRequest("POST", f.http.URL+"/v1/runs", runRequest(runPlanID(id)))
+		req.Header.Set("Authorization", "Bearer "+f.person("3003", "infra_main"))
 		req.Header.Set(server.ApplyKeyHeader, key)
 		if resp, err := c.Do(req); err == nil {
 			resp.Body.Close()
@@ -375,7 +364,7 @@ func TestPruneThenReplay(t *testing.T) {
 	c := newClock(time.Now())
 	f := planFixture(t, withApprovals(t), c.set())
 	f.addInfra()
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	key := server.NewApplyKey(time.Now())
 	if res := f.outcome(bob(f), key); res.status != http.StatusOK || res.doc["outcome"] != "none" {
 		t.Fatalf("close the key: %d %s", res.status, res.body)
@@ -388,7 +377,7 @@ func TestPruneThenReplay(t *testing.T) {
 	if _, err := f.store.Key(context.Background(), key); !errors.Is(err, control.ErrNotFound) {
 		t.Fatalf("the none row after the prune: %v", err)
 	}
-	res := f.apply(mainApplier(f, sha), key, merged())
+	res := f.apply(f.person("3003", "infra_main"), key, runPlanID(id))
 	if res.status != http.StatusBadRequest || !strings.Contains(string(res.body), "starts a run for 24h0m0s") {
 		t.Fatalf("a replay of the pruned key: %d %s", res.status, res.body)
 	}
@@ -399,13 +388,13 @@ func TestPruneThenReplay(t *testing.T) {
 
 // Every 503 of POST /v1/runs says whether the request started a run.
 func TestApplyRequest503HasOutcome(t *testing.T) {
-	f, tok := devServer(t, &fakeTofu{})
+	f, tok := devServer(t, &fakeTofu{}, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
 	f.srv.HoldCommit(func(func() error) error { return errors.New("lost") })
 	f.srv.CloseKeyWith(func(context.Context, string, time.Time, time.Time) (control.KeyRow, error) {
 		return control.KeyRow{}, errors.New("down")
 	}, time.Hour, time.Hour)
 	id := f.devPlan(tok).Plan.ID
-	res := f.apply(tok, server.NewApplyKey(time.Now()), map[string]any{"plan": id, "override": "a lost commit, OPS-3"})
+	res := f.apply(tok, server.NewApplyKey(time.Now()), map[string]any{"plan": id})
 	if res.status != http.StatusServiceUnavailable || res.doc["outcome"] != "unknown" || !strings.Contains(string(res.body), "writ show --remote --request") {
 		t.Fatalf("an unsettled start: %d %s", res.status, res.body)
 	}
@@ -432,9 +421,9 @@ func TestPruneThenClockBack(t *testing.T) {
 		t.Fatalf("prune: %+v, %v", got, err)
 	}
 	c.add(-26 * time.Hour)
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
-	tok := mainApplier(f, sha)
-	res := f.apply(tok, key, merged())
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	tok := f.person("3003", "infra_main")
+	res := f.apply(tok, key, runPlanID(id))
 	if res.status != http.StatusConflict || res.class() != "state" || res.doc["key_closed"] != true {
 		t.Fatalf("the pruned key after the clock moved back: %d %s", res.status, res.body)
 	}
@@ -444,7 +433,7 @@ func TestPruneThenClockBack(t *testing.T) {
 	// A key carries whole seconds: a key of a later second is above the
 	// floor.
 	c.add(time.Second)
-	if res := f.apply(tok, server.NewApplyKey(c.now()), merged()); res.status != http.StatusAccepted {
+	if res := f.apply(tok, server.NewApplyKey(c.now()), runPlanID(id)); res.status != http.StatusAccepted {
 		t.Fatalf("a new key with the same token: %d %s", res.status, res.body)
 	}
 }
@@ -468,19 +457,19 @@ func failCommits(f *fixture, n int32) *atomic.Int32 {
 func TestApplyKeyClosedBySettle(t *testing.T) {
 	f := planFixture(t, withApprovals(t))
 	f.addInfra()
-	sha := approvedMerge(f, "mr", "400", "resource \"random_pet\" \"pet2\" {}\n")
-	tok := mainApplier(f, sha)
+	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	tok := f.person("3003", "infra_main")
 	failCommits(f, 1)
 	key := server.NewApplyKey(time.Now())
-	res := f.apply(tok, key, merged())
+	res := f.apply(tok, key, runPlanID(id))
 	if res.status != http.StatusServiceUnavailable || res.doc["outcome"] != "none" || res.doc["key_closed"] != true {
 		t.Fatalf("a start that settled to none: %d %s", res.status, res.body)
 	}
-	again := f.apply(tok, key, merged())
+	again := f.apply(tok, key, runPlanID(id))
 	if again.status != http.StatusConflict || again.class() != "state" || again.doc["key_closed"] != true {
 		t.Fatalf("the closed key again: %d %s", again.status, again.body)
 	}
-	res = f.apply(tok, server.NewApplyKey(time.Now()), merged())
+	res = f.apply(tok, server.NewApplyKey(time.Now()), runPlanID(id))
 	if res.status != http.StatusAccepted {
 		t.Fatalf("a new key: %d %s", res.status, res.body)
 	}
@@ -489,11 +478,11 @@ func TestApplyKeyClosedBySettle(t *testing.T) {
 		t.Fatalf("the first apply: %s %s", run.Run.Status, run.Document)
 	}
 
-	sha = approvedMerge(f, "mr2", "401", "resource \"random_pet\" \"pet3\" {}\n")
+	id = approvedMainPlan(f, "401", "resource \"random_pet\" \"pet3\" {}\n")
 	failCommits(f, 1)
 	var out bytes.Buffer
 	data := t.TempDir()
-	tok = mainApplier(f, sha)
+	tok = f.person("3003", "infra_main")
 	a := cli.New(cli.Options{Dir: t.TempDir(), Server: f.http.URL, Env: "prod", Stdout: &out, LookupEnv: func(name string) (string, bool) {
 		switch name {
 		case "WRIT_ID_TOKEN":
@@ -503,7 +492,7 @@ func TestApplyKeyClosedBySettle(t *testing.T) {
 		}
 		return "", false
 	}})
-	if err := a.RemoteApply(context.Background(), cli.RemoteApplyOptions{Merged: true, Stack: "network"}); err != nil {
+	if err := a.RemoteApply(context.Background(), cli.RemoteApplyOptions{ID: id}); err != nil {
 		t.Fatalf("writ apply --remote: %v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "closed the key") || !strings.Contains(out.String(), "with a new key") {

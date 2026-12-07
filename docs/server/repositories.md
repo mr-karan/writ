@@ -159,3 +159,11 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 - [Set up GitHub Actions](../ci/github-actions.md) or [Set up GitLab CI](../ci/gitlab-ci.md): generate CI workflows and server config.
 - [Server config: forge and repo](config.md#forge-and-repo): full key reference.
 - [API: Repository routes](api.md#repository-routes): HTTP API behind `writ repo add`.
+
+## Default branch planning
+
+After a poll or webhook sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it holds the stack's state or where a plan succeeded.
+
+Writ checks tracked stacks again when a plan expires or an apply ends. A plan with no changes waits for the next source change or apply. A refusal waits for the next head. Writ retries failures and sends a `plan-failed` notification for the first failure in the series.
+
+Only plans from the default branch can apply. The apply checks the live branch head and allows commits that leave the stack's sources alone.

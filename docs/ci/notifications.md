@@ -103,7 +103,7 @@ notify "pager" {
 
 ### Payload
 
-Example `applied` event from a CI job (excerpt of a real run, 2026-11-20):
+Example `applied` event recorded before CI applies were removed (excerpt of a real run, 2026-11-20):
 
 ```
 POST /hooks/WEBHOOK_SECRET_PATH
@@ -143,7 +143,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | Event | Trigger |
 | --- | --- |
 | `drift` | A stack becomes drifted, drift clears, or a drift check fails. A series of consecutive failures sends one alert under either `drift_mode`. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. When a ready-to-apply notification already covers the same commit, code-only drift sends no alert. Changes outside OpenTofu still alert. |
-| `plan-failed` | Plan ends `failed` or `refused` (summary includes the first error class). |
+| `plan-failed` | A default branch plan ends `failed` or `refused`. The summary includes the first error class. Check the merge request pipeline for branch plan failures. |
 | `apply-failed` | Apply ends `failed` (summary includes the first error class). |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |

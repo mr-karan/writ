@@ -317,25 +317,12 @@ type ApprovedPlan struct {
 	ApprovedBy []ApprovalInfo `json:"approved_by"`
 }
 
-// RunRequest is the body of POST /v1/runs. It names the plan to apply in
-// one of two ways: Plan, its id, or Merged, a commit of the default
-// branch whose sources of the one stack in Stacks equal an approved
-// plan's.
+// RunRequest is the body of POST /v1/runs. It names a default-branch plan by ID.
 type RunRequest struct {
 	Format string `json:"format"`
 	Plan   string `json:"plan,omitempty"`
 	// Override is a person's reason for applying despite an overridable block.
-	Override string         `json:"override,omitempty"`
-	Env      string         `json:"env,omitempty"`
-	Stacks   []string       `json:"stacks,omitempty"`
-	Merged   *MergedRequest `json:"merged,omitempty"`
-}
-
-// MergedRequest names a commit of a repository's default branch. From a
-// CI job, both may be left out: the token's project and sha give them.
-type MergedRequest struct {
-	Repo   string `json:"repo,omitempty"`
-	Commit string `json:"commit,omitempty"`
+	Override string `json:"override,omitempty"`
 }
 
 // RemoteRun is writ.remote-run/v0: an apply the control plane runs, as
@@ -344,11 +331,6 @@ type RemoteRun struct {
 	Format string   `json:"format"`
 	OK     bool     `json:"ok"`
 	Run    *RunInfo `json:"run"`
-	// Plan is set, with Run null, when an apply after a merge found that
-	// the newest plan of the merged commit's sources changes no resource:
-	// it names that plan, and no run began, because there is nothing to
-	// apply.
-	Plan string `json:"plan,omitempty"`
 	// Document is writ.tofu-apply/v0 once the run ends, or writ.apply/v0
 	// for an apply that could not start or was lost, and null before.
 	Document json.RawMessage `json:"document"`

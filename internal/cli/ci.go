@@ -102,7 +102,7 @@ func (a *App) CI(ctx context.Context, kind string, o CIOptions) error {
 	if len(p.jobs) == 0 {
 		return usagef("repository %s has no stack this control plane serves%s; see writ repo show %s", o.Repo, envWords(o.Envs), o.Repo)
 	}
-	for _, v := range slices.Concat([]string{d.Repo.ProjectID, "refs/heads/" + d.Repo.DefaultBranch, strings.ReplaceAll(o.Repo, "-", "_")}, p.stacks, p.envs) {
+	for _, v := range slices.Concat([]string{d.Repo.ProjectID, strings.ReplaceAll(o.Repo, "-", "_")}, p.stacks, p.envs) {
 		if !hclRoundTrips(v) {
 			return usagef("%q cannot be written as an HCL string that reads back unchanged, so writ ci %s cannot write a rule for it", v, kind)
 		}
@@ -120,19 +120,18 @@ func quotedList(xs []string) string {
 }
 
 // writeGitLabCI prints the lines a repository's .gitlab-ci.yml needs, a
-// plan job and an apply job for each stack and environment and one
+// plan job for each stack and environment and one
 // approve job, and the config's teams, grants, and approval rule.
 func writeGitLabCI(_ context.Context, a *App, r *remote, d server.RepoDoc, o CIOptions, p ciPlan) error {
-	approveRef, applyRef, ok := siblings(o.Component)
+	approveRef, ok := approveComponent(o.Component)
 	if !ok {
-		return usagef("--component %s does not name the writ-plan component, PATH/writ-plan@VERSION, beside which writ-approve and writ-apply are", o.Component)
+		return usagef("--component %s does not name the writ-plan component, PATH/writ-plan@VERSION, beside writ-approve", o.Component)
 	}
 	out := a.humanOutput()
 	fmt.Fprintln(out, "# .gitlab-ci.yml: add these lines. A merge request pipeline plans each stack in each")
 	fmt.Fprintln(out, "# environment, and its manual approve job blocks the merge until each plan has its")
-	fmt.Fprintln(out, "# approvals. The pipeline on the default branch applies each approved plan whose sources")
-	fmt.Fprintln(out, "# equal the merged commit's. No job needs a checkout.")
-	fmt.Fprintln(out, "stages: [writ-plan, writ-approve, writ-apply]")
+	fmt.Fprintln(out, "# approvals. No job needs a checkout.")
+	fmt.Fprintln(out, "stages: [writ-plan, writ-approve]")
 	fmt.Fprintln(out, "include:")
 	component := func(ref string, inputs ...string) {
 		fmt.Fprintf(out, "  - component: %s\n    inputs:\n", ref)
@@ -144,9 +143,6 @@ func writeGitLabCI(_ context.Context, a *App, r *remote, d server.RepoDoc, o CIO
 		component(o.Component, "server", r.base, "env", j.env, "stack", j.stack, "image", o.Image)
 	}
 	component(approveRef, "server", r.base, "image", o.Image)
-	for _, j := range p.jobs {
-		component(applyRef, "server", r.base, "env", j.env, "stack", j.stack, "image", o.Image)
-	}
 	name := strings.ReplaceAll(o.Repo, "-", "_")
 	stacks, envs := quotedList(p.stacks), quotedList(p.envs)
 	id := tfcode.Quoted(d.Repo.ProjectID)
@@ -156,17 +152,13 @@ func writeGitLabCI(_ context.Context, a *App, r *remote, d server.RepoDoc, o CIO
 	}
 	team("mr", `pipeline_source = ["merge_request_event"]`)
 	team("reviewers", `user_access_level = ["maintainer", "owner"]`)
-	team("main", fmt.Sprintf(`ref_path = [%s], ref_protected = ["true"]`, tfcode.Quoted("refs/heads/"+d.Repo.DefaultBranch)))
-	grant := func(suffix, can, risks string) {
+	grant := func(suffix, can string) {
 		fmt.Fprintf(out, "grant {\n  teams  = [%s]\n  stacks = [%s]\n  envs   = [%s]\n  can    = [%s]\n", tfcode.Quoted(name+"_"+suffix), stacks, envs, can)
-		if risks != "" {
-			fmt.Fprintf(out, "  risks  = [%s]\n", risks)
-		}
 		fmt.Fprintf(out, "}\n")
 	}
-	grant("mr", `"read", "plan"`, "")
-	grant("reviewers", `"approve"`, "")
-	grant("main", `"read", "apply"`, `"create", "update", "replace", "delete"`)
+	grant("mr", `"read", "plan"`)
+	grant("reviewers", `"approve"`)
+	fmt.Fprintln(out, "# Grant apply on these stacks to a team of a people issuer.")
 	fmt.Fprintf(out, "approval {\n  stacks = [%s]\n  envs   = [%s]\n  risks  = [\"create\", \"update\", \"replace\", \"delete\", \"data-loss\"]\n  need   = 1\n}\n", stacks, envs)
 	fmt.Fprintf(out, "\n# Project settings of %s: protect %s, and turn on \"Pipelines must succeed\".\n", d.Repo.Project, d.Repo.DefaultBranch)
 	if r.dev {
@@ -191,14 +183,13 @@ func hclRoundTrips(s string) bool {
 	return !diags.HasErrors() && v.AsString() == s
 }
 
-// siblings returns the approve and apply components beside the plan
-// component ref names: the same project and version.
-func siblings(ref string) (approve, apply string, ok bool) {
+// approveComponent returns the approve component in the plan component's project and version.
+func approveComponent(ref string) (string, bool) {
 	before, after, ok := strings.Cut(ref, "/writ-plan@")
 	if !ok {
-		return "", "", false
+		return "", false
 	}
-	return before + "/writ-approve@" + after, before + "/writ-apply@" + after, true
+	return before + "/writ-approve@" + after, true
 }
 
 func envWords(envs []string) string {

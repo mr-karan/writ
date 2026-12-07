@@ -65,17 +65,12 @@ writ reject PLAN_ID --reason "TEXT"
 
 ### 3. Apply an approved plan
 
-Run this from the stack directory.
+Open the default-branch plan in Writ and choose **Apply this plan**. From the CLI, pass the plan ID.
 
 ```sh
-writ apply
+writ apply --remote PLAN_ID
 ```
 
-Writ shows the latest applicable default-branch plan and asks `Apply? [y/N]`.
-If the stack is new or has state in several environments, pass `--env ENV`.
-Use `--yes` to skip confirmation in a script or when you have already checked the plan.
-
-Use `writ apply PLAN_ID` when you need a specific plan.
 If a run fails, plan the default branch again and apply the new plan.
 
 Press Ctrl-C while following a run to detach. Inspect the run later with `writ show RUN_ID`.
@@ -189,4 +184,4 @@ writ: warning: writ serve is v0.1.7 and this writ is v0.1.5: a newer writ serve 
 - [Commands](commands.md): complete command, flag, and `install.sh` reference.
 - [JSON output](json-output.md): scripting with `--json`.
 - [Errors](errors.md): exit codes, error classes, and recovery steps.
-- [Plan and apply](../use/plan-and-apply.md): approval rules, merged applies, and overrides.
+- [Plan and apply](../use/plan-and-apply.md): approval rules, default-branch applies, and overrides.

@@ -54,13 +54,15 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		Envs: map[string]Env{},
 	}
 	s := shape{
-		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "apply_from", "plan_default_branch", "trusted_proxies", "egress_mode", "provider_registries"},
+		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "trusted_proxies", "egress_mode", "provider_registries"},
 		blocks: []string{"tls", "limits", "retention", "ui", "aws", "tofu", "drift", "policy"},
 		lists:  []string{"grant", "approval", "repo"},
 		named:  []string{"issuer", "team", "env", "forge", "notify"},
 		removed: map[string]string{
-			"providers_dir": "OpenTofu installs the providers each stack's .terraform.lock.hcl pins into tofu.plugin_cache",
-			"provider":      "a stack runs the providers its .terraform.lock.hcl pins, and a policy can restrict them",
+			"apply_from":          removedPlanningKeys["apply_from"],
+			"plan_default_branch": removedPlanningKeys["plan_default_branch"],
+			"providers_dir":       "OpenTofu installs the providers each stack's .terraform.lock.hcl pins into tofu.plugin_cache",
+			"provider":            "a stack runs the providers its .terraform.lock.hcl pins, and a policy can restrict them",
 		},
 	}
 	top, many := d.body(b, "the config", s)
@@ -640,7 +642,6 @@ func (d *decoder) roles(e hclsyntax.Node, top map[string]field, cfg *Config) {
 func (d *decoder) lint(cfg *Config) {
 	var span any
 	ids := map[string]string{"project_path": "project_id", "namespace_path": "namespace_id", "repository": "repository_id", "repository_owner": "repository_owner_id"}
-	refKeys := []string{"ref", "ref_path", "pipeline_source", "event_name", "environment", "workflow_ref", "ci_config_ref_uri"}
 	kinds := map[string]oidc.Kind{}
 	for _, i := range cfg.Issuers {
 		kinds[i.Name] = i.Kind
@@ -655,13 +656,10 @@ func (d *decoder) lint(cfg *Config) {
 				d.warnf(span, "team %s matches %s without %s; a renamed project's path can be taken by another, so prefer the id", t.Name, p, id)
 			}
 		}
-		writes := slices.ContainsFunc(cfg.Policy.Grants, func(g authz.Grant) bool {
-			return slices.Contains(g.Teams, t.Name) && (slices.Contains(g.Can, authz.Apply) || slices.Contains(g.Can, authz.Override))
-		})
-		// A person's token names no branch, so only a CI team's apply
-		// needs a ref to bound it.
-		if writes && kinds[t.Issuer] != oidc.People && !slices.ContainsFunc(refKeys, func(k string) bool { return claims[k] }) {
-			d.warnf(span, "team %s may apply but matches no ref, pipeline source, or environment, so every branch's pipeline has that power", t.Name)
+		if kinds[t.Issuer] != oidc.People && slices.ContainsFunc(cfg.Policy.Grants, func(g authz.Grant) bool {
+			return slices.Contains(g.Teams, t.Name) && slices.Contains(g.Can, authz.Apply)
+		}) {
+			d.warnf(span, "team %s is a CI team. Remove apply from its grants.", t.Name)
 		}
 	}
 	d.lintIdentities(cfg)

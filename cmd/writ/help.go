@@ -23,7 +23,7 @@ var helpEntries = map[string]helpEntry{
 	"logout":        {"End a saved sign-in.", "[URL] [options]", [2]string{"logout", "logout https://writ.example.org"}},
 	"whoami":        {"Show your identity, teams, and grants.", "[options]", [2]string{"whoami", "whoami --json"}},
 	"plan":          {"Plan an OpenTofu stack on the control plane.", "[options]", [2]string{"plan", "plan --default-branch --env prod"}},
-	"apply":         {"Apply a saved plan and follow the run.", "[PLAN] [options] | --merged [options]", [2]string{"apply", "apply --yes --env prod"}},
+	"apply":         {"Apply a saved plan and follow the run.", "PLAN_ID [options]", [2]string{"apply --remote " + examplePlan, "apply --remote " + examplePlan + " --json"}},
 	"show":          {"Read a masked plan, an apply run, or an apply request.", "ID [options] | --request KEY", [2]string{"show " + examplePlan, "show " + examplePlan + " --json"}},
 	"approve":       {"Approve a teammate's plan or withdraw your approval.", "PLAN [options] | --pipeline", [2]string{"approve " + examplePlan, "approve " + examplePlan + " --withdraw"}},
 	"reject":        {"End a plan and record why it should no longer apply.", "PLAN --reason TEXT [options]", [2]string{`reject ` + examplePlan + ` --reason "Keep the existing database"`, `reject ` + examplePlan + ` --reason "Replaced by the reviewed change" --json`}},

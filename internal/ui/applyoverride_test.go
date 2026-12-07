@@ -2,8 +2,11 @@ package ui_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,7 +25,23 @@ func TestApplyOverrideForm(t *testing.T) {
 		{"apply and override grants", `["apply", "override"]`, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newFixtureOn(t, controltest.Default(), `
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "override.rego"), []byte(`package main
+
+import rego.v1
+
+deny contains "maintenance window" if input.writ.decision == "apply"
+`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f := newFixtureOn(t, controltest.Default(), fmt.Sprintf(`
+policy {
+  set "maintenance" {
+    dir = %q
+    level = "overridable"
+  }
+}
+`, dir)+`
 grant {
   teams = ["platform"]
   stacks = ["network"]
@@ -31,17 +50,21 @@ grant {
   risks = ["create", "replace"]
 }
 `)
-			id := f.plan(nil)
+			id := f.planMain()
 			path := "/ui/plans/" + id
 			b := f.browser()
-			page := b.signIn(path)
+			b.signIn(path)
+			if p := b.post(path+"/approve", url.Values{}, "same-origin"); p.status != http.StatusOK {
+				t.Fatalf("approve: %d %s", p.status, p.body)
+			}
+			page := b.get(path)
 			api := b.get(path + "?as=json")
 			var doc server.RemotePlan
 			if err := json.Unmarshal([]byte(api.body), &doc); err != nil || doc.Plan == nil || doc.Plan.ApplyVerdict == nil {
 				t.Fatalf("plan JSON: %s", api.body)
 			}
 			v := doc.Plan.ApplyVerdict
-			if v.Reason != server.ApplyApprovalsMissing || v.CanOverride != tc.override || !strings.Contains(text(page.doc), v.Sentence) {
+			if v.Reason != server.ApplyPolicyDenied || v.CanOverride != tc.override || !strings.Contains(text(page.doc), v.Sentence) {
 				t.Fatalf("plan page and verdict disagree: %+v", v)
 			}
 			form := first(page.doc, func(n *html.Node) bool {

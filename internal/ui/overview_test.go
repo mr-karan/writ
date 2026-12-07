@@ -20,7 +20,7 @@ import (
 // its run fails.
 func TestOverviewAndSidebarCount(t *testing.T) {
 	f := newFixture(t)
-	id := f.plan(nil)
+	id := f.planMain()
 	b := f.browser()
 	b.signIn("/ui/")
 

@@ -30,7 +30,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - **OpenTofu 1.13.9 only**: Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state (no `tofu workspace`).
 - **Linux required for `writ serve`**: Team servers require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. The CLI builds for Linux and macOS (`amd64`, `arm64`), though macOS binaries are cross-built on Linux and haven't been tested on macOS.
 - **Single-node server**: Run one `writ serve` process per Postgres database. A second process marks the first process's in-flight runs as `failed` and releases their locks.
-- **GitHub and GitLab only**: GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). A GitHub Actions token plans; approving a whole run and applying after a merge from a CI job take GitLab CI tokens only, so on GitHub people approve and apply.
+- **GitHub and GitLab only**: GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). Approving a whole pipeline uses a GitLab CI token. On both hosts, a person applies the default-branch plan in Writ.
 - **AWS STS roles only**: Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles. Other cloud providers read credentials from `provider_env` secret files.
 - **Pending login slots**: At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
 - **Merge request comments**: A comment shows up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops are not sent ([Merge request comments](../ci/merge-request-comments.md)).
@@ -43,7 +43,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 
 - Multi-node active-active `writ serve`.
 - A GitHub App for repository reads (a `github` forge reads with a fine-grained token).
-- Approving a whole run (`writ approve --remote --pipeline`) and applying after a merge (`writ apply --remote --merged`) from a GitHub Actions token.
+- Approving a whole run (`writ approve --remote --pipeline`) from a GitHub Actions token.
 - Built-in STS role brokers for clouds other than AWS.
 - Multi-stack atomic plans and `--changed` stack detection on the server.
 - `writ login --print-token` and `writ serve --init`.

@@ -48,7 +48,7 @@ proto:
 # of examples/policy, checks each masked plan, and requires the policy's
 # refusal of a commit that makes an RSA key of 2048 bits. TestTofuApproveApply runs a team's writ
 # serve, with Postgres, a test issuer, a stand-in of GitLab, and provider
-# uids: a second person approves a plan, the job on main applies it, the
+# uids: a second person approves a plan, a person applies it, the
 # same files plan no changes, an edit plans one update, a stale plan is
 # refused, and after a key changes, a drift check and a plan mask the old
 # key, which the state keeps in an address keyed by nonsensitive(). Each

@@ -146,7 +146,7 @@ func TestDevAddRepository(t *testing.T) {
 	// A plan of the commit shows on the Plans page, under the environment
 	// that holds the stack.
 	status, resp := srv.Post(httptest.NewRequest("POST", "/", nil), devSession(t, srv), "/v1/plans",
-		[]byte(`{"format":"writ.plan-request/v1","stacks":["app"],"source":{"repo":"demo","commit":"`+gitHead(t, dir)+`"}}`))
+		[]byte(`{"format":"writ.plan-request/v1","stacks":["app"],"source":{"repo":"demo","default_branch":true}}`))
 	if status != http.StatusAccepted {
 		t.Fatalf("plan: %d %s", status, resp)
 	}

@@ -24,39 +24,21 @@ var defaultPlanPrincipal = &principal{
 	sessionVia: "default branch planner",
 }
 
-func (c *Config) planDefaultBranchOf(name string) bool {
-	for _, r := range c.Repos {
-		if r.Name == name && r.PlanDefaultBranch != nil {
-			return *r.PlanDefaultBranch
-		}
-	}
-	return c.PlanDefaultBranch
-}
-
-func (c *Config) hasDefaultBranchPlanning() bool {
-	if c.PlanDefaultBranch {
-		return true
-	}
-	for _, r := range c.Repos {
-		if r.PlanDefaultBranch != nil && *r.PlanDefaultBranch {
-			return true
-		}
-	}
-	return false
-}
-
 // defaultPlanChanges compares the same stack and local-module sources
 // that the apply gate uses to decide whether a saved plan is current.
 func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit) (*control.DefaultPlanChanges, error) {
 	before, old, err := s.readCommit(ctx, r, client, r.Head)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		s.log.Warn("read the previous default branch head", "repo", r.Name, "commit", r.Head, "err", err)
 	}
 	oldDirs := map[string]bool{}
 	for _, st := range stacksOf(old) {
 		oldDirs[st.Dir] = true
 	}
-	var changes control.DefaultPlanChanges
+	changes := control.DefaultPlanChanges{Replace: err != nil}
 	for _, st := range stacksOf(commit) {
 		stack := r.Prefix + st.Dir
 		if err := CheckStackName(stack); err != nil {
@@ -158,8 +140,9 @@ func (s *Server) wakeDefaultPlans() {
 func (s *Server) planDefaultBranches(ctx context.Context) {
 	tick := time.NewTicker(defaultPlanTick)
 	defer tick.Stop()
+	skipped := map[string]string{}
 	for ctx.Err() == nil {
-		if err := s.defaultPlanLook(ctx); err != nil && ctx.Err() == nil {
+		if err := s.defaultPlanLook(ctx, skipped); err != nil && ctx.Err() == nil {
 			s.log.Error("schedule default branch plans", "err", err)
 		}
 		select {
@@ -171,18 +154,29 @@ func (s *Server) planDefaultBranches(ctx context.Context) {
 	}
 }
 
-func (s *Server) defaultPlanLook(ctx context.Context) error {
+func (s *Server) defaultPlanLook(ctx context.Context, skipped map[string]string) error {
 	repos, err := s.store.Repos(ctx)
 	if err != nil {
 		return err
 	}
-	enabled := map[string]control.Repo{}
+	type planRepo struct {
+		repo   control.Repo
+		client forge.Client
+	}
+	byName := map[string]planRepo{}
 	var names []string
 	for _, r := range repos {
-		if s.cfg.planDefaultBranchOf(r.Name) {
-			names = append(names, r.Name)
-			enabled[r.Name] = r
+		client, err := s.clientOf(r)
+		if err != nil {
+			if reason := err.Error(); skipped[r.Name] != reason {
+				s.log.Warn("skip default branch planning", "repo", r.Name, "err", err)
+				skipped[r.Name] = reason
+			}
+			continue
 		}
+		delete(skipped, r.Name)
+		names = append(names, r.Name)
+		byName[r.Name] = planRepo{repo: r, client: client}
 	}
 	envs := s.envNames()
 	if s.cfg.Dev {
@@ -195,14 +189,11 @@ func (s *Server) defaultPlanLook(ctx context.Context) error {
 	}
 	p := defaultPlanPrincipal
 	for _, w := range due {
-		r := enabled[w.Repo]
+		target := byName[w.Repo]
+		r := target.repo
 		dir, ok := stackDir(r, w.Stack)
 		if !ok {
 			continue
-		}
-		client, err := s.clientOf(r)
-		if err != nil {
-			return err
 		}
 		if ctx.Err() != nil || !s.claimSpare(p.key(), min(1, s.cfg.Limits.Plans-1)) {
 			break
@@ -221,7 +212,7 @@ func (s *Server) defaultPlanLook(ctx context.Context) error {
 			}
 			return fmt.Errorf("%s@%s: %w", w.Stack, w.Env, err)
 		}
-		s.startPlan(plan, planInput{repo: r, client: client, source: source, dir: dir, merge: w.Merge}, p)
+		s.startPlan(plan, planInput{repo: r, client: target.client, source: source, dir: dir, merge: w.Merge}, p)
 	}
 	return nil
 }

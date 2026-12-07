@@ -346,7 +346,8 @@ func TestAuditReadHidesUnscopedReasonsFromOtherPrincipals(t *testing.T) {
 func TestAuditRefusalReasonDependsOnViewer(t *testing.T) {
 	f, tok := auditFixture(t)
 	id := keptSpeculative(t, f)
-	r := f.do("POST", "/v1/runs", tok["alice"], runRequest(map[string]any{"plan": id}))
+	alice := f.person("1001", "infra_mr")
+	r := f.do("POST", "/v1/runs", alice, runRequest(map[string]any{"plan": id}))
 	if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "no grant gives") {
 		t.Fatalf("apply without an apply grant: %d %s", r.status, r.body)
 	}
@@ -355,7 +356,7 @@ func TestAuditRefusalReasonDependsOnViewer(t *testing.T) {
 		name, token string
 		raw         bool
 	}{
-		{"row's CI job", tok["alice"], true},
+		{"row's signed-in author", alice, true},
 		{"another job of the same person", f.token(map[string]any{"job_id": "8001"}), false},
 		{"stack reader", f.token(map[string]any{"user_login": "nora", "user_id": "7001", "project_id": "5000", "job_id": "8002"}), false},
 		{"admin", tok["root"], true},

@@ -36,7 +36,7 @@ const (
 	ApplyNoSavedPlan       ApplyReason = "no-saved-plan"
 	ApplySourceChanged     ApplyReason = "source-changed"
 	ApplySourceUnavailable ApplyReason = "source-unavailable"
-	ApplyWrongPipeline     ApplyReason = "wrong-pipeline"
+	ApplyPersonRequired    ApplyReason = "person-required"
 	ApplyInvalidOverride   ApplyReason = "invalid-override"
 	ApplyOverrideUnused    ApplyReason = "override-unused"
 	ApplyBusy              ApplyReason = "busy"
@@ -72,7 +72,6 @@ type applyCheck struct {
 	override     string
 	staleRef     string
 	newer        string
-	supersede    string
 	auditSummary string
 }
 
@@ -80,16 +79,22 @@ func blockApply(reason ApplyReason, class diag.Class, status int, sentence, fix 
 	return applyCheck{ApplyVerdict: ApplyVerdict{Reason: reason, Sentence: sentence, Fix: fix}, class: class, status: status}
 }
 
+func personApplyRequired() applyCheck {
+	return blockApply(ApplyPersonRequired, diag.Denied, http.StatusForbidden, "A person applies merged plans in Writ",
+		"Remove the CI apply job. Open the default-branch plan in Writ, or run writ apply --remote PLAN_ID from a signed-in session.")
+}
+
 type applyOptions struct {
-	byMerged      bool
-	defaultBranch bool
-	planDetails   bool
-	override      string
+	planDetails bool
+	override    string
 }
 
 // A nil principal asks about the plan itself. Comments and notifications
-// have no applicant whose grants, pipeline, or apply policy can be checked.
+// have no applicant whose grants or apply policy can be checked.
 func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, approvals []control.Approval, opts applyOptions) (applyCheck, error) {
+	if pr != nil && !pr.isPerson() {
+		return s.applyDetails(ctx, p, personApplyRequired(), opts)
+	}
 	var check applyCheck
 	if _, ok := s.envOf(p.Env); !ok {
 		return blockApply(ApplyNoEnvironment, diag.Usage, http.StatusConflict,
@@ -110,41 +115,22 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 	}
 	if opts.override != "" {
 		switch {
-		case pr == nil || pr.tok != nil:
-			return blockApply(ApplyInvalidOverride, diag.Denied, http.StatusForbidden, "an override is a person's: a CI job cannot give one", ""), nil
+		case pr == nil:
+			return blockApply(ApplyInvalidOverride, diag.Denied, http.StatusForbidden, "A person must give the override reason", ""), nil
 		case !control.ValidOverrideReason(opts.override):
 			return blockApply(ApplyInvalidOverride, diag.Usage, http.StatusBadRequest,
 				fmt.Sprintf("An override reason needs %d to %d characters", control.MinOverride, control.MaxReason), ""), nil
 		}
 		opts.override = strings.TrimSpace(opts.override)
 	}
-	if pr != nil && pr.tok != nil && !opts.byMerged {
-		owns, err := s.ownsPlan(ctx, pr, p)
-		if err != nil {
-			return applyCheck{}, err
-		}
-		if !owns {
-			return s.applyDetails(ctx, p, blockApply(ApplyWrongPipeline, diag.Denied, http.StatusForbidden,
-				"A CI job applies by id only a plan of its own pipeline", "After a merge, apply with --merged."), opts)
-		}
-	}
 	rules := s.rules()
-	if !opts.byMerged && (p.Status.Live() || p.Status == control.NoChanges) && !rules.Approvable(p) {
+	if (p.Status.Live() || p.Status == control.NoChanges) && !rules.Approvable(p) {
 		return blockApply(ApplySpeculative, diag.SavedPlan, http.StatusConflict,
 			"This speculative plan is of files a client sent", "Push the commit and plan it."), nil
 	}
 	if p.Status == control.NoChanges {
 		if opts.override != "" {
 			return unusedOverrideVerdict(), nil
-		}
-		if opts.byMerged {
-			why, err := s.store.StateMoved(ctx, p)
-			if err != nil {
-				return applyCheck{}, err
-			}
-			if why != "" {
-				return stateMovedVerdict(p, why), nil
-			}
 		}
 		c := planStatusVerdict(p)
 		c.grants = check.grants
@@ -153,11 +139,8 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 	if !p.Status.Live() {
 		c := planStatusVerdict(p)
 		if c.Reason == ApplySuperseded && c.newer == "" {
-			ref, err := s.staleRef(ctx, p)
-			if err != nil {
-				return applyCheck{}, err
-			}
-			c.newer, err = s.store.NewerPlan(ctx, p, ref)
+			var err error
+			c.newer, err = s.store.NewerPlan(ctx, p, p.Source.Ref)
 			return c, err
 		}
 		return c, nil
@@ -165,11 +148,7 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 	if p.ID == "" {
 		return planStatusVerdict(p), nil
 	}
-	ref, err := s.staleRef(ctx, p)
-	if err != nil {
-		return applyCheck{}, err
-	}
-	check.staleRef = ref
+	check.staleRef = p.Source.Ref
 	conflict, err := s.store.ApplyConflict(ctx, p, check.staleRef)
 	if err != nil {
 		return applyCheck{}, err
@@ -179,13 +158,7 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 		c.staleRef = check.staleRef
 		return c, nil
 	}
-	var source applyCheck
-	switch {
-	case s.defaultBranchOnly(p) || opts.defaultBranch:
-		source, err = s.applyDefaultBranch(ctx, p)
-	case !opts.byMerged && p.Source.Commit != "" && p.Source.Ref != "":
-		source, err = s.applySource(ctx, p)
-	}
+	source, err := s.applyDefaultBranch(ctx, p)
 	if re, ok := errors.AsType[*repoError](err); ok {
 		return sourceUnavailableVerdict(re), nil
 	}
@@ -204,6 +177,9 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 }
 
 func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *principal, rules control.Rules, approvals []control.Approval, opts applyOptions, check applyCheck) applyCheck {
+	if refused := rules.ApplyApproval(p, rules.Tally(p, approvals)); refused != nil {
+		return approvalVerdict(refused)
+	}
 	var blocked applyCheck
 	if pr != nil && s.policy != nil && p.Tofu != nil {
 		d, err := s.applyPolicy(ctx, p, pr, approvals)
@@ -218,11 +194,6 @@ func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *prin
 		}
 	}
 	if blocked.Allowed() {
-		if refused := rules.ApplyApproval(p, rules.Tally(p, approvals), false, false); refused != nil {
-			blocked = approvalVerdict(refused)
-		}
-	}
-	if blocked.Allowed() {
 		if opts.override != "" {
 			return unusedOverrideVerdict()
 		}
@@ -234,7 +205,7 @@ func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *prin
 		}
 		blocked.Overridable = false
 	}
-	if !blocked.Overridable || pr == nil || pr.tok != nil || opts.byMerged {
+	if !blocked.Overridable || pr == nil {
 		return blocked
 	}
 	grant := s.cfg.Policy.Decide(pr.teams, authz.Override, []string{p.Stack}, p.Env, p.Risks)
@@ -259,11 +230,8 @@ func (s *Server) applyDetails(ctx context.Context, p control.Plan, check applyCh
 	if !opts.planDetails || !p.Status.Live() {
 		return check, nil
 	}
-	ref, err := s.staleRef(ctx, p)
-	if err != nil {
-		return applyCheck{}, err
-	}
-	check.newer, err = s.store.NewerPlan(ctx, p, ref)
+	var err error
+	check.newer, err = s.store.NewerPlan(ctx, p, p.Source.Ref)
 	return check, err
 }
 
@@ -335,7 +303,6 @@ func approvalVerdict(refused *control.NotApplicableError) applyCheck {
 	}
 	c := blockApply(ApplyApprovalsMissing, diag.Denied, http.StatusForbidden,
 		fmt.Sprintf("This plan has %d of the %s its rules need", refused.Have, approvalWords(refused.Need)), "Get the remaining approvals.")
-	c.Overridable = true
 	c.auditSummary = fmt.Sprintf("approvals missing: %d of %d", refused.Have, refused.Need)
 	return c
 }
@@ -410,8 +377,6 @@ func (c applyCheck) refusalSummary() string {
 		return "another run is applying to this stack"
 	case ApplyApprovalsChanged:
 		return "approvals changed before the apply could start"
-	case ApplyWrongPipeline:
-		return "the plan belongs to another pipeline"
 	}
 	return ""
 }

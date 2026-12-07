@@ -458,7 +458,7 @@ func (w *truth) listed() map[stackKey]bool {
 func seedEstate(t *testing.T, f *fixture, raw *sqldb.DB, est estate) {
 	t.Helper()
 	ctx := context.Background()
-	applied := f.plan(nil)
+	applied := f.planMain()
 	approver := f.browser()
 	approver.signIn("/ui/")
 	if p := approver.post("/ui/plans/"+applied+"/approve", url.Values{}, "same-origin"); p.status != 200 {

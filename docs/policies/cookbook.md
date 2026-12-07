@@ -1004,9 +1004,9 @@ A deny keeps the plan available for review. If the rule still denies at apply ti
 
 | Use | When |
 | --- | --- |
-| An [approval rule](../server/approval-rules.md) | The question is how many people approve, by stack, environment, and [risk class](../concepts/glossary.md). A person with an `override` grant can apply without the approvals, with a recorded reason. |
+| An [approval rule](../server/approval-rules.md) | The question is how many people approve, by stack, environment, and [risk class](../concepts/glossary.md). |
 | A Rego policy | The question depends on resource types or attributes, the time, or the actor, or the answer must hold under `writ apply --remote --override`, which never bypasses a mandatory deny. |
-| Both | The approval rule collects the approvals; the policy checks them at apply so an override can't skip them, as in [Two approvals to destroy data](#two-approvals-to-destroy-data). |
+| Both | The approval rule collects approvals by risk class. Use policy for additional requirements, as in [Two approvals to destroy data](#two-approvals-to-destroy-data). |
 
 `data-loss` matches deletes and replacements of resources listed under [Data loss resource types](../server/config.md#data-loss-resource-types). Keep `replace` and `delete` in the rule to cover other destructive changes.
 

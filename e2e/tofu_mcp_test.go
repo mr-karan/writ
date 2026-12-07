@@ -126,7 +126,7 @@ resource "random_pet" "name" {
 	}
 
 	text, isError := call("plan", map[string]any{"dir": "app"})
-	for _, want := range []string{"Policy: passed.\n\nOpenTofu 1.13.9 plan of app@dev\n", "  + random_pet.name (create)\n", "Plan: 1 to add, 0 to change, 0 to destroy.\n", "It needs no approval."} {
+	for _, want := range []string{"Policy: passed.\n\nOpenTofu 1.13.9 plan of app@dev\n", "  + random_pet.name (create)\n", "Plan: 1 to add, 0 to change, 0 to destroy.\n", "Open the plan in Writ."} {
 		if isError || !strings.Contains(text, want) {
 			t.Errorf("the plan lacks %q: isError %v\n%s", want, isError, text)
 		}

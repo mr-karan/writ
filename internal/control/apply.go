@@ -258,75 +258,6 @@ func (s *Store) PipelineHas(ctx context.Context, p Pipeline, id string) (bool, e
 	return n > 0, err
 }
 
-// mergedPage is how many candidate plans MergedPlan reads in one query.
-// It bounds the memory of one read, not the search: MergedPlan reads
-// page after page until a plan qualifies or none is left. The live plans
-// of one source digest are bounded by plan_ttl and by the voiding rule,
-// which supersedes them all when a run on the stack@env ends.
-const mergedPage = 100
-
-// MergedPlan returns the plan an apply after a merge chooses, with its
-// tally under rules, of the commit plans of a repository's stack@env
-// whose source digest is digest. When the newest of them is no-changes,
-// it is the one, and its tally's status says there is nothing to apply.
-// Else, of the live ones, it is the newest one whose tally is approved,
-// or else the newest one. It returns ErrNotFound when none matches. The
-// digest is matched in SQL, so no number of plans of other sources hides
-// a match, and every live plan of the digest is weighed, so no number of
-// newer plans whose approvals do not count hides an older one whose
-// approvals do. BeginApply counts the chosen plan's approvals again, and
-// StateMoved says whether a no-changes plan still speaks for the state.
-// A ref other than "" matches only plans a request made from that ref.
-func (s *Store) MergedPlan(ctx context.Context, repo, ref, env, stack, digest string, rules Rules, now time.Time) (Plan, Tally, error) {
-	var newest *Plan
-	var newestTally Tally
-	first := true
-	after := ""
-	args := []any{now.UnixMilli(), repo, env, stack, digest, ref, ref, now.UnixMilli()}
-	for {
-		plans, err := s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(`repo = ? AND env = ? AND stack = ? AND source_digest = ?
-			AND source_commit <> '' AND (? = '' OR source_ref = ?)`)+` AND (status IN ('pending', 'approved') AND expires_at > ? OR status = 'no-changes')`+after+`
-			ORDER BY made_at DESC, ref DESC LIMIT ?`, append(args, mergedPage)...)
-		if err != nil {
-			return Plan{}, Tally{}, err
-		}
-		ids := make([]string, len(plans))
-		for i, p := range plans {
-			ids[i] = p.ID
-		}
-		stored, err := s.Approvals(ctx, ids)
-		if err != nil {
-			return Plan{}, Tally{}, err
-		}
-		for _, p := range plans {
-			t := rules.Tally(p, stored[p.ID])
-			if p.Status == NoChanges {
-				if first {
-					return p, t, nil
-				}
-				continue
-			}
-			first = false
-			if t.Status == Approved {
-				return p, t, nil
-			}
-			if newest == nil {
-				newest, newestTally = &p, t
-			}
-		}
-		if len(plans) < mergedPage {
-			break
-		}
-		last := plans[len(plans)-1]
-		after = " AND (made_at < ? OR made_at = ? AND ref < ?)"
-		args = []any{now.UnixMilli(), repo, env, stack, digest, ref, ref, now.UnixMilli(), last.MadeAt.UnixMilli(), last.MadeAt.UnixMilli(), last.Ref}
-	}
-	if newest == nil {
-		return Plan{}, Tally{}, ErrNotFound
-	}
-	return *newest, newestTally, nil
-}
-
 // LastApplied returns the newest plan of stack@env whose run applied it,
 // or ErrNotFound when none did.
 func (s *Store) LastApplied(ctx context.Context, env, stack string, now time.Time) (Plan, error) {
@@ -341,59 +272,6 @@ func (s *Store) LastApplied(ctx context.Context, env, stack string, now time.Tim
 	return plans[0], nil
 }
 
-// NewestRunApplied returns the newest run and its plan if the run applied.
-// It returns ErrNotFound when no run started or the newest is applying or
-// failed. If no HTTP state version was written by that run, moved explains
-// why the state might differ from what the run left.
-func (s *Store) NewestRunApplied(ctx context.Context, env, stack string, now time.Time) (p Plan, run, moved string, err error) {
-	var planID, wrote string
-	var status RunStatus
-	var version int64
-	// BeginApply records the Applying event after taking the stack's turn.
-	// Its generated id orders starts even when the server clock goes back.
-	err = s.db.QueryRowContext(ctx, `SELECT r.id, r.plan_id, r.status, coalesce(v.version, 0), coalesce(v.run_id, '')
-		FROM runs r JOIN plans p ON p.id = r.plan_id
-		JOIN plan_events e ON e.plan_ref = p.ref AND e.to_status = 'applying' AND e.run = r.id
-		LEFT JOIN tfstate_versions v ON v.env = r.env AND v.stack = r.stack AND v.version = (
-			SELECT max(version) FROM tfstate_versions WHERE env = r.env AND stack = r.stack)
-		WHERE r.env = ? AND r.stack = ? ORDER BY e.id DESC LIMIT 1`, env, stack).Scan(&run, &planID, &status, &version, &wrote)
-	switch {
-	case errors.Is(err, sqldb.ErrNoRows):
-		return Plan{}, "", "", ErrNotFound
-	case err != nil:
-		return Plan{}, "", "", err
-	case status != RunApplied:
-		return Plan{}, "", "", ErrNotFound
-	}
-	plans, err := s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE id = ?`, now.UnixMilli(), planID)
-	if err != nil {
-		return Plan{}, "", "", err
-	}
-	if len(plans) == 0 {
-		return Plan{}, "", "", ErrNotFound
-	}
-	switch {
-	case version == 0:
-		moved = fmt.Sprintf("writ serve has no http state version for %s@%s", stack, env)
-	case wrote != run:
-		moved = fmt.Sprintf("the state of %s@%s is at version %d, which run %s did not write", stack, env, version, run)
-	}
-	return plans[0], run, moved, nil
-}
-
-// Supersede moves the live plan with id to superseded, for a check outside
-// the store that found what it would change is no longer what it showed,
-// such as its ref moving. A plan no longer live is left as it is.
-func (s *Store) Supersede(ctx context.Context, id, reason string, now time.Time) error {
-	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		p, err := lockPlan(ctx, tx, id, now)
-		if err != nil || !p.Status.Live() {
-			return err
-		}
-		return move(ctx, tx, p.Ref, p.Status, Superseded, event{At: now, Reason: reason})
-	})
-}
-
 // RunStatus is where a run is.
 type RunStatus string
 
@@ -406,12 +284,8 @@ const (
 // NamedBy is how a run's request named its plan.
 type NamedBy string
 
-const (
-	// ByPlan named the plan's id.
-	ByPlan NamedBy = "plan"
-	// ByMerged named a merged commit whose sources equal the plan's.
-	ByMerged NamedBy = "merged"
-)
+// ByPlan names a plan by its id.
+const ByPlan NamedBy = "plan"
 
 // Run is one apply the control plane ran.
 type Run struct {
@@ -423,8 +297,7 @@ type Run struct {
 	Via        string
 	// Approvals are the approvals that counted when the run started.
 	Approvals []Approval
-	// Override is the reason given for an apply that skipped its
-	// approval rules, "" for none.
+	// Override records the reason for an exception to an overridable policy.
 	Override     string
 	NamedBy      NamedBy
 	MergedCommit string
@@ -447,19 +320,13 @@ type ApplyRequest struct {
 	PlanID string
 	Actor  Principal
 	Via    string
-	// Override records the reason for an exception to approvals or policy.
+	// Override records the reason for an exception to an overridable policy.
 	Override string
-	// PolicyOverride is set when the apply policy was denied and the
-	// caller's override covers the denies.
-	PolicyOverride bool
 	// Rules count the plan's approvals.
-	Rules        Rules
-	NamedBy      NamedBy
-	MergedCommit string
-	RoleSession  string
-	Use          TokenUse
-	Now          time.Time
-	Audit        Entry
+	Rules       Rules
+	RoleSession string
+	Now         time.Time
+	Audit       Entry
 	// Key is the request's key, whose started row commits with the run.
 	// A key with a row already ends the transaction with ErrKeyUsed.
 	Key RequestKey
@@ -477,8 +344,7 @@ type ApplyRequest struct {
 	// when the approvals it records have the same digest.
 	PolicyApprovals string
 	// StaleRef, when set, is the only ref of the plan's repository whose
-	// newer plans make the plan stale: its default branch, under
-	// apply_from = "default-branch". "" lets a newer plan of any source.
+	// newer plans make the plan stale. An empty ref checks all sources.
 	StaleRef string
 }
 
@@ -508,15 +374,13 @@ func (e *NotApplicableError) Error() string { return e.Msg }
 
 // ApplyApproval checks the approval requirements using a tally of the
 // approvals that count. BeginApply repeats it with the plan locked.
-func (r Rules) ApplyApproval(p Plan, t Tally, override, policyOverride bool) *NotApplicableError {
+func (r Rules) ApplyApproval(p Plan, t Tally) *NotApplicableError {
 	var why string
 	switch {
 	case !r.Approvable(p):
 		why = fmt.Sprintf("plan %s is a speculative plan, of files a client sent, which a team's control plane never applies", p.ID)
-	case !override && t.Status != Approved:
+	case t.Status != Approved:
 		why = fmt.Sprintf("plan %s has %d of the %s its rules need", p.ID, len(t.Approvals), approvals(t.Need))
-	case override && t.Status == Approved && !policyOverride:
-		why = fmt.Sprintf("plan %s has the %s its rules need, so an override skips nothing: apply it without one", p.ID, approvals(t.Need))
 	default:
 		return nil
 	}
@@ -565,8 +429,8 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 	if r.Override != "" && !ValidOverrideReason(r.Override) {
 		return Run{}, fmt.Errorf("an override reason needs %d to %d characters", MinOverride, MaxReason)
 	}
-	run := Run{ID: r.RunID, PlanID: r.PlanID, Status: RunApplying, Actor: r.Actor, Via: r.Via, Override: r.Override, NamedBy: r.NamedBy,
-		MergedCommit: r.MergedCommit, RoleSession: r.RoleSession, StartedAt: r.Now, Policy: r.Policy}
+	run := Run{ID: r.RunID, PlanID: r.PlanID, Status: RunApplying, Actor: r.Actor, Via: r.Via, Override: r.Override, NamedBy: ByPlan,
+		RoleSession: r.RoleSession, StartedAt: r.Now, Policy: r.Policy}
 	var stale *StaleError
 	var step sqldb.CommitStep
 	if r.Commit != nil {
@@ -574,9 +438,6 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 	}
 	err := s.db.WriteCommit(ctx, func(tx *sqldb.Tx) error {
 		if err := insertKey(ctx, tx, r); err != nil {
-			return err
-		}
-		if err := useToken(ctx, tx, r.Use, r.Now); err != nil {
 			return err
 		}
 		p, err := lockPlanOnTurn(ctx, tx, r.PlanID, r.Now)
@@ -616,7 +477,7 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		}
 		t := r.Rules.Tally(p, stored)
 		have, need := t.Approvals, t.Need
-		if err := r.Rules.ApplyApproval(p, t, r.Override != "", r.PolicyOverride); err != nil {
+		if err := r.Rules.ApplyApproval(p, t); err != nil {
 			return err
 		}
 		if r.PolicyApprovals != "" && ApprovalsDigest(have) != r.PolicyApprovals {
@@ -639,10 +500,10 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		run.Approvals = have
 		approvals, _ := json.Marshal(approvalRows(have))
 		res, err := tx.ExecContext(ctx, `INSERT INTO runs (id, plan_id, env, stack, status, actor_issuer, actor_subject, actor_person, actor_display, actor,
-				via, approvals, override, named_by, merged_commit, role_session, started_at, owner, policy)
-			VALUES (?, ?, ?, ?, 'applying', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+				via, approvals, override, named_by, role_session, started_at, owner, policy)
+			VALUES (?, ?, ?, ?, 'applying', ?, ?, ?, ?, ?, ?, ?, ?, 'plan', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 			r.RunID, p.ID, p.Env, p.Stack, r.Actor.Issuer, r.Actor.Subject, r.Actor.Person, r.Actor.Display, jsonOr(r.Actor.Detail, "{}"),
-			r.Via, string(approvals), r.Override, string(r.NamedBy), r.MergedCommit, r.RoleSession, r.Now.UnixMilli(), r.Owner, rawOrNil(r.Policy))
+			r.Via, string(approvals), r.Override, r.RoleSession, r.Now.UnixMilli(), r.Owner, rawOrNil(r.Policy))
 		if err != nil {
 			return err
 		}
@@ -661,16 +522,6 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		return Run{}, stale
 	}
 	return run, nil
-}
-
-// StateMoved says why the state of plan p's stack@env may no longer be
-// the state p read, "" when it is the same: a run on the stack@env was
-// applying at or after p was requested, or the newest version of a state
-// on writ serve's http backend is not the one p read. It asks no newer
-// plan: a plan reads state and changes none.
-func (s *Store) StateMoved(ctx context.Context, p Plan) (string, error) {
-	c, err := stateConflict(ctx, s.db, p)
-	return c.State, err
 }
 
 // NewerPlan is the id of the newest plan of p's stack@env made after p,
@@ -826,13 +677,9 @@ func staleReason(id, why string) string {
 	return fmt.Sprintf("plan %s is stale: %s; plan again", id, why)
 }
 
-// spendNothing deletes what BeginApply wrote before a refusal it commits:
-// the key's row and the token's use.
+// spendNothing removes the key because the request started no run.
 func spendNothing(ctx context.Context, tx *sqldb.Tx, r ApplyRequest) error {
-	if err := dropKey(ctx, tx, r.Key.Key); err != nil {
-		return err
-	}
-	return dropToken(ctx, tx, r.Use)
+	return dropKey(ctx, tx, r.Key.Key)
 }
 
 // approvals counts approvals in words: 1 approval, 2 approvals.

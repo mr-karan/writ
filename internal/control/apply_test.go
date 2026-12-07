@@ -75,7 +75,7 @@ var applier = control.Principal{Issuer: "gitlab", Subject: "main", Person: "gitl
 
 func (l *lifecycle) begin(id, run, override string, now time.Time) (control.Run, error) {
 	return l.s.BeginApply(context.Background(), control.ApplyRequest{RunID: run, PlanID: id, Actor: applier, Via: "gitlab job 2",
-		Override: override, NamedBy: control.ByPlan, Rules: need(0), Now: now, Audit: l.entry("apply")})
+		Override: override, Rules: need(0), Now: now, Audit: l.entry("apply")})
 }
 
 // A request whose plan was the same as an earlier request's finds that
@@ -147,9 +147,6 @@ func TestSamePlanRequests(t *testing.T) {
 			if has, herr := s.PipelineHas(ctx, p, x); err != nil || herr != nil || len(plans) != 0 || has {
 				t.Fatalf("%+v, which requested no plan, has %+v, owns %v: %v, %v", p, plans, has, err, herr)
 			}
-		}
-		if p, _, err := s.MergedPlan(ctx, "mirror", "", "prod", "network", "abc", need(1), now); err != nil || p.ID != x {
-			t.Fatalf("the merged plan of the mirror's commit: %+v, %v", p, err)
 		}
 
 		request("REFD", "infra", mr("803"), y, now)
@@ -288,11 +285,8 @@ func TestBeginApply(t *testing.T) {
 		if _, err := s.Approve(ctx, person("bob"), []string{id}, need(0), control.TokenUse{}, l.entry("approve")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.begin(id, "RUN1", "bob is on leave, OPS-112", t0); !errors.As(err, &na) {
-			t.Fatalf("an override of a plan with its approvals: %v", err)
-		}
 		// Rules made stricter since the plan count at apply.
-		_, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, NamedBy: control.ByPlan, Rules: need(2), Now: t0, Audit: l.entry("apply")})
+		_, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, Override: "Policy exception OPS-112", Rules: need(2), Now: t0, Audit: l.entry("apply")})
 		if !errors.As(err, &na) || na.Need != 2 {
 			t.Fatalf("applied with 1 of 2 approvals: %v", err)
 		}
@@ -400,47 +394,8 @@ func TestStalePlans(t *testing.T) {
 		if _, err := l.begin(b, "RUN5", "", t0.Add(14*time.Second)); !errors.As(err, &na) || na.Status != control.Superseded {
 			t.Fatalf("a superseded plan: %v", err)
 		}
-		if err := s.Supersede(ctx, other, "the ref moved", t0); err != nil || l.status(other, t0) != control.Superseded {
-			t.Fatalf("supersede: %v", err)
-		}
 		if last, err := s.LastApplied(ctx, "prod", "cache", t0); err != nil || last.ID != a {
 			t.Fatalf("last applied %+v, %v", last, err)
-		}
-		// The newest run on cache applied a, but kept no HTTP state.
-		if p, run, moved, err := s.NewestRunApplied(ctx, "prod", "cache", t0); err != nil || p.ID != a || run != "RUN4" || !strings.Contains(moved, "no http state version") {
-			t.Fatalf("newest run applied %s %s %q, %v", p.ID, run, moved, err)
-		}
-		// A newer run that failed can have changed the state, so no plan
-		// is the newest run's applied one.
-		c := l.plan("cache", t0.Add(15*time.Second), control.Approved, 0)
-		if _, err := l.begin(c, "RUN6", "", t0.Add(16*time.Second)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.FinishRun(ctx, "RUN6", control.RunResult{Status: control.RunFailed, EndedAt: t0.Add(17 * time.Second)}, l.entry("apply")); err != nil {
-			t.Fatal(err)
-		}
-		if p, run, _, err := s.NewestRunApplied(ctx, "prod", "cache", t0); !errors.Is(err, control.ErrNotFound) {
-			t.Fatalf("after a failed run: %s %s, %v", p.ID, run, err)
-		}
-		for _, tc := range []struct {
-			name string
-			at   time.Time
-		}{
-			{"equal timestamps", t0.Add(12 * time.Second)},
-			{"clock stepped back", t0.Add(11 * time.Second)},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				raw := controltest.Raw(t, loc)
-				if _, err := raw.ExecContext(ctx, "UPDATE runs SET started_at = ? WHERE id = 'RUN6'", tc.at.UnixMilli()); err != nil {
-					t.Fatal(err)
-				}
-				if _, run, _, err := s.NewestRunApplied(ctx, "prod", "cache", t0); !errors.Is(err, control.ErrNotFound) {
-					t.Fatalf("after the newer run failed: got run %s, err %v", run, err)
-				}
-			})
-		}
-		if _, _, _, err := s.NewestRunApplied(ctx, "prod", "nothing-ran", t0); !errors.Is(err, control.ErrNotFound) {
-			t.Fatalf("a stack with no run: %v", err)
 		}
 	})
 }
@@ -493,7 +448,7 @@ func TestApplyRaces(t *testing.T) {
 						target = rival
 					}
 					_, err := s.BeginApply(ctx, control.ApplyRequest{RunID: fmt.Sprintf("R%d-%d", i, k), PlanID: target, Actor: applier,
-						NamedBy: control.ByPlan, Rules: need(0), Now: at.Add(time.Minute), Audit: control.Entry{At: at, Request: fmt.Sprintf("A%d-%d", i, k), Kind: "request", Decision: control.Allowed}})
+						Rules: need(0), Now: at.Add(time.Minute), Audit: control.Entry{At: at, Request: fmt.Sprintf("A%d-%d", i, k), Kind: "request", Decision: control.Allowed}})
 					began[k] = err == nil
 				})
 			}
@@ -533,7 +488,7 @@ func TestApplyRaces(t *testing.T) {
 // Prune deletes a superseded plan with its events, and keeps one that a
 // run or an approval names.
 func TestPruneLifecycle(t *testing.T) {
-	each(t, func(t *testing.T, s *control.Store, _ string) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
 		gone := l.plan("network", t0, control.Approved, 0)
@@ -541,7 +496,7 @@ func TestPruneLifecycle(t *testing.T) {
 		if _, err := s.Approve(ctx, person("bob"), []string{kept}, need(0), control.TokenUse{}, l.entry("approve")); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Supersede(ctx, gone, "test", t0); err != nil {
+		if _, err := controltest.Raw(t, loc).ExecContext(ctx, "UPDATE plans SET status = 'superseded' WHERE id = ?", gone); err != nil {
 			t.Fatal(err)
 		}
 		live := l.plan("database", t0, control.Pending, 1)
@@ -585,7 +540,7 @@ func TestBeginApplyChecksPolicyApprovals(t *testing.T) {
 			return control.ApprovalsDigest(got[id])
 		}
 		begin := func(run, digest string) (control.Run, error) {
-			return s.BeginApply(ctx, control.ApplyRequest{RunID: run, PlanID: id, Actor: applier, NamedBy: control.ByPlan, Rules: need(1), Now: t0,
+			return s.BeginApply(ctx, control.ApplyRequest{RunID: run, PlanID: id, Actor: applier, Rules: need(1), Now: t0,
 				Audit: l.entry("apply"), Policy: []byte(`{"outcome":"pass"}`), PolicyApprovals: digest})
 		}
 		approve(person("bob"))
@@ -649,7 +604,7 @@ func TestApprovalsNotCounted(t *testing.T) {
 			t.Fatalf("bob approved twice under two identities: %+v, %v", got, err)
 		}
 		var na *control.NotApplicableError
-		_, err = s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: two, Actor: applier, NamedBy: control.ByPlan, Rules: renamed(2), Now: t0, Audit: l.entry("apply")})
+		_, err = s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: two, Actor: applier, Rules: renamed(2), Now: t0, Audit: l.entry("apply")})
 		if !errors.As(err, &na) || na.Have != 1 || na.Need != 2 {
 			t.Fatalf("applied with bob counted twice: %v", err)
 		}
@@ -672,7 +627,7 @@ func TestApprovalsNotCounted(t *testing.T) {
 		if tally := renamed(1).Tally(p, stored[one]); tally.Status != control.Pending || len(tally.Approvals) != 0 {
 			t.Fatalf("tally %+v", tally)
 		}
-		_, err = s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN2", PlanID: one, Actor: applier, NamedBy: control.ByPlan, Rules: renamed(1), Now: t0, Audit: l.entry("apply")})
+		_, err = s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN2", PlanID: one, Actor: applier, Rules: renamed(1), Now: t0, Audit: l.entry("apply")})
 		if !errors.As(err, &na) || na.Have != 0 {
 			t.Fatalf("applied on an approval that does not count: %v", err)
 		}
@@ -691,48 +646,6 @@ func (l *lifecycle) commitPlan(stack string, at time.Time, status control.PlanSt
 		l.t.Fatal(err)
 	}
 	return id
-}
-
-// An apply after a merge weighs every live plan of the merged sources,
-// however many newer ones there are. The oldest plan's approval counts.
-// The approvals of the newer plans, more than one read of candidates
-// holds, are under an identity the config dropped.
-func TestMergedPlanWeighsEveryPlan(t *testing.T) {
-	each(t, func(t *testing.T, s *control.Store, loc string) {
-		ctx := context.Background()
-		l := newLifecycle(t, s)
-		l.raw = controltest.Raw(t, loc)
-		rules := need(1)
-		rules.Counts = func(person string) bool { return strings.HasPrefix(person, "new/") }
-		var ids []string
-		for i := range 101 {
-			id := l.commitPlan("network", t0.Add(time.Duration(i)*time.Millisecond), control.Pending, 1, "same")
-			a := person("bob")
-			a.Person = "old/user/2002"
-			if i == 0 {
-				a.Person = "new/user/2002"
-			}
-			if _, err := s.Approve(ctx, a, []string{id}, need(1), control.TokenUse{}, l.entry("approve")); err != nil {
-				t.Fatal(err)
-			}
-			ids = append(ids, id)
-		}
-		p, tally, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "same", rules, t0.Add(time.Minute))
-		if err != nil || p.ID != ids[0] || tally.Status != control.Approved || len(tally.Approvals) != 1 {
-			t.Fatalf("the oldest plan, whose approval counts, is hidden: got %s, tally status=%s count=%d need=%d, err=%v", p.ID, tally.Status, len(tally.Approvals), tally.Need, err)
-		}
-
-		// With no approval that counts, the newest plan is chosen, pending.
-		none := need(1)
-		none.Counts = func(string) bool { return false }
-		p, tally, err = s.MergedPlan(ctx, "infra", "", "prod", "network", "same", none, t0.Add(time.Minute))
-		if err != nil || p.ID != ids[100] || tally.Status != control.Pending {
-			t.Fatalf("with no approval that counts: got %s, tally status=%s, err=%v", p.ID, tally.Status, err)
-		}
-		if _, _, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "other", rules, t0.Add(time.Minute)); !errors.Is(err, control.ErrNotFound) {
-			t.Fatalf("a digest of no plan: %v", err)
-		}
-	})
 }
 
 // A plan's tally decides every apply. Bob approves under the old
@@ -782,16 +695,7 @@ func TestTallyDecidesApply(t *testing.T) {
 		if tally := rollback.Tally(p, stored[id]); tally.Status != control.Approved || len(tally.Approvals) != 1 {
 			t.Fatalf("bob's approval counts again, and the tally is %s with %d of %d", tally.Status, len(tally.Approvals), tally.Need)
 		}
-		merged, tally, err := s.MergedPlan(ctx, "infra", "", "prod", "network", "same", rollback, t0)
-		if err != nil || merged.ID != id || tally.Status != control.Approved {
-			t.Fatalf("the apply after a merge: %s, %s, %v", merged.ID, tally.Status, err)
-		}
-		var na *control.NotApplicableError
-		_, err = s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN0", PlanID: id, Actor: applier, NamedBy: control.ByPlan, Override: "bob is on leave, OPS-112", Rules: rollback, Now: t0, Audit: l.entry("apply")})
-		if !errors.As(err, &na) || !strings.Contains(na.Msg, "an override skips nothing") {
-			t.Fatalf("an override of an approved tally: %v", err)
-		}
-		if _, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, NamedBy: control.ByPlan, Rules: rollback, Now: t0, Audit: l.entry("apply")}); err != nil {
+		if _, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, Rules: rollback, Now: t0, Audit: l.entry("apply")}); err != nil {
 			t.Fatalf("the run of an approved tally: %v", err)
 		}
 		events, err := s.PlanEvents(ctx, p.Ref)
@@ -820,7 +724,7 @@ func TestSpeculativeTallyPending(t *testing.T) {
 		}
 		var na *control.NotApplicableError
 		for _, override := range []string{"", "bob is on leave, OPS-112"} {
-			_, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, NamedBy: control.ByPlan, Override: override, Rules: team, Now: t0, Audit: l.entry("apply")})
+			_, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id, Actor: applier, Override: override, Rules: team, Now: t0, Audit: l.entry("apply")})
 			if !errors.As(err, &na) || !strings.Contains(na.Msg, "speculative") {
 				t.Fatalf("a run of a speculative plan, override %q: %v", override, err)
 			}

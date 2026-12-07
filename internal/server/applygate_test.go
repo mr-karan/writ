@@ -34,16 +34,16 @@ func TestApplyOverrideVerdicts(t *testing.T) {
 		normal, refused             server.ApplyReason
 		want                        int
 	}{
-		{"approval override", warn, reason, "all", policy.Mandatory, false, server.ApplyApprovalsMissing, "", http.StatusAccepted},
+		{"override cannot replace approval", warn, reason, "all", policy.Mandatory, false, server.ApplyApprovalsMissing, server.ApplyApprovalsMissing, http.StatusForbidden},
 		{"policy override with approvals", deny, reason, "all", policy.Overridable, true, server.ApplyPolicyDenied, "", http.StatusAccepted},
-		{"one reason for approvals and policy", deny, reason, "all", policy.Overridable, false, server.ApplyPolicyDenied, "", http.StatusAccepted},
-		{"mandatory deny", applyDeny, reason, "all", policy.Mandatory, false, server.ApplyPolicyDenied, server.ApplyPolicyDenied, http.StatusForbidden},
-		{"overridable policy evaluation error", evalError, reason, "all", policy.Overridable, false, server.ApplyPolicyError, server.ApplyPolicyError, http.StatusForbidden},
-		{"advisory error blocks an approval override", evalError, reason, "all", policy.Advisory, false, server.ApplyApprovalsMissing, server.ApplyPolicyError, http.StatusForbidden},
+		{"policy override still needs approval", deny, reason, "all", policy.Overridable, false, server.ApplyApprovalsMissing, server.ApplyApprovalsMissing, http.StatusForbidden},
+		{"mandatory deny", applyDeny, reason, "all", policy.Mandatory, true, server.ApplyPolicyDenied, server.ApplyPolicyDenied, http.StatusForbidden},
+		{"overridable policy evaluation error", evalError, reason, "all", policy.Overridable, true, server.ApplyPolicyError, server.ApplyPolicyError, http.StatusForbidden},
+		{"advisory error does not need an override", evalError, reason, "all", policy.Advisory, true, "", server.ApplyOverrideUnused, http.StatusBadRequest},
 		{"missing override grant", deny, reason, "", policy.Overridable, true, server.ApplyPolicyDenied, server.ApplyNoGrant, http.StatusForbidden},
-		{"missing override risk", deny, reason, "create", policy.Overridable, false, server.ApplyPolicyDenied, server.ApplyNoGrant, http.StatusForbidden},
-		{"reason too short", deny, "123456789", "all", policy.Overridable, false, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
-		{"reason too long", deny, strings.Repeat("é", 501), "all", policy.Overridable, false, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
+		{"missing override risk", deny, reason, "create", policy.Overridable, true, server.ApplyPolicyDenied, server.ApplyNoGrant, http.StatusForbidden},
+		{"reason too short", deny, "123456789", "all", policy.Overridable, true, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
+		{"reason too long", deny, strings.Repeat("é", 501), "all", policy.Overridable, true, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
 		{"override not needed", warn, reason, "all", policy.Overridable, true, "", server.ApplyOverrideUnused, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,7 +97,7 @@ notify "ops" {
 }
 `, urlFile)
 			})
-			p, _ := f.planCommit(tofuFiles(), "maintenance")
+			p, _ := f.planCommit(tofuFiles(), "main")
 			if p.Plan.Status != server.PlanPending {
 				t.Fatalf("plan status %s, want pending", p.Plan.Status)
 			}
@@ -132,7 +132,7 @@ notify "ops" {
 					t.Fatalf("normal apply %d %+v, plan shows %+v", status, got, normal)
 				}
 			}
-			if want := tc.risks == "all" && (tc.normal == server.ApplyPolicyDenied && tc.level == policy.Overridable || tc.normal == server.ApplyApprovalsMissing && tc.level != policy.Advisory); normal.CanOverride != want {
+			if want := tc.risks == "all" && (tc.normal == server.ApplyPolicyDenied && tc.level == policy.Overridable); normal.CanOverride != want {
 				t.Fatalf("override availability is %t, want %t", normal.CanOverride, want)
 			}
 			status, body := apply(tc.override)
@@ -179,10 +179,10 @@ func decodeApplyVerdict(t *testing.T, body []byte) server.ApplyVerdict {
 }
 
 func TestApplyVerdictInMergeRequest(t *testing.T) {
-	f := writeBackFixture(t, &fakeTofu{}, true, "apply_from = \"default-branch\"\n")
+	f := writeBackFixture(t, &fakeTofu{}, true, "")
 	const mr = 42
 	p, sha := f.mrPlanOf("review", "change under review", mr)
-	sess := &server.Session{Display: "reviewer", Person: "gitlab/user/2002", Issuer: "gitlab", Subject: "2002", Teams: []string{"reviewers"}, EndsAt: time.Now().Add(time.Hour)}
+	sess := &server.Session{ID: "browser-session", Display: "reviewer", Person: "gitlab/user/2002", Issuer: "gitlab", Subject: "2002", Teams: []string{"reviewers"}, EndsAt: time.Now().Add(time.Hour)}
 	status, body := f.srv.Call(httptest.NewRequest("GET", "/ui/", nil), sess, "/v1/plans/"+p.Plan.ID)
 	var read server.RemotePlan
 	if err := json.Unmarshal(body, &read); status != http.StatusOK || err != nil || read.Plan == nil || read.Plan.ApplyVerdict == nil {
@@ -195,5 +195,8 @@ func TestApplyVerdictInMergeRequest(t *testing.T) {
 		got.Sentence != read.Plan.ApplyVerdict.Sentence || got.Text() != read.Plan.ApplyBlocked {
 		t.Fatalf("refusal %d %+v, plan shows %+v", refused.status, got, read.Plan.ApplyVerdict)
 	}
-	f.waitNote(t, mr, "<!-- writ:plans:"+sha+" -->", got.Text())
+	note := f.waitNote(t, mr, "<!-- writ:plans:"+sha+" -->", "Merge when ready, then follow the post-merge Writ comment.")
+	if strings.Contains(note, "writ apply") {
+		t.Fatalf("merge request note suggests a CLI apply: %s", note)
+	}
 }

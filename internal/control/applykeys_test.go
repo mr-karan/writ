@@ -9,47 +9,32 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
-	"github.com/mr-karan/writ/internal/control/controltest"
 )
 
 // keyed is an apply request with a key and a token's use.
-func (l *lifecycle) keyed(id, run, key, jti string, now time.Time, commit func(func() error) error) (control.Run, error) {
+func (l *lifecycle) keyed(id, run, key string, now time.Time, commit func(func() error) error) (control.Run, error) {
 	return l.s.BeginApply(context.Background(), control.ApplyRequest{RunID: run, PlanID: id, Actor: applier, Via: "gitlab job 2",
-		NamedBy: control.ByPlan, Rules: need(0), Now: now, Audit: l.entry("apply"), Owner: "P1", Commit: commit,
-		Key: control.RequestKey{Key: key, IssuedAt: now, Request: "req"},
-		Use: control.TokenUse{Issuer: "gitlab", JTI: jti, Op: "apply", Expires: now.Add(time.Hour)}})
-}
-
-// tokenUses counts the token ids that made a write.
-func tokenUses(t *testing.T, loc string) int {
-	t.Helper()
-	var n int
-	if err := controltest.Raw(t, loc).QueryRowContext(context.Background(), "SELECT count(*) FROM token_uses").Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
+		Rules: need(0), Now: now, Audit: l.entry("apply"), Owner: "P1", Commit: commit,
+		Key: control.RequestKey{Key: key, IssuedAt: now, Request: "req"}})
 }
 
 // A key's row is final. A second request with a started key commits
-// nothing and spends no token. A closed key starts no run. A refusal that
+// nothing. A closed key starts no run. A refusal that
 // commits a plan's move leaves no row, so the key can still start a run.
 func TestApplyKeys(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
 		id := l.plan("network", t0, control.Approved, 0)
-		if _, err := l.keyed(id, "RUN1", "K1", "jti-1", t0, nil); err != nil {
+		if _, err := l.keyed(id, "RUN1", "K1", t0, nil); err != nil {
 			t.Fatal(err)
 		}
 		row, err := s.Key(ctx, "K1")
 		if err != nil || row.Outcome != control.KeyStarted || row.RunID != "RUN1" || row.Issuer != "gitlab" || row.Subject != "main" || row.Request != "req" {
 			t.Fatalf("the started key %+v, %v", row, err)
 		}
-		if _, err := l.keyed(id, "RUN2", "K1", "jti-2", t0, nil); !errors.Is(err, control.ErrKeyUsed) {
+		if _, err := l.keyed(id, "RUN2", "K1", t0, nil); !errors.Is(err, control.ErrKeyUsed) {
 			t.Fatalf("a repeat of the key: %v", err)
-		}
-		if n := tokenUses(t, loc); n != 1 {
-			t.Fatalf("%d token uses after a repeat, want 1", n)
 		}
 		if _, err := s.GetRun(ctx, "RUN2"); !errors.Is(err, control.ErrNotFound) {
 			t.Fatalf("the repeat began a run: %v", err)
@@ -66,7 +51,7 @@ func TestApplyKeys(t *testing.T) {
 		if started, err := s.CloseKey(ctx, "K1", t0, t0); err != nil || started.Outcome != control.KeyStarted || started.RunID != "RUN1" {
 			t.Fatalf("close a started key: %+v, %v", started, err)
 		}
-		if _, err := l.keyed(other, "RUN3", "K2", "jti-3", t0, nil); !errors.Is(err, control.ErrKeyUsed) {
+		if _, err := l.keyed(other, "RUN3", "K2", t0, nil); !errors.Is(err, control.ErrKeyUsed) {
 			t.Fatalf("a closed key: %v", err)
 		}
 
@@ -74,14 +59,14 @@ func TestApplyKeys(t *testing.T) {
 		// no row of the key.
 		late := t0.Add(48 * time.Hour)
 		var stale *control.StaleError
-		if _, err := l.keyed(other, "RUN4", "K3", "jti-4", late, nil); !errors.As(err, &stale) {
+		if _, err := l.keyed(other, "RUN4", "K3", late, nil); !errors.As(err, &stale) {
 			t.Fatalf("an expired plan: %v", err)
 		}
 		if _, err := s.Key(ctx, "K3"); !errors.Is(err, control.ErrNotFound) {
 			t.Fatalf("a stale plan left the key's row: %v", err)
 		}
 		fresh := l.plan("cache", late, control.Approved, 0)
-		if _, err := l.keyed(fresh, "RUN5", "K3", "jti-5", late, nil); err != nil {
+		if _, err := l.keyed(fresh, "RUN5", "K3", late, nil); err != nil {
 			t.Fatalf("the key after a refusal: %v", err)
 		}
 	})
@@ -95,7 +80,7 @@ func TestApplyCommitUnknown(t *testing.T) {
 		l := newLifecycle(t, s)
 		lost := errors.New("the answer was lost")
 		durable := l.plan("network", t0, control.Approved, 0)
-		run, err := l.keyed(durable, "RUN1", "K1", "jti-1", t0, func(commit func() error) error {
+		run, err := l.keyed(durable, "RUN1", "K1", t0, func(commit func() error) error {
 			if err := commit(); err != nil {
 				return err
 			}
@@ -108,7 +93,7 @@ func TestApplyCommitUnknown(t *testing.T) {
 			t.Fatalf("the durable commit's key: %+v, %v", k, err)
 		}
 		rolled := l.plan("cache", t0, control.Approved, 0)
-		if _, err := l.keyed(rolled, "RUN2", "K2", "jti-2", t0, func(func() error) error { return lost }); !errors.Is(err, control.ErrCommitUnknown) {
+		if _, err := l.keyed(rolled, "RUN2", "K2", t0, func(func() error) error { return lost }); !errors.Is(err, control.ErrCommitUnknown) {
 			t.Fatalf("a commit rolled back: %v", err)
 		}
 		if k, err := s.CloseKey(ctx, "K2", t0, t0); err != nil || k.Outcome != control.KeyNone {
@@ -131,7 +116,7 @@ func TestCloseKeyWaitsForBeginApply(t *testing.T) {
 		held, release := make(chan struct{}), make(chan struct{})
 		began := make(chan error, 1)
 		go func() {
-			_, err := l.keyed(id, "RUN1", "K1", "jti-1", t0, func(commit func() error) error {
+			_, err := l.keyed(id, "RUN1", "K1", t0, func(commit func() error) error {
 				close(held)
 				<-release
 				return commit()
@@ -165,7 +150,7 @@ func TestPruneKeys(t *testing.T) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
 		id := l.plan("network", t0, control.Approved, 0)
-		if _, err := l.keyed(id, "RUN1", "STARTED", "jti-1", t0, nil); err != nil {
+		if _, err := l.keyed(id, "RUN1", "STARTED", t0, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.CloseKey(ctx, "NONE", t0, t0); err != nil {
@@ -200,10 +185,10 @@ func TestFailApplyingOwners(t *testing.T) {
 		l := newLifecycle(t, s)
 		mine := l.plan("network", t0, control.Approved, 0)
 		lost := l.plan("cache", t0, control.Approved, 0)
-		if _, err := l.keyed(mine, "MINE", "K1", "jti-1", t0, nil); err != nil {
+		if _, err := l.keyed(mine, "MINE", "K1", t0, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.keyed(lost, "LOST", "K2", "jti-2", t0, nil); err != nil {
+		if _, err := l.keyed(lost, "LOST", "K2", t0, nil); err != nil {
 			t.Fatal(err)
 		}
 		ended, err := s.FailApplying(ctx, t0, "P1", func(run string) bool { return run == "MINE" })
@@ -246,53 +231,15 @@ func TestPruneFloor(t *testing.T) {
 		}
 		id := l.plan("network", t0, control.Approved, 0)
 		for _, key := range []string{"K1", "K0"} {
-			if _, err := l.keyed(id, "RUN-"+key, key, "jti-"+key, t0, nil); !errors.Is(err, control.ErrKeyClosed) {
+			if _, err := l.keyed(id, "RUN-"+key, key, t0, nil); !errors.Is(err, control.ErrKeyClosed) {
 				t.Fatalf("the pruned key %s with the clock back at its time: %v", key, err)
 			}
 		}
 		if _, err := s.Key(ctx, "K1"); !errors.Is(err, control.ErrNotFound) {
 			t.Fatalf("the refusal wrote a row: %v", err)
 		}
-		if n := tokenUses(t, loc); n != 0 {
-			t.Fatalf("%d token uses after refusals, want 0", n)
-		}
-		if _, err := l.keyed(id, "RUN2", "K2", "jti-2", t0.Add(time.Millisecond), nil); err != nil {
+		if _, err := l.keyed(id, "RUN2", "K2", t0.Add(time.Millisecond), nil); err != nil {
 			t.Fatalf("a key above the floor: %v", err)
-		}
-	})
-}
-
-// A refusal that BeginApply commits, for a plan that expired, spends no
-// CI token and leaves no row of the key. A token that started a run is
-// still refused as used.
-func TestRefusalSpendsNoToken(t *testing.T) {
-	each(t, func(t *testing.T, s *control.Store, loc string) {
-		ctx := context.Background()
-		l := newLifecycle(t, s)
-		expired := l.plan("network", t0, control.Approved, 0)
-		late := t0.Add(48 * time.Hour)
-		var stale *control.StaleError
-		for _, jti := range []string{"jti-1", "jti-2"} {
-			if _, err := l.keyed(expired, "RUN-"+jti, "K1", jti, late, nil); !errors.As(err, &stale) {
-				t.Fatalf("an expired plan with %s: %v", jti, err)
-			}
-		}
-		if _, err := s.Key(ctx, "K1"); !errors.Is(err, control.ErrNotFound) {
-			t.Fatalf("the refusals left a row of the key: %v", err)
-		}
-		if n := tokenUses(t, loc); n != 0 {
-			t.Fatalf("%d token uses after two refusals, want 0", n)
-		}
-		fresh := l.plan("network", late, control.Approved, 0)
-		if _, err := l.keyed(fresh, "RUN1", "K1", "jti-1", late, nil); err != nil {
-			t.Fatalf("a token a refusal did not spend: %v", err)
-		}
-		other := l.plan("cache", late, control.Approved, 0)
-		if _, err := l.keyed(other, "RUN2", "K2", "jti-1", late, nil); !errors.Is(err, control.ErrReplay) {
-			t.Fatalf("the token that started a run, again: %v", err)
-		}
-		if n := tokenUses(t, loc); n != 1 {
-			t.Fatalf("%d token uses, want 1", n)
 		}
 	})
 }

@@ -40,7 +40,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/overview` | any token | `writ.overview/v0`: authorized counts, stacks, active and pending plans, alerts, and repo poll status |
 | `POST /v1/plans/{id}/approvals`, `POST /v1/approvals`, `DELETE /v1/plans/{id}/approvals/mine` | `approve` | `writ.approve/v0` ([Approval routes](#approval-routes)) |
 | `POST /v1/plans/{id}/reject` | `approve`, or the plan's author | `writ.remote-plan/v0` ([Approval routes](#approval-routes)) |
-| `POST /v1/runs` | `apply` + risk classes | `202` and `writ.remote-run/v0` (`applying`), or `200` with `run: null` when merged apply has nothing to apply |
+| `POST /v1/runs` | Signed-in person with `apply` for the risk classes | `202` and `writ.remote-run/v0` (`applying`) |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
 | `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying holds until a new line arrives or the run ends |
 | `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first, across every environment the token can read when `env` is omitted |
@@ -87,7 +87,7 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 {"id":"5f5963813d1e23e5d72d59f6d3570457","superseded_by":"03bd0af91430f472335c13a6cd274a61"}
 ```
 
-A pending or approved plan of an OpenTofu stack also carries `newer_plan`, on `GET /v1/plans/{id}`, in `GET /v1/plans`, and in the plans of `GET /v1/overview`: the id of the newer plan of the same stack and environment that replaces it. Under `apply_from = "default-branch"`, newer plans must come from the same branch. A plan with one is stale: writ serve refuses to apply it, and the control UI offers no approval of it. Approve and apply the newer plan. The field is left out when there is none. On a review plan's detail response, `merged_plan` points to the plan linked to the merge for that stack and environment, when Writ has that link.
+A pending or approved plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It names the newer plan of that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
 
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
 
@@ -116,7 +116,7 @@ Output of a real run, 2026-11-10.
 | `POST /v1/approvals` | `approve` (CI token) | `writ.approve-request/v0` (`pipeline: true`) | `writ.approve/v0` (approves all live plans in the pipeline; passes `200` on all-`no-changes` pipelines) |
 | `DELETE /v1/plans/{id}/approvals/mine` | `approve` | none | `writ.approve/v0` |
 | `POST /v1/plans/{id}/reject` | `approve`, or the plan's author (person; a CI token only for its own pipeline's plan, once) | `{"reason": "..."}`, optionally with `"format": "writ.reject-request/v0"` | `writ.remote-plan/v0` with `plan.status` `rejected` |
-| `POST /v1/runs` | `apply` + risk classes (+ `override` if overriding) | `writ.run-request/v1` | `202` `writ.remote-run/v0`, or `200` with `run: null` for no-op merged apply |
+| `POST /v1/runs` | Signed-in person with `apply` for the risk classes (+ `override` if overriding) | `writ.run-request/v1` | `202` `writ.remote-run/v0` |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt-request/v0` | `writ.state-adopt/v0` |
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate-request/v0` | `writ.state-migrate/v0` |
 | `POST /v1/state/move` | `adopt` and `admin` on both stacks (person) | `writ.state-move-request/v0` | `writ.state-move/v0` |
@@ -125,16 +125,15 @@ Output of a real run, 2026-11-10.
 | `GET /v1/runs/{id}/log?after=&wait=` | `read` | none | `writ.run-log/v0` |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | none | `writ.apply-outcome/v0` ([Plan and apply](../use/plan-and-apply.md)) |
 
-`POST /v1/runs` accepts `Idempotency-Key` and either a plan ID or a merged-commit target:
+`POST /v1/runs` accepts `Idempotency-Key` and the default-branch plan ID. Remove the old `merged`, `env`, and `stacks` fields. Writ reads the environment and stack from the plan.
 
 ```json
 {"format": "writ.run-request/v1", "plan": "d3f700d860a97483a7ad509c31fe9e28"}
-{"format": "writ.run-request/v1", "env": "prod", "stacks": ["network"], "merged": {}}
 ```
 
 `POST /v1/plans/{id}/reject` refuses a reason outside 10 to 500 characters with `400` `usage`; a caller who is neither the author nor an approver, a principal with no person, or another pipeline's CI job with `403` `denied`; a CI token that already rejected with `401` `auth`; and a plan that is not `pending` or `approved` with `409` `state` ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)).
 
-Direct apply of a `no-changes` plan by ID returns `409 state`. Merged applies return `200` (`run: null`, `plan: ID`) when a current `no-changes` plan matches or when the newest run already applied those sources and wrote the current HTTP state version (after checking the caller's `apply` grant).
+Apply of a `no-changes` plan returns `409 state`.
 
 ## Apply request keys
 
@@ -146,7 +145,7 @@ Each `writ apply --remote` invocation creates one `Idempotency-Key`: Unix second
 
 | Outcome | Meaning |
 | --- | --- |
-| `started` | A run started. Repeating the same request as the same principal returns `202` with that run without starting a second run or spending a second CI token. Reusing the key on a different request returns `usage`; another principal gets `denied`. |
+| `started` | A run started. Repeating the same request as the same principal returns `202` with that run without starting a second run. Reusing the key on a different request returns `usage`; another principal gets `denied`. |
 | `none` | Closed with no run by the outcome route or after a rolled-back commit. Any later apply with the key returns `state` with `key_closed: true`. |
 | Unrecorded | No run started and no refusal committed the key. The client can reuse it. |
 

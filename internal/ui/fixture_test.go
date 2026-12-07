@@ -476,11 +476,20 @@ func (f *fixture) plan(edits map[string]any) string {
 	return p.ID
 }
 
+func (f *fixture) planMain() string {
+	f.t.Helper()
+	return f.plan(map[string]any{"ref": "main", "ref_path": "refs/heads/main"})
+}
+
 // planEnded plans as plan does and returns the plan once it ended,
 // failed or not.
 func (f *fixture) planEnded(edits map[string]any) *server.PlanInfo {
 	f.t.Helper()
-	sha := f.gitlab.Commit(4242, "add-subnet-d", stackFiles(fmt.Sprint(time.Now().UnixNano())))
+	branch := "add-subnet-d"
+	if ref, ok := edits["ref_path"].(string); ok && ref == "refs/heads/main" {
+		branch = "main"
+	}
+	sha := f.gitlab.Commit(4242, branch, stackFiles(fmt.Sprint(time.Now().UnixNano())))
 	body, _ := json.Marshal(map[string]any{
 		"format": "writ.plan-request/v1", "env": "prod", "stacks": []string{"network"},
 		"hints": map[string]any{"merge_request": 42}, "source": map[string]any{},
@@ -588,12 +597,17 @@ func (f *fixture) noSecretSet(env string) {
 	}
 }
 
-// apply applies plan id from a CI job of its merge request and returns
-// the run's id once the run ended. The fixture's OpenTofu applies nothing,
-// so the run fails.
+// apply starts a run as a signed-in person and waits for it to end.
 func (f *fixture) apply(id string) string {
 	f.t.Helper()
-	body, _ := json.Marshal(map[string]any{"format": "writ.run-request/v1", "plan": id})
+	body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: id})
+	sess := &server.Session{ID: "apply-session", Display: "bob", Person: "gitlab/user/2002", Issuer: "sso",
+		Subject: "2002", Teams: []string{"infra_mr"}, EndsAt: f.clock.Now().Add(time.Hour)}
+	status, out := f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/runs", body)
+	var doc server.RemoteRun
+	if err := json.Unmarshal(out, &doc); err != nil || status != http.StatusAccepted || doc.Run == nil {
+		f.t.Fatalf("apply %s: %d %s", id, status, out)
+	}
 	tok := f.token(nil)
 	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.roots}}}
 	call := func(method, path string, body []byte) (int, server.RemoteRun) {
@@ -609,10 +623,6 @@ func (f *fixture) apply(id string) string {
 			f.t.Fatalf("%s %s: %d %v", method, path, resp.StatusCode, err)
 		}
 		return resp.StatusCode, doc
-	}
-	status, doc := call("POST", "/v1/runs", body)
-	if status != http.StatusAccepted || doc.Run == nil {
-		f.t.Fatalf("apply %s: %d %+v", id, status, doc)
 	}
 	for deadline := time.Now().Add(time.Minute); doc.Run.Status == "applying"; {
 		if time.Now().After(deadline) {

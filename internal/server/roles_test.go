@@ -208,14 +208,14 @@ func TestApplyRoleAlone(t *testing.T) {
 		s = strings.Replace(s, "key = \"prod.key\"\n", fmt.Sprintf("key = \"prod.key\"\n  apply_role = %q\n", role), 1)
 		return s + fmt.Sprintf("aws {\n  region = \"eu-west-1\"\n  sts_endpoint = %q\n}\n", st.URL)
 	}, func(o *server.Options) { o.Assumer = assumer })
-	p, _ := f.planCommit(tofuFiles(), "add-cert")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	if len(st.Requests()) != 0 {
 		t.Fatalf("the plan assumed a role: %+v", st.Requests())
 	}
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
-	run := f.tofuRun(bob(f), map[string]any{"plan": p.Plan.ID})
+	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != "applied" {
 		t.Fatalf("run %+v\n%s", run.Run, run.Text)
 	}

@@ -45,7 +45,7 @@ func TestRunLogFollowsTheApply(t *testing.T) {
 	}
 	f := tofuApplyFixture(t, runner)
 	id := approvedTofuPlan(t, f, "one")
-	r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id}))
+	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 	if r.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", r.status, r.body)
 	}
@@ -136,7 +136,7 @@ func TestRunLogOfAPlanTheMaskCannotRead(t *testing.T) {
 	runner.mu.Lock()
 	runner.unreadable = true
 	runner.mu.Unlock()
-	r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id}))
+	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 	if r.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", r.status, r.body)
 	}

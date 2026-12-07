@@ -91,7 +91,7 @@ func TestWriteBackDataLossRisk(t *testing.T) {
 	f.gitlab.Merge(4242, 42, head, branch)
 	p := f.planAt(head, "main", 0)
 	f.waitNote(t, 42, "[merged plan]("+f.cfg.URL+"/ui/plans/"+p.Plan.ID+")", "Risk: `data-loss`.")
-	run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": p.Plan.ID})
+	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != server.RunApplied {
 		t.Fatalf("apply with data-loss grant: %+v; %s", run.Run, run.Text)
 	}

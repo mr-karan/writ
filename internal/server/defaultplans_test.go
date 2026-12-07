@@ -17,8 +17,6 @@ import (
 )
 
 const defaultPlanConfig = `
-apply_from = "default-branch"
-plan_default_branch = true
 poll_every = "1s"
 `
 
@@ -108,6 +106,77 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 	waitWritPlan(t, f, ci.Plan.ID, server.PlanNoChanges)
 }
 
+func TestAutomaticDefaultBranchPlanSkipsMissingForge(t *testing.T) {
+	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), func(text string) string {
+		return strings.Replace(withForge(t, defaultPlanConfig)(text), "limits {\n", "limits {\n  plans_per_principal = 1\n", 1)
+	})
+	f.addInfra()
+	files := changed("resource \"random_pet\" \"extra\" {}\n")
+	branch := f.gitlab.Commit(4242, "topic", files)
+	f.mrPlan(branch, "topic", "network", "101")
+
+	ctx := t.Context()
+	now := time.Now().Add(-time.Hour)
+	const oldHead = "1111111111111111111111111111111111111111"
+	const newHead = "2222222222222222222222222222222222222222"
+	stale := control.Repo{Name: "stale", Forge: "gone", Kind: control.GitLab, ForgeURL: "https://gone.example", Project: "old/infra",
+		ProjectID: "999", DefaultBranch: "main", Origin: control.FromAPI, AddedBy: "admin", AddedAt: now}
+	if err := f.store.AddRepo(ctx, stale, control.Commit{Repo: stale.Name, SHA: oldHead, ReadAt: now},
+		control.Entry{At: now, Kind: "repo-added", Decision: control.Allowed}, nil); err != nil {
+		t.Fatal(err)
+	}
+	changes := &control.DefaultPlanChanges{Changed: []control.DefaultPlanTarget{{Stack: "network", Commit: newHead, Digest: "d"}}}
+	if err := f.store.RecordHeadWithPlans(ctx, control.Commit{Repo: stale.Name, SHA: newHead, ReadAt: now}, now, nil, changes); err != nil {
+		t.Fatal(err)
+	}
+
+	head := f.gitlab.Commit(4242, "main", files)
+	token := f.token(nil)
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		r := f.do("GET", "/v1/plans?stack=network&started_by=writ", token, nil)
+		var doc server.RemotePlans
+		if err := json.Unmarshal(r.body, &doc); err != nil || r.status != http.StatusOK {
+			t.Fatalf("list Writ plans: %d %s", r.status, r.body)
+		}
+		for _, p := range doc.Plans {
+			if p.Source.Commit == head && p.Source.Repo == "infra" {
+				return
+			}
+		}
+	}
+	t.Fatalf("Writ did not plan infra's new head %s", head)
+}
+
+func TestAutomaticDefaultBranchPlanReplacesUnreadableHead(t *testing.T) {
+	f, _ := applyFromFixture(t, defaultPlanConfig)
+	ctx := t.Context()
+	now := time.Now()
+
+	files := changed("resource \"random_pet\" \"extra\" {}\n")
+	branch := f.gitlab.Commit(4242, "topic", files)
+	f.mrPlan(branch, "topic", "network", "101")
+	f.mrPlan(branch, "topic", "database", "102")
+
+	const unavailable = "1111111111111111111111111111111111111111"
+	previous := control.Commit{Repo: "infra", SHA: unavailable, ReadAt: now,
+		Tree: []control.TreeEntry{{Path: "infra/database/.terraform.lock.hcl", Blob: unavailable}}}
+	changes := &control.DefaultPlanChanges{Changed: []control.DefaultPlanTarget{{Stack: "database", Commit: unavailable, Digest: "old"}}}
+	if err := f.store.RecordHeadWithPlans(ctx, previous, now, nil, changes); err != nil {
+		t.Fatal(err)
+	}
+
+	delete(files, "infra/database/.terraform.lock.hcl")
+	delete(files, "infra/database/main.tf")
+	delete(files, "infra/database/schema.sql")
+	head := f.gitlab.Commit(4242, "main", files)
+	if p := waitWritPlan(t, f, "", server.PlanApproved); p.Source.Commit != head {
+		t.Fatalf("Writ planned %s, want %s", p.Source.Commit, head)
+	}
+	if _, found, err := f.store.DefaultPlanMerge(ctx, "infra", "database", unavailable, "old"); err != nil || found {
+		t.Fatalf("removed stack target still present: found %t, err %v", found, err)
+	}
+}
+
 func TestAutomaticDefaultBranchPlanApproval(t *testing.T) {
 	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), withApprovals(t, func(text string) string {
 		return text + defaultPlanConfig
@@ -180,34 +249,5 @@ env "staging" {
 	due, err := f.store.DefaultPlansDue(ctx, []string{"infra"}, []string{"prod", "staging"}, later, later, 10)
 	if err != nil || len(due) != 0 {
 		t.Fatalf("an hour after the refusal, due = %+v, %v", due, err)
-	}
-}
-
-func TestPlanDefaultBranchConfig(t *testing.T) {
-	for _, tc := range []struct {
-		name, top, repo string
-		enabled         bool
-		override        *bool
-	}{
-		{name: "defaults"},
-		{name: "top-level enabled", top: "plan_default_branch = true", enabled: true},
-		{name: "repository disables", top: "plan_default_branch = true", repo: "plan_default_branch = false", enabled: true, override: new(bool)},
-		{name: "restriction overrides server", repo: "plan_default_branch = true", override: func() *bool { b := true; return &b }()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t, withForge(t, tc.top+`
-repo {
-  name = "infra"
-  forge = "gitlab"
-  project = "example/infra"
-  `+tc.repo+`
-}
-`))
-			override := f.cfg.Repos[0].PlanDefaultBranch
-			if f.cfg.PlanDefaultBranch != tc.enabled || (override == nil) != (tc.override == nil) ||
-				override != nil && *override != *tc.override {
-				t.Fatalf("plan_default_branch: top-level = %t, repo = %v", f.cfg.PlanDefaultBranch, override)
-			}
-		})
 	}
 }

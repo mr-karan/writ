@@ -241,6 +241,7 @@ func (t *mcpTools) Plan(ctx context.Context, in mcp.PlanInput) (mcp.Result, erro
 		JSON:          true,
 		Repo:          in.Repo,
 		Commit:        in.Commit,
+		commitPreview: true,
 	})
 	if in.JSON {
 		return document("plan", buf, err)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 )
 
 const why = "the subnet overlaps the VPN range"
@@ -98,7 +99,7 @@ func TestReject(t *testing.T) {
 // Only a live plan is rejected: one that applies, applied, expired, or was
 // superseded keeps its status, and the refusal says which it is.
 func TestRejectRefusesEndedPlans(t *testing.T) {
-	each(t, func(t *testing.T, s *control.Store, _ string) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		now := t0.Add(time.Minute)
 		l := newLifecycle(t, s)
@@ -131,7 +132,7 @@ func TestRejectRefusesEndedPlans(t *testing.T) {
 			}, control.Expired},
 			{"superseded", func(stack string) (string, time.Time) {
 				id := l.plan(stack, t0, control.Approved, 0)
-				if err := s.Supersede(ctx, id, "a newer commit", now); err != nil {
+				if _, err := controltest.Raw(t, loc).ExecContext(ctx, "UPDATE plans SET status = 'superseded' WHERE id = ?", id); err != nil {
 					t.Fatal(err)
 				}
 				return id, now
@@ -234,7 +235,7 @@ func TestRejectRaces(t *testing.T) {
 			})
 			wg.Go(func() {
 				_, beginErr = s.BeginApply(ctx, control.ApplyRequest{RunID: fmt.Sprintf("R%d", i), PlanID: id, Actor: applier,
-					NamedBy: control.ByPlan, Rules: need(0), Now: now, Audit: control.Entry{At: at, Request: fmt.Sprintf("A%d", i), Kind: "request", Decision: control.Allowed}})
+					Rules: need(0), Now: now, Audit: control.Entry{At: at, Request: fmt.Sprintf("A%d", i), Kind: "request", Decision: control.Allowed}})
 			})
 			wg.Wait()
 			if (rejectErr == nil) == (beginErr == nil) {

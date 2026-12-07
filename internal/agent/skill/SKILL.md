@@ -26,7 +26,7 @@ The infrastructure code here is OpenTofu: `.tf` files, one directory for each st
 
 ## Never
 
-- Never apply or approve, even when the user asks: no `writ apply`, no `writ approve`. Say who can: someone other than the plan's author approves it with `writ approve --remote ID`, and a person with apply rights runs `writ apply --remote ID`. The author's own approval does not count, so an agent that made a plan can never approve it.
+- Never apply or approve, even when the user asks: no `writ apply`, no `writ approve`. Say who can: someone other than the plan's author approves it with `writ approve --remote ID`, and a person with apply rights opens the default-branch plan in Writ and applies it. The author's own approval does not count, so an agent that made a plan can never approve it.
 - Never run `tofu` or `terraform` yourself: no `init`, `plan`, `apply`, `import`, or `state`. Writ's run holds the credentials and the state lock, and masks every secret in what it returns. A local run uses yours, can write state, and prints secrets.
 - Never put a secret in code or in a `.tfvars` file you commit. Declare a `variable` with `sensitive = true`, mark an output that holds one `sensitive = true`, and do not call `nonsensitive()`.
 - Never commit `.terraform/`, a state file, or a saved plan.

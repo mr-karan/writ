@@ -32,12 +32,15 @@ type DefaultPlanTarget struct {
 type DefaultPlanChanges struct {
 	Changed []DefaultPlanTarget
 	Removed []string
+	// Replace drops old targets when the previous head cannot be compared.
+	Replace bool
 }
 
 func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, changes *DefaultPlanChanges, now time.Time) error {
-	if changes == nil {
-		_, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ?", repo)
-		return err
+	if changes == nil || changes.Replace {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ?", repo); err != nil || changes == nil {
+			return err
+		}
 	}
 	for _, stack := range changes.Removed {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ? AND stack = ?", repo, stack); err != nil {
@@ -107,6 +110,7 @@ const defaultPlanDue = `
 		WHERE q.ref = (SELECT n.ref FROM plans n WHERE n.repo = d.repo AND n.env = e.env AND n.stack = d.stack
 			AND n.source_ref = 'refs/heads/' || r.default_branch AND COALESCE(n.id, n.superseded_by) IS NOT NULL
 			ORDER BY n.seq DESC LIMIT 1)
+		AND p.repo = d.repo AND p.source_ref = q.source_ref AND p.source_ref_check = 'on-ref'
 		AND (q.source_commit IN (r.head, d.source_commit) OR d.source_digest <> '' AND q.source_digest = d.source_digest AND q.requested_at >= d.changed_at)
 		AND (p.status IN ('no-changes', 'rejected') OR p.status IN ('pending', 'approved') AND p.expires_at > ? AND
 			(p.superseded_by IS NULL OR p.superseded_by = p.id))
@@ -212,6 +216,9 @@ func reusableDefaultPlan(ctx context.Context, tx *sqldb.Tx, request Plan, staleR
 	if err != nil {
 		return Plan{}, err
 	}
+	if p.Source.Repo != request.Source.Repo || p.Source.Ref != request.Source.Ref || p.Source.RefCheck != OnRef {
+		return Plan{}, nil
+	}
 	if p.Status == Planning {
 		return p, nil
 	}
@@ -229,6 +236,23 @@ func reusableDefaultPlan(ctx context.Context, tx *sqldb.Tx, request Plan, staleR
 	}
 	p.Ref = ref
 	return p, nil
+}
+
+// DefaultPlanAt finds a plan or a plan in progress for the requested
+// default branch head and stack sources.
+func (s *Store) DefaultPlanAt(ctx context.Context, p Plan, head, digest string, now time.Time) (string, PlanStatus, error) {
+	var id string
+	var status PlanStatus
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(id, ref), status FROM plans
+		WHERE repo = ? AND env = ? AND stack = ? AND source_ref = ? AND source_ref_check = 'on-ref' AND source_commit = ?
+		AND (status = 'planning' OR source_digest = ? AND (status = 'no-changes'
+			OR status IN ('pending', 'approved') AND expires_at > ? AND (superseded_by IS NULL OR superseded_by = id)))
+		ORDER BY seq DESC LIMIT 1`,
+		p.Source.Repo, p.Env, p.Stack, p.Source.Ref, head, digest, now.UnixMilli()).Scan(&id, &status)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return "", "", nil
+	}
+	return id, status, err
 }
 
 // ClaimReadyNotification records the first ready notification for an

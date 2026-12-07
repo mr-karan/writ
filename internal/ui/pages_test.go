@@ -30,7 +30,7 @@ import (
 // answer of the UI escapes the check for secrets.
 func TestNoScriptWalk(t *testing.T) {
 	f := newFixture(t)
-	id := f.plan(nil)
+	id := f.planMain()
 	plansBefore, _, _ := f.store.Plans(context.Background(), control.PlanFilter{Env: "prod", Limit: 50}, time.Now())
 	b := f.browser()
 	b.signIn("/ui/")

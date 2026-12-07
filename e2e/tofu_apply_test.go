@@ -286,7 +286,8 @@ grant {
   teams  = ["acme"]
   stacks = ["app"]
   envs   = ["prod"]
-  can    = ["read"]
+  can    = ["read", "apply"]
+  risks  = ["create", "update", "replace", "delete"]
 }
 
 approval {
@@ -358,8 +359,6 @@ env "prod" {
 	for _, want := range []string{
 		"  - component: $CI_SERVER_FQDN/platform/writ-ci/writ-plan@0.1.0\n    inputs:\n      server: " + srvURL + "\n      env: prod\n      stack: app\n      image: registry.example.com/writ:0.5.0\n",
 		"  - component: $CI_SERVER_FQDN/platform/writ-ci/writ-approve@0.1.0\n",
-		"  - component: $CI_SERVER_FQDN/platform/writ-ci/writ-apply@0.1.0\n    inputs:\n      server: " + srvURL + "\n      env: prod\n      stack: app\n",
-		"grant {\n  teams  = [\"infra_main\"]\n  stacks = [\"app\"]\n  envs   = [\"prod\"]\n  can    = [\"read\", \"apply\"]\n",
 	} {
 		if !strings.Contains(ci.stdout, want) {
 			t.Fatalf("writ ci gitlab lacks %q:\n%s", want, ci)
@@ -396,27 +395,18 @@ env "prod" {
 		}
 		t.Logf("writ approve --remote by bob:\n%s", r.stdout)
 	}
-	mainToken := func(sha string) string {
-		pipeline++
-		return s.token(map[string]any{"sha": sha, "ref": "main", "ref_path": "refs/heads/main", "ref_protected": "true",
-			"pipeline_source": "push", "pipeline_id": fmt.Sprint(pipeline)})
-	}
-	// merge commits files to main and has the job on main apply the plan
-	// approved for them.
-	merge := func(want int, files map[string]forgetest.File) result {
+	apply := func(want int, id string) result {
 		t.Helper()
-		merged := g.Commit(4242, "main", files)
-		return s.writ(want, mainToken(merged), "apply", "--remote", "--merged", "--env", "prod", "--stack", "app")
+		return s.writ(want, session, "apply", "--remote", "--json", id)
 	}
-	applied := func(files map[string]forgetest.File) tofuRun {
+	applied := func(id string) tofuRun {
 		t.Helper()
-		merged := g.Commit(4242, "main", files)
 		var run tofuRun
-		r := s.writ(0, mainToken(merged), "apply", "--remote", "--json", "--merged", "--env", "prod", "--stack", "app")
+		r := apply(0, id)
 		if err := json.Unmarshal([]byte(r.stdout), &run); err != nil || run.Document == nil {
-			t.Fatalf("the apply after the merge: %v\n%s", err, r)
+			t.Fatalf("apply the default-branch plan: %v\n%s", err, r)
 		}
-		t.Logf("writ apply --remote --merged:\n%s", run.Text)
+		t.Logf("writ apply --remote:\n%s", run.Text)
 		return run
 	}
 	actions := func(p tofuPlanDoc) map[string]string {
@@ -461,13 +451,12 @@ env "prod" {
 	} else {
 		t.Logf("writ approve --remote by the plan's author:\n%s", r.stdout+r.stderr)
 	}
-	if r := merge(1, v1); !strings.Contains(r.stdout, "approve it with writ approve --remote "+p.Plan.ID) {
+	p = plan("main", v1)
+	if r := apply(1, p.Plan.ID); !strings.Contains(r.stdout, "approvals-missing") {
 		t.Fatalf("an apply with no approval:\n%s", r)
-	} else {
-		t.Logf("writ apply --remote --merged before the approval:\n%s", r.stdout+r.stderr)
 	}
 	approve(p.Plan.ID)
-	run := applied(v1)
+	run := applied(p.Plan.ID)
 	doc := run.Document
 	if !run.OK || run.Run.Status != "applied" || run.Run.Plan != p.Plan.ID || len(run.Run.ApprovedBy) != 1 || !strings.Contains(run.Run.ApprovedBy[0].Display, "bob") {
 		t.Fatalf("the first apply: %+v\n%s", run.Run, run.Text)
@@ -584,13 +573,8 @@ env "prod" {
 	} else {
 		t.Logf("writ approve --remote of the plan of no change:\n%s", r.stdout+r.stderr)
 	}
-	if r := merge(0, v1); !strings.Contains(r.stdout, "there is nothing to apply") {
-		t.Fatalf("the apply after the merge of no change:\n%s", r)
-	} else {
-		t.Logf("writ apply --remote --merged of no change:\n%s", r.stdout+r.stderr)
-	}
 	v2 := tofuAppFiles(lock, "v2")
-	edit := plan("edit", v2)
+	edit := plan("main", v2)
 	if got := actions(edit); edit.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" || len(nonNoop(got)) != 1 {
 		t.Fatalf("the plan of the edit: %+v, changes %v", edit.Plan, got)
 	}
@@ -598,14 +582,14 @@ env "prod" {
 
 	// Step 5: a newer plan of app@prod makes the edit's plan stale.
 	v3 := tofuAppFiles(lock, "v3")
-	newer := plan("edit-again", v3)
+	newer := plan("main", v3)
 	approve(newer.Plan.ID)
-	r := merge(1, v2)
+	r := apply(1, edit.Plan.ID)
 	if !strings.Contains(r.stdout, "A newer plan replaced this one") || !strings.Contains(r.stdout, newer.Plan.ID) {
 		t.Fatalf("the apply of the stale plan:\n%s", r)
 	}
-	t.Logf("writ apply --remote --merged of a stale plan:\n%s", r.stdout+r.stderr)
-	run = applied(v3)
+	t.Logf("writ apply --remote of a stale plan:\n%s", r.stdout+r.stderr)
+	run = applied(newer.Plan.ID)
 	if run.Run.Status != "applied" || run.Run.Plan != newer.Plan.ID || run.Document.StateVersion != 2 || run.Document.Summary == nil || *run.Document.Summary != (server.TofuApplySummary{Change: 1}) {
 		t.Fatalf("the apply of the newer plan: %+v %+v\n%s", run.Run, run.Document, run.Text)
 	}
@@ -641,11 +625,11 @@ resource "random_string" "imported" {
 		{"forget-note", "terraform_data.note", "forget", "delete", "Plan: 0 to add, 0 to change, 0 to destroy, 1 to forget.\n", forget},
 		{"import-string", "random_string.imported", "no-op", "create", "Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.\n", imported},
 	} {
-		p := plan(tc.branch, tc.files)
+		p := plan("main", tc.files)
 		if got := actions(p); got[tc.addr] != tc.action || p.Plan.Stacks[0].Changes != 1 || p.Plan.Status != "pending" || p.Plan.Approvals.Need != 1 || !slices.Equal(p.Plan.Risks, []string{tc.risk}) || !strings.Contains(p.Text, tc.text) {
 			t.Fatalf("the plan at %s: %+v, changes %v\n%s", tc.branch, p.Plan, got, p.Text)
 		}
-		if r := merge(1, tc.files); !strings.Contains(r.stdout, "approve it with writ approve --remote "+p.Plan.ID) {
+		if r := apply(1, p.Plan.ID); !strings.Contains(r.stdout, "approvals-missing") {
 			t.Fatalf("an apply of the plan at %s with no approval:\n%s", tc.branch, r)
 		}
 	}
@@ -669,12 +653,12 @@ resource "terraform_data" "keyed" {
   input    = true
 }
 `}
-	keyed := plan("keyed", v4)
+	keyed := plan("main", v4)
 	if got := actions(keyed); got[`terraform_data.keyed["(sensitive)"]`] != "create" || len(nonNoop(got)) != 1 {
 		t.Fatalf("the plan of the keyed resource: %+v, changes %v", keyed.Plan, got)
 	}
 	approve(keyed.Plan.ID)
-	if run := applied(v4); run.Run.Status != "applied" || run.Document.StateVersion != 3 {
+	if run := applied(keyed.Plan.ID); run.Run.Status != "applied" || run.Document.StateVersion != 3 {
 		t.Fatalf("the apply of the keyed resource: %+v %+v\n%s", run.Run, run.Document, run.Text)
 	}
 	if err := os.WriteFile(keyFile, []byte(tofuKeyRotated+"\n"), 0o600); err != nil {

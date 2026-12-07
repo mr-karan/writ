@@ -1,8 +1,8 @@
 # Plan and apply
 
-Plan a commit on `writ serve`, approve that exact plan, and apply it by ID or after a merge. Approving a merge request authorizes merging code; approving a Writ plan authorizes applying that exact [saved plan](../concepts/glossary.md), which `writ serve` runs with the environment's `apply_role`.
+Preview a change before you merge it. After the merge, Writ plans the default branch. A person with an apply grant opens the plan and applies the [saved plan](../concepts/glossary.md).
 
-For plan statuses, staleness checks, risk classes, and how a merged apply picks a plan, see [How Writ works](../concepts/how-writ-works.md).
+See [How Writ works](../concepts/how-writ-works.md) for plan statuses, staleness checks, and risk classes.
 
 ## Before you begin
 
@@ -61,7 +61,7 @@ Any person with `approve` on the plan's `stack@env`, except the plan's author.
 - **No cross-channel self-approval:** Writ identifies a person as `IDENTITY/user/ID` (for example `gitlab/user/2002`), combining the issuer's configured `identity` with the user ID. Issuers that share an `identity`, such as GitLab login and GitLab CI, map to the same person, so you can't approve your own CI plan from the CLI or browser. See [Sign in and access](../server/sign-in-and-access.md).
 - **Idempotent extra approvals:** Once a plan has enough approvals, more approve requests succeed as no-ops so a rerun pipeline approve job passes.
 - **CI jobs:** A CI job token approves only plans of its own pipeline: same issuer, project, and pipeline ID. Project and pipeline IDs are per GitLab instance, so a job on one trusted instance can't approve a plan from another. Which CI teams can hold `approve` is in [Sign-in and access](../server/sign-in-and-access.md#grants-and-admin).
-- **Deduplicated plans:** If two pipelines produce byte-identical saved plans for the same commit and state, Writ deduplicates them and links the plan to both pipelines.
+- **Deduplicated plans:** Writ can link two preview pipelines to the same plan when they produce identical saved plans for the same commit and state.
 - **Personal plans:** A plan created from a personal session belongs to no pipeline, and no CI job can approve it.
 - **Whole pipelines:** `writ approve --remote --pipeline` approves every live plan of the pipeline atomically. If any plan fails validation, none is approved. Each CI token can approve once.
 - **Approval counts:** Configure how many approvals a plan needs with `approval` blocks in [Approval rules](../server/approval-rules.md). On a team's `writ serve`, a plan with changes that no rule matches needs 1 approval. An approved plan can still be refused if it goes stale or if rules tighten; see [How Writ works](../concepts/how-writ-works.md).
@@ -96,45 +96,17 @@ Run VL7RNRTHG3SYT7GRXC5O23VWV6 of plan 931d8c004160c9e54cd554d70d1df149 for dev 
 
 Excerpt under `writ serve --dev`, 2026-11-16.
 
-The CLI follows the run until it finishes, and writes the run's log to stderr as it goes: one line when OpenTofu starts, completes, or fails each resource, such as `random_pet.p: create complete after 2s`. Stdout still gets the run once it ends, so `--json` output is unchanged. Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`. A CI job can apply by ID only a plan of its own pipeline (same issuer, project, and pipeline, or a deduplicated plan shared with it), which enables pre-merge applies such as to staging.
-
-### Apply after a merge
-
-```sh
-writ apply --remote --merged --env ENV --stack NAME --repo REPO --commit MERGED_SHA
-```
-
-Pass `--repo` and `--commit` from a `writ login` session (such as after merging a GitHub pull request). In GitLab CI, the commit comes from the token's `sha` and `--repo` is optional.
-
-Writ applies the newest approved plan whose stack sources match the merged commit, and exits 0 with nothing to apply when a current `no-changes` plan matches. Under `apply_from = "default-branch"`, only a plan of the default branch matches; see [Apply only the default branch's plan](#apply-only-the-default-branchs-plan). Writ checks the matching plan's approvals when the job requests the apply. Matching rules are in [How Writ works](../concepts/how-writ-works.md).
+The CLI follows the run until it finishes, and writes the run's log to stderr as it goes: one line when OpenTofu starts, completes, or fails each resource, such as `random_pet.p: create complete after 2s`. Stdout still gets the run once it ends, so `--json` output is unchanged. Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`.
 
 ### Apply only the default branch's plan
 
-Set `apply_from = "default-branch"` in `/etc/writ/serve`, or on one `repo` block ([Server config](../server/config.md#top-level-settings-and-blocks)), when your team's process is:
+Merge the reviewed change. Writ plans each changed stack in the environments where it has state or a prior successful plan. This includes changes to local modules.
 
-1. Any branch, merge request, or CLI session plans, and reviewers approve.
-2. After the merge, plan the default branch. Writ does this automatically with `plan_default_branch = true`. CI can also plan the merged commit, and a person can use `writ plan --remote --default-branch` or **Plan again** in the control UI.
-3. A person applies that plan with **Apply this plan** on its page in the [control UI](control-ui.md), or with `writ apply --remote ID`. A protected default-branch pipeline with the matching grant can use `--merged`.
+Open the default-branch plan in the [control UI](control-ui.md) and choose **Apply this plan**. From a signed-in CLI, run `writ apply --remote PLAN_ID`. The stack's sources must still match the default branch's current head. Writ treats review branch plans as previews. A newer preview leaves the default-branch plan applicable.
 
-Under the setting, `writ serve` applies a plan only when it was planned from the repository's default branch and its stack sources still match the branch's current head. Applies by ID, `--merged`, `--yes`, and the control UI's button all follow the rule. `--merged` then matches only plans of the default branch, never the merge request's plan of the same sources.
+If an environment has no prior plan or state, choose **Plan again** or run `writ plan --remote --default-branch`. Writ also plans again when a tracked plan expires or an apply ends. See [Add a repository](../server/repositories.md#default-branch-planning).
 
-The plan page and the apply refusal give the reason and the next step. If you planned a review branch, merge the change and use the plan of the merged commit. If the default branch's stack sources changed, plan the latest commit.
-
-A plan from `writ plan --remote --commit SHA` is refused even when `SHA` is the default branch's head, because the plan records the commit and no branch. Plan with `--default-branch` instead: Writ reads the head itself and records the branch, so the plan applies.
-
-Under the setting, only a newer plan of the default branch makes a default branch plan stale. A merge request plan made after the merge leaves the merged commit's plan applicable. A plan from another branch only becomes stale when a newer plan of the same stack and environment comes from that branch. When Writ has linked a merge request to its merged plan, the review plan page links to the merged plan.
-
-Set `plan_default_branch = true` at the top of the server config or in a `repo` block to enable automatic planning. It defaults to `false`. After a poll or a webhook sees a new default branch head, Writ saves a plan for each changed stack in each environment the stack lives in: one where Writ holds the stack's state, or where a plan of the stack that a person or CI started succeeded. A new stack gets its first default branch plan from CI or `writ plan --remote --default-branch`. It uses the stack's plan role and records Writ as the starter. The comparison includes local modules the stack uses.
-
-Writ plans again when a tracked stack's live plan expires or an apply ends. When the result has no changes, Writ waits for another source change or apply. A refused plan is not retried until the next default branch head; a failed one is retried at most 3 times, 5 minutes apart, and only the first failure sends a `plan-failed` notification. A newer CI plan for the default branch supersedes the automatic plan.
-
-When a plan needs approvals, the person who merged the change cannot approve it if Writ can identify them from the forge. Use the same issuer identity for sign-in and CI on that forge. On GitHub, give the forge's read token **Pull requests: read** to record the merger.
-
-Merged code that nobody applied shows up in the next [drift check](drift.md): the overview's drift alert and the `drift` notification say "merged code not applied yet: apply the default branch's plan".
-
-### Plan and apply in one command
-
-On `writ serve --dev`, `writ apply --remote --yes` plans the current commit and applies it at once if it needs no approval. If approvals are required, it prints the plan and exits 1. With `--json`, stdout contains one document: the plan if nothing ran, or the run. A `no-changes` plan prints and exits 0 without a run. Interrupting while following leaves the run running and exits 1 with a failure document listing the run.
+When a plan needs approvals, the person who merged the change can't approve it if Writ identifies them from the Git host. Use the same issuer identity for sign-in and CI on that host. On GitHub, give the forge's read token **Pull requests: read** to record the merger.
 
 ## When an answer is lost
 
@@ -150,7 +122,7 @@ That command asks whether a run started, and closes the key if none did. Run it 
 
 ## Apply with an override
 
-Use an [override](../concepts/glossary.md) when a plan lacks approvals, an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies it, or both. Your `apply` and `override` grants must each cover the stack, environment, and every risk class of the plan. Only people can use an override.
+Use an [override](../concepts/glossary.md) when an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies the apply. Your `apply` and `override` grants must each cover the stack, environment, and every risk class of the plan. Only people can use an override.
 
 On the plan page, enter a reason of 10 to 500 characters and choose **Apply with override**. From the CLI, use the plan ID and pass the reason.
 
@@ -167,12 +139,9 @@ Writ shows the reason on the plan and run pages, records it in the audit log, an
 | Problem | Fix |
 | --- | --- |
 | `403 denied: PRINCIPAL made plan ID and cannot approve it` | Authors can't approve their own plans. Ask a teammate with `approve`. |
-| The matching plan lacks approvals on a merged apply | Approve the plan, then rerun the job. |
 | Plan status is `no-changes` | Nothing needs approval or apply. |
 | A plan is stale or expired | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan and approve again. |
-| `409 saved-plan: no approved plan matches` | The stack files of the merged commit match no live approved plan. Plan the latest commit and approve it. |
-| The server refuses a review branch plan | The server sets `apply_from = "default-branch"`. Merge the change, then apply the default branch's plan of the merged commit. |
-| A commit-only plan cannot apply | You planned with `--commit` on a server that sets `apply_from = "default-branch"`. Plan with `writ plan --remote --stack NAME --default-branch`, or **Plan again** in the control UI, and apply that plan. |
+| The server refuses a review branch plan | Merge the change and apply the plan Writ makes from the default branch. |
 | The default branch moved after planning | The default branch moved on with other sources of the stack. Apply the plan of the newer commit. |
 | `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
 | A policy denies the apply | Read the policy results. Fix a mandatory deny and plan again. For eligible denies, use an override with a reason. |

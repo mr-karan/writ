@@ -13,7 +13,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 
 ## Concepts
 
-- [How Writ works](concepts/how-writ-works.md): plan lifecycle, statuses, staleness checks, risk classes, merged applies, state index, and run records.
+- [How Writ works](concepts/how-writ-works.md): plan lifecycle, statuses, staleness checks, risk classes, default-branch applies, state index, and run records.
 - [Security model](concepts/security-model.md): credential boundaries, isolation layers, masking, and known limits.
 - [Glossary](concepts/glossary.md): definitions of Writ terms and their Terraform equivalents.
 
@@ -48,7 +48,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 ## CI and automation
 
 - [Set up GitHub Actions](ci/github-actions.md): plan pull requests and pushes from GitHub Actions with OIDC tokens and `writ ci github`.
-- [Set up GitLab CI](ci/gitlab-ci.md): plan, approve, and apply with GitLab CI components and `writ ci gitlab`.
+- [Set up GitLab CI](ci/gitlab-ci.md): plan and approve with GitLab CI components and `writ ci gitlab`.
 - [Webhooks](ci/webhooks.md): receive verified push webhooks from GitHub and GitLab for immediate default-branch reads.
 - [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit and a commit status for each apply.
 - [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and approval events to Slack or HMAC-signed webhooks.

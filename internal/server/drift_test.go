@@ -296,11 +296,11 @@ func TestDriftChecks(t *testing.T) {
 		{"POST", "/v1/plans/" + first.Plan + "/approvals", ""},
 		{"POST", "/v1/runs", `{"format":"writ.run-request/v1","plan":"` + first.Plan + `"}`},
 	} {
-		r := f.do(req.method, req.path, bob(f), strings.NewReader(req.body))
+		r := f.do(req.method, req.path, f.reviewer(), strings.NewReader(req.body))
 		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "is a drift check of app@prod, which writ serve never approves or applies") {
 			t.Errorf("%s %s with a drift plan: %d %s", req.method, req.path, r.status, r.body)
 		}
-		stranger := f.token(map[string]any{"project_id": "9999", "user_access_level": "maintainer"})
+		stranger := f.person("3003")
 		if r := f.do(req.method, req.path, stranger, strings.NewReader(req.body)); r.status != http.StatusNotFound || strings.Contains(string(r.body), "app@prod") || strings.Contains(string(r.body), "drift") {
 			t.Errorf("%s %s with a drift plan by a principal in no team: %d %s", req.method, req.path, r.status, r.body)
 		}
@@ -610,7 +610,7 @@ func TestTofuPlanMasksPastSecrets(t *testing.T) {
 	}
 	runner.mu.Unlock()
 	want := []string{`terraform_data.keyed["(sensitive)"] create`, `terraform_data.keyed["(sensitive)"] delete`}
-	p, _ := f.planCommit(tofuFiles(), "rotate")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	body, _ := json.Marshal(p)
 	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) || strings.Contains(string(body), tofuCanary) {
 		t.Fatalf("the plan after the variable changed: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, body)
@@ -650,7 +650,7 @@ func TestTofuPlanWithoutSecretSet(t *testing.T) {
 	}
 	runner.mu.Unlock()
 	n := runner.plans()
-	p, _ := f.planCommit(tofuFiles(), "rotate")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	why := "no secret set for state version 1 of app@prod, so writ serve keeps no detail of a plan against it and never approves one"
 	if runner.plans() != n+1 || p.Plan.Status != "failed" || p.Plan.ID != "" || p.OK || !strings.Contains(p.Text, why) || len(keyedChanges(t, p.Document)) != 0 {
 		t.Fatalf("a plan against a version with no secret set: ran %d plans, %+v\n%s\n%s", runner.plans()-n, p.Plan, p.Text, p.Document)
@@ -702,13 +702,13 @@ func TestTofuPlanWhileStateMoves(t *testing.T) {
 			id := approvedTofuPlan(t, f, "first")
 			runner.mu.Lock()
 			runner.plan = func() (tofu.Plan, error) {
-				if run := f.tofuRun(bob(f), map[string]any{"plan": id}); run.Run.Status != "applied" {
+				if run := f.tofuRun(f.reviewer(), map[string]any{"plan": id}); run.Run.Status != "applied" {
 					t.Errorf("the run inside the plan: %+v\n%s", run.Run, run.Text)
 				}
 				return tc.plan()
 			}
 			runner.mu.Unlock()
-			p, _ := f.planCommit(tofuFiles(), "overlap")
+			p, _ := f.planCommit(tofuFiles(), "main")
 			why := "the state of app@prod moved from version 0 to 1 while the plan ran"
 			if p.Plan.Status != "failed" || p.Plan.ID != "" || !strings.Contains(p.Text, why) || strings.Contains(p.Text, "Cannot delete") || len(keyedChanges(t, p.Document)) != 0 {
 				t.Fatalf("a plan while the state moved: %+v\n%s\n%s", p.Plan, p.Text, p.Document)

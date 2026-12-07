@@ -16,7 +16,8 @@ func TestPrintApprovals(t *testing.T) {
 		ap   server.PlanApprovals
 		want string
 	}{
-		{"no approval", server.PlanApprovals{Need: 0, Rules: []int{2}}, "It needs no approval. Apply it with: writ apply --remote p1\n"},
+		{"no approval required", server.PlanApprovals{Need: 0, Rules: []int{2}}, "Open the plan in Writ.\n"},
+		{"all approvals collected", server.PlanApprovals{Need: 1, ApprovedBy: []server.ApprovalInfo{{Display: "reviewer"}}}, "It has 1 of 1 approvals (reviewer). Open the plan in Writ.\n"},
 		{"a rule", server.PlanApprovals{Need: 2, Rules: []int{1, 3}}, "It needs 2 approvals from someone other than its author (rule 1, 3). Approve it with: writ approve --remote p1\n"},
 		{"no rule matches", server.PlanApprovals{Need: 1, Rules: []int{}}, "No approval rule matches it, so it needs 1 approval from someone other than its author. Approve it with: writ approve --remote p1\n"},
 	} {

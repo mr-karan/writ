@@ -311,16 +311,6 @@ func useToken(ctx context.Context, tx *sqldb.Tx, use TokenUse, now time.Time) er
 	return nil
 }
 
-// dropToken deletes the use that useToken recorded earlier in the same
-// transaction, for a refusal that commits.
-func dropToken(ctx context.Context, tx *sqldb.Tx, use TokenUse) error {
-	if use == (TokenUse{}) {
-		return nil
-	}
-	_, err := tx.ExecContext(ctx, "DELETE FROM token_uses WHERE issuer = ? AND jti = ? AND op = ?", use.Issuer, use.JTI, use.Op)
-	return err
-}
-
 // cmpErr is err, or other when err is nil.
 func cmpErr(err, other error) error {
 	if err != nil {

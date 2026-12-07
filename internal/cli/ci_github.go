@@ -102,9 +102,7 @@ func yamlString(s string) string {
 }
 
 // writeGitHubCI prints a GitHub Actions workflow that plans each stack in
-// each environment on each pull request and each push to the default
-// branch, and the config's team, grant, and approval rule. Approval and
-// apply stay with people: the workflow holds no apply job.
+// each environment on pull requests, and the server's team, grant, and approval rule.
 //
 // The one action it uses, actions/setup-go, is pinned by its commit. writ
 // serve reads the commit with its own token, so no job checks the
@@ -135,18 +133,12 @@ func writeGitHubCI(ctx context.Context, a *App, r *remote, d server.RepoDoc, o C
 	}
 	slots, read := planSlots(ctx, r)
 	out := a.humanOutput()
-	fmt.Fprintln(out, "# .github/workflows/writ-plan.yml: each pull request and each push to the default")
-	fmt.Fprintln(out, "# branch plans each stack in each environment with writ serve, which takes the")
-	fmt.Fprintln(out, "# repository and the commit from the job's ID token and reads the commit itself, so no")
-	fmt.Fprintln(out, "# job checks it out or holds a cloud credential. People approve each plan, in /ui/plans")
-	fmt.Fprintln(out, "# or with writ approve --remote ID. After the merge, a person applies a pull request's")
-	fmt.Fprintln(out, "# approved plan with writ apply --remote --merged --env ENV --stack NAME --repo REPO")
-	fmt.Fprintln(out, "# --commit SHA, naming the merged commit, whose sources must be the plan's.")
+	fmt.Fprintln(out, "# .github/workflows/writ-plan.yml: plan each stack in each environment on pull requests.")
+	fmt.Fprintln(out, "# Writ reads the repository and commit from the job's ID token.")
+	fmt.Fprintln(out, "# Writ plans the default branch after the merge. A person applies the plan in Writ.")
 	fmt.Fprintln(out, "name: writ plan")
 	fmt.Fprintln(out, "on:")
 	fmt.Fprintln(out, "  pull_request:")
-	fmt.Fprintln(out, "  push:")
-	fmt.Fprintf(out, "    branches: [%s]\n", yamlString(d.Repo.DefaultBranch))
 	fmt.Fprintln(out, "permissions:")
 	fmt.Fprintln(out, "  contents: read")
 	fmt.Fprintln(out, "  id-token: write")

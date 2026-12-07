@@ -291,7 +291,7 @@ func (x *tofuUI) planEnded(rec tofuRecording, env string) server.RemotePlan {
 func (x *tofuUI) planStarted(rec tofuRecording, env string) string {
 	x.t.Helper()
 	x.tofu.set(rec)
-	status, body := x.post("/v1/plans", map[string]any{"format": "writ.plan-request/v1", "env": env, "stacks": []string{"app"}, "source": map[string]any{"repo": "demo", "commit": x.commit}})
+	status, body := x.post("/v1/plans", map[string]any{"format": "writ.plan-request/v1", "env": env, "stacks": []string{"app"}, "source": map[string]any{"repo": "demo", "ref": "refs/heads/main", "commit": x.commit}})
 	if status != http.StatusAccepted {
 		x.t.Fatalf("plan: %d %s", status, body)
 	}

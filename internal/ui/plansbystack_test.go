@@ -110,7 +110,7 @@ func TestPlansByStack(t *testing.T) {
 		t.Error("the stack that needs an apply is folded")
 	}
 	summary := words(first(groups[0], isTag("summary")))
-	for _, want := range []string{"network@prod", "Default branch needs apply " + short(main), "Source !42 stale", "Review and apply"} {
+	for _, want := range []string{"network@prod", "Default branch needs apply " + short(main), "Source !42 pending", "Review and apply"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("the stack's row lacks %q: %s", want, summary)
 		}
@@ -140,8 +140,8 @@ func TestPlansByStack(t *testing.T) {
 		t.Fatalf("the merge request's lane lists %d plans, want 2: %s", len(rows), words(mr))
 	}
 	head, older := words(rows[0]), words(rows[1])
-	if want := "Replaced by " + short(main) + ", a newer plan of main made by carol from the CLI."; !strings.HasPrefix(head, short(second42)+" stale") || !strings.Contains(head, want) {
-		t.Errorf("the merge request's newest plan: %s\nwant it stale, with %q", head, want)
+	if !strings.HasPrefix(head, short(second42)+" pending") {
+		t.Errorf("the merge request's newest plan: %s", head)
 	}
 	if want := "Replaced by " + short(second42) + ", a newer plan of this merge request made by a CI job, gitlab acme/infra #1849213 (alice)."; !strings.HasPrefix(older, short(first42)+" stale") || !strings.Contains(older, want) {
 		t.Errorf("the merge request's older plan: %s\nwant it stale, with %q", older, want)
@@ -171,7 +171,7 @@ func TestPlansByStack(t *testing.T) {
 		{"source=mr", []string{second42, first42}},
 		{"source=default", []string{main}},
 		{"source=cli", []string{main}},
-		{"status=stale", []string{second42, first42}},
+		{"status=stale", []string{first42}},
 		{"q=add-subnet", []string{second42, first42}},
 		{"q=CAROL", []string{main}},
 		{"author=" + url.QueryEscape("gitlab/user/3003"), []string{main}},
@@ -214,10 +214,10 @@ func TestPlansByStack(t *testing.T) {
 
 	// The stale plan's own page names its replacement the same way, and
 	// links the stack's plans by source.
-	page := b.get("/ui/plans/" + second42)
+	page := b.get("/ui/plans/" + first42)
 	checkPage(t, page, cookie)
 	stale := first(page.doc, func(n *html.Node) bool { id, _ := attr(n, "id"); return id == "ended-why" })
-	if got, want := words(stale), short(main)+", a plan of main made by carol from the CLI."; !strings.Contains(got, want) {
+	if got, want := words(stale), short(second42)+", a plan of !42 made by a CI job"; !strings.Contains(got, want) {
 		t.Errorf("the stale plan's page: %q, want it to include %q", got, want)
 	}
 	if !strings.Contains(page.body, `href="/ui/plans?env=prod&amp;stack=network"`) {

@@ -244,10 +244,10 @@ func TestPlanOffer(t *testing.T) {
 	}{
 		{"pending", "commit", other, nil, []string{approve}, ""},
 		{"pending", "commit", other, byMe, []string{mine}, ""},
-		{"approved", "commit", other, nil, []string{applyButton, apply}, ""},
-		{"approved", "commit", other, byMe, []string{applyButton, apply}, ""},
+		{"approved", "commit", other, nil, []string{applyButton}, ""},
+		{"approved", "commit", other, byMe, []string{applyButton}, ""},
 		{"pending", "commit", me, nil, []string{own}, ""},
-		{"approved", "commit", me, nil, []string{applyButton, apply}, ""},
+		{"approved", "commit", me, nil, []string{applyButton}, ""},
 		{"approved", "commit", me, nil, []string{stale}, strings.Repeat("b", 32)},
 		{"pending", "commit", other, nil, []string{stale}, strings.Repeat("b", 32)},
 		{"pending", "speculative", other, nil, []string{speculative}, ""},
@@ -337,7 +337,7 @@ func TestPlanOfferBlocked(t *testing.T) {
 	}{
 		{"approved and blocked", "approved", why, []string{disabled, why}},
 		{"pending and blocked", "pending", why, []string{approve, why}},
-		{"approved", "approved", "", []string{applyButton, command}},
+		{"approved", "approved", "", []string{applyButton}},
 		{"pending", "pending", "", []string{approve}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

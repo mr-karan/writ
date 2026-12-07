@@ -17,8 +17,8 @@ import (
 	"github.com/mr-karan/writ/internal/tofu"
 )
 
-// mrApplies lets the jobs of a merge request pipeline apply prod, so a
-// test can apply a plan by id from the job that made it.
+// mrApplies gives the apply grant to the merge request team used by
+// the test sessions.
 func mrApplies(text string) string {
 	return strings.Replace(text, "grant {", `grant {
   teams = ["infra_mr"]
@@ -31,10 +31,8 @@ func mrApplies(text string) string {
 grant {`, 1)
 }
 
-// applyFromFixture is a control plane with repository infra whose plans
-// need no approval and whose merge request jobs may apply, with more
-// config text, such as apply_from, and its stand-in for OpenTofu, whose
-// plan set replaces.
+// applyFromFixture has a repository whose plans need no approval.
+// It returns a function that replaces the stand-in's OpenTofu plan.
 func applyFromFixture(t *testing.T, more string, setup ...func(*server.Options)) (*fixture, func(func() (tofu.Plan, error))) {
 	t.Helper()
 	var mu sync.Mutex
@@ -54,21 +52,16 @@ func applyFromFixture(t *testing.T, more string, setup ...func(*server.Options))
 	}
 }
 
-// Under apply_from = "default-branch" a plan applies only when it is a
-// plan of the repository's default branch whose sources are still those
-// of the branch's head, whether it is named by id or after a merge.
-// Without the setting a branch's plan applies by id as before.
+// A saved default-branch plan can apply while its stack sources match
+// the branch's current head.
 func TestApplyFromDefaultBranch(t *testing.T) {
-	const setting = `apply_from = "default-branch"`
+
 	pet := func(name string) map[string]forgetest.File {
 		return changed(fmt.Sprintf("resource \"random_pet\" %q {}\n", name))
 	}
-	apply := func(f *fixture, id, pipeline string) response {
-		return f.do("POST", "/v1/runs", f.token(map[string]any{"pipeline_id": pipeline}), runRequest(map[string]any{"plan": id}))
-	}
+
 	for _, c := range []struct {
-		name    string
-		setting string
+		name string
 		// branch is where the plan's commit is; then, when set, moves
 		// main on with its files before the apply.
 		branch string
@@ -78,19 +71,18 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 		class  string
 		want   string
 	}{
-		{"a branch's plan under the setting", setting, "feat/y", pet("a"), nil, http.StatusConflict, "state",
+		{"a branch's plan", "feat/y", pet("a"), nil, http.StatusConflict, "state",
 			"is of branch feat/y and repository infra applies only plans of its default branch, main. Merge the change and apply the plan of the merged commit."},
-		{"a branch's plan without the setting", "", "feat/y", pet("a"), nil, http.StatusAccepted, "", ""},
-		{"the plan of main's head", setting, "main", pet("b"), nil, http.StatusAccepted, "", ""},
-		{"the plan of main after main moved", setting, "main", pet("c"), pet("d"), http.StatusConflict, "state", "and main is now at"},
-		{"the plan of main after a commit that leaves the stack alone", setting, "main", pet("e"), func() map[string]forgetest.File {
+		{"the plan of main's head", "main", pet("b"), nil, http.StatusAccepted, "", ""},
+		{"the plan of main after main moved", "main", pet("c"), pet("d"), http.StatusConflict, "state", "and main is now at"},
+		{"the plan of main after a commit that leaves the stack alone", "main", pet("e"), func() map[string]forgetest.File {
 			files := pet("e")
 			files["README.md"] = forgetest.File{Content: "a new readme\n"}
 			return files
 		}(), http.StatusAccepted, "", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f, _ := applyFromFixture(t, c.setting)
+			f, _ := applyFromFixture(t, "")
 			p := f.mrPlan(f.gitlab.Commit(4242, c.branch, c.files), c.branch, "network", "20")
 			if p.Plan.Status != "approved" {
 				t.Fatalf("plan %+v", p.Plan)
@@ -98,7 +90,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 			if c.then != nil {
 				f.gitlab.Commit(4242, "main", c.then)
 			}
-			r := apply(f, p.Plan.ID, "20")
+			r := f.do("POST", "/v1/runs", f.person("2002", "infra_mr"), runRequest(map[string]any{"plan": p.Plan.ID}))
 			if r.status != c.status || r.class() != c.class || !strings.Contains(string(r.body), c.want) {
 				t.Fatalf("apply: %d %s", r.status, r.body)
 			}
@@ -109,7 +101,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 				return
 			}
 			// The plan page says why, and offers no apply.
-			got := f.waitPlan(f.token(map[string]any{"pipeline_id": "20"}), p.Plan.ID)
+			got := f.waitPlan(f.person("2002", "infra_mr"), p.Plan.ID)
 			if got.Plan.Status != "approved" || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
 				t.Fatalf("the plan says it may apply: %+v", got.Plan)
 			}
@@ -120,49 +112,40 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 	}
 }
 
-// After a merge under apply_from = "default-branch", --merged applies the
-// plan of the default branch whose sources match, never the merge
-// request's plan of the same sources.
-func TestApplyFromMerged(t *testing.T) {
-	f, _ := applyFromFixture(t, `apply_from = "default-branch"`)
-	files := changed("resource \"random_pet\" \"m\" {}\n")
-	mr := f.mrPlan(f.gitlab.Commit(4242, "feat/y", files), "feat/y", "network", "30")
-	merged := f.gitlab.Commit(4242, "main", files)
-	job := f.token(map[string]any{"sha": merged, "ref": "main", "ref_path": "refs/heads/main", "pipeline_id": "31", "user_access_level": "maintainer"})
-	if r := f.do("POST", "/v1/runs", job, mergedRequest("network")); r.status != http.StatusConflict || r.class() != "saved-plan" ||
-		!strings.Contains(string(r.body), "no plan of network@prod from main, the default branch, matches") {
-		t.Fatalf("an apply after the merge with only the merge request's plan: %d %s", r.status, r.body)
+func TestApplySourceChangedGuidance(t *testing.T) {
+	f, setPlan := applyFromFixture(t, "")
+	files := changed("resource \"random_pet\" \"old\" {}\n")
+	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", "101").Plan
+	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"new\" {}\n"))
+	person := f.person("2002", "infra_mr")
+
+	check := func(want string) {
+		t.Helper()
+		r := f.do("POST", "/v1/runs", person, runRequest(map[string]any{"plan": p.ID}))
+		v := decodeApplyVerdict(t, r.body)
+		if r.status != http.StatusConflict || v.Reason != server.ApplySourceChanged || !strings.Contains(v.Fix, want) {
+			t.Fatalf("apply: %d %s, want guidance %q", r.status, r.body, want)
+		}
 	}
-	main := f.mrPlan(merged, "main", "network", "31")
-	if main.Plan.ID == mr.Plan.ID {
-		t.Fatalf("main's plan is the merge request's")
+	check("Choose Plan again")
+
+	finish := make(chan struct{})
+	defer close(finish)
+	setPlan(func() (tofu.Plan, error) {
+		<-finish
+		return createOnly()
+	})
+	token := f.token(map[string]any{"sha": head, "pipeline_id": "102", "ref": "main", "ref_path": "refs/heads/main"})
+	r := f.do("POST", "/v1/plans", token, planRequest(func(m map[string]any) { m["stacks"] = []string{"network"} }))
+	var started server.RemotePlan
+	if err := json.Unmarshal(r.body, &started); err != nil || r.status != http.StatusAccepted || started.Plan == nil {
+		t.Fatalf("plan the new head: %d %s", r.status, r.body)
 	}
-	r := f.do("POST", "/v1/runs", job, mergedRequest("network"))
-	if r.status != http.StatusAccepted {
-		t.Fatalf("an apply after the merge: %d %s", r.status, r.body)
-	}
-	if run := f.waitRun(job, r.doc["run"].(map[string]any)["id"].(string)); run.Run.Plan != main.Plan.ID || run.Run.Status != "applied" {
-		t.Fatalf("run %+v, want plan %s", run.Run, main.Plan.ID)
-	}
+	check("Writ is planning the new head. Open plan " + started.Plan.Ref)
 }
 
-func TestApplyFromMergedChecksLiveHead(t *testing.T) {
-	f, _ := applyFromFixture(t, `apply_from = "default-branch"`)
-	merged := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"first\" {}\n"))
-	f.srv.Poll()
-	f.mrPlan(merged, "main", "network", "31")
-	f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"second\" {}\n"))
-	job := f.token(map[string]any{"sha": merged, "ref": "main", "ref_path": "refs/heads/main", "pipeline_id": "31"})
-	r := f.do("POST", "/v1/runs", job, mergedRequest("network"))
-	if r.status != http.StatusConflict || decodeApplyVerdict(t, r.body).Reason != server.ApplySourceChanged {
-		t.Fatalf("apply of an older merge: %d %s", r.status, r.body)
-	}
-}
-
-// A plan of files a client sent, as writ plan --remote sends under --dev,
-// is refused under apply_from = "default-branch".
 func TestApplyFromRefusesSpeculative(t *testing.T) {
-	f, tok := devServer(t, &fakeTofu{plan: createOnly}, func(c *server.Config) { c.ApplyFrom = server.ApplyFromDefaultBranch })
+	f, tok := devServer(t, &fakeTofu{plan: createOnly})
 	id := keptSpeculative(t, f)
 	r := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": id}))
 	if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "is of files a client sent") {
@@ -170,16 +153,12 @@ func TestApplyFromRefusesSpeculative(t *testing.T) {
 	}
 }
 
-// Under apply_from = "default-branch" a branch's plan made after the
-// merge leaves the default branch's plan applicable, and a newer plan of
-// the default branch still makes it stale. Without the setting any newer
-// plan of the stack@env does.
+// A newer default-branch plan makes an earlier one stale.
 func TestApplyFromStaleness(t *testing.T) {
-	const setting = `apply_from = "default-branch"`
+
 	merged := changed("resource \"random_pet\" \"s\" {}\n")
 	for _, c := range []struct {
-		name    string
-		setting string
+		name string
 		// later is the branch a newer plan of network is made on, with
 		// files.
 		later  string
@@ -187,16 +166,13 @@ func TestApplyFromStaleness(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"a branch's push after the merge", setting, "feat/z", changed("resource \"random_pet\" \"z\" {}\n"), http.StatusAccepted, ""},
-		{"a newer plan of main", setting, "main", func() map[string]forgetest.File {
-			files := changed("resource \"random_pet\" \"s\" {}\n")
-			files["README.md"] = forgetest.File{Content: "a new readme\n"}
-			return files
+		{"a branch's push after the merge", "feat/z", changed("resource \"random_pet\" \"z\" {}\n"), http.StatusAccepted, ""},
+		{"a newer plan of main", "main", func() map[string]forgetest.File {
+			return changed("resource \"random_pet\" \"new_main\" {}\n")
 		}(), http.StatusConflict, "A newer plan replaced this one"},
-		{"a branch's push without the setting", "", "feat/z", changed("resource \"random_pet\" \"z\" {}\n"), http.StatusConflict, "A newer plan replaced this one"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f, _ := applyFromFixture(t, c.setting)
+			f, _ := applyFromFixture(t, "")
 			// A plan of main comes from no merge request, and the branch's
 			// from another one, so no plan supersedes another by its
 			// merge request.
@@ -233,7 +209,7 @@ func TestApplyFromStaleness(t *testing.T) {
 					t.Errorf("the list's plan %s names newer plan %q, and its own document %q", p.ID, p.NewerPlan, own)
 				}
 			}
-			r := f.do("POST", "/v1/runs", f.token(map[string]any{"pipeline_id": "50"}), runRequest(map[string]any{"plan": main.Plan.ID}))
+			r := f.do("POST", "/v1/runs", f.person("2002", "infra_mr"), runRequest(map[string]any{"plan": main.Plan.ID}))
 			if r.status != c.status || !strings.Contains(string(r.body), c.want) {
 				t.Fatalf("apply: %d %s", r.status, r.body)
 			}
@@ -246,14 +222,10 @@ func TestApplyFromStaleness(t *testing.T) {
 	}
 }
 
-// Under apply_from = "default-branch" a person's plan of a commit they
-// name, as writ plan --remote --commit sends, names no branch, so its
-// apply is refused. Their plan of the default branch's newest commit, as
-// writ plan --remote --default-branch and the control UI's Plan again
-// send, is of the branch at the commit writ serve read itself, and
-// applies.
+// The request must ask Writ to read the default branch for the plan to
+// apply. The commit ID alone does not establish the source branch.
 func TestApplyFromAPersonsPlans(t *testing.T) {
-	f, _ := applyFromFixture(t, `apply_from = "default-branch"`)
+	f, _ := applyFromFixture(t, "")
 	sess := &server.Session{ID: "S1", Display: "carol", Person: "gitlab/user/3003", Issuer: "sso", Subject: "3003", Teams: []string{"infra_mr"}, EndsAt: time.Now().Add(time.Hour)}
 	post := func(path string, body *bytes.Reader) (int, []byte) {
 		b, _ := io.ReadAll(body)
@@ -299,5 +271,33 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 	}
 	if run := f.waitRun(f.token(nil), started.Run.ID); run.Run.Status != "applied" || run.Run.Plan != branch.ID || run.Run.Actor.Display != "carol" {
 		t.Fatalf("run %+v: %s", run.Run, run.Text)
+	}
+}
+
+func TestApplyFromFastForward(t *testing.T) {
+	f, _ := applyFromFixture(t, "")
+	sha := f.gitlab.Commit(4242, "topic", changed("resource \"random_pet\" \"preview\" {}\n"))
+	preview := f.mrPlan(sha, "topic", "network", "100").Plan
+
+	f.gitlab.PointBranch(4242, "main", sha)
+	person := f.person("2002", "infra_mr")
+	r := f.do("POST", "/v1/plans", person, planRequest(func(m map[string]any) {
+		m["source"] = map[string]any{"repo": "infra", "default_branch": true}
+		delete(m, "hints")
+	}))
+	if r.status != http.StatusAccepted {
+		t.Fatalf("plan the default branch: %d %s", r.status, r.body)
+	}
+	main := f.waitPlan(person, r.doc["plan"].(map[string]any)["ref"].(string)).Plan
+	if main.ID == preview.ID || main.Source.Commit != preview.Source.Commit || main.Source.Ref != "refs/heads/main" {
+		t.Fatalf("default-branch plan %s of %+v, preview %s of %+v", main.ID, main.Source, preview.ID, preview.Source)
+	}
+
+	if r := f.do("POST", "/v1/runs", person, runRequest(runPlanID(preview.ID))); r.status != http.StatusConflict ||
+		decodeApplyVerdict(t, r.body).Reason != server.ApplyNotDefaultBranch {
+		t.Fatalf("apply the preview after a fast-forward: %d %s", r.status, r.body)
+	}
+	if run := f.tofuRun(person, runPlanID(main.ID)); run.Run.Status != server.RunApplied {
+		t.Fatalf("apply the default-branch plan: %s", run.Run.Status)
 	}
 }

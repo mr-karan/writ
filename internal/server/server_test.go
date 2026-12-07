@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -156,6 +158,25 @@ func (f *fixture) token(edits map[string]any) string {
 		}
 	}
 	return oidctest.Sign(f.is.Keys()[0], c)
+}
+
+func (f *fixture) person(user string, teams ...string) string {
+	f.t.Helper()
+	now := time.Now()
+	id := rand.Text()
+	token := server.SessionPrefix + id
+	hash := sha256.Sum256([]byte(token))
+	display := map[string]string{"1001": "alice", "2002": "bob", "3003": "carol"}[user]
+	sess := control.Session{ID: id, Carrier: control.CLI, Person: "gitlab/user/" + user,
+		Issuer: "gitlab", Subject: user, Display: display, Teams: teams, CreatedAt: now, EndsAt: now.Add(30 * 24 * time.Hour)}
+	if err := f.store.CreateSession(f.t.Context(), sess, hash[:], control.Entry{At: now, Kind: "sign-in", Decision: control.Allowed}); err != nil {
+		f.t.Fatal(err)
+	}
+	return token
+}
+
+func (f *fixture) reviewer() string {
+	return f.person("2002", "reviewers")
 }
 
 type response struct {

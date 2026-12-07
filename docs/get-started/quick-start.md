@@ -92,7 +92,6 @@ Plan: 1 to add, 0 to change, 0 to destroy.
 Outputs that change: name.
 Plan 7ff2ad97b106fcbf4b4633baee25626a for dev (app), by alice (dev), expires 2026-11-17T05:32:18Z.
 It is a commit plan of writ-demo at 570edf03.
-It needs no approval. Apply it with: writ apply --remote 7ff2ad97b106fcbf4b4633baee25626a
 $ writ apply --remote 7ff2ad97b106fcbf4b4633baee25626a
 Run I3EP3I6DTYNC5PMVULSW6JYINL of plan 7ff2ad97b106fcbf4b4633baee25626a for dev (app), by alice (dev).
 OpenTofu apply of app@dev

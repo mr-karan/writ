@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -81,31 +80,10 @@ func mainJob(f *fixture, sha string) string {
 		"pipeline_source": "push", "pipeline_id": "1849290", "job_id": "9922150"})
 }
 
-func deniedMainJob(f *fixture, sha string) string {
-	return f.token(map[string]any{"sha": sha, "ref": "main", "ref_path": "refs/heads/main", "ref_protected": "false",
-		"pipeline_source": "push", "pipeline_id": "1849291", "job_id": "9922151"})
-}
-
-func checkMergedDenial(t *testing.T, r response, hidden ...string) {
-	t.Helper()
-	if r.status != http.StatusForbidden || r.class() != "denied" {
-		t.Errorf("merged apply without a grant: %d %s", r.status, r.body)
-	}
-	for _, value := range hidden {
-		if strings.Contains(string(r.body), value) {
-			t.Errorf("merged apply disclosed %q: %s", value, r.body)
-		}
-	}
-}
-
 func runRequest(m map[string]any) *bytes.Reader {
 	m["format"] = "writ.run-request/v1"
 	b, _ := json.Marshal(m)
 	return bytes.NewReader(b)
-}
-
-func mergedRequest(stack string) *bytes.Reader {
-	return runRequest(map[string]any{"env": "prod", "stacks": []string{stack}, "merged": map[string]any{}})
 }
 
 // waitRun waits for a run to end.
@@ -155,200 +133,6 @@ func changed(extra string) map[string]forgetest.File {
 	return files
 }
 
-// The merge request flow end to end: a pipeline plans a commit, the
-// author's own approval and apply are refused, a maintainer approves from
-// the pipeline, and after the merge the job on main applies exactly that
-// saved plan, found by the merged commit's sources.
-func TestMergeRequestFlow(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
-	f.addInfra()
-	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	mr := f.gitlab.Commit(4242, "add-subnet-d", files)
-	p := f.mrPlan(mr, "add-subnet-d", "network", "1849213")
-	id := p.Plan.ID
-	if p.Plan.Status != "pending" || p.Plan.Approvals.Need != 1 || len(p.Plan.Approvals.Rules) != 1 || p.Plan.Approvals.Rules[0] != 1 {
-		t.Fatalf("plan %+v", p.Plan)
-	}
-	if strings.Join(p.Plan.Approvals.TeamsThatMayApprove, ",") != "reviewers" {
-		t.Fatalf("teams that may approve %v", p.Plan.Approvals.TeamsThatMayApprove)
-	}
-
-	// Before any approval, the merge request job may not apply, and the
-	// job on main finds the plan and says it needs an approval.
-	if r := f.do("POST", "/v1/runs", f.token(map[string]any{"sha": mr}), runRequest(map[string]any{"plan": id})); r.status != http.StatusForbidden || r.class() != "denied" {
-		t.Fatalf("the merge request job applied: %d %s", r.status, r.body)
-	}
-	early := f.gitlab.Commit(4242, "main", files)
-	if r := f.do("POST", "/v1/runs", mainJob(f, early), mergedRequest("network")); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "0 of the 1 approval its rules need") {
-		t.Fatalf("applied with no approval: %d %s", r.status, r.body)
-	}
-
-	t.Run("approval details require an apply grant", func(t *testing.T) {
-		checkMergedDenial(t, f.do("POST", "/v1/runs", deniedMainJob(f, early), mergedRequest("network")), id, "needs 1 approval")
-	})
-
-	// alice cannot approve her own plan, a job of another pipeline cannot
-	// approve it, and an approve job on a team that matches only the job is
-	// refused by the config check (TestApproveGrantNeedsAPerson).
-	pipeline := runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)
-	if r := f.do("POST", "/v1/approvals", f.token(map[string]any{"user_access_level": "maintainer"}), pipeline()); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "cannot approve it") {
-		t.Fatalf("self-approval: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f, map[string]any{"pipeline_id": "777"}), nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "its own pipeline") {
-		t.Fatalf("another pipeline's approval: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", f.token(nil), nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "may not approve") {
-		t.Fatalf("an approval without approve: %d %s", r.status, r.body)
-	}
-	// A GitLab token whose claims name no user fails the token check, so
-	// no approval comes from no person.
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f, map[string]any{"user_id": nil}), nil); r.status != http.StatusUnauthorized || !strings.Contains(string(r.body), "user_id is missing") {
-		t.Fatalf("an approval by no person: %d %s", r.status, r.body)
-	}
-	tok := bob(f)
-	r := f.do("POST", "/v1/approvals", tok, pipeline())
-	if r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
-	var ad server.ApproveDoc
-	_ = json.Unmarshal(r.body, &ad)
-	if len(ad.Plans) != 1 || ad.Plans[0].Status != "approved" || len(ad.Plans[0].ApprovedBy) != 1 || ad.Plans[0].ApprovedBy[0].Via != "gitlab job 9922101" {
-		t.Fatalf("approve doc %s", r.body)
-	}
-	if r := f.do("POST", "/v1/approvals", tok, pipeline()); r.status != http.StatusUnauthorized || r.class() != "auth" {
-		t.Fatalf("a token approved twice: %d %s", r.status, r.body)
-	}
-	// Now that the plan has its approval, alice's job passes too.
-	if r := f.do("POST", "/v1/approvals", f.token(map[string]any{"user_access_level": "maintainer"}), pipeline()); r.status != http.StatusOK {
-		t.Fatalf("the approve job after an approval: %d %s", r.status, r.body)
-	}
-
-	// The merge. The job on main names no plan: the merged commit's
-	// sources of network equal the plan's.
-	merged := f.gitlab.Commit(4242, "main", files)
-	main := mainJob(f, merged)
-	r = f.do("POST", "/v1/runs", main, mergedRequest("network"))
-	if r.status != http.StatusAccepted {
-		t.Fatalf("apply after the merge: %d %s", r.status, r.body)
-	}
-	runID := r.doc["run"].(map[string]any)["id"].(string)
-	run := f.waitRun(main, runID)
-	if run.Run.Status != "applied" || run.Run.Plan != id || run.Run.NamedBy != "merged" || run.Run.MergedCommit != merged || len(run.Run.ApprovedBy) != 1 {
-		t.Fatalf("run %+v", run.Run)
-	}
-	applied := f.tofu.appliedSoFar()
-	if len(applied) != 1 || string(applied[0].saved) != "saved" || applied[0].stack.Dir != "network" {
-		t.Fatalf("OpenTofu applied %+v", applied)
-	}
-	got := f.waitPlan(main, id)
-	if got.Plan.Status != "applied" || got.Plan.Run != runID {
-		t.Fatalf("after the run: %+v", got.Plan)
-	}
-	var moves []string
-	for _, ev := range got.Plan.History {
-		moves = append(moves, ev.From+">"+ev.To)
-	}
-	if strings.Join(moves, " ") != "planning>pending pending>approved approved>applying applying>applied" {
-		t.Fatalf("history %v", moves)
-	}
-
-	// The same commit again, as a retried apply job sends it, has nothing
-	// to apply: a 200 that names the plan and the run that applied it, and
-	// no run starts. It was a 409 saved-plan refusal, which failed the job.
-	r = f.do("POST", "/v1/runs", mainJob(f, merged), mergedRequest("network"))
-	var again server.RemoteRun
-	_ = json.Unmarshal(r.body, &again)
-	if r.status != http.StatusOK || !again.OK || again.Run != nil || again.Plan != id ||
-		!strings.Contains(again.Text, "Run "+runID+" applied plan "+id+" of network@prod") || !strings.Contains(again.Text, "there is nothing to apply") {
-		t.Fatalf("a second apply: %d %s", r.status, r.body)
-	}
-	if n := len(f.tofu.appliedSoFar()); n != 1 {
-		t.Fatalf("the second apply ran OpenTofu: %d applies", n)
-	}
-	if rows := f.audit(controltest.AuditFilter{Request: r.header.Get("X-Request-Id")}); len(rows) != 1 || rows[0].Decision != control.Allowed || rows[0].Run != runID ||
-		rows[0].Plan != id || !strings.Contains(rows[0].Reason, "nothing to apply: run "+runID) {
-		t.Fatalf("the second apply's audit rows %+v", rows)
-	}
-	// Once the state moves past what the run wrote, the same request is
-	// refused, so the job asks for a new plan.
-	raw := controltest.Raw(t, f.loc)
-	if _, err := raw.ExecContext(context.Background(), `INSERT INTO tfstate_versions (env, stack, version, serial, lineage, sha256, run_id, created_at, sealed)
-		VALUES ('prod', 'network', 99, 99, 'lin', 'hash', 'OUTSIDEXXXXXXXXXXXXXXXXXXX', 0, ?)`, []byte("sealed")); err != nil {
-		t.Fatal(err)
-	}
-	if r := f.do("POST", "/v1/runs", mainJob(f, merged), mergedRequest("network")); r.status != http.StatusConflict || r.class() != "state" ||
-		!strings.Contains(string(r.body), "is at version 99, which run "+runID+" did not write.") {
-		t.Fatalf("an apply after the state moved: %d %s", r.status, r.body)
-	}
-	t.Run("applied run details require an apply grant", func(t *testing.T) {
-		checkMergedDenial(t, f.do("POST", "/v1/runs", deniedMainJob(f, merged), mergedRequest("network")), id, runID, "version 99")
-	})
-	// The audit trail names the approval and the run.
-	rows := f.audit(controltest.AuditFilter{Plan: id})
-	var kinds []string
-	for _, e := range rows {
-		kinds = append(kinds, e.Kind+":"+e.Op+":"+string(e.Decision))
-	}
-	all := strings.Join(kinds, " ")
-	for _, want := range []string{"apply-finished:apply:none", "request:apply:allowed", "request:approve:allowed", "request:apply:denied"} {
-		if !strings.Contains(all, want) {
-			t.Errorf("no audit row %s in %s", want, all)
-		}
-	}
-}
-
-func runRequestBody(s string) func() *bytes.Reader {
-	return func() *bytes.Reader { return bytes.NewReader([]byte(s)) }
-}
-
-// An apply after a merge whose sources differ from every approved plan's
-// is refused; of two approved plans with the same sources, the newest
-// applies, and the run supersedes the other.
-func TestSourceMatch(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
-	f.addInfra()
-	approve := func(pipeline string) {
-		t.Helper()
-		r := f.do("POST", "/v1/approvals", bob(f, map[string]any{"pipeline_id": pipeline}), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)())
-		if r.status != http.StatusOK {
-			t.Fatalf("approve %s: %d %s", pipeline, r.status, r.body)
-		}
-	}
-	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	a := f.mrPlan(f.gitlab.Commit(4242, "mr-a", files), "mr-a", "network", "100")
-	approve("100")
-	// A merge whose included file differs from the plan's.
-	other := changed("resource \"random_pet\" \"pet2\" {}\n")
-	other["infra/platform/main.tf"] = forgetest.File{Content: "output \"region\" {\n  value = \"eu-west-1\"\n}\n"}
-	m1 := f.gitlab.Commit(4242, "main", other)
-	r := f.do("POST", "/v1/runs", mainJob(f, m1), mergedRequest("network"))
-	if r.status != http.StatusConflict || r.class() != "saved-plan" || !strings.Contains(string(r.body), "no approved plan") {
-		t.Fatalf("a changed included file: %d %s", r.status, r.body)
-	}
-	b := f.mrPlan(f.gitlab.Commit(4242, "mr-b", files), "mr-b", "network", "200")
-	approve("200")
-	m2 := f.gitlab.Commit(4242, "main", files)
-	main := mainJob(f, m2)
-	r = f.do("POST", "/v1/runs", main, mergedRequest("network"))
-	if r.status != http.StatusAccepted || r.doc["run"].(map[string]any)["plan"] != b.Plan.ID {
-		t.Fatalf("the newest equal plan: %d %s", r.status, r.body)
-	}
-	f.waitRun(main, r.doc["run"].(map[string]any)["id"].(string))
-	if got := f.waitPlan(main, a.Plan.ID); got.Plan.Status != "superseded" || !strings.Contains(got.Plan.SupersededWhy, b.Plan.ID) {
-		t.Fatalf("the older plan: %+v", got.Plan)
-	}
-	// A job on a branch other than main may not apply after a merge, and a
-	// commit not on main is not merged.
-	notMain := f.token(map[string]any{"sha": m2, "ref_protected": "true"})
-	if r := f.do("POST", "/v1/runs", notMain, mergedRequest("network")); r.status != http.StatusForbidden {
-		t.Fatalf("a branch job applied after a merge: %d %s", r.status, r.body)
-	}
-	branchOnly := f.gitlab.Commit(4242, "mr-c", changed("resource \"random_pet\" \"pet3\" {}\n"))
-	if r := f.do("POST", "/v1/runs", mainJob(f, branchOnly), mergedRequest("network")); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "not merged") {
-		t.Fatalf("a commit not on main: %d %s", r.status, r.body)
-	}
-}
-
 // tickClock is a server clock a test moves by hand.
 type tickClock struct{ at atomic.Int64 }
 
@@ -362,81 +146,6 @@ func (c *tickClock) set() func(*server.Options) { return func(o *server.Options)
 // An apply by plan id is refused when the plan's branch moved to sources
 // that differ, or is gone, or the plan expired; a branch that moved with
 // no change to the stack's sources has not moved for the plan.
-func TestStaleByPlanID(t *testing.T) {
-	c := newClock(time.Now())
-	// The merge request pipeline may apply prod: apply before the merge.
-	mrApply := func(text string) string {
-		return strings.Replace(text, "grant {", `grant {
-  teams = ["infra_mr"]
-  stacks = ["*"]
-  envs = ["prod"]
-  can = ["apply"]
-  risks = ["create"]
-}
-
-grant {`, 1)
-	}
-	f := planFixture(t, withApprovals(t, mrApply), c.set())
-	f.addInfra()
-	plan := func(branch, pipeline string, files map[string]forgetest.File) string {
-		t.Helper()
-		p := f.mrPlan(f.gitlab.Commit(4242, branch, files), branch, "network", pipeline)
-		if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": pipeline}), nil); r.status != http.StatusOK {
-			t.Fatalf("approve: %d %s", r.status, r.body)
-		}
-		return p.Plan.ID
-	}
-	apply := func(id, pipeline string) response {
-		return f.do("POST", "/v1/runs", f.token(map[string]any{"pipeline_id": pipeline}), runRequest(map[string]any{"plan": id}))
-	}
-
-	moved := plan("moves", "10", changed("resource \"random_pet\" \"a\" {}\n"))
-	f.gitlab.Commit(4242, "moves", changed("resource \"random_pet\" \"b\" {}\n"))
-	if r := apply(moved, "10"); r.status != http.StatusConflict || r.class() != "saved-plan" || !strings.Contains(string(r.body), "moved to") {
-		t.Fatalf("a moved branch: %d %s", r.status, r.body)
-	}
-	if got := f.waitPlan(f.token(nil), moved); got.Plan.Status != "superseded" {
-		t.Fatalf("the plan of a moved branch is %s", got.Plan.Status)
-	}
-
-	gone := plan("gone", "11", changed("resource \"random_pet\" \"c\" {}\n"))
-	f.gitlab.DeleteBranch(4242, "gone")
-	if r := apply(gone, "11"); r.status != http.StatusConflict || !strings.Contains(string(r.body), "is gone") {
-		t.Fatalf("a deleted branch: %d %s", r.status, r.body)
-	}
-
-	files := changed("resource \"random_pet\" \"d\" {}\n")
-	same := plan("readme", "12", files)
-	files["README.md"] = forgetest.File{Content: "a new readme\n"}
-	f.gitlab.Commit(4242, "readme", files)
-	if r := apply(same, "12"); r.status != http.StatusAccepted {
-		t.Fatalf("a branch that moved with the same sources: %d %s", r.status, r.body)
-	} else {
-		f.waitRun(f.token(nil), r.doc["run"].(map[string]any)["id"].(string))
-	}
-
-	old := plan("old", "13", changed("resource \"random_pet\" \"e\" {}\n"))
-	c.add(25 * time.Hour)
-	if r := apply(old, "13"); r.status != http.StatusConflict || !strings.Contains(string(r.body), "expired") {
-		t.Fatalf("an expired plan: %d %s", r.status, r.body)
-	}
-	if got := f.waitPlan(f.token(nil), old); got.Plan.Status != "expired" {
-		t.Fatalf("the expired plan is %s", got.Plan.Status)
-	}
-
-	// A CI job gives no override, and applies by id only its own
-	// pipeline's plan.
-	other := plan("other", "14", changed("resource \"random_pet\" \"f\" {}\n"))
-	if r := f.do("POST", "/v1/runs", f.token(map[string]any{"pipeline_id": "14"}), runRequest(map[string]any{"plan": other, "override": "bob is on leave, OPS-112"})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "an override is a person's") {
-		t.Fatalf("a CI override: %d %s", r.status, r.body)
-	}
-	if r := apply(other, "15"); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "its own pipeline") {
-		t.Fatalf("another pipeline's plan: %d %s", r.status, r.body)
-	}
-}
-
-// An approval of a pipeline is all or none: a plan the approver may not
-// approve refuses the request, and nothing is recorded.
 func TestPipelineApprovalAllOrNone(t *testing.T) {
 	narrow := func(text string) string {
 		return strings.Replace(text, "teams = [\"reviewers\"]\n  stacks = [\"*\"]\n  envs = [\"prod\"]\n  can = [\"approve\"]", "teams = [\"reviewers\"]\n  stacks = [\"network\"]\n  envs = [\"prod\"]\n  can = [\"approve\"]", 1)
@@ -518,10 +227,10 @@ func devServerWithOptions(t *testing.T, r *fakeTofu, setup func(*server.Options)
 // returns the plan once it ends.
 func (f *fixture) devPlan(tok string) server.RemotePlan {
 	f.t.Helper()
-	sha := f.gitlab.Commit(4242, "main", infraFiles())
+	f.gitlab.Commit(4242, "main", infraFiles())
 	p := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
 		m["env"] = ""
-		m["source"] = map[string]any{"repo": "infra", "commit": sha}
+		m["source"] = map[string]any{"repo": "infra", "default_branch": true}
 	}))
 	if p.status != http.StatusAccepted {
 		f.t.Fatalf("plan: %d %s", p.status, p.body)
@@ -587,70 +296,6 @@ func TestSpeculativePlanTakesNoApproval(t *testing.T) {
 	})
 }
 
-// An override applies a plan without its approvals, for a person with
-// override, with a reason; it is refused for a plan that has them.
-func TestOverride(t *testing.T) {
-	r := &fakeTofu{}
-	f, tok := devServer(t, r)
-	plan := f.devPlan(tok)
-	id := plan.Plan.ID
-	if plan.Plan.Status != "pending" {
-		t.Fatalf("plan %+v", plan.Plan)
-	}
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", tok, nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "cannot approve it") {
-		t.Fatalf("self-approval: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": id})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "0 of the 1 approval its rules need") {
-		t.Fatalf("applied with no approval: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": id, "override": "too short"})); r.status != http.StatusBadRequest {
-		t.Fatalf("a short override: %d %s", r.status, r.body)
-	}
-	reason := "bob on leave, rotate leaked key, OPS-112"
-	res := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": id, "override": reason}))
-	if res.status != http.StatusAccepted {
-		t.Fatalf("override: %d %s", res.status, res.body)
-	}
-	run := f.waitRun(tok, res.doc["run"].(map[string]any)["id"].(string))
-	if run.Run.Status != "applied" || run.Run.Override != reason || len(run.Run.ApprovedBy) != 0 {
-		t.Fatalf("run %+v", run.Run)
-	}
-	if applied := r.appliedSoFar(); len(applied) != 1 {
-		t.Fatalf("%d applies ran", len(applied))
-	}
-}
-
-// Requests that race to apply one plan, or two plans of one stack@env,
-// begin one run at most.
-func TestApplyRace(t *testing.T) {
-	gate := make(chan struct{})
-	r := &fakeTofu{apply: func(context.Context, stateCall) ([]byte, error) { <-gate; return nil, nil }}
-	f, tok := devServer(t, r)
-	var ids []string
-	for range 2 {
-		ids = append(ids, f.devPlan(tok).Plan.ID)
-	}
-	var wg sync.WaitGroup
-	var began atomic.Int32
-	var statuses sync.Map
-	for i := range 8 {
-		wg.Go(func() {
-			res := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": ids[i%2], "override": "a race test, ticket OPS-1"}))
-			statuses.Store(i, fmt.Sprintf("%d %s", res.status, res.body))
-			if res.status == http.StatusAccepted {
-				began.Add(1)
-			}
-		})
-	}
-	wg.Wait()
-	close(gate)
-	if began.Load() != 1 {
-		var all []string
-		statuses.Range(func(k, v any) bool { all = append(all, fmt.Sprint(v)); return true })
-		t.Fatalf("%d applies began: %v", began.Load(), all)
-	}
-}
-
 // A control plane that stops during an apply fails the run at its next
 // start, and supersedes the plans that waited on the stack@env.
 func TestRestartFailsApplying(t *testing.T) {
@@ -660,13 +305,12 @@ func TestRestartFailsApplying(t *testing.T) {
 	f.tofu.apply = func(context.Context, stateCall) ([]byte, error) { <-gate; return nil, nil }
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	sha := f.gitlab.Commit(4242, "mr", files)
-	p := f.mrPlan(sha, "mr", "network", "400")
+	sha := f.gitlab.Commit(4242, "main", files)
+	p := f.mrPlan(sha, "main", "network", "400")
 	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "400"}), nil); res.status != http.StatusOK {
 		t.Fatalf("approve: %d %s", res.status, res.body)
 	}
-	merged := f.gitlab.Commit(4242, "main", files)
-	res := f.do("POST", "/v1/runs", mainJob(f, merged), mergedRequest("network"))
+	res := f.do("POST", "/v1/runs", f.person("3003", "infra_main"), runRequest(runPlanID(p.Plan.ID)))
 	if res.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", res.status, res.body)
 	}
@@ -701,13 +345,12 @@ func TestApplyRoutesRefuseBadInput(t *testing.T) {
 	}{
 		{"an unknown field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","force":true}`), 400, "writ.remote-run/v0", "unknown field"},
 		{"another format", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v0","plan":"` + id + `"}`), 400, "writ.remote-run/v0", "not writ.run-request/v1"},
-		{"plan and merged", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","merged":{}}`), 400, "writ.remote-run/v0", "not both"},
+		{"removed merged field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","merged":{}}`), 400, "writ.remote-run/v0", `field \"merged\" was removed. Remove it and set plan`},
+		{"removed env field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","env":"dev"}`), 400, "writ.remote-run/v0", `field \"env\" was removed. Remove it and set plan`},
+		{"removed stacks field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","stacks":["app"]}`), 400, "writ.remote-run/v0", `field \"stacks\" was removed. Remove it and set plan`},
 		{"neither", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1"}`), 400, "writ.remote-run/v0", "a run needs plan"},
 		{"a path in the plan id", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"../../etc/passwd"}`), 404, "writ.remote-run/v0", "not a plan id"},
 		{"an unknown plan", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + strings.Repeat("0", 32) + `"}`), 404, "writ.remote-run/v0", "no plan"},
-		{"two stacks after a merge", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","env":"dev","stacks":["a","b"],"merged":{"repo":"x","commit":"` + strings.Repeat("a", 40) + `"}}`), 400, "writ.remote-run/v0", "exactly one stack"},
-		{"a merged commit that is not an id", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","env":"dev","stacks":["a"],"merged":{"repo":"x","commit":"HEAD"}}`), 400, "writ.remote-run/v0", "full id"},
-		{"an override after a merge", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","env":"dev","stacks":["a"],"override":"0123456789ab","merged":{}}`), 400, "writ.remote-run/v0", "override names a plan"},
 		{"an override too long", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","override":"` + strings.Repeat("x", 501) + `"}`), 400, "writ.remote-run/v0", "10 to 500"},
 		{"a body over the limit", "POST", "/v1/runs", big, 413, "writ.remote-run/v0", "over"},
 		{"a run id that is not one", "GET", "/v1/runs/..%2Fplans", nil, 404, "writ.remote-run/v0", "not a run id"},
@@ -820,19 +463,12 @@ grant {`, 1)
 	if r := f.do("POST", "/v1/approvals", otherJob(nil), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)()); r.status != http.StatusNotFound {
 		t.Errorf("another GitLab's job approved its pipeline: %d %s", r.status, r.body)
 	}
-	if r := f.do("POST", "/v1/runs", otherJob(nil), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "own pipeline") {
+	if r := f.do("POST", "/v1/runs", otherJob(nil), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "person-required") {
 		t.Errorf("another GitLab's job applied by id: %d %s", r.status, r.body)
 	}
 
-	// The plan's own pipeline approves it, and after the merge only this
-	// GitLab's job on main applies it.
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob: %d %s", r.status, r.body)
-	}
-	merged := f.gitlab.Commit(4242, "main", files)
-	otherMain := otherJob(map[string]any{"sha": merged, "ref": "main", "ref_path": "refs/heads/main", "pipeline_id": "1849290", "job_id": "9922150"})
-	if r := f.do("POST", "/v1/runs", otherMain, mergedRequest("network")); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "has no repository") {
-		t.Errorf("another GitLab's job on main applied after the merge: %d %s", r.status, r.body)
 	}
 
 	// A person's commit plan names no CI run, so no CI job owns it.
@@ -852,7 +488,7 @@ grant {`, 1)
 	if r := f.do("POST", "/v1/plans/"+mine.Plan.ID+"/approvals", gh, nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "own pipeline") {
 		t.Errorf("a GitHub job approved a person's plan: %d %s", r.status, r.body)
 	}
-	if r := f.do("POST", "/v1/runs", gh, runRequest(map[string]any{"plan": mine.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "own pipeline") {
+	if r := f.do("POST", "/v1/runs", gh, runRequest(map[string]any{"plan": mine.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "person-required") {
 		t.Errorf("a GitHub job applied a person's plan: %d %s", r.status, r.body)
 	}
 }
@@ -929,8 +565,8 @@ grant {`, 1)
 	}))
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	sha := f.gitlab.Commit(4242, "mr", files)
-	p := f.mrPlan(sha, "mr", "network", "1849213")
+	sha := f.gitlab.Commit(4242, "main", files)
+	p := f.mrPlan(sha, "main", "network", "1849213")
 	approve := func(identity, id string) server.ApproveDoc {
 		t.Helper()
 		sess := &server.Session{ID: identity + id, Display: "user " + id, Person: identity + "/user/" + id, Issuer: "review_sso", Subject: id, Teams: []string{"review_people"}, EndsAt: time.Now().Add(time.Hour)}
@@ -966,15 +602,14 @@ grant {`, 1)
 	if got.Status != "pending" || len(got.ApprovedBy) != 1 || got.ApprovedBy[0].Person != "review-new/user/2002" || got.Need != 2 {
 		t.Fatalf("bob counted twice under two identities: %+v", got)
 	}
-	mergedApply := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "/v1/runs", mergedRequest("network"))
-		req.Header.Set("Authorization", "Bearer "+mainJob(f, f.gitlab.Commit(4242, "main", files)))
-		rec := httptest.NewRecorder()
-		f.srv.Handler().ServeHTTP(rec, req)
-		return rec
+	apply := func() (int, []byte) {
+		sess := &server.Session{ID: "apply-session", Person: "gitlab/user/4004", Issuer: "gitlab", Subject: "4004", Display: "operator",
+			Teams: []string{"infra_main"}, EndsAt: time.Now().Add(time.Hour)}
+		body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: p.Plan.ID})
+		return f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/runs", body)
 	}
-	if rec := mergedApply(); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "1 of the 2 approvals its rules need") {
-		t.Fatalf("the merged apply with one reviewer: %d %s", rec.Code, rec.Body)
+	if status, body := apply(); status != http.StatusForbidden || !strings.Contains(string(body), "1 of the 2 approvals its rules need") {
+		t.Fatalf("apply with one reviewer: %d %s", status, body)
 	}
 	stored, err := f.store.Approvals(context.Background(), []string{p.Plan.ID})
 	if err != nil || len(stored[p.Plan.ID]) != 2 {
@@ -984,57 +619,36 @@ grant {`, 1)
 	if got := approve("review-new", "3003").Plans[0]; got.Status != "approved" || len(got.ApprovedBy) != 2 {
 		t.Fatalf("a second reviewer's approval: %+v", got)
 	}
-	if rec := mergedApply(); rec.Code != http.StatusAccepted {
-		t.Fatalf("the merged apply with two reviewers: %d %s", rec.Code, rec.Body)
+	if status, body := apply(); status != http.StatusAccepted {
+		t.Fatalf("apply with two reviewers: %d %s", status, body)
 	}
 }
 
-// TestApplyGrantBeforeForge checks that an apply by a principal with no
-// apply grant on the stack@env is refused before writ serve calls the
-// forge with its token: neither an apply after a merge nor one by a plan's
-// id reads anything of the repository.
-func TestApplyGrantBeforeForge(t *testing.T) {
+func TestCIJobCannotApply(t *testing.T) {
 	f := planFixture(t, withApprovals(t))
 	f.addInfra()
-	tok := f.mrToken(changed("resource \"random_pet\" \"pet2\" {}\n"), nil)
-	r := f.do("POST", "/v1/plans", tok, commitPlan(map[string]any{}))
-	if r.status != http.StatusAccepted {
-		t.Fatalf("plan: %d %s", r.status, r.body)
+	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"preview\" {}\n"))
+	plan := f.mrPlan(head, "main", "network", "100")
+	if r := f.do("POST", "/v1/plans/"+plan.Plan.ID+"/approvals", f.reviewer(), nil); r.status != http.StatusOK {
+		t.Fatalf("approve: %d %s", r.status, r.body)
 	}
-	id := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)).Plan.ID
-	merged := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"pet2\" {}\n"))
-	for _, tc := range []struct {
-		name, tok string
-		body      *bytes.Reader
-		want      string
-	}{
-		{"after a merge", deniedMainJob(f, merged), mergedRequest("network"), "may not apply to network@prod"},
-		{"by id", f.token(nil), runRequest(map[string]any{"plan": id}), "may not apply to network@prod"},
+	job := mainJob(f, head)
+	for _, body := range []*bytes.Reader{
+		runRequest(map[string]any{"plan": plan.Plan.ID}),
+		runRequest(map[string]any{"merged": map[string]any{}}),
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f.gitlab.Calls()
-			r := f.do("POST", "/v1/runs", tc.tok, tc.body)
-			if r.status != http.StatusForbidden || r.class() != "denied" || !strings.Contains(string(r.body), tc.want) {
-				t.Fatalf("got %d %s", r.status, r.body)
-			}
-			if calls := f.gitlab.Calls(); len(calls) != 0 {
-				t.Fatalf("the refused apply called the forge: %v", calls)
-			}
-		})
-	}
-	// Each refusal's audit row names its target, so a team that reads the
-	// stack sees the denied apply.
-	rows, _ := f.auditAll(f.token(nil), nil)
-	denied := 0
-	for _, row := range rows {
-		if row.Method == "POST" && row.Route == "/v1/runs" && row.Status == http.StatusForbidden {
-			denied++
-			if row.Env != "prod" || len(row.Stacks) != 1 {
-				t.Fatalf("a denied apply's audit row names %q %v", row.Env, row.Stacks)
-			}
+		r := f.do("POST", "/v1/runs", job, body)
+		verdict := decodeApplyVerdict(t, r.body)
+		if r.status != http.StatusForbidden || verdict.Reason != server.ApplyPersonRequired ||
+			!strings.Contains(verdict.Fix, "Remove the CI apply job.") || !strings.Contains(verdict.Fix, "writ apply --remote PLAN_ID") {
+			t.Fatalf("CI apply: %d %s", r.status, r.body)
 		}
 	}
-	if denied != 2 {
-		t.Fatalf("%d denied apply rows, want 2", denied)
+	if len(f.tofu.appliedSoFar()) != 0 {
+		t.Fatal("the CI job reached OpenTofu apply")
 	}
+}
+
+func runRequestBody(s string) func() *bytes.Reader {
+	return func() *bytes.Reader { return bytes.NewReader([]byte(s)) }
 }

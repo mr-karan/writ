@@ -18,10 +18,6 @@ import (
 
 const gitlabWriteToken = "glpat-SERVERTEST-write-0123456789"
 
-// mainPipeline makes bob's job one of main's pipeline, which mainJob
-// plans in, so it may apply main's plans by id.
-var mainPipeline = map[string]any{"pipeline_id": "1849290"}
-
 // writeBackFixture is a control plane with repository infra at the
 // GitLab stand-in, which main's pipelines may plan and the reviewers
 // apply. write sets the forge's write_token_file.
@@ -177,11 +173,11 @@ func TestWriteBack(t *testing.T) {
 			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: approved. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n")
 		}},
 		{"the apply says who applied it", func(t *testing.T) {
-			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": mainID})
+			run := f.tofuRun(f.reviewer(), map[string]any{"plan": mainID})
 			if run.Run.Status != "applied" {
 				t.Fatalf("run %+v", run.Run)
 			}
-			f.waitNote(t, 42, mergedNote, "- `app` in `prod`: applied by `gitlab acme/infra #1849290 (bob)` at ", "([run]("+ui+"runs/"+run.Run.ID+"))")
+			f.waitNote(t, 42, mergedNote, "- `app` in `prod`: applied by `bob` at ", "([run]("+ui+"runs/"+run.Run.ID+"))")
 			f.waitStatuses(t, mainSHA, []forgetest.Status{
 				{State: "pending", Context: ctx, Description: "Applying", TargetURL: ui + "runs/" + run.Run.ID},
 				{State: "success", Context: ctx, Description: "Applied", TargetURL: ui + "runs/" + run.Run.ID},
@@ -200,11 +196,11 @@ func TestWriteBack(t *testing.T) {
 			f.gitlab.Merge(4242, 43, sha, head)
 			p := f.planAt(sha, "main", 0)
 			f.waitNote(t, 43, mergedNote, "approved. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
-			run := f.tofuRun(bob(f, mainPipeline), map[string]any{"plan": p.Plan.ID})
+			run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 			if run.Run.Status != "failed" {
 				t.Fatalf("run %+v", run.Run)
 			}
-			f.waitNote(t, 43, mergedNote, "- `app` in `prod`: apply failed by `gitlab acme/infra #1849290 (bob)` at ",
+			f.waitNote(t, 43, mergedNote, "- `app` in `prod`: apply failed by `bob` at ",
 				". Open the [run]("+ui+"runs/"+run.Run.ID+"). For a transient failure, choose **Retry** to create a new plan.\n")
 			f.waitStatuses(t, sha, []forgetest.Status{
 				{State: "pending", Context: ctx, Description: "Applying", TargetURL: ui + "runs/" + run.Run.ID},
@@ -256,7 +252,7 @@ grant {
 }
 
 func TestMergeRequestPlanPointsToItsMerge(t *testing.T) {
-	f := writeBackFixture(t, &fakeTofu{}, true, `apply_from = "default-branch"`+"\n")
+	f := writeBackFixture(t, &fakeTofu{}, true, "")
 	review, head := f.mrPlanOf("topic", "reviewed", 42)
 	merged := f.commitNote("main", "reviewed")
 	f.gitlab.Merge(4242, 42, merged, head)
@@ -342,7 +338,7 @@ func TestWriteBackFailures(t *testing.T) {
 }
 
 // TestWriteBackNoToken holds a forge with no write_token_file to no call
-// that writes, and no read of what only a write needs.
+// that writes, and no calls to read comments.
 func TestWriteBackNoToken(t *testing.T) {
 	f := writeBackFixture(t, &fakeTofu{}, false, "")
 	f.gitlab.Calls()
@@ -352,7 +348,7 @@ func TestWriteBackNoToken(t *testing.T) {
 	f.planAt(sha, "main", 0)
 	time.Sleep(200 * time.Millisecond)
 	for _, c := range f.gitlab.Calls() {
-		if !strings.HasPrefix(c, "GET ") || strings.Contains(c, "/notes") || strings.Contains(c, "/merge_requests") || strings.HasSuffix(c, "/user") {
+		if !strings.HasPrefix(c, "GET ") || strings.Contains(c, "/notes") || strings.HasSuffix(c, "/user") {
 			t.Errorf("a call with no write token: %s", c)
 		}
 	}

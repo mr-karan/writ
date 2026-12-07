@@ -11,7 +11,12 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 )
 
-// repoParts reads forge and repo blocks, apply_from, poll_every, and
+var removedPlanningKeys = map[string]string{
+	"apply_from":          "only plans of the default branch can apply",
+	"plan_default_branch": "Writ always plans changes to the default branch",
+}
+
+// repoParts reads forge and repo blocks, poll_every, and
 // poll_every_with_hook. Under --dev a repository may also
 // be a local directory.
 func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.Block, cfg *Config, dev bool) {
@@ -29,20 +34,16 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 			d.errorf(f.value, "poll_every_with_hook must be at least poll_every, %s: a webhook only makes the poll rarer", cfg.PollEvery)
 		}
 	}
-	cfg.ApplyFrom = ApplyFromAny
-	if f, ok := top["apply_from"]; ok {
-		cfg.ApplyFrom = d.applyFrom(f.value, "apply_from")
-	}
-	if f, ok := top["plan_default_branch"]; ok {
-		cfg.PlanDefaultBranch = d.boolean(f.value, "plan_default_branch")
-	}
 	if len(many["repo"]) == 0 {
 		return
 	}
 	cfg.PinRepos = true
 	seen := map[string]bool{}
 	for i, re := range many["repo"] {
-		r := d.attrs(re, fmt.Sprintf("repo %d", i+1), "name", "forge", "project", "path", "prefix", "webhook_secret_file", "apply_from", "plan_default_branch", "write_token_file")
+		r, _ := d.body(re.Body, fmt.Sprintf("repo %d", i+1), shape{
+			attrs:   []string{"name", "forge", "project", "path", "prefix", "webhook_secret_file", "write_token_file"},
+			removed: removedPlanningKeys,
+		})
 		var spec RepoSpec
 		for _, k := range []string{"name", "forge", "project"} {
 			if _, ok := r[k]; !ok {
@@ -62,13 +63,6 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 				d.errorf(x.key, "repo %s: a local directory has no webhook; webhook_secret_file is for a repository at a forge", spec.Name)
 			}
 		}
-		if x, ok := r["apply_from"]; ok {
-			spec.ApplyFrom = d.applyFrom(x.value, "repo "+spec.Name+" apply_from")
-		}
-		if x, ok := r["plan_default_branch"]; ok {
-			v := d.boolean(x.value, "repo "+spec.Name+" plan_default_branch")
-			spec.PlanDefaultBranch = &v
-		}
 		if x, ok := r["write_token_file"]; ok {
 			spec.WriteTokenFile = d.path(x.value, "write_token_file")
 			if spec.Forge == string(control.Dir) {
@@ -83,17 +77,6 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 			d.errorf(re, "repo %s: %v", spec.Name, err)
 		}
 		cfg.Repos = append(cfg.Repos, spec)
-	}
-}
-
-// applyFrom reads an apply_from: any or default-branch.
-func (d *decoder) applyFrom(e hclsyntax.Node, what string) ApplyFrom {
-	switch v := ApplyFrom(d.str(e, what)); v {
-	case ApplyFromAny, ApplyFromDefaultBranch:
-		return v
-	default:
-		d.errorf(e, "%s must be \"any\" or \"default-branch\", got %q", what, string(v))
-		return ""
 	}
 }
 

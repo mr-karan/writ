@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mr-karan/writ/internal/server"
 )
 
 // actionsEndpoint is a stand-in for GitHub Actions' ID token endpoint, as
@@ -218,5 +221,16 @@ func TestActionsTokenRefreshedMidPoll(t *testing.T) {
 	defer mu.Unlock()
 	if len(posts) != 1 || len(gets) != 3 || gets[2] != "Bearer "+numberedToken(2) {
 		t.Fatalf("plan requests %d, reads %v", len(posts), gets)
+	}
+}
+
+func TestPersonPlansDefaultBranchInsteadOfCommit(t *testing.T) {
+	a := precedenceApp(t, t.TempDir(), "http://127.0.0.1:1", map[string]string{tokenCI: server.SessionPrefix + "fixture"})
+	err := a.RemotePlan(t.Context(), RemotePlanOptions{
+		RemoteOptions: RemoteOptions{Stack: "app"}, Repo: "infra", Commit: strings.Repeat("a", 40),
+	})
+	if usage, ok := errors.AsType[*UsageError](err); !ok || !strings.Contains(usage.Msg, "--commit is for CI jobs") ||
+		!strings.Contains(usage.Hint, "--default-branch") {
+		t.Fatalf("plan with a personal session: %v", err)
 	}
 }

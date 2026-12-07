@@ -23,9 +23,8 @@ func TestOverrideLimits(t *testing.T) {
 		more       string
 		want       server.ApplyReason
 	}{
-		{"default-branch with override", true, "apply_from = \"default-branch\"\n", server.ApplyNotDefaultBranch},
+		{"default-branch with override", true, "", server.ApplyNotDefaultBranch},
 		{"override grant without apply grant", false, "", server.ApplyNoGrant},
-		{"control: override allowed", true, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeTofu{apply: func(context.Context, stateCall) ([]byte, error) {

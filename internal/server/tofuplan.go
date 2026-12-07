@@ -179,11 +179,11 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	}
 	res.Status = control.RefusedPlan
 	if !doc.Errored {
-		var automaticRef string
-		if p == defaultPlanPrincipal {
-			automaticRef = ref
+		var requestRef string
+		if in.source.Ref == "refs/heads/"+in.repo.DefaultBranch {
+			requestRef = ref
 		}
-		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(automaticRef, res.Risks)...), control.Pending
+		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(requestRef, res.Risks)...), control.Pending
 		res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 		res.Tofu = &control.TofuPlan{StateVersion: version}
 	}
@@ -564,13 +564,14 @@ func tofuPlanID(doc, saved []byte, commit, stack, env string, bindings ...string
 	return hex.EncodeToString(h.Sum(nil))[:32]
 }
 
-// Bind the automatic request to distinguish identical attempts after expiry.
+// Bind default-branch plans to their requests. A fast-forward merge can
+// leave a preview and a default-branch plan with the same commit and bytes.
 // Bind data-loss to keep a newly classified plan from deduplicating
 // against the same saved bytes with a different risk class.
-func planBindings(automaticRef string, risks []string) []string {
+func planBindings(requestRef string, risks []string) []string {
 	var bindings []string
-	if automaticRef != "" {
-		bindings = append(bindings, automaticRef)
+	if requestRef != "" {
+		bindings = append(bindings, requestRef)
 	}
 	if slices.Contains(risks, authz.RiskDataLoss) {
 		bindings = append(bindings, authz.RiskDataLoss)

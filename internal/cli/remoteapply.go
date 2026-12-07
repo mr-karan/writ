@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
-	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/server"
 )
 
@@ -136,23 +135,9 @@ func withWho(by []string) string {
 
 // RemoteApplyOptions are the flags of `writ apply --remote`.
 type RemoteApplyOptions struct {
-	JSON bool
-	// ID is the plan to apply. Empty with Merged applies the approved plan
-	// whose sources equal the merged commit's, and empty with Yes plans
-	// first.
+	JSON     bool
 	ID       string
 	Override string
-	// Merged applies after a merge: the plan of Stack in the environment
-	// whose sources equal Commit's, a commit of Repo's default branch. A
-	// CI job's token names its own repository and commit.
-	Merged       bool
-	Stack        string
-	Repo, Commit string
-	// Latest selects a saved default-branch plan for this directory.
-	// Yes confirms it. In the legacy mode Yes first creates a plan.
-	Latest bool
-	Yes    bool
-	Plan   RemotePlanOptions
 }
 
 // RemoteApply asks writ serve to apply a plan it keeps, and follows the
@@ -160,106 +145,24 @@ type RemoteApplyOptions struct {
 // stops following it, and the run goes on.
 func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error) {
 	defer escapeError(&err, o.JSON)
-	n := 0
-	for _, set := range []bool{o.ID != "", o.Merged, o.Latest || o.Yes && o.ID == ""} {
-		if set {
-			n++
-		}
+	if o.ID == "" {
+		return usageHintf("writ apply --remote PLAN_ID", "apply requires a plan ID")
 	}
-	if n != 1 {
-		return usagef("apply --remote takes a plan id, --merged, or --yes")
+	r, err := a.remote(ctx)
+	if err != nil {
+		return err
 	}
-	if o.Override != "" && o.ID == "" {
-		return usagef("--override goes with a plan id: writ apply --remote ID --override REASON")
-	}
-	var r *remote
 	req := server.RunRequest{Format: server.FormatRunRequest, Plan: o.ID, Override: o.Override}
-	switch {
-	case o.Merged:
-		if o.Commit != "" && !forge.IsSHA(o.Commit) {
-			return usagef("--commit %q is not a commit's full id", o.Commit)
-		}
-		if o.Stack == "" {
-			return usagef("--merged needs --stack, the stack to apply")
-		}
-		if r, err = a.remote(ctx); err != nil {
-			return err
-		}
-		if a.opts.Env == "" && !r.dev {
-			return usagef("--merged needs --env")
-		}
-		req.Env, req.Stacks, req.Merged = a.opts.Env, []string{o.Stack}, &server.MergedRequest{Repo: o.Repo, Commit: o.Commit}
-	case o.Latest:
-		var doc []byte
-		var p *server.PlanInfo
-		if r, doc, p, err = a.selectApplyPlan(ctx, o); err != nil {
-			return err
-		}
-		if p.Status == "no-changes" {
-			return a.printRemotePlan(o.JSON, doc, true)
-		}
-		confirmed, err := a.confirmApply(o, p, doc)
-		if err != nil || !confirmed {
-			return err
-		}
-		req.Plan = p.ID
-	case o.Yes && o.ID == "":
-		var doc []byte
-		if r, doc, err = a.sendRemotePlan(ctx, o.Plan); err != nil {
-			return err
-		}
-		var p server.RemotePlan
-		if err := json.Unmarshal(doc, &p); err != nil || p.Plan == nil {
-			return fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
-		}
-		// With --json, stdout holds one document: the plan when no run
-		// follows, else the run. An approved plan always runs: one with no
-		// resource change still changes an output, a move, or state. A
-		// plan that changes nothing has nothing to apply, which is no
-		// failure.
-		switch p.Plan.Status {
-		case "approved":
-		case "no-changes":
-			return a.printRemotePlan(o.JSON, doc, true)
-		default:
-			return cmpOrFailed(a.printRemotePlan(o.JSON, doc, true))
-		}
-		if !o.JSON {
-			io.WriteString(a.humanOutput(), p.Text)
-			fmt.Fprintln(a.humanOutput())
-		}
-		req.Plan = p.Plan.ID
-		r.explain("Plan", req.Plan, "created by --yes")
-	default:
-		if r, err = a.remote(ctx); err != nil {
-			return err
-		}
-		r.explain("Plan", req.Plan, "specified on the command line")
-	}
+	r.explain("Plan", req.Plan, "specified on the command line")
 	body, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}
-	run, nothing, err := a.startRemoteRun(ctx, r, body, server.NewApplyKey(a.opts.Now()), o.JSON)
+	run, err := a.startRemoteRun(ctx, r, body, server.NewApplyKey(a.opts.Now()), o.JSON)
 	if err != nil {
 		return err
 	}
-	if nothing != nil {
-		if o.JSON {
-			_, err := a.opts.Stdout.Write(nothing)
-			return err
-		}
-		var doc server.RemoteRun
-		_ = json.Unmarshal(nothing, &doc)
-		io.WriteString(a.humanOutput(), escapeHuman(doc.Text, true))
-		return nil
-	}
-	if o.Merged {
-		r.explain("Plan", run.Plan, "selected by the control plane for the merged commit")
-	}
-	if o.ID != "" || o.Merged {
-		r.explain("Env", run.Env, "environment of the saved plan")
-	}
+	r.explain("Env", run.Env, "environment of the saved plan")
 	if !o.JSON {
 		fmt.Fprintf(a.humanOutput(), "Run %s of plan %s for %s (%s), by %s%s%s.\n", run.ID, run.Plan, run.Env, escapeHuman(run.Stack, false),
 			escapeHuman(run.Actor.Display, false), approvedWords(run), overrideWords(run))
@@ -276,13 +179,6 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 		return err
 	}
 	return a.printRemoteRun(o.JSON, doc)
-}
-
-func cmpOrFailed(err error) error {
-	if err != nil {
-		return err
-	}
-	return ErrFailed
 }
 
 func approvedWords(run *server.RunInfo) string {
@@ -310,19 +206,17 @@ func overrideWords(run *server.RunInfo) string {
 // no request with the closed key starts a run. After an answer that does
 // not decide, a transport error, a timeout, or a 503 without outcome none,
 // it asks the outcome route. The key makes each request of the command
-// start one run at most. A 200 started no run because the plan writ serve
-// found changes no resource: nothing is its body.
-func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key string, asJSON bool) (run *server.RunInfo, nothing []byte, err error) {
+// start one run at most.
+func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key string, asJSON bool) (*server.RunInfo, error) {
 	hdr := http.Header{server.ApplyKeyHeader: {key}}
 	var last []byte
 	for try := range remoteTries {
 		if try > 0 && !r.waitRetry(ctx, http.MethodPost, "/v1/runs", try) {
-			run, err = a.askOutcome(ctx, r, key, asJSON)
-			return run, nil, err
+			return a.askOutcome(ctx, r, key, asJSON)
 		}
 		status, b, err := r.once(ctx, http.MethodPost, "/v1/runs", body, remoteTimeout, hdr)
 		if _, redirected := errors.AsType[*redirectError](err); redirected {
-			return nil, nil, err
+			return nil, err
 		}
 		last = b
 		switch {
@@ -330,20 +224,13 @@ func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key st
 			if !asJSON {
 				fmt.Fprintf(a.humanOutput(), "The apply request got no answer: %v\nAsking writ serve whether it started a run.\n", escapeHuman(err.Error(), false))
 			}
-			run, err = a.askOutcome(ctx, r, key, asJSON)
-			return run, nil, err
+			return a.askOutcome(ctx, r, key, asJSON)
 		case status == http.StatusAccepted:
 			var started server.RemoteRun
 			if err := json.Unmarshal(b, &started); err != nil || !validRunAnswer(started) {
-				return nil, nil, a.unusable("a 202 answer without a usable " + server.FormatRemoteRun + " run" + formatWords(b))
+				return nil, a.unusable("a 202 answer without a usable " + server.FormatRemoteRun + " run" + formatWords(b))
 			}
-			return started.Run, nil, nil
-		case status == http.StatusOK:
-			var none server.RemoteRun
-			if err := json.Unmarshal(b, &none); err != nil || none.Format != server.FormatRemoteRun || !none.OK || none.Run != nil || none.Plan == "" {
-				return nil, nil, a.unusable("a 200 answer without a usable " + server.FormatRemoteRun + " for nothing to apply" + formatWords(b))
-			}
-			return nil, b, nil
+			return started.Run, nil
 		case keyClosed(status, b):
 			if !asJSON {
 				fmt.Fprintf(a.humanOutput(), "writ serve closed the key %s with no run. Sending the request again with a new key.\n", key)
@@ -357,13 +244,12 @@ func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key st
 			if !asJSON {
 				fmt.Fprintln(a.humanOutput(), "writ serve answered 503 and did not say that no run started. Asking it whether one did.")
 			}
-			run, err = a.askOutcome(ctx, r, key, asJSON)
-			return run, nil, err
+			return a.askOutcome(ctx, r, key, asJSON)
 		default:
-			return nil, nil, a.remoteFailed(asJSON, b)
+			return nil, a.remoteFailed(asJSON, b)
 		}
 	}
-	return nil, nil, a.remoteFailed(asJSON, last)
+	return nil, a.remoteFailed(asJSON, last)
 }
 
 // outcomeOf is the outcome field of a refusal, "" for none.

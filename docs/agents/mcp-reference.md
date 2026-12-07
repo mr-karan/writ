@@ -37,7 +37,6 @@ OpenTofu 1.13.9 plan of pets@dev
 Plan: 1 to add, 0 to change, 0 to destroy.
 Plan d013404b1813f8b42b2678705e5a0eaa for dev (pets), by alice (dev), expires 2026-11-16T13:22:54Z.
 It is a commit plan of repo at a62e9e28.
-It needs no approval. Apply it with: writ apply --remote d013404b1813f8b42b2678705e5a0eaa
 ```
 
 Output of `writ serve --dev`, 2026-11-15.

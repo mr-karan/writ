@@ -313,16 +313,6 @@ func (p *principal) use(op string) control.TokenUse {
 	return control.TokenUse{Issuer: issuerURL(p.tok), JTI: p.tok.ID, Op: op, Expires: p.tok.Expires.Add(time.Minute)}
 }
 
-// claim is one of the token's claims as text, "" without a token or the
-// claim.
-func (p *principal) claim(name string) string {
-	if p.tok == nil {
-		return ""
-	}
-	v, _ := p.tok.Claims.String(name)
-	return v
-}
-
 // rejectPlan is POST /v1/plans/{id}/reject: a person who may approve the
 // plan, or its author, ends it with a reason, so it is never approved or
 // applied. A CI job's token rejects only a plan of its own pipeline, and

@@ -164,7 +164,7 @@ func TestAdoptState(t *testing.T) {
 		return tofu.Plan{File: []byte("saved adopt plan"), JSON: []byte(adoptPlanJSON)}, nil
 	}
 	runner.mu.Unlock()
-	p, _ := f.planCommit(tofuFiles(), "before")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	if p.Plan.Status != "failed" || !strings.Contains(p.Text, "no secret set for state version 1 of app@prod") || !strings.Contains(p.Text, "writ state adopt") {
 		t.Fatalf("a plan before the adoption: %+v\n%s", p.Plan, p.Text)
 	}
@@ -239,14 +239,14 @@ func TestAdoptState(t *testing.T) {
 	}
 
 	want := []string{`terraform_data.keyed["(sensitive)"] delete`, `terraform_data.loose["` + adoptUnmarked + `"] delete`}
-	p, _ = f.planCommit(tofuFiles(), "after")
+	p, _ = f.planCommit(tofuFiles(), "main")
 	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) {
 		t.Fatalf("a plan after the adoption: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, p.Text)
 	}
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
-	if run := f.tofuRun(bob(f), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
+	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply after the adoption: %+v\n%s", run.Run, run.Text)
 	}
 	scanForCanaries(t, f, adoptMarked, tofuCanary, tofuEnvSecret)
@@ -272,7 +272,7 @@ func TestAdoptStateS3(t *testing.T) {
 	f := tofuS3Fixture(t, runner, adoptPeople(t))
 	f.gitlab.Commit(4242, "main", tofuS3Files())
 	f.srv.Poll()
-	p, _ := f.planCommit(tofuS3Files(), "before")
+	p, _ := f.planCommit(tofuS3Files(), "main")
 	if p.Plan.Status != "failed" || !strings.Contains(p.Text, "no secret set for state version 5 of app@prod") {
 		t.Fatalf("a plan of the state the bucket held: %+v\n%s", p.Plan, p.Text)
 	}
@@ -310,14 +310,14 @@ func TestAdoptStateS3(t *testing.T) {
 	}
 
 	want := []string{`terraform_data.keyed["(sensitive)"] delete`, `terraform_data.loose["` + adoptUnmarked + `"] delete`}
-	p, _ = f.planCommit(tofuS3Files(), "after")
+	p, _ = f.planCommit(tofuS3Files(), "main")
 	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) {
 		t.Fatalf("a plan after the adoption: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, p.Text)
 	}
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
-	if run := f.tofuRun(bob(f), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
+	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply after the adoption: %+v\n%s", run.Run, run.Text)
 	}
 	scanForCanaries(t, f, adoptMarked, tofuEnvSecret)
@@ -339,7 +339,7 @@ func startHeldApply(t *testing.T, f *fixture, id string) <-chan struct{} {
 	})
 	go func() {
 		defer close(done)
-		f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id}))
+		f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 	}()
 	t.Cleanup(func() {
 		close(release)

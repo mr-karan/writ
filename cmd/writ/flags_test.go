@@ -29,3 +29,17 @@ func TestCommandFlagsDoNotCollideWithGlobals(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyRequiresPlanID(t *testing.T) {
+	for _, flags := range [][]string{
+		nil, {"--merged"}, {"--yes"}, {"--repo", "infra"}, {"--commit", "main"}, {"--stack", "app"},
+	} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			var out, errOut strings.Builder
+			args := append([]string{"apply", "--remote"}, flags...)
+			if code := run(args, &out, &errOut); code != 2 || !strings.Contains(errOut.String(), "writ apply --remote PLAN_ID") {
+				t.Fatalf("apply %v exited %d with %q", flags, code, errOut.String())
+			}
+		})
+	}
+}

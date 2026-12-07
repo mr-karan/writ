@@ -45,7 +45,7 @@ func TestApplyGateVerdicts(t *testing.T) {
 		}
 		return p
 	}
-	old := addPlan("legacy", nil)
+	addPlan("legacy", nil)
 	p := addPlan("saved", []byte("saved plan"))
 	decision := func(rule string) json.RawMessage {
 		b, err := json.Marshal(policy.Decision{Outcome: policy.Deny, Results: []policy.Result{{Outcome: policy.Deny, Level: policy.Mandatory, Rule: rule}}})
@@ -59,15 +59,11 @@ func TestApplyGateVerdicts(t *testing.T) {
 		want ApplyReason
 		edit func(*Config, *control.Plan, *principal, *applyOptions)
 	}{
-		{"allowed", "", nil},
+		{"missing repository", ApplyNotDefaultBranch, nil},
 		{"stale", ApplyStale, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.SupersededBy = "replacement" }},
 		{"state moved", ApplyStateMoved, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) {
 			p.Tofu = &control.TofuPlan{StateVersion: 7}
 		}},
-		{"default branch only", ApplyNotDefaultBranch, func(c *Config, _ *control.Plan, _ *principal, _ *applyOptions) {
-			c.ApplyFrom = ApplyFromDefaultBranch
-		}},
-		{"missing approvals", ApplyApprovalsMissing, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Need = 2 }},
 		{"refused by policy", ApplyPolicyDenied, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) {
 			p.Status, p.Policy = control.RefusedPlan, decision("deny")
 		}},
@@ -83,23 +79,25 @@ func TestApplyGateVerdicts(t *testing.T) {
 		{"already applied", ApplyPlanStatus, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Status = control.Applied }},
 		{"environment removed", ApplyNoEnvironment, func(c *Config, _ *control.Plan, _ *principal, _ *applyOptions) { c.Envs = nil }},
 		{"speculative", ApplySpeculative, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Source.Commit = "" }},
-		{"no saved plan", ApplyNoSavedPlan, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { *p = old }},
-		{"unreadable ref", ApplySourceUnavailable, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Source.Ref = "refs/tags/release" }},
-		{"another pipeline", ApplyWrongPipeline, func(_ *Config, _ *control.Plan, pr *principal, _ *applyOptions) { pr.tok = &oidc.Token{} }},
+		{"CI job", ApplyPersonRequired, func(_ *Config, _ *control.Plan, pr *principal, _ *applyOptions) {
+			*pr = principal{tok: &oidc.Token{}, info: Principal{Kind: control.CIJob}, teams: pr.teams}
+		}},
+		{"background planner", ApplyPersonRequired, func(_ *Config, _ *control.Plan, pr *principal, _ *applyOptions) {
+			*pr = principal{info: defaultPlanPrincipal.info, teams: pr.teams}
+		}},
 		{"short override", ApplyInvalidOverride, func(_ *Config, _ *control.Plan, _ *principal, o *applyOptions) { o.override = "short" }},
-		{"unneeded override", ApplyOverrideUnused, func(_ *Config, _ *control.Plan, _ *principal, o *applyOptions) { o.override = "Ticket OPS-123" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, p := cfg, p
-			pr := principal{teams: []string{"ops"}}
+			pr := sessionPrincipal(&Session{ID: "session", Teams: []string{"ops"}}, "browser session")
 			var opts applyOptions
 			if tc.edit != nil {
-				tc.edit(&cfg, &p, &pr, &opts)
+				tc.edit(&cfg, &p, pr, &opts)
 			}
 			s := &Server{cfg: &cfg, store: store, now: time.Now, log: slog.New(slog.DiscardHandler)}
-			got, err := s.applyGate(t.Context(), p, &pr, nil, opts)
+			got, err := s.applyGate(t.Context(), p, pr, nil, opts)
 			if err != nil || got.Reason != tc.want || got.Allowed() != (tc.want == "") ||
-				!got.Allowed() && got.Sentence == "" || got.Overridable != (tc.want == ApplyApprovalsMissing) {
+				!got.Allowed() && got.Sentence == "" || got.Overridable {
 				t.Fatalf("verdict %+v, error %v, want %q", got.ApplyVerdict, err, tc.want)
 			}
 		})

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,11 +42,6 @@ type ConfigDoc struct {
 	// PollEveryWithHook is how often the default branch of a repository
 	// with a webhook is polled, a Go duration.
 	PollEveryWithHook string `json:"poll_every_with_hook"`
-	// ApplyFrom is apply_from, which plans writ serve applies: any, or
-	// default-branch. RepoApplyFrom lists the repo blocks that set their
-	// own.
-	ApplyFrom     string          `json:"apply_from"`
-	RepoApplyFrom []RepoApplyFrom `json:"repo_apply_from"`
 	// PlanTTL and SessionTTL are Go durations, such as "24h0m0s".
 	PlanTTL    string `json:"plan_ttl"`
 	SessionTTL string `json:"session_ttl"`
@@ -56,12 +50,6 @@ type ConfigDoc struct {
 	// admin; null for every other principal.
 	Admin       *AdminConfig `json:"admin"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
-}
-
-// RepoApplyFrom is a repo block's own apply_from.
-type RepoApplyFrom struct {
-	Repo      string `json:"repo"`
-	ApplyFrom string `json:"apply_from"`
 }
 
 // ForgeInfo is one forge of the config.
@@ -191,12 +179,6 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 		Format: FormatConfig, OK: true, URL: cfg.URL, Issuers: []IssuerInfo{}, Teams: []TeamInfo{}, Grants: []GrantInfo{}, Approvals: []ApprovalRuleInfo{},
 		Envs: []EnvInfo{}, Forges: []ForgeInfo{}, Notifiers: []NotifierInfo{}, PollEvery: cfg.PollEvery.String(), PollEveryWithHook: cfg.PollEveryWithHook.String(),
 		PlanTTL: cfg.PlanTTL.String(), SessionTTL: cfg.SessionTTL.String(), UI: cfg.UI, Diagnostics: []Diagnostic{},
-		ApplyFrom: string(cmp.Or(cfg.ApplyFrom, ApplyFromAny)), RepoApplyFrom: []RepoApplyFrom{},
-	}
-	for _, rp := range cfg.Repos {
-		if rp.ApplyFrom != "" {
-			doc.RepoApplyFrom = append(doc.RepoApplyFrom, RepoApplyFrom{Repo: rp.Name, ApplyFrom: string(rp.ApplyFrom)})
-		}
 	}
 	var statuses map[string]control.NotificationStatus
 	if len(cfg.Notifiers) > 0 || s.writeBack != nil {

@@ -465,12 +465,8 @@ func (u *UI) apply(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: id, Override: r.PostFormValue("override")})
 	status, resp := u.api(r, s, http.MethodPost, "/v1/runs", body)
 	var started server.RemoteRun
-	if (status == http.StatusAccepted || status == http.StatusOK) && json.Unmarshal(resp, &started) == nil {
-		if started.Run != nil {
-			http.Redirect(w, r, "/ui/runs/"+url.PathEscape(started.Run.ID)+"?"+url.Values{"env": {started.Run.Env}, "stack": {started.Run.Stack}}.Encode(), http.StatusSeeOther)
-			return
-		}
-		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(id), http.StatusSeeOther)
+	if status == http.StatusAccepted && json.Unmarshal(resp, &started) == nil && started.Run != nil {
+		http.Redirect(w, r, "/ui/runs/"+url.PathEscape(started.Run.ID)+"?"+url.Values{"env": {started.Run.Env}, "stack": {started.Run.Stack}}.Encode(), http.StatusSeeOther)
 		return
 	}
 	format, diags := refusalOf(resp)

@@ -50,30 +50,3 @@ func (s *Store) newerPlans(ctx context.Context, ref string, plans []any, out map
 	}
 	return rows.Err()
 }
-
-// PlansOfRef reports which of the plans with ids a request made from ref
-// of repository repo, by id: the plans RefCommits finds a commit of.
-func (s *Store) PlansOfRef(ctx context.Context, ids []string, repo, ref string) (map[string]bool, error) {
-	out := map[string]bool{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	args := []any{repo, ref}
-	for _, id := range ids {
-		args = append(args, id)
-	}
-	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT `+requestPlan+` FROM plans WHERE repo = ? AND source_ref = ? AND source_commit <> ''
-		AND `+requestPlan+` IN (`+marks(len(ids))+`)`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out[id] = true
-	}
-	return out, rows.Err()
-}

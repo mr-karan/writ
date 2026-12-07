@@ -2,9 +2,9 @@
 
 Run OpenTofu plans from GitHub Actions without giving CI jobs a Git checkout, cloud credentials, or state keys. Each job authenticates with its GitHub Actions ID token; teammates approve each plan and apply the merged commit's approved plan.
 
-See [How Writ works](../concepts/how-writ-works.md) for plan statuses and merge matching, and [Plan and apply](../use/plan-and-apply.md) for approvals and applies.
+See [How Writ works](../concepts/how-writ-works.md) for plan statuses, and [Plan and apply](../use/plan-and-apply.md) for approvals and applies.
 
-**Limits.** GitHub repository reads, webhooks, and GitHub Actions OIDC support require `v0.1.9` or later. The workflow is verified against a local GitHub Enterprise Server stand-in and Actions token endpoint, not github.com or a live GitHub Enterprise Server. A GitHub Actions token can only plan; approving a run and applying after a merge from a GitHub Actions job aren't built yet, so people approve and apply. For GitLab, see [Set up GitLab CI](gitlab-ci.md).
+**Limits.** GitHub repository reads, webhooks, and GitHub Actions OIDC support require `v0.1.9` or later. The workflow is verified against a local GitHub Enterprise Server stand-in and Actions token endpoint, not github.com or a live GitHub Enterprise Server. A GitHub Actions token can plan. Sign in to approve or apply. For GitLab, see [Set up GitLab CI](gitlab-ci.md).
 
 ## Before you begin
 
@@ -25,127 +25,6 @@ Run `writ ci github --repo NAME` to generate the workflow YAML and the `writ ser
 `strategy.max-parallel` is set to the lesser of `limits.plans` and `limits.plans_per_principal`, because every job in a run shares one principal (its actor). `writ ci github` reads those limits from `GET /v1/config`, which exposes them only to an `admin`; for other callers it writes `1` with a comment to rerun as an admin.
 
 Each plan step passes `--slot-wait 15m` with a 45-minute job timeout. When `writ serve` refuses a plan before accepting it because plan slots are full or GitHub rate-limits the forge, it returns `429` or `503` with `X-Writ-Retry`. `writ plan --remote` retries with exponential backoff and jitter (5 seconds to 1 minute) for up to 15 minutes, honoring `Retry-After` (seconds or HTTP-date) and fetching a fresh ID token on each try. A `429` or `503` without `X-Writ-Retry` isn't retried because a proxy might have returned it after `writ serve` accepted the plan. The wait clock starts before the first token fetch, no try starts after the deadline, and refused plans don't spend a token. While polling a running plan, `writ` reuses the ID token and fetches a new one if `writ serve` returns `401`.
-
-```
-$ writ ci github --repo web --writ-version v0.1.12 --runs-on self-hosted-linux
-# .github/workflows/writ-plan.yml: each pull request and each push to the default
-# branch plans each stack in each environment with writ serve, which takes the
-# repository and the commit from the job's ID token and reads the commit itself, so no
-# job checks it out or holds a cloud credential. People approve each plan, in /ui/plans
-# or with writ approve --remote ID. After the merge, a person applies a pull request's
-# approved plan with writ apply --remote --merged --env ENV --stack NAME --repo REPO
-# --commit SHA, naming the merged commit, whose sources must be the plan's.
-name: writ plan
-on:
-  pull_request:
-  push:
-    branches: ["main"]
-permissions:
-  contents: read
-  id-token: write
-defaults:
-  run:
-    shell: bash
-jobs:
-  plan:
-    # A pull request from a fork and Dependabot's runs get no ID token, so the job skips
-    # them, for any event that carries a pull request; the writ job below reports it.
-    if: github.actor != 'dependabot[bot]' && (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: "self-hosted-linux"
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      # writ ci github could not read writ serve's limits, which only an admin may: an admin
-      # who runs it again gets the lesser of limits.plans and limits.plans_per_principal.
-      max-parallel: 1
-      matrix:
-        include:
-          - stack: "app"
-            env: "prod"
-    steps:
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: stable
-          cache: false
-      - name: Install writ
-        env:
-          WRIT_VERSION: "v0.1.12"
-          CGO_ENABLED: "0"
-          GOTOOLCHAIN: auto
-          GOSUMDB: sum.golang.org
-          GOFLAGS: ""
-        # go install fetches the release through the Go module proxy and checks its modules
-        # against the Go checksum database, not the release's own files; a runner must not
-        # exempt github.com/mr-karan/writ with GONOSUMDB or GOPRIVATE. The binary goes to a
-        # directory of this job only, and a failed step stops the job, so a runner never
-        # plans with a writ left from before.
-        run: |
-          set -euo pipefail
-          export GOBIN="$RUNNER_TEMP/writ-bin"
-          rm -rf "$GOBIN"
-          go install "github.com/mr-karan/writ/cmd/writ@${WRIT_VERSION}"
-          test "$("$GOBIN/writ" version)" = "writ ${WRIT_VERSION}"
-          echo "$GOBIN" >> "$GITHUB_PATH"
-      - name: Plan
-        env:
-          WRIT_SERVER: "http://127.0.0.1:34789"
-          WRIT_REPO: "web"
-          WRIT_STACK: ${{ matrix.stack }}
-          WRIT_ENV: ${{ matrix.env }}
-        # writ asks GitHub Actions for the job's ID token, whose audience is WRIT_SERVER;
-        # writ serve refuses a commit or a repository other than the token's. While writ serve's
-        # plan slots are busy, as with overlapping runs, writ asks again for up to 15m.
-        run: |
-          set -euo pipefail
-          writ plan --remote --env "$WRIT_ENV" --stack "$WRIT_STACK" --repo "$WRIT_REPO" --commit "$GITHUB_SHA" --slot-wait 15m
-  writ:
-    # The one check to require. It passes when every plan passed, or when the plan job was
-    # skipped, as for a fork's or Dependabot's pull request, whose per-stack checks GitHub
-    # never makes; it fails when a plan failed or was cancelled.
-    needs: plan
-    if: always()
-    runs-on: "self-hosted-linux"
-    timeout-minutes: 5
-    steps:
-      - name: Check the plans
-        env:
-          RESULT: ${{ needs.plan.result }}
-        run: |
-          set -euo pipefail
-          case "$RESULT" in
-            success|skipped) echo "writ plan: $RESULT" ;;
-            *) echo "writ plan: $RESULT" >&2; exit 1 ;;
-          esac
-
-# The writ serve config: the team and grant of this repository's workflow runs, by the
-# repository's id, 777001, which a renamed or moved repository keeps, and an approval rule.
-# The issuer named github is GitHub Actions' token issuer: kind github-actions, at
-# https://token.actions.githubusercontent.com, or https://HOST/_services/token on GitHub
-# Enterprise Server.
-team "web_ci" {
-  issuer = "github"
-  match  = { repository_id = ["777001"] }
-}
-grant {
-  teams  = ["web_ci"]
-  stacks = ["app"]
-  envs   = ["prod"]
-  can    = ["read", "plan"]
-}
-approval {
-  stacks = ["app"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
-}
-# Grant approve and apply on these stacks to a team of a people issuer.
-
-# Repository settings of acme/web: protect main, and require the one check named writ, not
-# the per-stack plan checks.
-# max-parallel is 1: an admin who runs writ ci github again gets writ serve's own limit.
-```
-
-Output of a real run against a loopback stand-in for `writ serve` that answers for a GitHub Enterprise Server repository, 2026-12-01. The server URL, runner label, and repository ID belong to the stand-in. Run the command against your own control plane and copy what it prints.
 
 1. Save the printed YAML as `.github/workflows/writ-plan.yml`.
 2. Add the printed HCL blocks to `/etc/writ/serve`, grant `approve` and `apply` to a team on your `people` issuer, and restart `writ serve`.
@@ -176,15 +55,7 @@ With `permissions: id-token: write` and `WRIT_ID_TOKEN` unset, `writ` reads `ACT
 
 ## Apply after the merge
 
-Pull request plans run against `refs/pull/N/merge`, so their sources match the merged commit on the default branch. After merging, a person with `apply` runs:
-
-```sh
-writ apply --remote --merged --env prod --stack app --repo web --commit MERGED_SHA
-```
-
-If `writ serve` sets `apply_from = "default-branch"`, apply the default branch's plan instead: the workflow above already plans each push to `main`, and a person applies that plan with **Apply this plan** on its page or with `writ apply --remote ID`. `--merged` then matches only plans of the default branch ([Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan)).
-
-See [Plan and apply](../use/plan-and-apply.md) for merged applies and approval workflows.
+Writ plans changed stacks on the default branch. Open the default-branch plan in Writ and choose **Apply this plan**. See [Plan and apply](../use/plan-and-apply.md).
 
 ## See plans on the pull request
 
@@ -209,4 +80,4 @@ The plan job prints each plan in its log. To also see them on the pull request, 
 - [Plan and apply](../use/plan-and-apply.md): approve, apply, recover lost responses, and override rules.
 - [Set up webhooks](webhooks.md): receive GitHub push events within seconds.
 - [Sign in and access](../server/sign-in-and-access.md): configure browser and CLI sign-in, teams, and grants.
-- [Set up GitLab CI](gitlab-ci.md): GitLab CI alternative with plan, approve, and apply jobs.
+- [Set up GitLab CI](gitlab-ci.md): GitLab CI alternative with plan and approve jobs.

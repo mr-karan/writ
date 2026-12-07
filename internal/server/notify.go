@@ -131,7 +131,7 @@ func (s *Server) driftLink(env, stack string) string {
 
 // notifyPlan emits plan-failed for a plan that failed or was refused, and
 // approval-needed for one that waits on approvals.
-func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal) {
+func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal, onDefault bool) {
 	if s.notifier == nil {
 		return
 	}
@@ -139,6 +139,9 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 	ev := notify.Event{At: res.MadeAt, Stack: stack, Env: env, Status: string(res.Status), StartedBy: actorOf(p), Plan: key, URL: s.planLink(key)}
 	switch {
 	case res.Status == control.Failed || res.Status == control.RefusedPlan:
+		if !onDefault {
+			return
+		}
 		if p == defaultPlanPrincipal {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -215,7 +218,7 @@ func (s *Server) notifyReadyPlan(id string) {
 		s.log.Warn("read approvals for a ready notification", "plan", id, "err", err)
 		return
 	}
-	check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{defaultBranch: true})
+	check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{})
 	if err != nil {
 		s.log.Warn("check a plan for a ready notification", "plan", id, "err", err)
 		return

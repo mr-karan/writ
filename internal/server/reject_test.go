@@ -38,7 +38,7 @@ notify "rejects" {
 		if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 			t.Fatalf("add repo: %d %s", r.status, r.body)
 		}
-		p, _ := f.planCommit(tofuFiles(), "mr-1")
+		p, _ := f.planCommit(tofuFiles(), "main")
 		id := p.Plan.ID
 		if p.Plan.Status != "pending" {
 			t.Fatalf("the plan is %s", p.Plan.Status)
@@ -95,7 +95,7 @@ notify "rejects" {
 		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusConflict || !strings.Contains(string(r.body), want) {
 			t.Errorf("approve after reject: %d %s", r.status, r.body)
 		}
-		if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "Rejected by "+doc.Plan.Rejection.Display+": "+why) {
+		if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "Rejected by "+doc.Plan.Rejection.Display+": "+why) {
 			t.Errorf("apply after reject: %d %s", r.status, r.body)
 		}
 		if r := reject(bob(f), why); r.status != http.StatusConflict || !strings.Contains(string(r.body), want) {
@@ -105,7 +105,7 @@ notify "rejects" {
 		// The author rejects her own plan, with no approve grant.
 		files := tofuFiles()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# a second commit\n"}
-		p2, _ := f.planCommit(files, "mr-2")
+		p2, _ := f.planCommit(files, "main")
 		if r := f.do("POST", "/v1/plans/"+p2.Plan.ID+"/reject", f.token(nil), rejectBody("I pushed the wrong branch")); r.status != http.StatusOK || !strings.Contains(string(r.body), `"status":"rejected"`) {
 			t.Fatalf("the author's rejection: %d %s", r.status, r.body)
 		}

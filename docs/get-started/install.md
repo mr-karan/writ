@@ -124,7 +124,7 @@ writ version
 
 - `writ serve --dev` reading local Git repositories,
 - `writ repo add .` finding the local work tree,
-- `writ plan --remote` reading the current commit from a clean work tree (not needed when passing `--repo`, `--commit`, and `--stack`), and
+- `writ plan --remote` reading the current commit from a clean work tree (a CI job can plan without a checkout), and
 - `tofu.git` on a team server if stacks clone remote `git::https://` modules.
 
 Neither the install script nor the container image bundles `git`; the Nix package does. Without `git`, `writ repo add .` exits with:

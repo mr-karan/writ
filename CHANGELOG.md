@@ -7,22 +7,35 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 ### Added
 
 - `writ state move FROM TO --env ENV --reason TEXT` moves retained HTTP state when a stack directory changes name or repository. It requires `adopt` and `admin` on both names and refuses moves involving live S3 state that Writ has read. The destination's code must use `backend "http" {}` to plan or apply. Writ supersedes live plans for both names and records the move in the audit log. Undo by reversing the names. Writ blocks plans and applies under the name you move state back from.
-- One recorded override can cover missing approvals and denies from `overridable` policy sets. The plan page offers **Apply with override** to people whose grants cover the plan. Writ records the reason with the run and includes it in run notifications.
+- A recorded override can cover denies from `overridable` policy sets. The plan page offers **Apply with override** to people whose grants cover the plan. Writ records the reason with the run and includes it in run notifications.
 
 ### Changed
 
 - Slack and Mattermost group plan updates for a merge request into one message each 60-second window. The message lists each stack's changes, imports, or required approvals.
 - Requests reuse current default branch plans for the same sources. Writ sends one ready notification for each stack, environment, commit, and source digest.
 - Ready notifications suppress drift alerts for unapplied code on the same commit. Drift alerts still report changes outside OpenTofu.
+- Only default branch plans send `plan-failed` notifications. Check the merge request pipeline for branch plan failures.
 - Default branch failure messages mention the merger when configured. OpenTofu failures name the failed operation and include a diagnostic heading when safe for chat.
 - Apply refusals use the same reason in the API, plan page, merge request comment, and chat for the checks they share. Apply and override grants must each cover every risk class in the plan.
 - Open **Plan timeline** from a plan to see its audit rows in order. The audit log shows who requested, approved, and applied the plan, explains refusals, and displays each plan form with its API result in one row.
 
+### Removed
+
+- Delete `apply_from` and `plan_default_branch` from the server config and every `repo` block. Writ automatically plans changes to the default branch. Apply requires a person and a default-branch plan whose stack sources still match the live head.
+- Remove `merged`, `env`, and `stacks` from requests to `POST /v1/runs`. Send the default-branch plan ID as `plan`. `GET /v1/config` no longer returns `apply_from` or `repo_apply_from`.
+- Remove the GitLab `writ-apply.yml` component, CI apply jobs, CI apply grants, and any jobs that plan pushes to the default branch. Regenerate the GitLab or GitHub CI config to preview merge requests. Grant `apply` to the people who apply in Writ.
+- Remove `--merged`, `--yes`, `--repo`, `--commit`, and `--stack` from `writ apply`. Open the default-branch plan in Writ or sign in and run `writ apply --remote PLAN_ID`. An override covers policy denies from overridable sets.
+- Use `writ plan --remote --default-branch` or **Plan again** in Writ in place of `writ plan --commit` from a personal session. CI jobs still use `writ plan --commit` to confirm the commit from their token.
+
+### Upgrade notes
+
+- If an earlier version reused a branch plan for a default-branch request, choose **Plan again** in Writ before applying. The saved plan still points to the branch where it was created.
+
 ### Fixed
 
+- The default-branch planner skips repositories whose Git host configuration is unavailable. If Writ can't read the previous head, it plans the current stacks.
 - Writ discards drift checks interrupted by shutdown or a crash and checks their stacks again after startup.
 - Failed drift checks retry after 15 minutes or at their regular interval, whichever comes first. Writ sends one notification per series of failures. The control UI shows a short explanation and keeps the diagnostic on the check's detail page.
-- With `apply_from = "default-branch"`, a merged apply checks the Git host's current default branch head before starting.
 
 ## 0.1.31 - 2026-12-04
 

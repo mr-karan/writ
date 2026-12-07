@@ -390,10 +390,10 @@ func statusWords(st stackView) string {
 		return runWords(*st.Run)
 	case st.Status == control.Planning:
 		return "planning: this comment updates when the plan ends"
-	case !st.Verdict.Allowed():
-		return blockedWords(st)
-	default:
+	case st.Verdict.Allowed(), st.Status == control.Approved && st.Verdict.Reason == ApplyNotDefaultBranch:
 		return "approved. Merge when ready, then follow the post-merge Writ comment."
+	default:
+		return blockedWords(st)
 	}
 }
 
@@ -408,7 +408,7 @@ func mergedWords(st stackView) string {
 	case st.URL != "":
 		return "approved. Open the " + markdownLink("merged plan", st.URL) + " and choose **Apply this plan**."
 	default:
-		return "approved. Run " + code("writ apply --remote "+st.ID) + "."
+		return "approved. Open the merged plan in Writ and choose **Apply this plan**."
 	}
 }
 

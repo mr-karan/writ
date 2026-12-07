@@ -28,7 +28,7 @@ func TestOverviewByGrant(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
-		failing, _ := f.planCommit(tofuFiles(), "fails")
+		failing, _ := f.planCommit(tofuFiles(), "main")
 		if r := f.do("POST", "/v1/plans/"+failing.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 			t.Fatalf("bob's approval: %d %s", r.status, r.body)
 		}
@@ -37,7 +37,7 @@ func TestOverviewByGrant(t *testing.T) {
 			return nil, &tofu.StepError{Step: "apply", Code: 1}
 		}
 		runner.mu.Unlock()
-		failed := f.tofuRun(bob(f), map[string]any{"plan": failing.Plan.ID})
+		failed := f.tofuRun(f.reviewer(), map[string]any{"plan": failing.Plan.ID})
 		if failed.Run.Status != "failed" {
 			t.Fatalf("run %+v", failed.Run)
 		}
@@ -382,7 +382,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
-		failing, _ := f.planCommit(tofuFiles(), "fails")
+		failing, _ := f.planCommit(tofuFiles(), "main")
 		if r := f.do("POST", "/v1/plans/"+failing.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 			t.Fatalf("bob's approval: %d %s", r.status, r.body)
 		}
@@ -391,7 +391,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 			return nil, &tofu.StepError{Step: "apply", Code: 1}
 		}
 		runner.mu.Unlock()
-		failed := f.tofuRun(bob(f), map[string]any{"plan": failing.Plan.ID})
+		failed := f.tofuRun(f.reviewer(), map[string]any{"plan": failing.Plan.ID})
 		if failed.Run.Status != "failed" {
 			t.Fatalf("run %+v", failed.Run)
 		}

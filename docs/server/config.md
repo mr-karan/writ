@@ -153,8 +153,6 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `forge "NAME"` | Optional Git host. See [forge and repo](#forge-and-repo). |
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
 | `poll_every` | Default-branch poll interval (`>= 1s`). Default `"60s"`. |
-| `apply_from` | Which plans `writ serve` applies: `"any"` (any approved plan of a commit) or `"default-branch"` (only a plan of the repository's default branch whose stack sources are still the branch head's). A `repo` block's own `apply_from` wins. Default `"any"`. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
-| `plan_default_branch` | Save a plan in each environment a stack lives in (its state is in Writ, or a plan of it succeeded) when the default branch changes the stack's sources. Default `false`. A `repo` block can override it. See [Apply only the default branch's plan](../use/plan-and-apply.md#apply-only-the-default-branchs-plan). |
 | `poll_every_with_hook` | Backstop poll interval for webhook repositories (`>= poll_every`). Default `"5m"` (or `poll_every` if longer) ([Set up webhooks](../ci/webhooks.md)). |
 | `tofu` | OpenTofu execution block. See [tofu and drift](#tofu-and-drift). |
 | `drift` | Optional scheduled drift check block. Without one, drift checks run every `24h` when `tofu` is set and `limits.plans >= 2`. See [tofu and drift](#tofu-and-drift). |
@@ -258,8 +256,6 @@ See [Add a repository](repositories.md) and [Set up webhooks](../ci/webhooks.md)
 | `repo` | `project` | `OWNER/REPO` (GitHub), `namespace/project` (GitLab), or numeric ID. Required. |
 | `repo` | `path` | Optional subdirectory limiting stack discovery. |
 | `repo` | `prefix` | Optional stack name prefix ending in `/`. |
-| `repo` | `apply_from` | Optional `"any"` or `"default-branch"` for this repository, in place of the top-level `apply_from`. A repository added with `POST /v1/repos` takes the top-level value. |
-| `repo` | `plan_default_branch` | Optional `true` or `false` for this repository. Omit it to inherit the top-level value. A repository added through the API takes the top-level value. |
 | `repo` | `webhook_secret_file` | Optional webhook secret file (GitHub HMAC secret, GitLab plain token, or GitLab 19.1+ `whsec_` signing token; re-read per delivery). |
 | `repo` | `write_token_file` | Optional write token for this repository only, such as a GitLab project access token. Replaces the forge's `write_token_file`. |
 
@@ -322,7 +318,7 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 
 `--check` fails with source file and line on:
 
-- Unknown or mistyped settings or blocks, duplicate names, or removed legacy keys (`provider`, `providers_dir`, `limits.files`, `env.secret_env`, `env.state`).
+- Unknown or mistyped settings or blocks, duplicate names, or removed legacy keys (`provider`, `providers_dir`, `limits.files`, `env.secret_env`, `env.state`, `apply_from`, `plan_default_branch`).
 - Undefined issuer, team, operation, risk class, or environment references; issuer missing `identity`.
 - Malformed `trusted_proxies` CIDRs or host bits set past prefix length.
 - Invalid `drift` (`every < 1m`, or an interval with missing `tofu` or `limits.plans < 2`), empty `retention` values, `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
@@ -334,7 +330,7 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 `--check` warns on:
 
 - Missing `tls` block without `trusted_proxies`.
-- Team matching a repo path without numeric ID, or `apply`-capable CI team matching no ref, pipeline source, or environment.
+- A team matching a repo path without a numeric ID, or a CI team with an `apply` grant.
 - Missing `provider_uids`; distinct issuer identities pointing to the same host.
 - `env.egress` or `provider_registries` set while `egress_mode = "off"`.
 - `notify` subscribing to `drift` while drift checks are off.

@@ -14,19 +14,19 @@ Platform and infrastructure engineers, and the teams they work in, who run OpenT
 
 ## Product Purpose
 
-Writ is an open-source control plane for OpenTofu that you host yourself. You or your CI job send it a commit. It plans that commit on your server, enforces OPA Rego policy, waits for peer approval, and applies the approved saved plan.
+Writ is an open-source control plane for OpenTofu that you host yourself. A merge request pipeline asks Writ to plan its commit. After a merge, Writ plans the default branch automatically. A signed-in person can apply the current default-branch plan after Writ checks the apply grant, approvals, and OPA Rego policy.
 
 The landing page succeeds when a visitor sees the real control UI immediately, understands the credential boundary at a glance, and can either try `writ serve --dev` locally or click into `/docs` for depth.
 
 ## Positioning
 
-Cloud credentials and state keys stay on one server you run. For plans and applies, CI jobs and laptops authenticate with OIDC or a session and hold no cloud credentials. The local exceptions are `writ import bulk` and `writ mcp --allow-providers`, which read existing objects through providers with the caller's own credentials. Approvals bind to one saved plan ID, and apply runs that exact plan. Writ ships as one Apache 2.0 Go binary with no seat, run, or resource metering.
+Cloud credentials and state keys stay on one server you run. CI jobs authenticate with OIDC to plan, and people sign in to plan or apply. The local exceptions are `writ import bulk` and `writ mcp --allow-providers`, which read existing objects through providers with the caller's own credentials. Approvals bind to one saved plan ID, and apply runs that exact plan. Writ ships as one Apache 2.0 Go binary with no seat, run, or resource metering.
 
 ## Operating Context
 
 - Local trial: `writ serve --dev` runs on loopback with SQLite and no cloud account (Linux, `minisign`, Git, and OpenTofu 1.13.9).
 - Team server: `writ serve` runs on Linux with Postgres, OIDC sign-in, approval rules, and optional run isolation (`provider_uids`, Linux namespaces, `nftables` metadata block, opt-in egress proxy, and cgroups/seccomp where host supports them).
-- Built-in control UI: served by `writ serve` under `/ui/` for reviewing masked plans, resources, drift, runs, and approvals. Applies run via `writ apply --remote` or CI.
+- Built-in control UI: served by `writ serve` under `/ui/` for reviewing masked plans, resources, drift, runs, and approvals. A signed-in person applies from the plan page or with `writ apply --remote PLAN_ID`.
 - Docs site: built from `docs/` in the repository. No third-party requests, no analytics, no cookies.
 
 ## Capabilities and Constraints

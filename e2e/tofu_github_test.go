@@ -348,11 +348,16 @@ env "prod" {
 	if r := person(0, "approve", "--remote", p.Plan.ID); !strings.Contains(r.stdout, ", approved.") {
 		t.Fatalf("bob's approval:\n%s", r)
 	}
-	// A pull request's plan applies after the merge: bob names the merged
-	// commit of the default branch, whose sources are the plan's.
 	merged := gh.Commit(777001, "main", tofuAppFiles(lock, "v1"))
+	var main tofuPlanDoc
+	r = job(0, map[string]any{"repository_id": "777001", "repository": "acme/web", "sha": merged, "ref": "refs/heads/main", "event_name": "push"},
+		"plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--repo", "web", "--commit", merged)
+	if err := json.Unmarshal([]byte(r.stdout), &main); err != nil || main.Plan.Source.Commit != merged {
+		t.Fatalf("default-branch plan: %v\n%s", err, r)
+	}
+	person(0, "approve", "--remote", main.Plan.ID)
 	var run tofuRun
-	r = person(0, "apply", "--remote", "--json", "--merged", "--env", "prod", "--stack", "app", "--repo", "web", "--commit", merged)
+	r = person(0, "apply", "--remote", "--json", main.Plan.ID)
 	if err := json.Unmarshal([]byte(r.stdout), &run); err != nil || !run.OK || run.Run.Status != "applied" || run.Document == nil || run.Document.StateVersion != 1 {
 		t.Fatalf("bob's apply: %v\n%s", err, r)
 	}

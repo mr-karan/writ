@@ -29,10 +29,10 @@ func TestParseConfigSample(t *testing.T) {
 	if cfg.URL != "https://writ.example.com" || cfg.TLS == nil || cfg.PlanTTL != 24*time.Hour || cfg.Retention.Audit != 400*24*time.Hour {
 		t.Fatalf("got %+v", cfg)
 	}
-	if len(cfg.Policy.Teams) != 3 || cfg.Policy.Teams[1].Name != "infra_mr" || len(cfg.Policy.Grants) != 3 || len(cfg.Policy.Approvals) != 2 {
+	if len(cfg.Policy.Teams) != 3 || cfg.Policy.Teams[0].Name != "infra_mr" || len(cfg.Policy.Grants) != 3 || len(cfg.Policy.Approvals) != 2 {
 		t.Fatalf("policy %+v", cfg.Policy)
 	}
-	if g := cfg.Policy.Grants; !slices.Equal(g[0].Teams, []string{"infra_mr"}) || !slices.Equal(g[2].Teams, []string{"infra_main"}) {
+	if g := cfg.Policy.Grants; !slices.Equal(g[0].Teams, []string{"infra_mr"}) || !slices.Equal(g[2].Teams, []string{"infra_operators"}) {
 		t.Fatalf("grants out of order: %+v", g)
 	}
 	if need, rules := cfg.Policy.Need("network", "staging", []string{"delete"}, 1); need != 1 || len(rules) != 1 || rules[0] != 1 {
@@ -312,7 +312,7 @@ func TestParseConfigWarnings(t *testing.T) {
 		t.Fatal(diags)
 	}
 	text := diagText(diags)
-	for _, want := range []string{"without project_id", "matches no ref"} {
+	for _, want := range []string{"without project_id", "Remove apply from its grants"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no warning %q in %s", want, text)
 		}
@@ -340,8 +340,8 @@ grant {
 	if pdiags.HasErrors() {
 		t.Fatal(pdiags)
 	}
-	if ptext := diagText(pdiags); strings.Contains(ptext, "team ops may apply but matches no ref") {
-		t.Errorf("a people team's apply is warned to match a ref: %s", ptext)
+	if ptext := diagText(pdiags); strings.Contains(ptext, "team ops is a CI team. Remove apply") {
+		t.Errorf("a people team's apply grant is reported as a CI grant: %s", ptext)
 	}
 	if strings.Contains(text, "no effect yet: writ serve does not apply") || strings.Contains(text, "approvals has no effect") {
 		t.Errorf("a config is warned that applies are not built: %s", text)
@@ -883,51 +883,15 @@ func TestParseConfigDefaults(t *testing.T) {
 	}
 }
 
-// apply_from defaults to any, and a repo block's own apply_from wins over
-// the config's.
-func TestParseConfigApplyFrom(t *testing.T) {
-	const repos = `forge "gitlab" {
-  kind = "gitlab"
-  url = "https://gitlab.com"
-  read_token_file = "secrets/gitlab_read"
-}
-repo {
-  name = "infra"
-  forge = "gitlab"
-  project = "acme/infra"
-}
-repo {
-  name = "app"
-  forge = "gitlab"
-  project = "acme/app"
-  apply_from = "any"
-}
-`
-	for _, tc := range []struct {
-		name, src         string
-		infra, app, other ApplyFrom
-		wantErr           string
-	}{
-		{"defaults", minimal + repos, ApplyFromAny, ApplyFromAny, ApplyFromAny, ""},
-		{"default-branch with a repo's own", minimal + repos + "apply_from = \"default-branch\"\n", ApplyFromDefaultBranch, ApplyFromAny, ApplyFromDefaultBranch, ""},
-		{"an unknown value", minimal + "apply_from = \"main\"\n", "", "", "", `apply_from must be "any" or "default-branch", got "main"`},
-		{"a repo's unknown value", minimal + strings.Replace(repos, `apply_from = "any"`, `apply_from = "merged"`, 1), "", "", "",
-			`repo app apply_from must be "any" or "default-branch", got "merged"`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg, diags := ParseConfig("/etc/writ/serve", []byte(tc.src))
-			if tc.wantErr != "" {
-				if !strings.Contains(diagText(diags), tc.wantErr) {
-					t.Fatalf("diagnostics %s, want %q", diagText(diags), tc.wantErr)
-				}
-				return
+func TestRemovedPlanningConfig(t *testing.T) {
+	for _, key := range []string{"apply_from", "plan_default_branch"} {
+		field := key + " = true\n"
+		for _, config := range []string{field, "repo {\n" + field + "}\n"} {
+			_, diags := ParseConfig("serve.hcl", []byte(minimal+"\n"+config))
+			err := diagText(diags)
+			if !strings.Contains(err, key+" was removed") || !strings.Contains(err, "delete it") {
+				t.Fatalf("config with %s: %v", config, err)
 			}
-			if diags.HasErrors() {
-				t.Fatal(diags)
-			}
-			if got := [3]ApplyFrom{cfg.ApplyFromOf("infra"), cfg.ApplyFromOf("app"), cfg.ApplyFromOf("other")}; got != [3]ApplyFrom{tc.infra, tc.app, tc.other} {
-				t.Fatalf("apply_from %v", got)
-			}
-		})
+		}
 	}
 }

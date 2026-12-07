@@ -120,7 +120,7 @@ func TestMigrateStateS3(t *testing.T) {
 		!strings.Contains(string(r.body), "serial 5 of the state of app@prod on S3 has no secret set") || !strings.Contains(string(r.body), "writ state adopt app --env prod --serial 5 --reason REASON") {
 		t.Fatalf("a migration of a serial with no secret set: %d %s", r.status, r.body)
 	}
-	if p, _ := f.planCommit(tofuFiles(), "early-http"); p.Plan.Status != "failed" ||
+	if p, _ := f.planCommit(tofuFiles(), "main"); p.Plan.Status != "failed" ||
 		!strings.Contains(p.Text, "writ serve keeps no state of it there but read serial 5 of its state on S3, so this plan would create every resource again") ||
 		!strings.Contains(p.Text, "run writ state migrate app --env prod --reason REASON") {
 		t.Fatalf("a plan on the http backend before the migration: %+v\n%s", p.Plan, p.Text)
@@ -128,11 +128,11 @@ func TestMigrateStateS3(t *testing.T) {
 	if r := adopt(f, "", stewards, map[string]any{"version": nil, "serial": 5}); r.status != http.StatusOK {
 		t.Fatalf("carol's adoption of serial 5: %d %s", r.status, r.body)
 	}
-	p, _ := f.planCommit(tofuS3Files(), "first")
+	p, _ := f.planCommit(tofuS3Files(), "main")
 	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
-	if run := f.tofuRun(bob(f), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
+	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply that writes serial 6: %+v\n%s", run.Run, run.Text)
 	}
 	runner.mu.Lock()
@@ -140,7 +140,7 @@ func TestMigrateStateS3(t *testing.T) {
 		return tofu.Plan{File: savedPlan(t, "L", 6), JSON: []byte(adoptPlanJSON)}, nil
 	}
 	runner.mu.Unlock()
-	late, _ := f.planCommit(tofuS3Files(), "second")
+	late, _ := f.planCommit(tofuS3Files(), "main")
 	if r := f.do("POST", "/v1/plans/"+late.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
 		t.Fatalf("bob's approval of a plan on S3: %d %s", r.status, r.body)
 	}
@@ -240,19 +240,19 @@ func TestMigrateStateS3(t *testing.T) {
 		t.Fatalf("the timer pulled the S3 state of a migrated stack: %d pulls since the migration's", n-2)
 	}
 	moved := `the state of app@prod is on Writ's http backend. Switch the stack's code to backend "http" {}`
-	if p, _ := f.planCommit(tofuS3Files(), "still-s3"); p.Plan.Status != "failed" || !strings.Contains(p.Text, moved) {
+	if p, _ := f.planCommit(tofuS3Files(), "main"); p.Plan.Status != "failed" || !strings.Contains(p.Text, moved) {
 		t.Fatalf("a plan on S3 after the migration: %+v\n%s", p.Plan, p.Text)
 	}
 	// The plan read no state version, and version 1 is newer, so it is
 	// stale before its code's backend is read.
-	if r := f.do("POST", "/v1/runs", bob(f), runRequest(map[string]any{"plan": late.Plan.ID})); r.status != http.StatusConflict ||
+	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": late.Plan.ID})); r.status != http.StatusConflict ||
 		!strings.Contains(string(r.body), "the state of app@prod is at version 1, and the plan read version 0") {
 		t.Fatalf("an apply of a plan on S3 after the migration: %d %s", r.status, r.body)
 	}
 	runner.mu.Lock()
 	runner.plan = tofuPlanJSONOf("["+petNoOp+"]", outputSame, "[]")
 	runner.mu.Unlock()
-	if p, _ := f.planCommit(tofuFiles(), "to-http"); p.Plan.Status != "no-changes" || p.Plan.Stacks[0].Changes != 0 {
+	if p, _ := f.planCommit(tofuFiles(), "main"); p.Plan.Status != "no-changes" || p.Plan.Stacks[0].Changes != 0 {
 		t.Fatalf("a plan on the http backend after the migration: %+v\n%s", p.Plan, p.Text)
 	}
 	runner.mu.Lock()

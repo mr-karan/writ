@@ -16,7 +16,6 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/forge"
-	"github.com/mr-karan/writ/internal/notify"
 )
 
 // MaxWait bounds ?wait= on GET /v1/plans/{id}.
@@ -101,11 +100,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		if in.sources != nil {
 			plan.SourceDigest = in.sources.Digest
 		}
-		var staleRef string
-		if s.defaultBranchOnly(plan) {
-			staleRef = in.source.Ref
-		}
-		existing, err = s.store.CreateOrReuseDefaultPlan(r.Context(), plan, p.use("plan"), req.entry, staleRef, canStart)
+		existing, err = s.store.CreateOrReuseDefaultPlan(r.Context(), plan, p.use("plan"), req.entry, in.source.Ref, canStart)
 	} else {
 		err = s.store.CreatePlan(r.Context(), plan, p.use("plan"), req.entry)
 	}
@@ -227,9 +222,8 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		res = text
 	}
 	res.Merge = in.merge
-	if p != defaultPlanPrincipal && in.source.Ref == "refs/heads/"+in.repo.DefaultBranch &&
-		(s.cfg.planDefaultBranchOf(in.repo.Name) || s.wantsNotification(env, stack,
-			notify.EventReadyToApply, notify.EventApprovalNeeded, notify.EventPlanFailed, notify.EventApplyFailed)) {
+	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch
+	if p != defaultPlanPrincipal && onDefault {
 		ctx, cancel := context.WithTimeout(s.ctx, forge.CallTimeout)
 		res.Merge = s.mergeOfPlan(ctx, in, stack, res.SourceDigest)
 		cancel()
@@ -264,13 +258,13 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		if err := s.store.FinishPlan(failCtx, ref, failed, e); err != nil {
 			s.log.Error("record the failure of a plan", "plan", ref, "err", err)
 		} else {
-			s.notifyPlan(ref, env, stack, failed, p)
+			s.notifyPlan(ref, env, stack, failed, p, onDefault)
 			s.postPlan(ref)
 		}
 		return
 	}
 	s.log.Info("plan saved", "plan", ref, "id", res.ID, "status", res.Status, "env", env, "stack", stack, "author", p.info.Person, "changes", res.Changes, "risks", res.Risks)
-	s.notifyPlan(ref, env, stack, res, p)
+	s.notifyPlan(ref, env, stack, res, p, onDefault)
 	if res.Status == control.Approved && s.wantReadyNotification(env, stack) {
 		s.notifyReadyPlan(res.ID)
 	}
@@ -431,7 +425,7 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			doc.Text += moveText(TofuMoves(plan))
 		}
 	}
-	if mr := mergeRequestOf(p.Origin); s.defaultBranchOnly(p) && p.Source.Repo != "" && mr > 0 {
+	if mr := mergeRequestOf(p.Origin); p.Source.Repo != "" && mr > 0 {
 		merged, err := s.store.MergedPlanRef(ctx, p.Source.Repo, mr, p.Stack, p.Env)
 		if err != nil {
 			return RemotePlan{}, err
@@ -604,9 +598,9 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 // the same in each.
 func (s *Server) newerPlans(ctx context.Context, plans []control.Plan) (map[string]string, error) {
 	live := slices.DeleteFunc(slices.Clone(plans), func(p control.Plan) bool { return !p.Status.Live() })
-	refs, err := s.staleRefs(ctx, live)
-	if err != nil {
-		return nil, err
+	refs := make(map[string]string, len(live))
+	for _, p := range live {
+		refs[p.Ref] = p.Source.Ref
 	}
 	return s.store.NewerPlans(ctx, live, refs)
 }

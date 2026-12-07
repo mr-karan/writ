@@ -49,14 +49,17 @@ team "infra_reviewers" {
   match  = { project_id = ["4242"], user_access_level = ["maintainer", "owner"] }
 }
 
-team "infra_main" {
-  issuer = "gitlab"
-  match = {
-    project_id        = ["4242"]
-    ref_path          = ["refs/heads/main"]
-    ref_protected     = ["true"]
-    ci_config_ref_uri = ["gitlab.com/acme/infra//.gitlab-ci.yml@refs/heads/main"]
-  }
+issuer "sso" {
+  kind               = "people"
+  identity           = "gitlab"
+  url                = "https://gitlab.com"
+  client_id          = "writ"
+  client_secret_file = "/run/secrets/writ/oidc_client_secret"
+}
+
+team "infra_operators" {
+  issuer = "sso"
+  match  = { groups = ["infra/operators"] }
 }
 
 grant {
@@ -75,7 +78,7 @@ grant {
 }
 
 grant {
-  teams  = ["infra_main"]
+  teams  = ["infra_operators"]
   stacks = ["*"]
   envs   = ["staging", "prod"]
   can    = ["read", "apply"]
