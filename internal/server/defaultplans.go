@@ -26,7 +26,7 @@ var defaultPlanPrincipal = &principal{
 
 // defaultPlanChanges compares the same stack and local-module sources
 // that the apply gate uses to decide whether a saved plan is current.
-func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit, sourceFailures *int) (*control.DefaultPlanChanges, error) {
+func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit, sourceFailures *pollSourceFailures) (*control.DefaultPlanChanges, error) {
 	before, old, err := s.readCommit(ctx, r, client, r.Head)
 	changes := control.DefaultPlanChanges{}
 	if err != nil {
@@ -50,8 +50,8 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		if err := CheckStackName(stack); err != nil {
 			continue
 		}
-		after, afterErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
-		if changes.Replace && afterErr == nil {
+		after, readErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
+		if changes.Replace && readErr == nil {
 			digest, err := s.store.DefaultPlanDigest(ctx, r.Name, stack, ref)
 			if err != nil {
 				return nil, err
@@ -63,30 +63,25 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		}
 		if oldDirs[st.Dir] {
 			delete(oldDirs, st.Dir)
-			if afterErr == nil {
+			if readErr == nil {
 				prev, prevErr := repo.TofuSources(ctx, client, r.ProjectID, before, st.Dir, s.store, repo.DefaultLimits)
 				if prevErr == nil && prev.Digest == after.Digest {
 					continue
 				}
-				if retrySourceRead(prevErr) {
-					afterErr = prevErr
-				}
+				readErr = prevErr
 			}
 		}
-		digest := after.Digest
-		if retrySourceRead(afterErr) {
-			if *sourceFailures < sourcePollRetries {
-				(*sourceFailures)++
-				return nil, afterErr
+		if retrySourceRead(readErr) {
+			if sourceFailures.retry(s.now()) {
+				return nil, readErr
 			}
 			// After retrying this head, let readable stacks proceed.
 			// The plan attempt reads sources again and reports its own error.
-			digest = ""
-			s.log.Warn("plan a stack with unreadable sources", "repo", r.Name, "stack", stack, "commit", commit.SHA, "err", afterErr)
+			s.log.Warn("plan a stack after a source read failed", "repo", r.Name, "stack", stack, "commit", commit.SHA, "err", readErr)
 		}
 		// An unreadable stack gets a normal plan attempt too. Its plan
 		// page shows the error, and the next head can fix the sources.
-		changes.Changed = append(changes.Changed, control.DefaultPlanTarget{Stack: stack, Commit: commit.SHA, Digest: digest})
+		changes.Changed = append(changes.Changed, control.DefaultPlanTarget{Stack: stack, Commit: commit.SHA, Digest: after.Digest})
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err

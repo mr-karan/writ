@@ -325,7 +325,7 @@ func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc [
 		if !asJSON && summaryFirst && p.Plan != nil && len(p.Plan.Stacks) == 1 {
 			plan := p.Plan
 			command := fmt.Sprintf("writ plan --remote --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
-			if r.onDefaultBranch(ctx, plan.Source) {
+			if r != nil && r.onDefaultBranch(ctx, plan.Source) {
 				command += " --default-branch --repo " + plan.Source.Repo
 			}
 			a.try(command)

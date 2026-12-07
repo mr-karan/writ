@@ -94,7 +94,7 @@ Writ shows the reason on the plan and run pages, records it in the audit log, an
 | Plan status is `no-changes` | Nothing to apply. |
 | A plan is stale or expired | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan again. |
 | The server refuses a review branch plan | Merge the change and apply the plan Writ makes from the default branch. |
-| The default branch changed the stack's sources after planning | Follow the link to the current plan or choose **Plan again**. With the control UI disabled, use the command in the refusal. |
+| The default branch changed the stack's sources after planning | In the control UI, follow the link to the current plan or choose **Plan again**. In the CLI, use the command in the refusal. |
 | A branch plan failed in CI | Fix the cause and rerun the plan on the branch. The CLI suggests `--default-branch` when retrying a plan of the default branch. |
 | `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
 | A policy denies the apply | Read the policy results. Fix a mandatory deny and plan again. For eligible denies, use an override with a reason. |

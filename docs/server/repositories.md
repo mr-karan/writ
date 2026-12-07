@@ -164,7 +164,7 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 
 After a poll or webhook sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it holds the stack's state or where a plan succeeded.
 
-Writ retries a stack source read error on the next two polls at the same head. If the read still fails, Writ treats that stack as changed and advances the repository's head. The plan attempts to read the stack's sources again and shows any error on the plan page.
+Writ retries a stack source read error at the same head. If the read still fails after two failed polls and at least five minutes since the first failure, Writ treats the stack as changed and advances the repository's head. The plan reads the new head's stack sources and shows any error on the plan page.
 
 Writ checks tracked stacks again when a plan expires or an apply ends. A plan with no changes waits for the next source change or apply. A refusal waits for the next head. Writ retries failures and sends a `plan-failed` notification for the first failure in the series.
 

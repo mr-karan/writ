@@ -43,8 +43,8 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 			return refuse(why, merge), nil
 		}
 		check := refuse(why, "Run "+planCommand+".")
-		if link := s.planLink(p.ID); link != "" {
-			check.Fix, check.FixPlan = "Open "+link+" and choose Plan again.", p.ID
+		if s.planLink(p.ID) != "" {
+			check.FixPlan = p.ID
 		}
 		return check, nil
 	}
@@ -72,23 +72,18 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 		return applyCheck{}, err
 	}
 	key := cmp.Or(id, p.ID)
-	link := s.planLink(key)
 	fix := "Run " + planCommand + "."
-	uiFix := "Open " + link + " and choose Plan again."
 	switch {
 	case status == control.Planning:
 		fix = "Writ is planning the new head. Run " + planCommand + " to get the plan ID."
-		uiFix = "Writ is planning the new head. Follow the plan at " + link + "."
 	case status == control.NoChanges:
 		fix = "The new plan changes no resource."
-		uiFix = fix + " Open " + link + "."
 	case id != "":
 		fix = "Run writ apply --remote " + id + "."
-		uiFix = "Open " + link + " and choose Apply this plan."
 	}
 	check := blockApply(ApplySourceChanged, diag.State, http.StatusConflict, why, fix)
-	if link != "" {
-		check.Fix, check.FixPlan = uiFix, key
+	if s.planLink(key) != "" {
+		check.FixPlan = key
 	}
 	return check, nil
 }

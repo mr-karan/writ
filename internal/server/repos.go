@@ -574,7 +574,7 @@ func (s *Server) poll(ctx context.Context) {
 // due, one call each, and reads the commit when the head moved.
 func (s *Server) pollOnce(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
 	if s.cfg.PinRepos {
-		s.syncRepos(ctx)
+		s.syncRepos(ctx, sourceFailures)
 	}
 	repos, err := s.store.Repos(ctx)
 	if err != nil {
@@ -623,7 +623,19 @@ func (s *Server) pollHooked(ctx context.Context, sourceFailures map[string]pollS
 
 type pollSourceFailures struct {
 	head  string
+	first time.Time
 	count int
+}
+
+func (f *pollSourceFailures) retry(now time.Time) bool {
+	if f.count == 0 {
+		f.first = now
+	}
+	if f.count < sourcePollRetries {
+		f.count++
+		return true
+	}
+	return now.Sub(f.first) < defaultPlanRetry
 }
 
 func (s *Server) pollRepo(ctx context.Context, r control.Repo, sourceFailures map[string]pollSourceFailures) {
@@ -666,7 +678,7 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo, sourceFailures ma
 	}
 	var changes *control.DefaultPlanChanges
 	if s.exec != nil {
-		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit, &retries.count)
+		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit, &retries)
 		if err != nil {
 			if retries.count > 0 {
 				sourceFailures[r.Name] = retries
@@ -689,7 +701,7 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo, sourceFailures ma
 // syncRepos makes the repository rows follow the config's repos: a row the
 // config does not list, or lists with other fields, is removed, and a
 // repository it lists with no row is added.
-func (s *Server) syncRepos(ctx context.Context) {
+func (s *Server) syncRepos(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
 	rows, err := s.store.Repos(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -715,6 +727,7 @@ func (s *Server) syncRepos(ctx context.Context) {
 				s.log.Error("remove a repository", "repo", r.Name, "err", err)
 				continue
 			}
+			delete(sourceFailures, r.Name)
 		}
 		actx, cancel := context.WithTimeout(ctx, addTimeout)
 		_, _, rerr := s.addRepo(actx, spec, control.FromConfig, "config", entry("repo-added", ""))
@@ -728,6 +741,7 @@ func (s *Server) syncRepos(ctx context.Context) {
 			s.log.Error("remove a repository", "repo", name, "err", err)
 			continue
 		}
+		delete(sourceFailures, name)
 		s.log.Info("repository removed: the config does not list it", "repo", name)
 	}
 }

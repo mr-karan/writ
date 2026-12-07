@@ -84,7 +84,7 @@ func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 			}
 			retry := tc.oldGit
 			retry.blobErr = &forge.Error{Status: http.StatusServiceUnavailable, What: "read the new stack's main.tf"}
-			if changes, err := s.defaultPlanChanges(ctx, r, retry, head, commit, new(int)); changes != nil || !errors.Is(err, retry.blobErr) {
+			if changes, err := s.defaultPlanChanges(ctx, r, retry, head, commit, new(pollSourceFailures)); changes != nil || !errors.Is(err, retry.blobErr) {
 				t.Fatalf("temporary stack read error: changes %+v, error %v", changes, err)
 			}
 
@@ -119,7 +119,7 @@ func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 			}
 			oldGit := tc.oldGit
 			oldGit.blobs = git.blobs
-			changes, err := s.defaultPlanChanges(ctx, r, oldGit, head, commit, new(int))
+			changes, err := s.defaultPlanChanges(ctx, r, oldGit, head, commit, new(pollSourceFailures))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +149,7 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 	r := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42", DefaultBranch: "main",
 		Head: "old", Origin: control.FromAPI, AddedAt: now}
 	unavailable := &forge.Error{Status: http.StatusServiceUnavailable, What: "read the previous head"}
-	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{treeErr: unavailable}, nil, control.Commit{}, new(int)); changes != nil || !errors.Is(err, unavailable) {
+	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{treeErr: unavailable}, nil, control.Commit{}, new(pollSourceFailures)); changes != nil || !errors.Is(err, unavailable) {
 		t.Fatalf("temporary Git host error: changes %+v, error %v", changes, err)
 	}
 
@@ -161,7 +161,7 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 	if _, err := raw.ExecContext(ctx, "UPDATE repo_commits SET tree = '[' WHERE repo = ? AND sha = ?", r.Name, r.Head); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{}, nil, control.Commit{}, new(int)); changes != nil ||
+	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{}, nil, control.Commit{}, new(pollSourceFailures)); changes != nil ||
 		err == nil || !strings.Contains(err.Error(), "read a commit's tree from the control database") {
 		t.Fatalf("database read error: changes %+v, error %v", changes, err)
 	}
@@ -193,7 +193,7 @@ func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
 		return files
 	}
 	git.tree = tree("next", "read-after")
-	s := &Server{ctx: ctx, cfg: &Config{}, store: store, now: time.Now, log: slog.New(slog.DiscardHandler),
+	s := &Server{ctx: ctx, cfg: &Config{}, store: store, now: func() time.Time { return now }, log: slog.New(slog.DiscardHandler),
 		exec: &runner.Local{}, forges: map[string]forgeClient{"git": {cfg: Forge{Kind: r.Kind}, client: &git}}}
 	before, err := repo.Read(ctx, git, r.ProjectID, "old", "", tree("old", "read-before"), store, repo.DefaultLimits)
 	if err != nil {
@@ -217,10 +217,16 @@ func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
 		}
 	}
 	poll("old")
+	now = now.Add(defaultPlanRetry)
 	poll("old")
 	git.head = "new"
 	poll("old")
 	poll("old")
+	now = now.Add(time.Second)
+	poll("old")
+	now = now.Add(defaultPlanRetry - 2*time.Second)
+	poll("old")
+	now = now.Add(time.Second)
 	poll("new")
 
 	for _, stack := range []string{"healthy", "read-before", "read-after"} {
@@ -228,7 +234,7 @@ func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
 			t.Fatalf("%s has no target at %s: %v", stack, git.head, err)
 		}
 		digest, err := store.DefaultPlanDigest(ctx, r.Name, stack, "refs/heads/trunk")
-		if err != nil || (digest != "") != (stack == "healthy") {
+		if err != nil || (digest == "") != (stack == "read-after") {
 			t.Fatalf("%s target digest = %q, %v", stack, digest, err)
 		}
 	}

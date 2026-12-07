@@ -149,17 +149,17 @@ func TestApplySourceChangedGuidanceWithUI(t *testing.T) {
 	p := f.mrPlan(f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"old\" {}\n")), "main", "network", "101").Plan
 	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"new\" {}\n"))
 	person := f.person("2002", "infra_mr")
-	check := func(key string) {
+	check := func(key, fix string) {
 		t.Helper()
 		r := f.do("POST", "/v1/runs", person, runRequest(map[string]any{"plan": p.ID}))
 		v := decodeApplyVerdict(t, r.body)
-		want := f.cfg.URL + "/ui/plans/" + key
 		if r.status != http.StatusConflict || v.Reason != server.ApplySourceChanged ||
-			v.FixPlan != key || !strings.Contains(v.Fix, want) || strings.Contains(v.Fix, "writ ") {
-			t.Fatalf("apply: %d %s, want a link to %s", r.status, r.body, want)
+			v.FixPlan != key || v.Fix != fix {
+			t.Fatalf("apply: %d %s, want plan %s and fix %q", r.status, r.body, key, fix)
 		}
 	}
-	check(p.ID)
+	const planCommand = "writ plan --remote --default-branch --repo infra --stack network --env prod"
+	check(p.ID, "Run "+planCommand+".")
 
 	finish := make(chan struct{})
 	defer close(finish)
@@ -173,7 +173,7 @@ func TestApplySourceChangedGuidanceWithUI(t *testing.T) {
 	if err := json.Unmarshal(r.body, &started); err != nil || r.status != http.StatusAccepted || started.Plan == nil {
 		t.Fatalf("plan the new head: %d %s", r.status, r.body)
 	}
-	check(started.Plan.Ref)
+	check(started.Plan.Ref, "Writ is planning the new head. Run "+planCommand+" to get the plan ID.")
 }
 
 func TestApplyFromRefusesSpeculative(t *testing.T) {

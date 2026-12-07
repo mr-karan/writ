@@ -206,7 +206,8 @@ func TestPlanApplyForm(t *testing.T) {
 		{"preview", server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch}, "Preview only", false},
 		{"policy deny", server.ApplyVerdict{Reason: server.ApplyPolicyDenied, Sentence: "A policy denies this apply"}, "A policy denies this apply", false},
 		{"changed sources", server.ApplyVerdict{Reason: server.ApplySourceChanged, Sentence: "The stack's sources changed",
-			FixPlan: "BBBBBBBBBBBBBBBBBBBBBBBBBB"}, `href="/ui/plans/BBBBBBBBBBBBBBBBBBBBBBBBBB">Open the new plan</a>`, false},
+			Fix: "Run writ apply --remote BBBBBBBBBBBBBBBBBBBBBBBBBB.", FixPlan: "BBBBBBBBBBBBBBBBBBBBBBBBBB"},
+			`The stack&#39;s sources changed.</span> <a href="/ui/plans/BBBBBBBBBBBBBBBBBBBBBBBBBB">Open the new plan</a>`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref", Env: "prod", Stacks: []server.PlanStack{{Stack: "app"}}, Status: server.PlanReady, ApplyVerdict: &tc.verdict}
@@ -214,7 +215,8 @@ func TestPlanApplyForm(t *testing.T) {
 			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{}, Data: newPlanView(&p, "", 1)}); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(b.String(), tc.want) || strings.Contains(b.String(), action) != tc.form || strings.Contains(b.String(), "/approve") || strings.Contains(b.String(), "/reject") {
+			if !strings.Contains(b.String(), tc.want) || strings.Contains(b.String(), action) != tc.form ||
+				strings.Contains(b.String(), "Run writ apply") || strings.Contains(b.String(), "/approve") || strings.Contains(b.String(), "/reject") {
 				t.Fatalf("unexpected plan page: %s", b.String())
 			}
 		})

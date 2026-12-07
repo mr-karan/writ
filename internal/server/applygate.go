@@ -46,7 +46,7 @@ type ApplyVerdict struct {
 	Reason      ApplyReason  `json:"reason,omitempty"`
 	Sentence    string       `json:"sentence,omitempty"`
 	Fix         string       `json:"fix,omitempty"`
-	FixPlan     string       `json:"fix_plan,omitempty"` // ID or ref of the plan linked in Fix.
+	FixPlan     string       `json:"fix_plan,omitempty"` // ID or ref of the plan linked by the control UI.
 	Overridable bool         `json:"overridable,omitempty"`
 	CanOverride bool         `json:"can_override,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
