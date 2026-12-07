@@ -244,6 +244,14 @@ func (s *Server) byMerged(w http.ResponseWriter, r *http.Request, body RunReques
 		s.refuseVerdict(w, r, grant)
 		return mergedApply{}, false
 	}
+	if err := s.store.CheckStateMoved(ctx, env, stack); err != nil {
+		if moved, ok := errors.AsType[*control.MovedStateError](err); ok {
+			s.refuseVerdict(w, r, movedStateVerdict(moved))
+		} else {
+			s.dbFailed(w, r, FormatRemoteRun, err)
+		}
+		return mergedApply{}, false
+	}
 	in, rerr := s.mergedSource(ctx, pr, body.Merged)
 	if rerr != nil {
 		rerr.retry(w)
@@ -415,7 +423,10 @@ func (s *Server) nothingToApply(w http.ResponseWriter, r *http.Request, p contro
 func (s *Server) refuseApply(w http.ResponseWriter, r *http.Request, p control.Plan, err error) {
 	var stale *control.StaleError
 	var na *control.NotApplicableError
+	var moved *control.MovedStateError
 	switch {
+	case errors.As(err, &moved):
+		s.refuseVerdict(w, r, movedStateVerdict(moved))
 	case errors.Is(err, control.ErrReplay):
 		s.authFail(w, r, FormatRemoteRun, "replay", "this token already applied; each CI token applies once")
 	case errors.As(err, &stale) && stale.Status == control.Expired:

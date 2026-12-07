@@ -195,6 +195,13 @@ func auditSentence(r server.AuditRow) auditLine {
 	case "state-migrate":
 		l.Parts = sentence(r, "moved the state to Writ's http backend")
 		return l
+	case "state-move":
+		if len(r.Stacks) == 2 {
+			l.Parts = sentence(r, "moved state from", r.Stacks[0]+"@"+r.Env, "to", r.Stacks[1]+"@"+r.Env)
+		} else {
+			l.Parts = sentence(r, "moved state between stacks")
+		}
+		return l
 	case "state-pull":
 		l.Parts = sentence(r, "pulled the unsealed state")
 		return l

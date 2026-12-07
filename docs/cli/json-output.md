@@ -141,6 +141,8 @@ Remote plan `document` contains the masked OpenTofu plan ([Policy reference](../
 | `writ.state-adopt/v0` | `POST /v1/state/adopt` | `writ state adopt --json` |
 | `writ.state-migrate-request/v0` | `POST /v1/state/migrate` request | |
 | `writ.state-migrate/v0` | `POST /v1/state/migrate` | `writ state migrate --json` |
+| `writ.state-move-request/v0` | `POST /v1/state/move` request | |
+| `writ.state-move/v0` | `POST /v1/state/move` | `writ state move --json` |
 | `writ.state-pull-request/v0` | `POST /v1/state/pull` request | |
 | `writ.state-pull/v0` | `POST /v1/state/pull` | `writ state pull --json` |
 | `writ.policy-decision/v1` | `policy` in `writ.remote-plan/v0` and `writ.remote-run/v0` | |
@@ -183,6 +185,7 @@ Key document fields:
 - `writ.overview/v0`: authorized per-environment counts (`envs`; when `plans_more` is true, the plan counts are lower bounds), up to 200 stacks (`stacks`, `stacks_more`), active/pending plans (`applying`, `pending`, `planning`), `alerts` (`alerts_more`), and `repos`.
 - `writ.state-adopt-request/v0` / `writ.state-adopt/v0`: request (`env`, `stack`, `reason`, `version` or `serial`); response (`stack`, `env`, `backend`, `version`, `serial`, `lineage`, `repo`, `commit`, `resources`, `indexed`, plus warning diagnostic).
 - `writ.state-migrate-request/v0` / `writ.state-migrate/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, the state version on the `http` backend, always `1`; `serial`, `lineage`, `repo`, `commit`, `resources`, plus the adoption's warning diagnostic).
+- `writ.state-move-request/v0` / `writ.state-move/v0`. The request takes `env`, `from`, `to`, and `reason`. The response includes `env`, `from`, `to`, and the newest moved version's `version`, `serial`, and `lineage`.
 - `writ.state-pull-request/v0` / `writ.state-pull/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, `serial`, `lineage`, `state`, the state JSON unsealed with every secret it holds). With `--out`, `writ state pull --json` prints the response with `state: null` and writes the state to the file.
 - `writ.tofu-apply/v0`: `format`, `ok`, `applied`, `status` (`applied`/`apply-failed`), `summary` (`add`, `change`, `import`, `remove`), masked `events` (`type`, `address`, `action`, `elapsed_seconds`), masked `diagnostics`.
 - `writ.run-log/v0`: `run`, `status` (the run's), `lines` (the masked log lines past the request's `after`, one per `events` entry, such as `random_pet.p: create complete after 2s`), `next` (the number of lines the log has, to pass as the next `after`), `diagnostics`. While the run is applying, the lines are the events `writ serve` has read from OpenTofu so far; after it ends, they are the events of its `writ.tofu-apply/v0`.

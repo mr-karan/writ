@@ -87,6 +87,16 @@ func (s *Store) ReplaceIndex(ctx context.Context, w IndexWrite) (bool, error) {
 	var replaced bool
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		var err error
+		if err := takeTurn(ctx, tx, w.Env, w.Stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, w.Env, w.Stack); err != nil {
+			var moved *MovedStateError
+			if errors.As(err, &moved) {
+				return nil
+			}
+			return err
+		}
 		replaced, err = replaceIndex(ctx, tx, w)
 		return err
 	})
@@ -232,6 +242,9 @@ func (s *Store) StaleIndexes(ctx context.Context, limit int) ([]StaleIndex, erro
 func (s *Store) PutIndexSecrets(ctx context.Context, env, stack, runID string, seal func(version int64) []byte) (int, error) {
 	n := 0
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, env, stack); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx, "SELECT version FROM tfstate_versions WHERE env = ? AND stack = ? AND run_id = ?", env, stack, runID)
 		if err != nil {
 			return err

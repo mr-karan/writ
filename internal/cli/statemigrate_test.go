@@ -16,8 +16,8 @@ import (
 
 const pulledState = `{"version":4,"terraform_version":"1.13.9","serial":6,"lineage":"L","outputs":{},"resources":[]}`
 
-// stateStandIn answers POST /v1/state/migrate and /v1/state/pull as writ
-// serve does, and records each request body.
+// stateStandIn answers state requests as writ serve does and records
+// each request body.
 func stateStandIn(t *testing.T) (*httptest.Server, *[]string) {
 	t.Helper()
 	var bodies []string
@@ -29,6 +29,9 @@ func stateStandIn(t *testing.T) (*httptest.Server, *[]string) {
 		case "/v1/state/migrate":
 			_ = json.NewEncoder(w).Encode(server.StateMigrateDoc{Format: server.FormatStateMigrate, OK: true, Stack: "app", Env: "prod", Version: 1, Serial: 6, Lineage: "L",
 				Repo: "infra", Commit: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", Resources: 3, Diagnostics: []server.Diagnostic{{Severity: "warning", Class: "state", Message: server.AdoptLimit}}})
+		case "/v1/state/move":
+			_ = json.NewEncoder(w).Encode(server.StateMoveDoc{Format: server.FormatStateMove, OK: true, From: "app", To: "web", Env: "prod", Version: 1, Serial: 6, Lineage: "L",
+				Diagnostics: []server.Diagnostic{}})
 		case "/v1/state/pull":
 			_ = json.NewEncoder(w).Encode(server.StatePullDoc{Format: server.FormatStatePull, OK: true, Stack: "app", Env: "prod", Version: 1, Serial: 6, Lineage: "L",
 				State: json.RawMessage(pulledState), Diagnostics: []server.Diagnostic{}})
@@ -68,6 +71,23 @@ func TestStateMigrate(t *testing.T) {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("the output lacks %q:\n%s", line, &out)
 		}
+	}
+}
+
+func TestStateMove(t *testing.T) {
+	s, bodies := stateStandIn(t)
+	var out bytes.Buffer
+	a := standInApp(t, s.URL, &out)
+	a.opts.Env = "prod"
+	if err := a.StateMove(t.Context(), StateMoveOptions{From: "app", To: "web", Reason: "Rename the directory"}); err != nil {
+		t.Fatal(err)
+	}
+	const want = `/v1/state/move {"format":"writ.state-move-request/v0","env":"prod","from":"app","to":"web","reason":"Rename the directory"}`
+	if len(*bodies) != 1 || (*bodies)[0] != want {
+		t.Fatalf("requests: %q", *bodies)
+	}
+	if out.String() != "Moved state from app@prod to web@prod (version 1, serial 6, lineage L).\n" {
+		t.Fatalf("output: %q", out.String())
 	}
 }
 

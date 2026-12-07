@@ -52,6 +52,10 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	env := e.Name
+	if err := s.store.CheckStateMoved(r.Context(), env, stack); err != nil {
+		s.refuseStateMove(w, r, FormatRemotePlan, err)
+		return
+	}
 	if body.Source == nil {
 		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusBadRequest, "a plan needs source, the commit to plan")
 		return
@@ -110,6 +114,10 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 			s.release(p.key())
 		}
 		req.entry.Plan = ""
+		if _, ok := errors.AsType[*control.MovedStateError](err); ok {
+			s.refuseStateMove(w, r, FormatRemotePlan, err)
+			return
+		}
 		if errors.Is(err, control.ErrNoPlanSlot) {
 			noSlot()
 			return

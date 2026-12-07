@@ -216,7 +216,7 @@ func (s *Server) defaultPlanLook(ctx context.Context) error {
 			PrincipalKind: p.info.Kind, Via: p.via(), ConfigID: s.configID, Op: "plan", Env: w.Env, Stacks: []string{w.Stack}, Plan: plan.Ref, Decision: control.Allowed}
 		if err := s.store.CreateDefaultPlan(ctx, plan, now.Add(-defaultPlanRetry), e); err != nil {
 			s.release(p.key())
-			if errors.Is(err, control.ErrDefaultPlanNotDue) {
+			if _, moved := errors.AsType[*control.MovedStateError](err); moved || errors.Is(err, control.ErrDefaultPlanNotDue) {
 				continue
 			}
 			return fmt.Errorf("%s@%s: %w", w.Stack, w.Env, err)

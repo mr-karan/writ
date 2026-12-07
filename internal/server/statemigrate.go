@@ -120,8 +120,8 @@ func (s *Server) migrateState(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatStateMigrate, diag.Usage, http.StatusConflict, "this writ serve runs no OpenTofu, so it cannot read a state to migrate: its config needs a tofu { } block")
 		return
 	}
-	if m, err := s.store.StateMigrationOf(r.Context(), env, stack); err == nil {
-		s.refuse(w, r, FormatStateMigrate, diag.State, http.StatusConflict, "%s@%s was migrated already: serial %d of lineage %s moved to the http backend at %s", stack, env, m.Serial, m.Lineage, stamp(m.At))
+	if _, err := s.store.StateMigrationOf(r.Context(), env, stack); err == nil {
+		s.refuse(w, r, FormatStateMigrate, diag.State, http.StatusConflict, "the state of %s@%s is already on Writ's http backend, so there is nothing to migrate", stack, env)
 		return
 	} else if !errors.Is(err, control.ErrNotFound) {
 		s.dbFailed(w, r, FormatStateMigrate, err)
@@ -194,7 +194,7 @@ func (s *Server) migrateState(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatStateMigrate, diag.State, http.StatusConflict, "%s@%s got a state on the http backend while the migration read the state, so writ serve kept nothing", stack, env)
 		return
 	case err != nil:
-		s.dbFailed(w, r, FormatStateMigrate, err)
+		s.refuseStateMove(w, r, FormatStateMigrate, err)
 		return
 	}
 	req.audited = true
@@ -276,20 +276,20 @@ func (s *Server) pullState(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(append(b, '\n'))
 }
 
-// stateHome refuses a plan or an apply of stack@env whose code keeps its
-// state on backend where writ serve does not keep it: on S3 after writ
-// state migrate moved it to the http backend, and on the http backend
-// before a migration, when writ serve has read a serial of it on S3 and
-// keeps no state version, so the plan would create every resource again.
+// stateHome refuses work on a backend that disagrees with where Writ
+// keeps the stack's state, including after a move or a migration.
 func (s *Server) stateHome(ctx context.Context, env, stack, backend string) error {
 	h, err := s.store.StateHomeOf(ctx, env, stack)
 	if err != nil {
 		return fmt.Errorf("read where writ serve keeps the state of %s@%s: %w", stack, env, err)
 	}
 	switch {
+	case h.MovedTo != "":
+		return &classedError{diag.State, &control.MovedStateError{Env: env, From: stack, To: h.MovedTo}}
 	case backend == control.BackendS3 && h.Migrated != nil:
-		return &classedError{diag.State, fmt.Errorf("the state of %s@%s moved to writ serve's http backend: writ state migrate moved serial %d of lineage %s at %s, and writ serve no longer reads or writes the S3 object; "+
-			"switch the stack's code to backend \"http\" {}", stack, env, h.Migrated.Serial, h.Migrated.Lineage, stamp(h.Migrated.At))}
+		return &classedError{diag.State, fmt.Errorf("the state of %s@%s is on Writ's http backend. Switch the stack's code to backend \"http\" {}", stack, env)}
+	case backend == control.BackendS3 && h.MovedIn:
+		return &classedError{diag.State, fmt.Errorf("%s@%s received state on Writ's http backend through writ state move. Switch the stack's code to backend \"http\" {}", stack, env)}
 	case backend == control.BackendHTTP && !h.HTTP && h.S3Serial > 0:
 		return &classedError{diag.State, fmt.Errorf("the code of %s@%s has backend \"http\", and writ serve keeps no state of it there but read serial %d of its state on S3, so this plan would create every resource again; "+
 			"run writ state migrate %s --env %s --reason REASON while the default branch still has backend \"s3\", then switch to backend \"http\" {}", stack, env, h.S3Serial, stack, env)}

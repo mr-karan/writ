@@ -21,6 +21,7 @@ type ApplyReason string
 const (
 	ApplyStale             ApplyReason = "stale"
 	ApplyStateMoved        ApplyReason = "state-moved"
+	ApplyStackMoved        ApplyReason = "stack-moved"
 	ApplyNotDefaultBranch  ApplyReason = "not-default-branch"
 	ApplyApprovalsMissing  ApplyReason = "approvals-missing"
 	ApplyPolicyDenied      ApplyReason = "policy-denied"
@@ -100,6 +101,12 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 			return s.applyDetails(ctx, p, grant, opts)
 		}
 		check.grants = grant.grants
+	}
+	if err := s.store.CheckStateMoved(ctx, p.Env, p.Stack); err != nil {
+		if moved, ok := errors.AsType[*control.MovedStateError](err); ok {
+			return movedStateVerdict(moved), nil
+		}
+		return applyCheck{}, err
 	}
 	if opts.override != "" {
 		switch {
@@ -386,6 +393,8 @@ func (c applyCheck) refusalSummary() string {
 		return "plan is stale"
 	case ApplyStateMoved:
 		return "Writ could not verify that the plan matches state"
+	case ApplyStackMoved:
+		return "the stack's state moved to another name"
 	case ApplyNotDefaultBranch:
 		return "the plan must come from the default branch"
 	case ApplyPolicyDenied:

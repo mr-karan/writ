@@ -215,6 +215,12 @@ func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, c
 		if err := useToken(ctx, tx, use, e.At); err != nil {
 			return err
 		}
+		if err := takeTurn(ctx, tx, p.Env, p.Stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, p.Env, p.Stack); err != nil {
+			return err
+		}
 		var seq int64
 		err := tx.QueryRowContext(ctx, `INSERT INTO plan_seqs (env, stack, seq) VALUES (?, ?, 1)
 			ON CONFLICT (env, stack) DO UPDATE SET seq = plan_seqs.seq + 1 RETURNING seq`, p.Env, p.Stack).Scan(&seq)

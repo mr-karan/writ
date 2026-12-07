@@ -92,6 +92,7 @@ const DefaultPlanPerson = "writ-serve"
 // refused plan is not retried at the same head, and a failed one is tried
 // at most 3 times, each at least the retry delay after the last.
 const defaultPlanDue = `
+	AND NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = e.env AND m.stack = d.stack)
 	AND (EXISTS (SELECT 1 FROM state_index_stacks t WHERE t.env = e.env AND t.stack = d.stack)
 		OR EXISTS (SELECT 1 FROM tfstate_versions t WHERE t.env = e.env AND t.stack = d.stack)
 		OR EXISTS (SELECT 1 FROM state_s3_stacks t WHERE t.env = e.env AND t.stack = d.stack)

@@ -89,6 +89,9 @@ func (s *Server) driftLook(ctx context.Context) {
 		ref, started := newID(), s.now()
 		if err := s.store.BeginDrift(ctx, ref, st.Env, st.Stack, started); err != nil {
 			s.release(key)
+			if _, moved := errors.AsType[*control.MovedStateError](err); moved {
+				continue
+			}
 			if ctx.Err() == nil {
 				s.log.Error("store a drift check", "stack", st.Stack, "env", st.Env, "err", err)
 			}

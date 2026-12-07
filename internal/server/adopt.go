@@ -180,7 +180,7 @@ func (s *Server) adoptState(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatStateAdopt, diag.State, http.StatusConflict, "an apply of %s@%s runs, which may write a newer state: adopt after it ends", stack, env)
 		return
 	case err != nil:
-		s.dbFailed(w, r, FormatStateAdopt, err)
+		s.refuseStateMove(w, r, FormatStateAdopt, err)
 		return
 	}
 	req.audited = true

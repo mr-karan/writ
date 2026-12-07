@@ -90,9 +90,8 @@ func newestState(ctx context.Context, q rowQuerier, env, stack, backend, lock st
 }
 
 // takeTurn locks the stack@env's row of stack_turns until the transaction
-// ends. BeginApply and AdoptState take it, so an adoption that holds it
-// sees each apply that began before it, and an apply that starts after
-// waits for the adoption to commit.
+// ends. A state move takes both stacks' turns in name order so that
+// activity that could plan, apply, or change state waits for the move.
 func takeTurn(ctx context.Context, tx *sqldb.Tx, env, stack string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO stack_turns (env, stack) VALUES (?, ?) ON CONFLICT (env, stack) DO UPDATE SET env = excluded.env", env, stack)
 	return err
@@ -118,6 +117,9 @@ func (s *Store) AdoptState(ctx context.Context, a StateAdopt) (bool, error) {
 	var indexed bool
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		if err := takeTurn(ctx, tx, a.Env, a.Stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, a.Env, a.Stack); err != nil {
 			return err
 		}
 		if a.Backend == BackendS3 {

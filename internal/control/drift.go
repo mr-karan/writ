@@ -98,7 +98,8 @@ func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration
 	q := `SELECT t.env, t.stack FROM (` + driftTargets + `) t
 		LEFT JOIN drift_checks d ON d.ref = (SELECT e.ref FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack
 			ORDER BY e.started_at DESC, e.ref DESC LIMIT 1)
-		WHERE NOT EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning')
+		WHERE NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = t.env AND m.stack = t.stack)
+		AND NOT EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = t.env AND r.stack = t.stack AND r.ended_at IS NULL)
 		AND (d.ref IS NULL OR d.started_at <= ?
 			OR (d.status = 'failed' AND d.made_at <= ?)
@@ -136,6 +137,12 @@ func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration
 // it plans, its state token lives, and DriftDue skips the stack@env.
 func (s *Store) BeginDrift(ctx context.Context, ref, env, stack string, at time.Time) error {
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, env, stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, env, stack); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, "INSERT INTO drift_checks (ref, env, stack, status, started_at) VALUES (?, ?, ?, 'planning', ?)", ref, env, stack, at.UnixMilli())
 		return err
 	})

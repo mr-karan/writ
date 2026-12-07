@@ -17,6 +17,17 @@ import (
 	"github.com/mr-karan/writ/internal/sqldb"
 )
 
+func TestStateMovesRecordedAsMigration(t *testing.T) {
+	each(t, func(t *testing.T, _ *control.Store, loc string) {
+		raw := controltest.Raw(t, loc)
+		var name string
+		err := raw.QueryRowContext(t.Context(), "SELECT name FROM schema_migrations WHERE version = 33").Scan(&name)
+		if err != nil || name != "0033_state_moves.sql" {
+			t.Fatalf("state moves migration entry: %q, %v", name, err)
+		}
+	})
+}
+
 // v4 makes a control database at loc as a build of schema version 4 left
 // it: migrations 0001 to 0004 and nothing after.
 func v4(t *testing.T, loc string) *sqldb.DB {

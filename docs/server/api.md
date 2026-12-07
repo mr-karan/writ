@@ -26,6 +26,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate/v0`: copies the newest S3 state into the `http` backend ([Move a stack's state from S3 to Writ](../use/migrate-state.md)) |
+| `POST /v1/state/move` | `adopt` and `admin` on both stacks (person) | `writ.state-move/v0`. Moves retained HTTP state between stack names and supersedes live plans for both names. [Move a stack to another repository](../use/migrate-state.md#move-a-stack-to-another-repository). |
 | `POST /v1/state/pull` | `admin` (person) | `writ.state-pull/v0`: the newest `http` backend state, unsealed; the audit row commits before the state is sent |
 | `GET /v1/config` | `read` on any stack | `writ.config/v0` (adds `limits` and `retention` for `admin`; no paths or secrets) |
 | `GET /v1/policy` | `read` or `admin` on any stack | `writ.policy/v0`: active policy sets and `.rego` text ([Policy reference](../policies/reference.md)) |
@@ -118,6 +119,7 @@ Output of a real run, 2026-11-10.
 | `POST /v1/runs` | `apply` + risk classes (+ `override` if overriding) | `writ.run-request/v1` | `202` `writ.remote-run/v0`, or `200` with `run: null` for no-op merged apply |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt-request/v0` | `writ.state-adopt/v0` |
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate-request/v0` | `writ.state-migrate/v0` |
+| `POST /v1/state/move` | `adopt` and `admin` on both stacks (person) | `writ.state-move-request/v0` | `writ.state-move/v0` |
 | `POST /v1/state/pull` | `admin` (person) | `writ.state-pull-request/v0` | `writ.state-pull/v0` |
 | `GET /v1/runs/{id}?wait=` | `read` | none | `writ.remote-run/v0` |
 | `GET /v1/runs/{id}/log?after=&wait=` | `read` | none | `writ.run-log/v0` |

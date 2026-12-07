@@ -29,13 +29,7 @@ Next: switch the stack's code to backend "http" {} and merge it: writ serve now 
 
 Output of TestStateMigrate, 2026-12-03.
 
-From this moment, Writ refuses each plan and apply of `app@prod` whose code still says `backend "s3"`:
-
-```
-writ: the state of app@prod moved to writ serve's http backend: writ state migrate moved serial 6 of lineage L at 2026-12-03T06:35:50Z, and writ serve no longer reads or writes the S3 object; switch the stack's code to backend "http" {}
-```
-
-Output of TestMigrateStateS3, 2026-12-03.
+From this moment, Writ refuses each plan and apply of `app@prod` whose code still says `backend "s3"`.
 
 ## 2. Switch the code to `backend "http" {}`
 
@@ -66,6 +60,25 @@ The mask starts from the serial's secret set and the environment's `provider_env
 - writes a `state-migrate` audit row with the person, the stack@env, the serial, the lineage, and the reason.
 
 Nothing commits when a newer serial was read, a state version, a migration, or an apply of the stack@env arrived while the migration ran. The request times out after 120 seconds.
+
+## Move a stack to another repository
+
+Use `writ state move` to keep a stack's HTTP state when you copy its code to a new repository or rename its directory in the same repository. Repeat the move for each environment where Writ keeps the stack's state. Sign in with `adopt` and `admin` on both stack names.
+
+Choose an unused destination or a name that Writ previously moved state away from. Writ refuses destinations with HTTP state or with state it has read from a live S3 backend. Wait for running plans, applies, and locks on both names to end.
+
+1. Copy the stack's code and lock file to the new directory. Keep `backend "http" {}` and the same resource addresses. Register the destination repository with Writ if needed and merge the copy. Leave the old directory in place. Hold applies for both names until you verify the move.
+2. Move the state. Use each stack's full name, including its repository prefix when set.
+
+   ```sh
+   writ state move infra/app platform/app --env prod --reason "Move the app directory to the platform repository"
+   ```
+
+   Writ keeps the state version numbers, serials, and lineage. It supersedes live plans for both names and refuses new plans and applies under the old name. The audit log records the move and your reason.
+3. Run `writ plan --remote` for the destination in that environment. Writ refuses plans that declare `backend "s3"` after the move. Check that the plan shows `No changes` before you proceed. If the plan shows changes, check your code and inputs before applying it.
+4. Remove the old directory after the destination plans cleanly in every environment you moved.
+
+To undo a move, reverse the two stack names and give a reason. Writ restores the state under the original name and refuses plans and applies under the name you moved it back from. That name stays disabled until you move state into it again. If the name you moved back from is a stack whose code keeps its state on S3, it cannot plan under that name again; rename its directory and Writ plans it under the new name.
 
 ## Get the state back out
 

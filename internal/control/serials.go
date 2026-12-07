@@ -274,6 +274,7 @@ func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 		WHERE EXISTS (SELECT 1 FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = c.env AND r.stack = c.stack AND r.ended_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM state_migrations m WHERE m.env = c.env AND m.stack = c.stack)
+		AND NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = c.env AND m.stack = c.stack)
 		ORDER BY c.checked_at, c.env, c.stack LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

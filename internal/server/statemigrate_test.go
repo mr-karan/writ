@@ -228,7 +228,7 @@ func TestMigrateStateS3(t *testing.T) {
 		e.Principal != "carol" || e.Reason != "migrated serial 6 of lineage L of the state of app@prod from S3 to state version 1 on the http backend: "+migrateReason {
 		t.Fatalf("the migration's audit row: %+v", e)
 	}
-	if r := migrate(f, "", stewards); r.status != http.StatusConflict || !strings.Contains(string(r.body), "app@prod was migrated already: serial 6 of lineage L moved to the http backend") {
+	if r := migrate(f, "", stewards); r.status != http.StatusConflict || !strings.Contains(string(r.body), "the state of app@prod is already on Writ's http backend, so there is nothing to migrate") {
 		t.Fatalf("a second migration: %d %s", r.status, r.body)
 	}
 
@@ -239,8 +239,8 @@ func TestMigrateStateS3(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("the timer pulled the S3 state of a migrated stack: %d pulls since the migration's", n-2)
 	}
-	moved := "the state of app@prod moved to writ serve's http backend: writ state migrate moved serial 6 of lineage L"
-	if p, _ := f.planCommit(tofuS3Files(), "still-s3"); p.Plan.Status != "failed" || !strings.Contains(p.Text, moved) || !strings.Contains(p.Text, `switch the stack's code to backend "http" {}`) {
+	moved := `the state of app@prod is on Writ's http backend. Switch the stack's code to backend "http" {}`
+	if p, _ := f.planCommit(tofuS3Files(), "still-s3"); p.Plan.Status != "failed" || !strings.Contains(p.Text, moved) {
 		t.Fatalf("a plan on S3 after the migration: %+v\n%s", p.Plan, p.Text)
 	}
 	// The plan read no state version, and version 1 is newer, so it is

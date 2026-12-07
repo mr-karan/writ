@@ -592,6 +592,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/policy/hits", true, map[string]http.HandlerFunc{"GET": s.policyHits}},
 		{"/v1/state/adopt", true, map[string]http.HandlerFunc{"POST": s.adoptState}},
 		{"/v1/state/migrate", true, map[string]http.HandlerFunc{"POST": s.migrateState}},
+		{"/v1/state/move", true, map[string]http.HandlerFunc{"POST": s.moveState}},
 		{"/v1/state/pull", true, map[string]http.HandlerFunc{"POST": s.pullState}},
 		{"/v1/runs", true, map[string]http.HandlerFunc{"POST": s.createRun}},
 		{outcomeRoute, true, map[string]http.HandlerFunc{"POST": s.applyOutcome}},
@@ -910,6 +911,8 @@ func formatOf(route, method string) string {
 		return FormatStateAdopt
 	case route == "/v1/state/migrate":
 		return FormatStateMigrate
+	case route == "/v1/state/move":
+		return FormatStateMove
 	case route == "/v1/state/pull":
 		return FormatStatePull
 	case route == "/v1/dev/ui-link":

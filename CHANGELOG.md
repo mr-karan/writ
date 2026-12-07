@@ -6,6 +6,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ### Added
 
+- `writ state move FROM TO --env ENV --reason TEXT` moves retained HTTP state when a stack directory changes name or repository. It requires `adopt` and `admin` on both names and refuses moves involving live S3 state that Writ has read. The destination's code must use `backend "http" {}` to plan or apply. Writ supersedes live plans for both names and records the move in the audit log. Undo by reversing the names. Writ blocks plans and applies under the name you move state back from.
 - One recorded override can cover missing approvals and denies from `overridable` policy sets. The plan page offers **Apply with override** to people whose grants cover the plan. Writ records the reason with the run and includes it in run notifications.
 
 ### Changed

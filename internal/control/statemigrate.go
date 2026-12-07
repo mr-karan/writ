@@ -35,8 +35,8 @@ type StateMigrate struct {
 	Audit Entry
 }
 
-// StateMigration is a stack@env whose state writ state migrate moved to
-// the http backend.
+// StateMigration records an S3 migration that requires a stack@env to
+// use the http backend. A state move can copy it to the destination.
 type StateMigration struct {
 	Lineage string
 	Serial  int64
@@ -47,7 +47,11 @@ type StateMigration struct {
 // StateHome is where writ serve keeps the state of a stack@env, which a
 // plan and an apply check against the backend the stack's code declares.
 type StateHome struct {
-	// Migrated is the migration of the stack@env, nil when none moved it.
+	// MovedTo is the new stack name when the HTTP state moved away.
+	MovedTo string
+	// MovedIn reports that writ state move transferred HTTP state here.
+	MovedIn bool
+	// Migrated is the migration marker for the stack@env, if it has one.
 	Migrated *StateMigration
 	// HTTP reports a state version on the http backend.
 	HTTP bool
@@ -67,8 +71,8 @@ var (
 	ErrUnadopted = errors.New("the newest serial on S3 has no secret set")
 )
 
-// StateMigrationOf returns the migration of a stack@env, or ErrNotFound
-// when none moved it.
+// StateMigrationOf returns the migration marker for a stack@env, or ErrNotFound
+// when the stack has none.
 func (s *Store) StateMigrationOf(ctx context.Context, env, stack string) (StateMigration, error) {
 	return stateMigration(ctx, s.db, env, stack)
 }
@@ -99,8 +103,10 @@ func (s *Store) StateHomeOf(ctx context.Context, env, stack string) (StateHome, 
 		return StateHome{}, err
 	}
 	err = s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM tfstate_versions WHERE env = ? AND stack = ?),
-		COALESCE((SELECT serial FROM state_serials WHERE env = ? AND stack = ? ORDER BY read_seq DESC LIMIT 1), 0)`,
-		env, stack, env, stack).Scan(&h.HTTP, &h.S3Serial)
+		COALESCE((SELECT serial FROM state_serials WHERE env = ? AND stack = ? ORDER BY read_seq DESC LIMIT 1), 0),
+		COALESCE((SELECT moved_to FROM state_moves WHERE env = ? AND stack = ?), ''),
+		EXISTS (SELECT 1 FROM state_moves WHERE env = ? AND moved_to = ?)`,
+		env, stack, env, stack, env, stack, env, stack).Scan(&h.HTTP, &h.S3Serial, &h.MovedTo, &h.MovedIn)
 	return h, err
 }
 
@@ -119,6 +125,9 @@ func (s *Store) MigrateState(ctx context.Context, m StateMigrate) error {
 	}
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		if err := takeTurn(ctx, tx, m.Env, m.Stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, m.Env, m.Stack); err != nil {
 			return err
 		}
 		// Each read of the stack@env takes its place under this row's

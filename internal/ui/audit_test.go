@@ -605,6 +605,11 @@ func TestAuditPageSentences(t *testing.T) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-migrate", "POST", "/v1/state/migrate", 200, "adopt", control.Allowed
 			e.Reason = "migrated serial 568 of lineage " + lineage + " of the state of network@prod from S3 to state version 1 on the http backend: move to http, OPS-412"
 		}), "alice moved the state to Writ's http backend"},
+		{"SENMOVE0000000000000000015", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-move", "POST", "/v1/state/move", 200, "adopt", control.Allowed
+			e.Stacks = []string{"network", "platform/network"}
+			e.Reason = "moved state version 1, serial 568 of lineage " + lineage + ", from network@prod to platform/network@prod: move the directory"
+		}), "alice moved state from network@prod to platform/network@prod"},
 		{"SENPULL0000000000000000011", with(alice, func(e *control.Entry) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-pull", "POST", "/v1/state/pull", 200, "admin", control.Allowed
 			e.Reason = "pulled state version 1 of network@prod, serial 568 of lineage " + lineage + ": incident OPS-413"
@@ -662,6 +667,10 @@ func TestAuditPageSentences(t *testing.T) {
 	if _, more := line("SENADPT0000000000000000004"); !strings.Contains(more, "Request POST /v1/state/adopt 200") ||
 		!strings.Contains(more, "Serial 568") || !strings.Contains(more, "Lineage "+lineage) || !strings.Contains(more, "OPS-311") {
 		t.Errorf("the adoption's details: %q", more)
+	}
+	if _, more := line("SENMOVE0000000000000000015"); !strings.Contains(more, "serial 568 of lineage "+lineage) ||
+		!strings.Contains(more, "move the directory") {
+		t.Errorf("the move's details: %q", more)
 	}
 	if _, more := line("SENHOOK0000000000000000005"); !strings.Contains(more, "Request POST /v1/hooks/gitlab/demo 202") {
 		t.Errorf("the webhook's details: %q", more)

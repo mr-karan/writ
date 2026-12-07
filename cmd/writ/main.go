@@ -424,10 +424,10 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		serial := fs.Int64("serial", 0, "with adopt: the serial `N` of a stack's state on S3")
 		reason := fs.String("reason", "", "why, such as the ticket, `10 to 500 characters`; with adopt, also where the state came from")
 		out := fs.String("out", "", "with pull: write the state to this new `file`, readable only by you, not to stdout")
-		const usage = "state takes adopt, migrate, or pull: writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3; " +
-			"writ state migrate STACK --env ENV --reason TEXT; writ state pull STACK --env ENV --reason TEXT [--out FILE]"
+		const usage = "state takes adopt, migrate, move, or pull: writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3; " +
+			"writ state migrate STACK --env ENV --reason TEXT; writ state move FROM TO --env ENV --reason TEXT; writ state pull STACK --env ENV --reason TEXT [--out FILE]"
 		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if len(pos) != 2 {
+			if len(pos) < 2 || pos[0] == "move" && len(pos) != 3 || pos[0] != "move" && len(pos) != 2 {
 				return &cli.UsageError{Msg: usage}
 			}
 			if pos[0] != "adopt" && (*version != 0 || *serial != 0) {
@@ -441,6 +441,8 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 				return app.StateAdopt(ctx, cli.StateAdoptOptions{JSON: *j, Stack: pos[1], Version: *version, Serial: *serial, Reason: *reason})
 			case "migrate":
 				return app.StateMigrate(ctx, cli.StateMigrateOptions{JSON: *j, Stack: pos[1], Reason: *reason})
+			case "move":
+				return app.StateMove(ctx, cli.StateMoveOptions{JSON: *j, From: pos[1], To: pos[2], Reason: *reason})
 			case "pull":
 				return app.StatePull(ctx, cli.StatePullOptions{JSON: *j, Stack: pos[1], Reason: *reason, Out: *out})
 			}

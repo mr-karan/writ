@@ -97,6 +97,12 @@ func (s *Store) AddStateToken(ctx context.Context, hash []byte, t StateToken, no
 		return fmt.Errorf("unknown state token scope %q", t.Scope)
 	}
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, t.Env, t.Stack); err != nil {
+			return err
+		}
+		if err := checkStateMoved(ctx, tx, t.Env, t.Stack); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM tfstate_tokens WHERE expires_at <= ?", now.UnixMilli()); err != nil {
 			return err
 		}
@@ -261,6 +267,9 @@ func scanVersion(r scanner) (StateVersion, error) {
 func (s *Store) LockState(ctx context.Context, a StateAuth, env, stack string, l StateLock, audit Entry) (StateLock, error) {
 	var held StateLock
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, env, stack); err != nil {
+			return err
+		}
 		if err := liveToken(ctx, tx, a); err != nil {
 			return err
 		}
@@ -351,6 +360,9 @@ func (s *Store) PutState(ctx context.Context, p StatePut) error {
 	}
 	v := p.Version
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, p.Env, p.Stack); err != nil {
+			return err
+		}
 		if err := liveToken(ctx, tx, p.Auth); err != nil {
 			return err
 		}

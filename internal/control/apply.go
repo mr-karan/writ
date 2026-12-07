@@ -174,6 +174,23 @@ func lockPlan(ctx context.Context, tx *sqldb.Tx, id string, now time.Time) (Plan
 	return p, err
 }
 
+// lockPlanOnTurn takes the stack's turn first so a state move can
+// supersede the plan while holding that same turn.
+func lockPlanOnTurn(ctx context.Context, tx *sqldb.Tx, id string, now time.Time) (Plan, error) {
+	var env, stack string
+	err := tx.QueryRowContext(ctx, "SELECT env, stack FROM plans WHERE id = ?", id).Scan(&env, &stack)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return Plan{}, ErrNotFound
+	}
+	if err != nil {
+		return Plan{}, err
+	}
+	if err := takeTurn(ctx, tx, env, stack); err != nil {
+		return Plan{}, err
+	}
+	return lockPlan(ctx, tx, id, now)
+}
+
 // PlanEvent is one change of a plan's status.
 type PlanEvent struct {
 	At              time.Time
@@ -562,11 +579,11 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		if err := useToken(ctx, tx, r.Use, r.Now); err != nil {
 			return err
 		}
-		p, err := lockPlan(ctx, tx, r.PlanID, r.Now)
+		p, err := lockPlanOnTurn(ctx, tx, r.PlanID, r.Now)
 		if err != nil {
 			return err
 		}
-		if err := takeTurn(ctx, tx, p.Env, p.Stack); err != nil {
+		if err := checkStateMoved(ctx, tx, p.Env, p.Stack); err != nil {
 			return err
 		}
 		run.Env, run.Stack = p.Env, p.Stack
@@ -703,7 +720,7 @@ func (s *Store) ApplyConflict(ctx context.Context, p Plan, ref string) (ApplyCon
 // eligibility check leaves the plan alone until someone tries to apply it.
 func (s *Store) SettleApplyConflict(ctx context.Context, id, ref string, actor Principal, now time.Time) error {
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		p, err := lockPlan(ctx, tx, id, now)
+		p, err := lockPlanOnTurn(ctx, tx, id, now)
 		if err != nil {
 			return err
 		}
@@ -713,9 +730,6 @@ func (s *Store) SettleApplyConflict(ctx context.Context, id, ref string, actor P
 		}
 		if !p.Status.Live() {
 			return nil
-		}
-		if err := takeTurn(ctx, tx, p.Env, p.Stack); err != nil {
-			return err
 		}
 		conflict, err := applyConflict(ctx, tx, p, ref)
 		if err != nil || conflict == (ApplyConflict{}) {
@@ -919,8 +933,13 @@ func finishRun(ctx context.Context, tx *sqldb.Tx, id string, r RunResult) ([]str
 	if err := move(ctx, tx, ref, Applying, to, event{At: r.EndedAt, Person: person, Display: display, Run: id, Reason: "run " + string(r.Status)}); err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT ref, coalesce(id, ''), status FROM plans WHERE env = ? AND stack = ? AND status IN ('pending', 'approved') AND ref <> ?"+forUpdate(tx),
-		env, stack, ref)
+	ev := event{At: r.EndedAt, Run: id, Reason: fmt.Sprintf("run %s %s plan %s to %s@%s", id, r.Status, planID, stack, env)}
+	return supersedeLivePlans(ctx, tx, env, stack, ev)
+}
+
+func supersedeLivePlans(ctx context.Context, tx *sqldb.Tx, env, stack string, ev event) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT ref, coalesce(id, ''), status FROM plans WHERE env = ? AND stack = ? AND status IN ('pending', 'approved') ORDER BY ref"+forUpdate(tx),
+		env, stack)
 	if err != nil {
 		return nil, err
 	}
@@ -942,7 +961,6 @@ func finishRun(ctx context.Context, tx *sqldb.Tx, id string, r RunResult) ([]str
 	}
 	var voided []string
 	for _, o := range others {
-		ev := event{At: r.EndedAt, Run: id, Reason: fmt.Sprintf("run %s %s plan %s to %s@%s", id, r.Status, planID, stack, env)}
 		if err := move(ctx, tx, o.ref, o.status, Superseded, ev); err != nil {
 			return nil, err
 		}
