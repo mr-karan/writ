@@ -1,6 +1,6 @@
 # Configure notifications
 
-Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, a plan needs approval, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
+Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
 
 Notifications use Writ's wording, stack and environment names, counts, error classes, and links. They can list resource addresses from the [masked plan](../concepts/glossary.md) and identify the commit and merge request. OpenTofu failures can include a recognized diagnostic heading. Full diagnostics stay on the plan or run page.
 
@@ -25,7 +25,7 @@ Notifications use Writ's wording, stack and environment names, counts, error cla
    notify "ops-slack" {
      kind     = "slack"
      url_file = "/etc/writ/slack-ops.url"
-     events   = ["drift", "apply-failed", "approval-needed"]
+     events   = ["drift", "apply-failed", "ready-to-apply"]
      envs     = ["prod"]
    }
    ```
@@ -45,31 +45,12 @@ notify "ready" {
 }
 ```
 
-### Mention reviewers when a plan needs approval
-
-Set `approval_mentions` on a notifier that subscribes to `approval-needed`. Use Slack user IDs or Mattermost `@username` handles. Set `envs` and `stacks` to route alerts to the reviewers for those plans.
-
-```hcl
-notify "prod-approvals" {
-  kind              = "slack"
-  url_file          = "/etc/writ/approvals.url"
-  events            = ["approval-needed"]
-  envs              = ["prod"]
-  approval_mentions = ["@alice", "@bob"]
-}
-```
-
 ### What a Slack or Mattermost message shows
 
-Slack and Mattermost use the same message format. Writ groups `approval-needed` and `ready-to-apply` messages for the same repository and merge request. For direct commits, it groups by repository and commit. Writ waits 60 seconds after the latest update in the group before sending the message. Each destination applies its event, stack, and environment filters before grouping.
+Slack and Mattermost use the same message format. Writ groups `ready-to-apply` messages for the same repository and merge request. For direct commits, it groups by repository and commit. Writ waits 60 seconds after the latest update in the group before sending the message. Each destination applies its event, stack, and environment filters before grouping.
 
-A group has one line per stack and environment, with change counts and any approvals it still needs. If a stack has several updates in the group, the latest one appears. A plan that only imports existing objects shows the import count. A group with one plan keeps the single-plan message.
+A group has one line per stack and environment, with change counts . If a stack has several updates in the group, the latest one appears. A plan that only imports existing objects shows the import count. A group with one plan keeps the single-plan message.
 
-```text
-!42 Update network: 2 stacks planned in prod
-• `cache`: imports 7 existing objects · needs 2 approvals
-• `network`: adds 2 · ready to apply
-```
 
 Message title and body received in `TestChatGroupsPlansByMergeRequestOrCommit`.
 
@@ -77,12 +58,12 @@ The grouped title links to the merge request or pull request when Writ knows its
 
 An OpenTofu plan failure says "OpenTofu could not plan this commit." Writ shows the first diagnostic heading when it matches fixed OpenTofu wording. Other failures describe the error class. The plan or run page has the full masked diagnostic.
 
-A single-plan message can list up to five resource addresses and their actions. An import adds the `create` [risk class](../concepts/how-writ-works.md). The chat message shows `import` when the plan imports without creating or replacing objects. Approval rules still match `create`.
+A single-plan message can list up to five resource addresses and their actions. An import adds the `create` [risk class](../concepts/how-writ-works.md). The chat message shows `import` when the plan imports without creating or replacing objects. Apply grants use `create`.
 
 An `outside-write` message:
 
 ```json
-{"attachments":[{"fallback":"State written outside Writ: payments/api@prod","color":"#d1242f","title":"State written outside Writ","title_link":"https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift","text":"Serial 577 was written outside Writ. Plans for this stack can't be approved until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`","fields":[{"title":"Stack","value":"`payments/api`","short":true},{"title":"Env","value":"`prod`","short":true}],"footer":"Writ · writ.example.com","ts":1796117907,"mrkdwn_in":["text","fields"]}]}
+{"attachments":[{"fallback":"State written outside Writ: payments/api@prod","color":"#d1242f","title":"State written outside Writ","title_link":"https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift","text":"Serial 577 was written outside Writ. Plans for this stack can't be applied until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`","fields":[{"title":"Stack","value":"`payments/api`","short":true},{"title":"Env","value":"`prod`","short":true}],"footer":"Writ · writ.example.com","ts":1796117907,"mrkdwn_in":["text","fields"]}]}
 ```
 
 Payload that `FormatSlack` sent to a local receiver, 2026-12-01.
@@ -147,9 +128,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | `apply-failed` | Apply ends `failed` (summary includes the first error class). |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
-| `approval-needed` | Plan ends `pending` and requires at least one approval. |
-| `ready-to-apply` | A saved default branch plan is ready when it needs no approvals or receives its last approval. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default branch plan. |
-| `rejected` | A person [rejects a plan](../use/plan-and-apply.md#reject-a-plan). The summary says `plan rejected: N changes`; `started_by` is the person who rejected it. `reason` is the person's reason on one line, cut to 300 characters. |
+| `ready-to-apply` | Writ saved a current default-branch plan with changes that passes its source and state checks. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default branch plan. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.
 

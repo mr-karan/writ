@@ -110,7 +110,7 @@ func TestStateMoveSameRepository(t *testing.T) {
 	}
 
 	before, _ := f.planCommitStack(files, "rename", "web")
-	if before.Plan.Stacks[0].Changes == 0 || !slices.Contains([]string{"approved", "pending"}, before.Plan.Status) {
+	if before.Plan.Stacks[0].Changes == 0 || before.Plan.Status != server.PlanReady {
 		t.Fatalf("plan of the destination before moving state: %+v", before.Plan)
 	}
 	if home, err := f.store.StateHomeOf(t.Context(), "prod", "web"); err != nil || home.HTTP || home.Migrated != nil || home.S3Serial != 0 || home.MovedTo != "" {

@@ -1,6 +1,6 @@
 # Use Writ with a coding agent
 
-Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspect masked output without cloud credentials, state access, or approval authority. For exact tool inputs, outputs, and refusal actions, see [MCP tool reference](mcp-reference.md).
+Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspect masked output without cloud credentials, or state access. For exact tool inputs, outputs, and refusal actions, see [MCP tool reference](mcp-reference.md).
 
 ## Before you begin
 
@@ -25,7 +25,7 @@ Run `writ agent init` (targets `--dir`, default `.`) to install the agent instru
 
 - `.agents/skills/writ/SKILL.md` and `reference.md` (a copy of [MCP tool reference](mcp-reference.md)).
 - `.claude/skills/writ/SKILL.md` and `reference.md` (exact copies, not symlinks, because `writ serve` refuses repositories with symlinks).
-- A marked section in `AGENTS.md` directing agents to commit, plan remotely, and never apply or approve.
+- A marked section in `AGENTS.md` directing agents to commit, plan remotely, and never apply.
 
 ```
 $ writ agent init
@@ -83,15 +83,15 @@ Any MCP client that supports stdio servers wires in the same way by running `wri
 3. Call `plan` in the stack directory (passing `env` on a team control plane).
 4. Read the masked plan. Fix errors, commit, and re-plan.
 5. On a [policy](../policies/write-a-policy.md) deny, inspect the rule through `policy`, update the code to satisfy it, commit, and re-plan.
-6. Return the plan ID, summary of changes, and required approvers, then stop.
+6. Return the plan ID and summary of changes, then stop.
 
-The skill forbids running `tofu` or `terraform` locally, applying, and approving. If an agent ignores the skill, the control plane still enforces the boundary: authors can't approve their own plans, and `writ mcp` has no approve or apply tool.
+The skill directs agents to plan remotely. Review takes place on the Git host. After merge, a person with an apply grant can apply the saved default-branch plan.
 
 ## Guarantees and bounds
 
 Key guarantees:
 
-- **Minimal mutation:** `plan` creates a remote plan; `import_bulk` creates two new files without overwriting. All other tools are read-only. No tool approves, applies, or writes state.
+- **Minimal mutation:** `plan` creates a remote plan; `import_bulk` creates two new files without overwriting. All other tools are read-only. No tool applies or writes state.
 - **One concurrent plan:** `writ mcp` allows only one in-flight `plan` call per process so an agent can't exhaust shared server slots.
 - **Masked output only:** Every plan, run, drift check, and state index comes from Writ's masked server documents.
 - **Policy visibility:** `plan` and `get_plan` move the stored policy verdict and results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first) to the top of text output so truncation never hides a deny.
@@ -142,4 +142,4 @@ Calling `plan` with `dir` plans the checked-out commit (Linux only, regular `.gi
 
 - [MCP tool reference](mcp-reference.md): exact tool inputs, outputs, and refusal recovery.
 - [Write and test a policy](../policies/write-a-policy.md): enforce rules agents can't override.
-- [Plan and apply](../use/plan-and-apply.md): review, approve, and apply plans an agent creates.
+- [Plan and apply](../use/plan-and-apply.md): review a preview and apply after merge.

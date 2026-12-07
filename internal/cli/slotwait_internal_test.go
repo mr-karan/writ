@@ -70,7 +70,7 @@ func newBusyServer(t *testing.T, busy int) *busyServer {
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","status":"planning"},"diagnostics":[]}`))
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/plans/REF"):
-			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","id":"0123","status":"pending"},"diagnostics":[]}`))
+			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","id":"0123","status":"ready"},"diagnostics":[]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{}`))
@@ -108,7 +108,7 @@ func TestSlotWait(t *testing.T) {
 	o := slotPlan
 	o.SlotWait = 4 * time.Second
 	_, doc, err := a.sendRemotePlan(context.Background(), o)
-	if err != nil || !strings.Contains(string(doc), `"status":"pending"`) {
+	if err != nil || !strings.Contains(string(doc), `"status":"ready"`) {
 		t.Fatalf("got %s, %v\n%s", doc, err, errOut.String())
 	}
 	if got := writ.posts(); len(got) != 4 {

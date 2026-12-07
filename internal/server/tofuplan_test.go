@@ -452,7 +452,7 @@ func TestTofuCommitPlan(t *testing.T) {
 		t.Fatalf("discovery did not find the OpenTofu stack served in prod: %+v", repo.Stacks)
 	}
 	p, _ := f.planCommit(files, "add-cert")
-	if p.Plan.Status != "approved" || p.Plan.ID == "" || p.Plan.Stacks[0].Changes != 2 || !slices.Equal(p.Plan.Risks, []string{"create", "replace"}) {
+	if p.Plan.Status != "ready" || p.Plan.ID == "" || p.Plan.Stacks[0].Changes != 2 || !slices.Equal(p.Plan.Risks, []string{"create", "replace"}) {
 		t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 	}
 	for _, want := range []string{
@@ -718,7 +718,7 @@ func TestTofuLargeArtifact(t *testing.T) {
 			if r.status != http.StatusCreated || !strings.Contains(string(r.body), `"stack":"app"`) || !strings.Contains(string(r.body), `"stack":"web"`) {
 				t.Fatalf("add: %d %s", r.status, r.body)
 			}
-			if p, _ := f.planCommitStack(files, "zip", "web"); p.Plan.Status != "approved" {
+			if p, _ := f.planCommitStack(files, "zip", "web"); p.Plan.Status != "ready" {
 				t.Fatalf("plan of web %s:\n%s", p.Plan.Status, p.Text)
 			}
 			p, _ := f.planCommit(files, "zip")
@@ -731,7 +731,7 @@ func TestTofuLargeArtifact(t *testing.T) {
 				}
 				return
 			}
-			if p.Plan.Status != "approved" || !slices.Contains(runner.files[1], "app/dist/function.zip") {
+			if p.Plan.Status != "ready" || !slices.Contains(runner.files[1], "app/dist/function.zip") {
 				t.Fatalf("plan of app %s with files %v:\n%s", p.Plan.Status, runner.files, p.Text)
 			}
 		})

@@ -27,7 +27,7 @@ func TestAuditRowsFilters(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		id := l.plan("network", t0, control.Pending, 0)
+		id := l.plan("network", t0, control.Ready)
 		p, err := s.Plan(ctx, id, t0)
 		if err != nil {
 			t.Fatal(err)

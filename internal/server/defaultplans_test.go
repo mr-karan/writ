@@ -56,7 +56,7 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 	f.mrPlan(branch, "topic", "network", "101")
 	head := f.gitlab.Commit(4242, "main", files)
 	f.gitlab.Merge(4242, 42, head, branch)
-	p := waitWritPlan(t, f, "", server.PlanApproved)
+	p := waitWritPlan(t, f, "", server.PlanReady)
 	if p.StartedBy != server.StartedByWrit || p.Author.Display != "Writ" || p.Source.Commit != head || p.Source.Ref != "refs/heads/main" {
 		t.Fatalf("plan = %+v", p)
 	}
@@ -80,7 +80,7 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 		t.Fatalf("after the unrelated commit: %d Writ plans, %v", len(list), err)
 	}
 
-	q := waitWritPlan(t, f, p.ID, server.PlanApproved)
+	q := waitWritPlan(t, f, p.ID, server.PlanReady)
 	if q.Source.Commit != next || q.NewerPlan != "" {
 		t.Fatalf("replacement after expiry = %+v", q)
 	}
@@ -169,44 +169,11 @@ func TestAutomaticDefaultBranchPlanReplacesUnreadableHead(t *testing.T) {
 	delete(files, "infra/database/main.tf")
 	delete(files, "infra/database/schema.sql")
 	head := f.gitlab.Commit(4242, "main", files)
-	if p := waitWritPlan(t, f, "", server.PlanApproved); p.Source.Commit != head {
+	if p := waitWritPlan(t, f, "", server.PlanReady); p.Source.Commit != head {
 		t.Fatalf("Writ planned %s, want %s", p.Source.Commit, head)
 	}
 	if _, found, err := f.store.DefaultPlanMerge(ctx, "infra", "database", unavailable, "old"); err != nil || found {
 		t.Fatalf("removed stack target still present: found %t, err %v", found, err)
-	}
-}
-
-func TestAutomaticDefaultBranchPlanApproval(t *testing.T) {
-	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), withApprovals(t, func(text string) string {
-		return text + defaultPlanConfig
-	}))
-	f.addInfra()
-	files := changed("resource \"random_pet\" \"merger\" {}\n")
-	branch := f.gitlab.Commit(4242, "topic", files)
-	f.mrPlan(branch, "topic", "network", "101")
-	head := f.gitlab.Commit(4242, "main", files)
-	f.gitlab.Merge(4242, 42, head, branch)
-	p := waitWritPlan(t, f, "", server.PlanPending)
-	path := "/v1/plans/" + p.ID + "/approvals"
-	if r := postAsPerson(f, path, nil, "2002"); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "merged the change") {
-		t.Fatalf("the merger's approval: %d %s", r.status, r.body)
-	}
-	if r := postAsPerson(f, path, nil, "3003"); r.status != http.StatusOK {
-		t.Fatalf("a teammate's approval: %d %s", r.status, r.body)
-	}
-	got := f.waitPlan(f.token(nil), p.ID)
-	if got.Plan.Status != server.PlanApproved || len(got.Plan.Approvals.ApprovedBy) != 1 {
-		t.Fatalf("plan after approval = %+v", got.Plan)
-	}
-	body, _ := io.ReadAll(runRequest(map[string]any{"plan": p.ID}))
-	r := postAsPerson(f, "/v1/runs", body, "2002")
-	if r.status != http.StatusAccepted {
-		t.Fatalf("apply Writ's saved plan: %d %s", r.status, r.body)
-	}
-	run := f.waitRun(f.token(nil), r.doc["run"].(map[string]any)["id"].(string))
-	if run.Run.Status != server.RunApplied || run.Run.Plan != p.ID {
-		t.Fatalf("run = %+v; %s", run.Run, run.Text)
 	}
 }
 

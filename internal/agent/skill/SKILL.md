@@ -5,28 +5,28 @@ description: Change, plan, ship, and review OpenTofu infrastructure through Writ
 
 # Writ
 
-The infrastructure code here is OpenTofu: `.tf` files, one directory for each stack, each with its `.terraform.lock.hcl`. Writ is the control plane that runs `tofu` for it. Writ plans commits, keeps each plan for people to approve, and applies only an approved plan, with credentials that no person or agent holds.
+The infrastructure code here is OpenTofu: `.tf` files, one directory for each stack, each with its `.terraform.lock.hcl`. Writ is the control plane that runs `tofu` for it. Writ plans commits. Review takes place on the Git host. After merge, a person applies the saved default-branch plan with Writ's server-side credentials.
 
 ## Ship a change
 
-"Ship it" means: the change is committed, Writ planned that commit, and you told the user the plan's id. A person approves and applies it.
+"Ship it" means: the change is committed, Writ planned that commit, and you told the user the plan's id. A person reviews the change on the Git host. After merge, a person with an apply grant applies the default-branch plan.
 
 1. Edit the `.tf` files. Before you write a resource type you are unsure of, call the `schema` tool with its type, such as `{"dir": "pets", "types": ["random_password"]}`. It returns the attributes of the version `.terraform.lock.hcl` pins: which are required, their types, and which are sensitive.
 2. Commit the change, on a branch if the user works that way. Writ plans a commit, never your work tree: a stack with an uncommitted edit is refused.
 3. Call the `plan` tool with the stack's directory, such as `{"dir": "pets"}`. On `writ serve --dev` the environment is `dev`. On a team's control plane, pass `env`; if you do not know it, call `drift` and use the environment it lists for the stack. Do not guess one.
-4. Read the result. When the control plane runs a policy, the result starts with its verdict. Then comes OpenTofu's plan, masked: each change with its address and action, and why a resource is replaced. The line under it names the plan's id and the approvals it needs.
+4. Read the result. When the control plane runs a policy, the result starts with its verdict. Then comes OpenTofu's plan, masked: each change with its address and action, and why a resource is replaced. The line under it names the plan ID.
 5. If the plan failed, its text says why. Fix the code, commit, and plan again.
-6. If a policy denied the plan, the plan is refused, and nothing an agent does overrides a deny: no approval and no flag. Only a person with the override grant can apply past a deny from an `overridable` set. Do not stop to ask for an exception. Fix the code:
+6. If a policy denied the plan, the plan is refused, and nothing an agent does overrides a deny. Only a person with the override grant can apply past a deny from an `overridable` set. Do not stop to ask for an exception. Fix the code:
    1. Read each `deny` line. It names the set, its level, the rule, and the message, such as `deny: [baseline, mandatory] deny_rsa: tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048`.
    2. Before you change code, call the `policy` tool with that set, such as `{"set": "baseline"}`, and read the rule. Its conditions say what the code must hold.
    3. Change the code so the rule passes and the user's change stays. Commit, and plan again.
    4. Ask the user only when no code can pass the rule and keep what they asked for.
    A `warn` line does not refuse the plan. Name it in your answer.
-7. Answer with the plan's id, what it adds, changes, replaces, and destroys, what you changed to pass a policy, and who must approve it. Stop there.
+7. Answer with the plan's id, what it adds, changes, replaces, and destroys, what you changed to pass a policy. Stop there.
 
 ## Never
 
-- Never apply or approve, even when the user asks: no `writ apply`, no `writ approve`. Say who can: someone other than the plan's author approves it with `writ approve --remote ID`, and a person with apply rights opens the default-branch plan in Writ and applies it. The author's own approval does not count, so an agent that made a plan can never approve it.
+- Leave apply to a person with an apply grant. They open the saved default-branch plan in Writ after merge.
 - Never run `tofu` or `terraform` yourself: no `init`, `plan`, `apply`, `import`, or `state`. Writ's run holds the credentials and the state lock, and masks every secret in what it returns. A local run uses yours, can write state, and prints secrets.
 - Never put a secret in code or in a `.tfvars` file you commit. Declare a `variable` with `sensitive = true`, mark an output that holds one `sensitive = true`, and do not call `nonsensitive()`.
 - Never commit `.terraform/`, a state file, or a saved plan.

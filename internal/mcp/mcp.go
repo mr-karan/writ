@@ -3,7 +3,7 @@
 // other packages see Tools, plain Go methods over Writ's own inputs and
 // outputs.
 //
-// No tool applies, approves, or destroys anything. Every result is
+// No tool applies or destroys anything. Every result is
 // bounded in size. A tool returns a document the control plane serves, or
 // one Writ builds from such a document, so it shows a run's output only as
 // the mask left it.
@@ -95,7 +95,7 @@ type GetPlanInput struct {
 type ListPlansInput struct {
 	Env       string `json:"env,omitempty" jsonschema:"the environment whose plans to list; required by a team's control plane, default dev on writ serve --dev"`
 	Stack     string `json:"stack,omitempty" jsonschema:"list only this stack's plans"`
-	Status    string `json:"status,omitempty" jsonschema:"list only plans in this status: planning, pending, approved, applying, applied, refused, failed, superseded, expired, or rejected"`
+	Status    string `json:"status,omitempty" jsonschema:"list only plans in this status: planning, ready, applying, applied, no-changes, refused, failed, superseded, expired, or rejected"`
 	StartedBy string `json:"started_by,omitempty" jsonschema:"list only plans started by person or ci; drift is refused because drift checks are listed by the drift tool"`
 	Limit     int    `json:"limit,omitempty" jsonschema:"list the newest this many plans, 1 to 200; default 50"`
 	Cursor    string `json:"cursor,omitempty" jsonschema:"the next cursor from an earlier list_plans call, to read older plans"`
@@ -157,7 +157,7 @@ type ImportAcceptInput struct {
 const instructions = `Tools for the OpenTofu stacks under this directory, on Writ's control plane.
 A plan is of a commit: commit your change, then call plan. List plans with list_plans and read one with get_plan; pass addresses to see the before and after of a few resources.
 Every plan, run, and index you read went through Writ's mask, which shows a secret as "(sensitive)".
-No tool applies or approves. A person approves a plan, and the plan's author cannot approve their own.
+Review changes on the Git host. A person applies the saved default-branch plan after merge.
 Look up a resource type's attributes with schema before you write it; it reads the providers that .terraform.lock.hcl pins.
 To bring existing objects under code, a person runs writ import bulk or writ mcp --allow-providers serves import_bulk; then commit both files it writes, plan the commit, and call import_accept with the plan's id.`
 
@@ -201,15 +201,15 @@ func NewServer(tools Tools, o Options) *sdk.Server {
 		Title: "Plan a commit on the control plane",
 		Description: "Ask the control plane, the one --server or WRIT_SERVER names, else the one writ serve --dev runs, to plan one OpenTofu stack at a commit, and wait for the plan. " +
 			"With dir, it plans the commit checked out there, which must be clean and in a repository the control plane reads; with stack and commit, that commit. " +
-			"The control plane keeps the plan for people to approve and apply; this tool applies nothing, and one plan runs at a time. " +
-			"Returns the masked plan as text, its id, and the approvals it needs, or with json true the writ.remote-plan/v0 document. " +
+			"Review the plan on the Git host. This tool runs one plan at a time. " +
+			"Returns the masked plan as text, and its id, or with json true the writ.remote-plan/v0 document. " +
 			"The text starts with the control plane's policy decision, when a policy judged the plan: each result's outcome, set, level, rule, and message. Mandatory denies refuse the plan. Overridable denies keep it available for review.",
 		Annotations: &sdk.ToolAnnotations{DestructiveHint: closed, OpenWorldHint: open},
 	}, handler(tools.Plan))
 	sdk.AddTool(s, &sdk.Tool{
 		Name:  "get_plan",
 		Title: "Read a plan",
-		Description: "Read a plan the control plane keeps, by its id or ref: its status, approvals, and the masked plan as text, or with json true the writ.remote-plan/v0 document. " +
+		Description: "Read a plan the control plane keeps, by its id or ref: its status, and the masked plan as text, or with json true the writ.remote-plan/v0 document. " +
 			"The document's document field is the masked plan, OpenTofu's plan JSON with secrets shown as (sensitive): each resource change has its address, actions, before, after, and replace_paths. " +
 			"The text starts with the policy decision, and the document's policy field is it: each result's set, level, rule, outcome, and message. " +
 			"Pass addresses to keep only those resource changes.",
@@ -226,7 +226,7 @@ func NewServer(tools Tools, o Options) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:  "list_plans",
 		Title: "List plans",
-		Description: "List the plans the control plane keeps in an environment, newest first, as the writ.remote-plans/v0 document: each plan's id, ref, status, stacks, author, started_by, approvals, risks, and times, and next when older plans match. " +
+		Description: "List the plans the control plane keeps in an environment, newest first, as the writ.remote-plans/v0 document: each plan's id, ref, status, stacks, author, started_by, risks, and times, and next when older plans match. " +
 			"Filter by stack, status, or started_by (person or ci), and pass cursor from next to read older pages.",
 		Annotations: read,
 	}, handler(func(ctx context.Context, in ListPlansInput) (Result, error) {
@@ -238,7 +238,7 @@ func NewServer(tools Tools, o Options) *sdk.Server {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:  "runs",
 		Title: "List applies",
-		Description: "List the applies the control plane ran in an environment, newest first, as the writ.remote-runs/v0 document: each run's id, plan, status, stack, actor, approvals, and times. " +
+		Description: "List the applies the control plane ran in an environment, newest first, as the writ.remote-runs/v0 document: each run's id, plan, status, stack, actor, and times. " +
 			"With id, return one run as the writ.remote-run/v0 document, whose document field is the masked writ.tofu-apply/v0: OpenTofu's counts and each resource's apply events.",
 		Annotations: read,
 	}, handler(func(ctx context.Context, in RunsInput) (Result, error) {

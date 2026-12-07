@@ -52,16 +52,16 @@ var (
 // key and write nothing; the apply role's may write the key and its lock
 // file. STS answers each role with that user's keys. A merge request job
 // plans app, which writes nothing to the bucket; a second person
-// approves; the job on main applies it, and the index holds the state's
+// plans it. A person applies it, and the index holds the state's
 // resources at its serial. A drift check, which the apply makes due,
 // plans the head of main with no change and writes nothing, and its plan
-// is never approved. The same files plan no changes, and a plan and apply
+// is never applied. The same files plan no changes, and a plan and apply
 // of an edit go on from Writ's serial, after which a drift check finds no
 // drift. Then a tofu apply with the bucket owner's keys, outside Writ,
 // writes a new serial: writ serve's refresh at start marks it as drift on
 // the stack's index record and leaves the index at Writ's serial. No
 // secret set was sealed with that serial, so a drift check finds drift
-// unknown, and a plan keeps no detail, cannot be approved, and marks
+// unknown, and a plan keeps no detail, cannot apply, and marks
 // nothing more. Neither the control database nor the data directory holds
 // the canary.
 func TestTofuS3(t *testing.T) {
@@ -398,36 +398,11 @@ team "infra_mr" {
   match  = { project_id = ["4242"], pipeline_source = ["merge_request_event"] }
 }
 
-team "infra_reviewers" {
-  issuer = "gitlab"
-  match  = { project_id = ["4242"], user_access_level = ["maintainer", "owner"] }
-}
-
-team "infra_main" {
-  issuer = "gitlab"
-  match  = { project_id = ["4242"], ref_path = ["refs/heads/main"], ref_protected = ["true"] }
-}
-
 grant {
   teams  = ["infra_mr"]
   stacks = ["app"]
   envs   = ["prod"]
   can    = ["read", "plan"]
-}
-
-grant {
-  teams  = ["infra_reviewers"]
-  stacks = ["app"]
-  envs   = ["prod"]
-  can    = ["approve"]
-}
-
-grant {
-  teams  = ["infra_main"]
-  stacks = ["app"]
-  envs   = ["prod"]
-  can    = ["read", "apply"]
-  risks  = ["create", "update", "replace", "delete"]
 }
 
 team "stewards" {
@@ -441,13 +416,6 @@ grant {
   envs   = ["prod"]
   can    = ["read", "adopt", "apply"]
   risks  = ["create", "update", "replace", "delete"]
-}
-
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
 }
 
 env "prod" {
@@ -497,7 +465,6 @@ env "prod" {
 	}
 
 	pipeline := 1849400
-	pipelines := map[string]string{}
 	plan := func(branch string, files map[string]forgetest.File) tofuPlanDoc {
 		t.Helper()
 		head := g.Commit(4242, branch, files)
@@ -509,16 +476,9 @@ env "prod" {
 			t.Fatalf("the plan of app at %s: %v\n%s\n%s", branch, err, r, s.log.String())
 		}
 		t.Logf("writ plan --remote of app at %s:\n%s", branch, p.Text)
-		pipelines[p.Plan.ID] = fmt.Sprint(pipeline)
 		return p
 	}
-	approve := func(id string) {
-		t.Helper()
-		bob := s.token(map[string]any{"user_id": "2002", "user_login": "bob", "user_access_level": "maintainer", "pipeline_id": pipelines[id]})
-		if r := s.writ(0, bob, "approve", "--remote", id); !strings.Contains(r.stdout, ", approved.") {
-			t.Fatalf("bob's approval of %s:\n%s", id, r)
-		}
-	}
+
 	// The drift checks plan the head of main that writ serve read, so an
 	// apply waits for writ serve to read the merged commit.
 	applied := func(files map[string]forgetest.File) tofuRun {
@@ -535,7 +495,6 @@ env "prod" {
 				t.Fatalf("writ serve did not read the merged commit %s:\n%s", merged, s.log.String())
 			}
 		}
-		approve(main.Plan.ID)
 		var run tofuRun
 		r := asBob(0, "apply", "--remote", "--json", main.Plan.ID)
 		if err := json.Unmarshal([]byte(r.stdout), &run); err != nil || run.Document == nil {
@@ -638,16 +597,15 @@ env "prod" {
 	// A plan reads no state and writes nothing to the bucket.
 	p := plan("add-app", v1)
 	want := map[string]string{"random_pet.name": "create", "terraform_data.secret": "create", "terraform_data.note": "create"}
-	if got := actions(p); p.Plan.Status != "pending" || p.Plan.Stacks[0].Changes != 3 || !maps.Equal(got, want) {
+	if got := actions(p); p.Plan.Status != "ready" || p.Plan.Stacks[0].Changes != 3 || !maps.Equal(got, want) {
 		t.Fatalf("the first plan: %+v, changes %v", p.Plan, got)
 	}
 	if objs := gw.objects(); len(objs) != 0 {
 		t.Fatalf("the bucket after the first plan holds %v, want nothing", objs)
 	}
 
-	// A second person approves, and the job on main applies with the
+	// A person applies the saved default-branch plan with the
 	// apply role, which takes the lock file and lets it go.
-	approve(p.Plan.ID)
 	run := applied(v1)
 	doc := run.Document
 	first := gw.serial()
@@ -662,7 +620,7 @@ env "prod" {
 
 	// The apply makes a drift check due: the head of main plans no change
 	// against the bucket's state, and writes nothing. Its plan is never
-	// approved.
+	// applied.
 	clean := checked("clean", "")
 	if c := clean.Check; clean.Backend != "s3" || clean.Resources != 3 || clean.IndexedVersion != first || clean.OutsideWrite != nil || c.Plan == "" || c.Repo != "infra" || c.Outside+c.Code != 0 {
 		t.Fatalf("app@prod after the first apply: %+v %+v", clean, clean.Check)
@@ -670,11 +628,6 @@ env "prod" {
 	if after := gw.objects(); !maps.Equal(after, objs) {
 		t.Fatalf("a drift check changed the bucket: %v, then %v", objs, after)
 	}
-	bob := s.token(map[string]any{"user_id": "2002", "user_login": "bob", "user_access_level": "maintainer"})
-	if r := s.writ(1, bob, "approve", "--remote", clean.Check.Plan); !strings.Contains(r.stdout+r.stderr, "is a drift check of app@prod, which writ serve never approves or applies") {
-		t.Fatalf("bob's approval of the drift plan %s:\n%s", clean.Check.Plan, r)
-	}
-
 	// The same files plan no changes, and the plan writes nothing.
 	if again := plan("again", v1); again.Plan.Stacks[0].Changes != 0 || !strings.Contains(again.Text, "No changes.") {
 		t.Fatalf("the plan of the applied files: %+v, changes %v\n%s", again.Plan, actions(again), again.Text)
@@ -693,7 +646,6 @@ env "prod" {
 	if got := actions(edit); edit.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" {
 		t.Fatalf("the plan of the edit: %+v, changes %v", edit.Plan, got)
 	}
-	approve(edit.Plan.ID)
 	run = applied(v2)
 	last := gw.serial()
 	if run.Run.Status != "applied" || last <= first || run.Document.StateVersion != last || run.Document.Summary == nil || *run.Document.Summary != (server.TofuApplySummary{Change: 1}) {
@@ -769,19 +721,17 @@ env "prod" {
 	}
 
 	// A plan of the serial written outside Writ keeps no detail: it fails
-	// and says why, no one can approve it, and it marks nothing new.
+	// and says why, it cannot apply, and it marks nothing new.
 	head := g.Commit(4242, "after-outside", v2)
 	pipeline++
 	tok := s.token(map[string]any{"sha": head, "ref": "after-outside", "ref_path": "refs/heads/after-outside", "pipeline_id": fmt.Sprint(pipeline)})
 	var failed tofuPlanDoc
 	r := s.writ(1, tok, "plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--commit", head)
-	why := fmt.Sprintf("no secret set for state version %d of app@prod, so writ serve keeps no detail of a plan against it and never approves one", written)
+	why := fmt.Sprintf("no secret set for state version %d of app@prod, so writ serve keeps no detail of a plan against it and never applies one", written)
 	if err := json.Unmarshal([]byte(r.stdout), &failed); err != nil || failed.OK || failed.Plan.Status != "failed" || failed.Plan.ID != "" || !strings.Contains(failed.Text, why) || len(failed.Document.ResourceChanges) != 0 {
 		t.Fatalf("the plan after the apply outside Writ: %v\n%s", err, r)
 	}
-	if code, doc := s.api("POST", "/v1/plans/"+failed.Plan.Ref+"/approvals", bob, nil); code == 200 {
-		t.Fatalf("bob approved the plan after the apply outside Writ: %v", doc)
-	}
+
 	if got := drift(); got != wantDrift {
 		t.Fatalf("at the end: drift %s, want %s", got, wantDrift)
 	}
@@ -819,10 +769,9 @@ env "prod" {
 		t.Fatalf("the drift check after the adoption: %+v %+v", known, known.Check)
 	}
 	again := plan("after-adopt", v2)
-	if got := actions(again); again.Plan.Status != "pending" || again.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" {
+	if got := actions(again); again.Plan.Status != "ready" || again.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" {
 		t.Fatalf("the plan after the adoption: %+v, changes %v", again.Plan, got)
 	}
-	approve(again.Plan.ID)
 	run = applied(v2)
 	final := gw.serial()
 	if run.Run.Status != "applied" || final <= written || run.Document.StateVersion != final {

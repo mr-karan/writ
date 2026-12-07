@@ -97,13 +97,12 @@ func planInput(t testing.TB, doc, env string) policy.Input {
 }
 
 // applyInput is the apply point's input over a masked fixture at now,
-// with one approval.
+// at the apply point.
 func applyInput(t testing.TB, doc, env string, now time.Time) policy.Input {
 	t.Helper()
 	in, err := policy.NewInput(fixture(t, doc), policy.Writ{
 		Decision: policy.ApplyPoint, Now: now, Environment: env, Stack: "network",
-		Actor:     policy.Actor{Person: "gitlab/user/1001", Display: "Person A", Kind: "person", Teams: []string{"platform"}},
-		Approvals: []policy.Approval{{Person: "gitlab/user/2002", Display: "Person B", Via: "browser session"}},
+		Actor: policy.Actor{Person: "gitlab/user/1001", Display: "Person A", Kind: "person", Teams: []string{"platform"}},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -80,9 +80,6 @@ type Decision struct {
 	// Input is the hex SHA-256 of the input document. The decision keeps
 	// no other part of the input.
 	Input string `json:"input"`
-	// Approvals is the digest of the approvals the apply point judged,
-	// which the run's start checks against the approvals it records.
-	Approvals string `json:"approvals,omitempty"`
 }
 
 // EvaluationFailed reports whether the policy worker returned an error

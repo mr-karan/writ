@@ -159,19 +159,15 @@ type grantRow struct {
 	Teams, Envs, Stacks, Can, Risks []string
 }
 
-// planTable is the data of the plan-table template. Status, Stack, Env,
-// and Approvals show those columns: a list of pending plans needs no
-// status and counts their approvals, a stack's own list needs no stack,
-// and only a list of every environment names each plan's.
+// planTable includes the columns requested by its caller.
 type planTable struct {
-	Caption                       string
-	Plans                         []server.PlanInfo
-	Status, Stack, Env, Approvals bool
+	Caption            string
+	Plans              []server.PlanInfo
+	Status, Stack, Env bool
 }
 
 // newPlanTable is template func plans: the table of plans under caption,
-// with the columns cols names, of "status", "stack", "env", and
-// "approvals". An empty name adds none.
+// with the requested "status", "stack", and "env" columns.
 func newPlanTable(caption string, plans []server.PlanInfo, cols ...string) (planTable, error) {
 	t := planTable{Caption: caption, Plans: plans}
 	for _, c := range cols {
@@ -180,8 +176,6 @@ func newPlanTable(caption string, plans []server.PlanInfo, cols ...string) (plan
 			t.Status = true
 		case "stack":
 			t.Stack = true
-		case "approvals":
-			t.Approvals = true
 		case "env":
 			t.Env = true
 		case "":
@@ -426,7 +420,6 @@ var sections = []section{
 	{"stacks", "Stacks", "/ui/stacks"},
 	{"runs", "Runs", "/ui/runs"},
 	{"plans", "Plans", "/ui/plans"},
-	{"approvals", "Approvals", "/ui/approvals"},
 	{"repos", "Repositories", "/ui/repos"},
 	{"access", "Access", "/ui/access"},
 	{"policies", "Policies", "/ui/policies"},

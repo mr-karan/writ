@@ -84,7 +84,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f, _ := applyFromFixture(t, "")
 			p := f.mrPlan(f.gitlab.Commit(4242, c.branch, c.files), c.branch, "network", "20")
-			if p.Plan.Status != "approved" {
+			if p.Plan.Status != "ready" {
 				t.Fatalf("plan %+v", p.Plan)
 			}
 			if c.then != nil {
@@ -102,7 +102,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 			}
 			// The plan page says why, and offers no apply.
 			got := f.waitPlan(f.person("2002", "infra_mr"), p.Plan.ID)
-			if got.Plan.Status != "approved" || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
+			if got.Plan.Status != "ready" || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
 				t.Fatalf("the plan says it may apply: %+v", got.Plan)
 			}
 			if n := len(f.tofu.appliedSoFar()); n != 0 {
@@ -242,7 +242,7 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 			t.Fatalf("carol's plan of %v: %d %s", source, status, out)
 		}
 		p := f.waitPlan(f.token(nil), started.Plan.Ref)
-		if p.Plan.Status != "approved" {
+		if p.Plan.Status != "ready" {
 			t.Fatalf("carol's plan of %v is %s: %s", source, p.Plan.Status, p.Text)
 		}
 		return p.Plan

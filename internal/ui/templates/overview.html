@@ -5,7 +5,6 @@
 </div>
 {{template "env-filter" (envs "/ui/" .Env .Envs true)}}
 <ul class="stats card" aria-label="At a glance">
-<li><a class="stat" href="#h-waiting"><span class="stat-label"><span class="dot dot-{{if .Waiting.N}}wait{{else}}none{{end}}" aria-hidden="true"></span>Waiting for approval</span><span class="stat-n{{if .Waiting.None}} zero{{end}}">{{template "n" .Waiting}}</span><span class="stat-sub">{{template "n" .Others}} by others · {{template "n" .Mine}} yours</span></a></li>
 <li><a class="stat" href="#h-applying"><span class="stat-label"><span class="dot dot-{{if .Applying.N}}run{{else}}none{{end}}" aria-hidden="true"></span>Applying</span><span class="stat-n{{if .Applying.None}} zero{{end}}">{{template "n" .Applying}}</span><span class="stat-sub">{{template "n" .Planning}} planning</span></a></li>
 <li><a class="stat" href="#h-alerts"><span class="stat-label"><span class="dot dot-{{if .Failed.N}}bad{{else}}none{{end}}" aria-hidden="true"></span>Failed</span><span class="stat-n{{if .Failed.None}} zero{{end}}">{{template "n" .Failed}}</span><span class="stat-sub">runs in the last 24 hours</span></a></li>
 <li><a class="stat" href="#h-stacks"><span class="stat-label"><span class="dot dot-{{if .Drifted.N}}wait{{else}}none{{end}}" aria-hidden="true"></span>Drifted</span><span class="stat-n{{if .Drifted.None}} zero{{end}}">{{template "n" .Drifted}}</span><span class="stat-sub">of {{template "n" .Checked}} {{noun .Checked "stack" "stacks"}} checked</span></a></li>
@@ -35,13 +34,6 @@
 {{end}}
 </section>
 
-<div class="cols">
-<div>
-<section class="card" aria-labelledby="h-waiting">
-<div class="card-head"><h2 id="h-waiting">Waiting for approval <span class="count">{{template "n" .Waiting}}</span></h2><span class="end"><a class="button small" href="{{link "/ui/approvals" "env" .Env}}">Approvals</a></span></div>
-{{if .WaitingRows}}{{template "rows" .WaitingRows}}{{else}}<p class="empty">{{with none "waiting" .Waiting}}{{.}}{{else}}Writ read the newest 200 plans of each status, so a plan that waits for approval may not show here.{{end}}</p>{{end}}
-</section>
-</div>
 <div>
 <section class="card" aria-labelledby="h-applying">
 <div class="card-head"><h2 id="h-applying">Applying now <span class="count">{{template "n" .Applying}}</span></h2></div>
@@ -53,7 +45,6 @@
 {{template "rows" .PlanningRows}}
 </section>
 {{- end}}
-</div>
 </div>
 
 <section class="card" aria-labelledby="h-stacks">

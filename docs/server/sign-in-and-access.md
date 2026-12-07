@@ -1,6 +1,6 @@
 # Sign in and access
 
-Configure OIDC sign-in for people, manage sessions, and control who can read, plan, approve, apply, or administer stacks with teams and grants. `writ serve` is the OAuth client for both `writ login` and the control UI (`/ui/`), so laptops hold only a Writ session token and browsers hold only a session cookie, never client secrets, refresh tokens, access tokens, or ID tokens.
+Configure OIDC sign-in for people, manage sessions, and control who can read, plan, apply, or administer stacks with teams and grants. `writ serve` is the OAuth client for both `writ login` and the control UI (`/ui/`), so laptops hold only a Writ session token and browsers hold only a session cookie, never client secrets, refresh tokens, access tokens, or ID tokens.
 
 CI jobs authenticate with OIDC tokens instead ([Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)), and `writ serve --dev` requires no sign-in.
 
@@ -34,9 +34,9 @@ CI jobs authenticate with OIDC tokens instead ([Set up GitHub Actions](../ci/git
 
 Writ identifies each person as `IDENTITY/user/ID`, built from the issuer's `identity` and the token's user ID claim: `actor_id` (GitHub Actions), `user_id` (GitLab CI), or `sub` (`people` ID token).
 
-Give issuers belonging to the same Git host or IdP the same `identity` so a user's CI jobs and CLI or UI sessions map to one person ID, preventing cross-channel self-approval. Separate Git hosts must use separate identities (`writ serve --check` warns if different identities point to the same normalized host).
+Use the same `identity` for issuers of the same Git host or identity provider. Writ can then use one person ID for that user in the audit log. Give separate Git hosts different identities.
 
-Renaming an `identity` renames every person in it. Sessions and plan authors under the old identity are refused until they sign in or plan again, and approvals kept under the old identity stop counting until the rename is rolled back.
+Renaming an `identity` changes person IDs. Sign in again after the change.
 
 ## Sign-in flows
 
@@ -139,7 +139,7 @@ Claim matching rules:
 
 ### Invite only: match named people by user ID
 
-Anyone who can authenticate at your IdP can create a Writ session, but a session whose claims match no `team` receives no grants and can't read, plan, approve, or apply any stack.
+Anyone who can authenticate at your IdP can create a Writ session, but a session whose claims match no `team` receives no grants and can't read, plan, or apply any stack.
 
 To limit Writ to specific people without setting up IdP groups, match on the ID token's `sub` claim (each user's stable IdP user ID):
 
@@ -161,7 +161,7 @@ grant {
   teams  = ["invited"]
   stacks = ["**"]
   envs   = ["staging", "prod"]
-  can    = ["read", "plan", "approve", "apply"]
+  can    = ["read", "plan", "apply"]
   risks  = ["create", "update", "replace", "delete"]
 }
 ```
@@ -176,13 +176,12 @@ To find a person's `sub`, read it in your IdP or have them run `writ login URL` 
 | --- | --- |
 | `read` | View plans, runs, drift checks, state index, repositories, config, policies, and scoped audit rows. |
 | `plan` | Create remote plans (`POST /v1/plans`). |
-| `approve` | Approve or withdraw approvals on plans. CI teams need a user claim match (`user_access_level`, `user_id`, or `user_login`). |
 | `apply` | Sign in to start a default-branch apply (`POST /v1/runs`) when `risks` covers every risk class in the plan (across one or more matching grants). |
 | `override` | For people only. Covers overridable policy denies with a recorded reason of 10 to 500 characters. Requires the `apply` grant. Both grants must cover the stack, environment, and every risk class in the plan. |
 | `adopt` | Seal a secret set for externally written state with `writ state adopt` (people only; rejected for CI teams). |
 | `admin` | Administrative routes (scope rules below). |
 
-`risks` ([values](config.md#team-grant-and-approval)) is checked only for `apply`: every risk class in the plan must be covered by at least one grant giving `apply` on that `stack@env`.
+`risks` ([values](config.md#team-and-grant)) is checked for `apply` and `override`: every risk class in the plan must be covered by at least one grant giving `apply` on that `stack@env`.
 
 ### What admin grants allow
 
@@ -206,7 +205,6 @@ To find a person's `sub`, read it in your IdP or have them run `writ login URL` 
 ## Next steps
 
 - [Control UI](../use/control-ui.md): browse stacks, plans, runs, drift, and audit rows in `/ui/`.
-- [Configure approval rules](approval-rules.md): require teammate approvals before apply.
 - [Set up GitHub Actions](../ci/github-actions.md) and [Set up GitLab CI](../ci/gitlab-ci.md): OIDC auth for CI jobs.
 - [API: Token checks](api.md#token-checks): bearer and OIDC token validation rules.
 - [Server config](config.md): full key reference for `issuer`, `team`, and `grant`.

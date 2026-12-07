@@ -324,49 +324,6 @@ type request struct {
 	// its bearer token, so DELETE /v1/auth/session can end it. The token
 	// itself is kept nowhere.
 	sessionHash []byte
-	// envs, when it holds more than one environment, splits the request's
-	// audit row into one row for each, as rows says: an approval of plans
-	// in several environments.
-	envs []envPart
-}
-
-// envPart is what one environment's audit row of a request names.
-type envPart struct {
-	env    string
-	stacks []string
-	grants []int
-}
-
-// part is the envPart of env in req.envs, added when there is none yet.
-func (req *request) part(env string) *envPart {
-	for i := range req.envs {
-		if req.envs[i].env == env {
-			return &req.envs[i]
-		}
-	}
-	req.envs = append(req.envs, envPart{env: env})
-	return &req.envs[len(req.envs)-1]
-}
-
-// rows is e as the request's audit rows: e alone, or with req.envs of
-// more than one environment, one row for each, which names only that
-// environment's stacks and grants. A row is shown to the readers of its
-// one environment, so a row that named the stacks of two would show one
-// environment's stacks to the readers of the other.
-func (req *request) rows(e control.Entry) []control.Entry {
-	if len(req.envs) < 2 {
-		return []control.Entry{e}
-	}
-	out := make([]control.Entry, 0, len(req.envs))
-	for _, p := range req.envs {
-		row := e
-		row.Env, row.Stacks = p.env, p.stacks
-		if e.Grants != nil {
-			row.Grants = p.grants
-		}
-		out = append(out, row)
-	}
-	return out
 }
 
 type ctxKey struct{}
@@ -578,10 +535,10 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/whoami", true, map[string]http.HandlerFunc{"GET": s.whoami}},
 		{"/v1/plans", true, map[string]http.HandlerFunc{"GET": s.listPlans, "POST": s.createPlan}},
 		{"/v1/plans/{id}", true, map[string]http.HandlerFunc{"GET": s.getPlan}},
-		{"/v1/plans/{id}/approvals", true, map[string]http.HandlerFunc{"POST": s.approvePlan}},
-		{"/v1/plans/{id}/approvals/mine", true, map[string]http.HandlerFunc{"DELETE": s.withdraw}},
-		{"/v1/plans/{id}/reject", true, map[string]http.HandlerFunc{"POST": s.rejectPlan}},
-		{"/v1/approvals", true, map[string]http.HandlerFunc{"POST": s.approvePipeline}},
+		{"/v1/approvals", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
+		{"/v1/plans/{id}/approvals", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
+		{"/v1/plans/{id}/approvals/mine", false, map[string]http.HandlerFunc{"DELETE": s.removedPlanReview}},
+		{"/v1/plans/{id}/reject", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
 		{"/v1/runs/{id}/log", true, map[string]http.HandlerFunc{"GET": s.getRunLog}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
@@ -723,8 +680,7 @@ func (s *Server) finish(w http.ResponseWriter, rec *recorder, r *http.Request, r
 	_, _ = w.Write(rec.body.Bytes())
 }
 
-// writeRow writes e as the audit row of req, or the rows req.rows splits
-// it into, timed from its start.
+// writeRow writes the audit row timed from the request start.
 func (s *Server) writeRow(r *http.Request, req *request, e control.Entry) error {
 	if e.Route == "" {
 		e.Route = routeOf(r.Pattern)
@@ -735,7 +691,7 @@ func (s *Server) writeRow(r *http.Request, req *request, e control.Entry) error 
 	e.At, e.Elapsed = req.start, s.now().Sub(req.start)
 	ctx, cancel := context.WithTimeout(context.Background(), auditTimeout)
 	defer cancel()
-	return s.store.Audit(ctx, req.rows(e)...)
+	return s.store.Audit(ctx, e)
 }
 
 // unrecorded replaces the answer of a request whose audit row was not
@@ -881,8 +837,6 @@ func formatOf(route, method string) string {
 		return FormatSessions
 	case route == "/v1/plans" && method == http.MethodGet:
 		return FormatRemotePlans
-	case strings.HasPrefix(route, "/v1/plans/{id}/approvals") || route == "/v1/approvals":
-		return FormatApprove
 	case route == "/v1/runs/{id}" || route == "/v1/runs" && method == http.MethodPost:
 		return FormatRemoteRun
 	case route == "/v1/runs/{id}/log":

@@ -285,7 +285,8 @@ func auditOps() []string {
 	for _, op := range authz.Ops {
 		ops = append(ops, string(op))
 	}
-	return append(ops, "state-read", "state-write", "state-lock", "state-unlock", "hook")
+	// Older approval and rejection rows used this operation.
+	return append(ops, "approve", "state-read", "state-write", "state-lock", "state-unlock", "hook")
 }
 
 func (s *Server) auditRow(e control.Entry, viewer *principal, every bool) AuditRow {

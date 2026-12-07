@@ -16,7 +16,7 @@ To load a set into `writ serve`, see [Write and test a policy](write-a-policy.md
 | [Data](#data) | No public S3, encryption at rest, no delete or replace of stateful resources in prod, deletion protection on RDS |
 | [Identity](#identity) | No administrator policies, no IAM users or access keys, no `*` principal in trust policies, limit `iam:PassRole` |
 | [Cost and hygiene](#cost-and-hygiene) | Instance families and sizes per environment, approved regions, required tags, maximum EBS size |
-| [Change safety](#change-safety) | Change windows, deletes in prod, two approvals to destroy data, and when to use an approval rule instead |
+| [Change safety](#change-safety) | Change windows and deletes in prod |
 | [Writ-aware rules](#writ-aware-rules) | Rules scoped by environment, stack, and the actor's teams |
 | [Keys and files](#keys-and-files) | RSA key size, local file modes, replacements of protected resources |
 
@@ -859,7 +859,7 @@ Asserted by `test_volume_size_by_environment`.
 
 ### Change windows
 
-Stops applies to prod from 09:00 to 16:00 `Asia/Kolkata`, Monday to Friday. Planning and approving still work. At apply, `POST /v1/runs` returns `403`, leaves the plan `approved`, and spends no CI token.
+Stops applies to prod from 09:00 to 16:00 `Asia/Kolkata`, Monday to Friday. At apply, `POST /v1/runs` returns `403` and leaves the plan `ready`.
 
 ```rego
 zone := "Asia/Kolkata"
@@ -927,64 +927,6 @@ test_delete_elsewhere_warns if {
 }
 ```
 
-### Two approvals to destroy data
-
-Put this rule in a mandatory set to require two approvals even during an override. Writ evaluates it at the apply point, where `input.writ.approvals` lists the approvals that count.
-
-```rego
-# METADATA
-# title: Two approvals to destroy data
-# description: At apply, denies a plan that deletes or replaces a stateful resource unless two people approved it, even under writ apply --remote --override.
-# custom:
-#   severity: high
-deny_destroy_approvals contains msg if {
-	decision == "apply"
-	some rc in input.resource_changes
-	rc.type in stateful_types
-	"delete" in rc.change.actions
-	have := count(input.writ.approvals)
-	have < 2
-	msg := sprintf("%s: the plan deletes this %s, so it needs 2 approvals and has %d; ask a second reviewer to run writ approve --remote", [rc.address, rc.type, have])
-}
-```
-
-```rego
-at_apply(plan, approvals) := object.union(plan, {"writ": {
-	"environment": "prod",
-	"decision": "apply",
-	"approvals": approvals,
-}})
-
-deleted_volume := {"resource_changes": [{
-	"address": "aws_ebs_volume.data",
-	"type": "aws_ebs_volume",
-	"change": {"actions": ["delete"], "after": null},
-}]}
-
-alice := {"person": "github/user/1001", "display": "alice", "via": "ui"}
-
-test_destroy_with_one_approval_denied if {
-	deny_destroy_approvals == {"aws_ebs_volume.data: the plan deletes this aws_ebs_volume, so it needs 2 approvals and has 1; ask a second reviewer to run writ approve --remote"} with input as at_apply(deleted_volume, [alice])
-}
-```
-
-```text
-aws_ebs_volume.data: the plan deletes this aws_ebs_volume, so it needs 2 approvals and has 1; ask a second reviewer to run writ approve --remote
-```
-
-Asserted by `test_destroy_with_one_approval_denied`.
-
-Pair this rule with an [approval rule](../server/approval-rules.md) that needs 2 for the same plans. A plan stops taking approvals once it has the number its approval rules need, so with `need = 1` it never gets the second approval this rule requires:
-
-```hcl
-approval {
-  stacks = ["**"]
-  envs   = ["*"]
-  risks  = ["replace", "delete", "data-loss"]
-  need   = 2
-}
-```
-
 ### Allow a recorded policy exception
 
 Put rules that can allow an exception in a separate Rego directory and set its level.
@@ -1000,19 +942,9 @@ policy {
 
 A deny keeps the plan available for review. If the rule still denies at apply time, an operator with the matching grant can [apply with an override](../use/plan-and-apply.md#apply-with-an-override). Keep rules that must always hold in mandatory sets.
 
-### Rego or an approval rule?
-
-| Use | When |
-| --- | --- |
-| An [approval rule](../server/approval-rules.md) | The question is how many people approve, by stack, environment, and [risk class](../concepts/glossary.md). |
-| A Rego policy | The question depends on resource types or attributes, the time, or the actor, or the answer must hold under `writ apply --remote --override`, which never bypasses a mandatory deny. |
-| Both | The approval rule collects approvals by risk class. Use policy for additional requirements, as in [Two approvals to destroy data](#two-approvals-to-destroy-data). |
-
-`data-loss` matches deletes and replacements of resources listed under [Data loss resource types](../server/config.md#data-loss-resource-types). Keep `replace` and `delete` in the rule to cover other destructive changes.
-
 ## Writ-aware rules
 
-`input.writ` has the `environment`, the `stack`, the `actor` (the plan's author at the plan point, the caller at the apply point, with `teams`), the `decision` point, `now`, and the counting `approvals` ([Input](reference.md#input)). It has no risk classes: read `rc.change.actions` instead. Under `conftest` it's absent, so read each value with a default:
+`input.writ` has the `environment`, the `stack`, the `actor` (the plan's author at the plan point, the caller at the apply point, with `teams`), the `decision` point, `now` ([Input](reference.md#input)). It has no risk classes: read `rc.change.actions` instead. Under `conftest` it's absent, so read each value with a default:
 
 ```rego
 stack := object.get(input, ["writ", "stack"], "")
@@ -1239,7 +1171,6 @@ Output of `conftest test` 0.71.0, 2026-12-01. Under `conftest` there's no `input
 | `data.rego` | `deny_stateful_destroy`, `deny_unencrypted_at_rest`, `deny_public_bucket_policy`, `deny_rds_unprotected` |
 | `identity.rego` | `deny_iam_admin`, `deny_iam_user`, `deny_trust_any_principal`, `deny_passrole_any` |
 | `cost.rego` | `deny_instance_family`, `warn_missing_cost_center`, `deny_volume_size` |
-| `change.rego` | `deny_destroy_approvals` |
 | `scope.rego` | `deny_db_change_by_team`, `deny_public_lb`, `warn_public_lb` |
 | `deletes.rego` | `deny_delete`, `warn_delete` |
 | `window.rego` | `deny_window` |
@@ -1253,4 +1184,3 @@ Each `NAME.rego` has its tests in `NAME_test.rego`, except `policy_test.rego`, w
 
 - [Write and test a policy](write-a-policy.md): write, test, and load a policy set.
 - [Policy reference](reference.md): `input`, `input.writ`, built-ins, rule metadata, and process limits.
-- [Configure approval rules](../server/approval-rules.md): how many approvals a plan needs.

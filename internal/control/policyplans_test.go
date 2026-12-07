@@ -64,11 +64,11 @@ func TestPolicyPlans(t *testing.T) {
 			policy              []byte
 		}{
 			{"A", "id-a", "prod", "app", control.RefusedPlan, decision("baseline:warn", "baseline:deny")},
-			{"B", "id-b", "prod", "db", control.Pending, decision("baseline:warn", "advice:warn", "other:pass")},
-			{"C", "id-c", "staging", "app", control.Pending, decision("baseline:pass")},
+			{"B", "id-b", "prod", "db", control.Ready, decision("baseline:warn", "advice:warn", "other:pass")},
+			{"C", "id-c", "staging", "app", control.Ready, decision("baseline:pass")},
 			{"D", "id-d", "staging", "net", control.RefusedPlan, decision("baseline:deny")},
 			{"E", "id-a", "prod", "app", control.RefusedPlan, decision("baseline:deny")},
-			{"F", "id-f", "staging", "app", control.Pending, nil},
+			{"F", "id-f", "staging", "app", control.Ready, nil},
 		} {
 			at := t0.Add(time.Duration(i) * time.Minute)
 			en := control.Entry{At: at, Request: p.ref, Kind: "request", Decision: control.Allowed}
@@ -216,7 +216,7 @@ func TestPolicyRuleHitsAndMigration(t *testing.T) {
 		}{
 			{"R1", "id-r1", "prod", "app", now.Add(-10 * 24 * time.Hour), control.RefusedPlan, makeDec("base:deny_delete:deny")},
 			{"R2", "id-r2", "prod", "app", now.Add(-2 * time.Hour), control.RefusedPlan, makeDec("base:deny_delete:deny", "base:warn_replace:warn")},
-			{"R3", "id-r3", "staging", "net", now.Add(-1 * time.Hour), control.Pending, makeDec("base:warn_replace:warn", "advice:warn_tags:warn")},
+			{"R3", "id-r3", "staging", "net", now.Add(-1 * time.Hour), control.Ready, makeDec("base:warn_replace:warn", "advice:warn_tags:warn")},
 		} {
 			en := control.Entry{At: p.at, Request: p.ref, Kind: "request", Decision: control.Allowed}
 			if err := s.CreatePlan(ctx, newPlan(p.ref, cfg, p.env, p.stack, p.at), control.TokenUse{}, en); err != nil {

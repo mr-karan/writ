@@ -1,6 +1,6 @@
 # Audit log
 
-Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace any change from plan through approvals, apply, and state writes without querying Postgres directly.
+Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace any change from plan through apply, and state writes without querying Postgres directly.
 
 ## Before you begin
 
@@ -22,7 +22,7 @@ Prints the newest 50 rows your token can read.
 ## 2. Narrow the log with filters
 
 ```sh
-# Follow one plan through approvals, apply, and state writes
+# Follow one plan through apply, and state writes
 writ audit --remote --plan 927b69ec7af23641c68c3ce3cce370ec
 
 # Follow one apply run
@@ -44,7 +44,7 @@ Pass `--changes` to hide routine reads (`op` of `read` or `state-read`, allowed/
 writ audit --remote --changes
 ```
 
-`--changes` can't be combined with `--op read` or `--op state-read`. Valid `--op` values are `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, and `hook`.
+`--changes` can't be combined with `--op read` or `--op state-read`. Valid `--op` values are `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, and `hook`. Use `--op approve` to find historical approvals and rejections.
 
 ## 3. Page through older rows
 
@@ -59,7 +59,7 @@ writ audit --remote --limit 2 --cursor CURSOR_FROM_PREVIOUS_OUTPUT
 
 Open **Audit** from the sidebar to see the newest changes. Select **Show reads** to include read requests. Selecting an operation shows all rows for that operation.
 
-Open **Plan timeline** on a plan to see its rows oldest first, including the plan request, policy decision, approvals, refusals, and apply outcome. Open **Audit trail** on a run to filter the log to that run.
+Open **Plan timeline** on a plan to see its rows oldest first, including the plan request, policy decision, refusals, and apply outcome. Open **Audit trail** on a run to filter the log to that run. Historical approvals and rejections still appear in the timeline and audit log.
 
 Use **More filters** to choose a stack, person, plan, run, or time range. The person filter displays the name from a matching row beside the stable person ID. The filter URLs are shareable.
 
@@ -80,7 +80,7 @@ curl -sS "https://writ.example.com/v1/audit?env=prod&stack=app&limit=50" \
 
 | Parameter | Filter |
 | --- | --- |
-| `plan` | Plan (by ID or ref) plus its approvals, run, and run state requests |
+| `plan` | Plan (by ID or ref) plus its historical actions, run, and run state requests |
 | `run` | Single apply run |
 | `env`, `stack` | Environment and stack (`stack` requires `env`) |
 | `person` | Stable person ID (for example `gitlab/user/1001`) |

@@ -89,7 +89,7 @@ func newStackRow(st server.OverviewStack, more bool) stackRow {
 		r.rank, r.Tone, r.Status = rankRunning, "run", server.PlanPlanning
 	case check != nil && check.Status == server.DriftFailed:
 		r.rank, r.Tone, r.Status = rankCheckFailed, "bad", "check failed"
-	case p.Pending > 0 || p.Approved > 0:
+	case p.Ready > 0:
 		r.rank, r.Tone, r.Status = rankWaiting, "wait", "waiting"
 	case check != nil && check.Status == server.DriftDrifted:
 		r.rank, r.Tone, r.Status = rankDrifted, "wait", server.DriftDrifted

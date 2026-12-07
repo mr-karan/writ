@@ -22,7 +22,7 @@ Security fixes land on `main` and ship in the next release. Older releases do no
 
 ## In scope
 
-- `writ serve`: sign-in, tokens, teams and grants, approval rules, the binding of an approval to one plan id, overrides, policy, and the `http` state backend.
+- `writ serve`: sign-in, tokens, teams and grants, the binding of an apply to the saved default-branch plan, policy and overrides, and the `http` state backend.
 - The mask: a secret that reaches anything Writ stores or shows, in a case that [Secrets and the mask](docs/server/secrets.md) does not list as one the mask cannot catch.
 - The run's view: a way for a stack's code, a module, or a provider to read the control plane's database, keys, or another run's files, or to get the apply role without an allowed apply.
 - A run's egress under `egress_mode` `report` or `enforce`: a way for a run's code to connect outside its own network namespace, or through Writ's egress proxy to a loopback, link-local, or metadata address, to a private address through a wildcard, or under `enforce` to a destination its env's egress list doesn't allow.

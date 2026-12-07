@@ -38,7 +38,7 @@ func newGatewayStandIn(t *testing.T, polls []string) *gatewayStandIn {
 	}
 	run := func(status string) *server.RunInfo {
 		info := &server.RunInfo{ID: standInRun, Plan: "d3f700d860a97483a7ad509c31fe9e28", Status: status, Env: "prod", Stack: "network",
-			Actor: server.Principal{Display: "alice"}, ApprovedBy: []server.ApprovalInfo{}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
+			Actor: server.Principal{Display: "alice"}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
 		if status != "applying" {
 			info.EndedAt = "2026-11-11T10:09:00Z"
 		}
@@ -129,7 +129,7 @@ func TestFollowThroughGateway(t *testing.T) {
 		{"an apply through 504s with --json", false, []string{"504", "504", "applied"}, true, false, `"status":"applied"`},
 		{"a failed apply exits 1", false, []string{"504", "failed"}, false, true, "failed at"},
 		{"a failed apply exits 1 with --json", false, []string{"502", "failed"}, true, true, `"status":"failed"`},
-		{"a plan through 504s", true, []string{"504", "running", "504", "approved"}, false, false, "Plan ended: approved."},
+		{"a plan through 504s", true, []string{"504", "running", "504", "ready"}, false, false, "Plan ended: ready."},
 		{"a failed plan exits 1", true, []string{"504", "failed"}, false, true, "Plan ended: failed."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -212,7 +212,7 @@ func TestApplyFollowsTheRunLog(t *testing.T) {
 			}
 			run := func(status string) server.RemoteRun {
 				info := &server.RunInfo{ID: standInRun, Plan: plan, Status: status, Env: "prod", Stack: "network", Actor: server.Principal{Display: "alice"},
-					ApprovedBy: []server.ApprovalInfo{}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
+					NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
 				out := server.RemoteRun{Format: server.FormatRemoteRun, OK: true, Run: info, Document: json.RawMessage("null"), Diagnostics: []server.Diagnostic{}}
 				if status != "applying" {
 					info.EndedAt, out.Text = "2026-11-11T10:09:00Z", "OpenTofu apply of network@prod\n"

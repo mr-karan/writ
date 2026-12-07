@@ -119,20 +119,20 @@ resource "random_pet" "name" {
 		t.Helper()
 		text, isError := call("plan", map[string]any{"dir": "app", "json": true})
 		var p tofuPlanDoc
-		if isError || json.Unmarshal([]byte(text), &p) != nil || p.Plan.ID == "" || p.Plan.Status != "approved" {
+		if isError || json.Unmarshal([]byte(text), &p) != nil || p.Plan.ID == "" || p.Plan.Status != "ready" {
 			t.Fatalf("plan: isError %v\n%s", isError, text)
 		}
 		return p
 	}
 
 	text, isError := call("plan", map[string]any{"dir": "app"})
-	for _, want := range []string{"Policy: passed.\n\nOpenTofu 1.13.9 plan of app@dev\n", "  + random_pet.name (create)\n", "Plan: 1 to add, 0 to change, 0 to destroy.\n", "Open the plan in Writ."} {
+	for _, want := range []string{"Policy: passed.\n\nOpenTofu 1.13.9 plan of app@dev\n", "  + random_pet.name (create)\n", "Plan: 1 to add, 0 to change, 0 to destroy.\n"} {
 		if isError || !strings.Contains(text, want) {
 			t.Errorf("the plan lacks %q: isError %v\n%s", want, isError, text)
 		}
 	}
 	first := plan()
-	if text, isError := call("list_plans", map[string]any{"stack": "app", "status": "approved", "started_by": "person", "limit": 5}); isError || !strings.Contains(text, `"format":"writ.remote-plans/v0"`) || !strings.Contains(text, first.Plan.ID) {
+	if text, isError := call("list_plans", map[string]any{"stack": "app", "status": "ready", "started_by": "person", "limit": 5}); isError || !strings.Contains(text, `"format":"writ.remote-plans/v0"`) || !strings.Contains(text, first.Plan.ID) {
 		t.Fatalf("list_plans: isError %v\n%s", isError, text)
 	}
 	text, isError = call("get_plan", map[string]any{"id": first.Plan.ID, "addresses": []string{"random_pet.name"}})
@@ -188,7 +188,7 @@ resource "random_pet" "name" {
 	gitIn(t, repoDir, "add", ".")
 	gitIn(t, repoDir, "commit", "-q", "-m", "a long name")
 	text, isError = call("plan", map[string]any{"dir": "app"})
-	verdict := "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.\n" +
+	verdict := "Policy: denied, so this plan cannot be applied, and an agent cannot override a deny.\n" +
 		"  deny: [pets, mandatory] deny_long_pet: random_pet.long: a pet name has at most 3 words\n\nOpenTofu 1.13.9 plan of app@dev\n"
 	if !isError || !strings.HasPrefix(text, verdict) || strings.Count(text, "at most 3 words") != 1 || !strings.Contains(text, "is refused.") {
 		t.Fatalf("the plan a policy refuses: isError %v\n%s", isError, text)

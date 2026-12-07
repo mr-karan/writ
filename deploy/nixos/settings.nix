@@ -110,7 +110,6 @@ let
   multiple = {
     repo = repeated { webhook_secret_file = optional runtimeFile; };
     grant = repeated { };
-    approval = repeated { };
   };
 
   singletonBlocks = builtins.attrNames single ++ [ "tofu" ];

@@ -9,7 +9,7 @@ Write like an engineer on the team explaining Writ to another engineer who knows
 ## Rules for accuracy
 
 - Every claim must match the code at this commit. Check flags, config keys, defaults, and error messages against `cmd/` and `internal/`.
-- Every terminal output block must come from a real run. Put a one-line source caption under the block (for example: `Output of TestTofuApproveApply, 2026-11-16.`).
+- Every terminal output block must come from a real run. Put a one-line source caption under the block with the test or command and the date.
 - Never include company names, private hostnames, or real account IDs in docs or examples.
 - Every number needs a source and what it measured. Speed numbers come only from `bench/RESULTS.md`. Facts about other tools need a source and date.
 - State limits on the page for the feature they limit, and roll them up in [Supported platforms and limits](../get-started/limits.md). Leave roadmap items out of user docs.
@@ -59,7 +59,7 @@ Keep Writ's nouns. Use ordinary verbs.
 
 ### Headings
 
-Use sentence case with no trailing period. Task headings start with a verb ("Add a repository"). Concept headings are plain noun phrases or reader questions ("Who can approve a plan?"). Avoid vague labels like "Overview" or "The model". Keep existing heading anchors stable so links do not break.
+Use sentence case with no trailing period. Task headings start with a verb ("Add a repository"). Concept headings are plain noun phrases or reader questions ("Who can apply a plan?"). Avoid vague labels like "Overview" or "The model". Keep existing heading anchors stable so links do not break.
 
 ## Terms
 
@@ -86,8 +86,7 @@ The [glossary](../concepts/glossary.md) defines each term. Use the first column,
 | variable | param, input, argument |
 | output | export |
 | module | package, library |
-| policy | guardrail, rule set, or approval rule |
-| approval rule | policy |
+| policy | guardrail or rule set |
 | adoption (`writ state adopt`) | import |
 | import (bringing objects into a stack) | adoption |
 | risk class | risk level, severity |
@@ -115,5 +114,5 @@ Write "Terraform and OpenTofu" when true of both; name one tool when true of onl
 - **Concept docs:** State the mechanism in two or three sentences, give one concrete example, state limits, and explain how it is tested.
 - **Guides:** Imperative title, short prerequisites list, numbered steps starting with verbs, expected output, inline failure recovery ("If you see X, do Y"), and a brief troubleshooting list.
 - **Reference docs:** Terse and complete. Fragments are fine. State purpose, type/values, default, and limit in that order.
-- **UI microcopy:** State, reason, and next action in at most two short sentences. Buttons use verb + object ("Approve plan"). Errors state what happened, why, and what to do without blaming the user. Refer to `writ serve` only when the user must act on the server; otherwise say Writ.
+- **UI microcopy:** State, reason, and next action in at most two short sentences. Buttons use verb + object ("Apply plan"). Errors state what happened, why, and what to do without blaming the user. Refer to `writ serve` only when the user must act on the server; otherwise say Writ.
 - **Error messages:** First line states what failed with IDs; second line states what to do. Keep the class prefix (`error: saved-plan:`).

@@ -27,7 +27,7 @@ func (l *lifecycle) tofuPlan(stack string, at time.Time, version int64) string {
 	if err := l.s.CreatePlan(ctx, p, control.TokenUse{}, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
 	}
-	res := control.PlanResult{ID: id, Status: control.Approved, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
+	res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
 		Saved: []byte("sealed saved plan"), Tofu: &control.TofuPlan{StateVersion: version}}
 	if err := l.s.FinishPlan(ctx, ref, res, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
@@ -128,7 +128,7 @@ func TestTofuStalePlans(t *testing.T) {
 		}
 
 		// A plan of Writ's engine keeps its saved plan after it applies.
-		writ := l.plan("other", t0.Add(7*time.Minute), control.Approved, 0)
+		writ := l.plan("other", t0.Add(7*time.Minute), control.Ready)
 		if _, err := l.begin(writ, "RUN4", "", t0.Add(8*time.Minute)); err != nil {
 			t.Fatal(err)
 		}

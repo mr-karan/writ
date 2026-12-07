@@ -1,5 +1,5 @@
 // Package control is writ serve's own store: the configs it ran with, their
-// teams and grants, the kept plans, approvals, runs, overrides, sessions,
+// teams and grants, the kept plans, runs, overrides, sessions,
 // used token ids, an audit row for every API call and decision, and the
 // state OpenTofu stacks keep on writ serve's http backend.
 //

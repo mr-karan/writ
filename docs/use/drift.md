@@ -94,7 +94,7 @@ While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP 
 | --- | --- |
 | `drift unknown: no secret set for state version N of stack@env` | The state was written outside Writ. Run [`writ state adopt`](adopt-state.md). |
 | `local_file` or `local_sensitive_file` always shows as deleted outside OpenTofu | Each run uses a fresh temporary directory, so files from earlier applies aren't on disk. |
-| `409 state` when approving or applying a drift check plan | Drift checks keep no saved plan. Run `writ plan --remote` for an approvable plan. |
+| `409 state` when applying a drift check plan | Drift checks keep no saved plan. Run `writ plan --remote` for a default-branch plan. |
 | No check starts during an apply | Writ skips stacks with active applies. If an apply starts mid-check, Writ discards the result and queues it again. |
 | Empty `GET /v1/drift` after a config edit | Restart `writ serve`, and check that your token has `read` on the stack's env. |
 

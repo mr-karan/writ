@@ -86,7 +86,7 @@ jobs:
           esac
 
 # The writ serve config: the team and grant of this repository's workflow runs, by the
-# repository's id, 777001, which a renamed or moved repository keeps, and an approval rule.
+# repository's id, 777001, which a renamed or moved repository keeps.
 # The issuer named github is GitHub Actions' token issuer: kind github-actions, at
 # https://token.actions.githubusercontent.com, or https://HOST/_services/token on GitHub
 # Enterprise Server.
@@ -100,13 +100,7 @@ grant {
   envs   = ["prod", "staging"]
   can    = ["read", "plan"]
 }
-approval {
-  stacks = ["web/network", "web/database"]
-  envs   = ["prod", "staging"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
-}
-# Grant approve and apply on these stacks to a team of a people issuer.
+# Grant apply on these stacks to a team of a people issuer.
 
 # Repository settings of acme/web-app: protect main, and require the one check named writ, not
 # the per-stack plan checks.

@@ -346,9 +346,8 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 		from = "of " + p.Source.Repo + " at " + forge.Short(p.Source.Commit)
 	}
 	switch p.Status {
-	case "pending", "approved":
+	case server.PlanReady:
 		fmt.Fprintf(w, "Plan %s for %s (%s) is %s.\nMade by %s, %s. Expires %s.\n", p.ID, p.Env, strings.Join(stacks, ", "), p.Status, who, from, p.ExpiresAt)
-		printApprovals(w, p)
 	case "planning":
 		fmt.Fprintf(w, "Plan %s for %s (%s), by %s, is still planning.\n", p.Ref, p.Env, strings.Join(stacks, ", "), who)
 	case "no-changes":
@@ -362,43 +361,18 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 		if p.SupersededWhy != "" {
 			fmt.Fprintf(w, "Superseded: %s.\n", escapeHuman(p.SupersededWhy, false))
 		}
-		if rj := p.Rejection; rj != nil {
-			fmt.Fprintf(w, "Rejected by %s: %s.\n", escapeHuman(rj.Display, false), escapeHuman(strings.TrimRight(rj.Reason, "."), false))
-		}
 		if p.Run != "" {
 			fmt.Fprintf(w, "Run %s applied it: writ show --remote %s\n", p.Run, p.Run)
 		}
 	}
-}
-
-// printApprovals says what a live plan's approval rules need, who gave
-// them, and the command that comes next.
-func printApprovals(w io.Writer, p *server.PlanInfo) {
-	ap := p.Approvals
-	var by []string
-	for _, a := range ap.ApprovedBy {
-		by = append(by, escapeHuman(a.Display, false))
+	for _, event := range p.History {
+		if event.To == server.PlanRejected {
+			fmt.Fprintf(w, "Rejected by %s: %s\n", escapeHuman(cmp.Or(event.By, event.Person), false), escapeHuman(event.Reason, false))
+		}
 	}
-	switch {
-	case ap.Need == 0, p.Source.Kind != server.SourceCommit && p.Status == server.PlanPending:
-		fmt.Fprintln(w, "Open the plan in Writ.")
-	case len(ap.ApprovedBy) >= ap.Need:
-		fmt.Fprintf(w, "It has %d of %d approvals (%s). Open the plan in Writ.\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "))
-	case len(by) > 0:
-		fmt.Fprintf(w, "It has %d of %d approvals (%s). Approve it with: writ approve --remote %s\n", len(ap.ApprovedBy), ap.Need, strings.Join(by, ", "), p.ID)
-	case len(ap.Rules) == 0:
-		fmt.Fprintf(w, "No approval rule matches it, so it needs %s from someone other than its author. Approve it with: writ approve --remote %s\n", plural(ap.Need, "approval"), p.ID)
-	default:
-		fmt.Fprintf(w, "It needs %s from someone other than its author (rule %s). Approve it with: writ approve --remote %s\n", plural(ap.Need, "approval"), joinInts(ap.Rules), p.ID)
+	for _, approval := range p.RecordedApprovals {
+		fmt.Fprintf(w, "Past approval by %s on %s.\n", escapeHuman(cmp.Or(approval.Display, approval.Person), false), escapeHuman(approval.At, false))
 	}
-}
-
-func joinInts(xs []int) string {
-	s := make([]string, len(xs))
-	for i, x := range xs {
-		s[i] = strconv.Itoa(x)
-	}
-	return strings.Join(s, ", ")
 }
 
 // ShowOptions are the flags of `writ show --remote ID`: a plan's id or

@@ -94,7 +94,7 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	if err != nil {
 		return "", err
 	}
-	views, older, err := s.newestViews(ctx, plans, runs, ids)
+	views, older, err := s.newestViews(ctx, plans, runs)
 	if err != nil {
 		return "", err
 	}
@@ -134,11 +134,7 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 
 // newestViews is the newest of plans, which are newest first, for each
 // stack@env, in the order the plans were made, and how many it left out.
-func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map[string]control.Run, ids []string) ([]stackView, int, error) {
-	approvals, err := s.store.Approvals(ctx, ids)
-	if err != nil {
-		return nil, 0, err
-	}
+func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map[string]control.Run) ([]stackView, int, error) {
 	seen := map[[2]string]bool{}
 	var out []stackView
 	older := 0
@@ -165,7 +161,7 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 			v.Run = &runView{Status: r.Status, By: by, At: r.EndedAt, URL: s.runLink(r.ID)}
 		}
 		if v.Run == nil && v.Status != control.Planning {
-			check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{})
+			check, err := s.applyGate(ctx, p, nil, applyOptions{})
 			if err != nil {
 				return nil, 0, err
 			}
@@ -258,7 +254,7 @@ func renderComment(v commentView) string {
 			if m.DataLoss {
 				line += " Risk: `data-loss`."
 			}
-			if m.Compare != "" && m.Run == nil && (m.Status == control.Pending || m.Status == control.Approved || m.Status == control.NoChanges) {
+			if m.Compare != "" && m.Run == nil && (m.Status == control.Ready || m.Status == control.NoChanges) {
 				line += " " + m.Compare
 			}
 			b.WriteString(line + "\n")
@@ -370,12 +366,6 @@ func blockedWords(st stackView) string {
 	if st.NewerURL != "" {
 		return commentSentence(st.Verdict.Sentence) + ". " + markdownLink("Open the newer plan", st.NewerURL) + "."
 	}
-	if st.Verdict.Reason == ApplyApprovalsMissing || st.Verdict.Reason == ApplyNotDefaultBranch && st.Status == control.Pending {
-		if st.URL == "" {
-			return text + " Run " + code("writ approve --remote "+st.ID) + "."
-		}
-		return text + " Open the plan below and choose **Approve this plan**."
-	}
 	return text
 }
 
@@ -390,8 +380,8 @@ func statusWords(st stackView) string {
 		return runWords(*st.Run)
 	case st.Status == control.Planning:
 		return "planning: this comment updates when the plan ends"
-	case st.Verdict.Allowed(), st.Status == control.Approved && st.Verdict.Reason == ApplyNotDefaultBranch:
-		return "approved. Merge when ready, then follow the post-merge Writ comment."
+	case st.Status == control.Ready && (st.Verdict.Allowed() || st.Verdict.Reason == ApplyNotDefaultBranch):
+		return "Preview only. Merge on the Git host, then follow the post-merge Writ comment."
 	default:
 		return blockedWords(st)
 	}
@@ -406,9 +396,9 @@ func mergedWords(st stackView) string {
 	case !st.Verdict.Allowed():
 		return blockedWords(st)
 	case st.URL != "":
-		return "approved. Open the " + markdownLink("merged plan", st.URL) + " and choose **Apply this plan**."
+		return "Ready to apply. Open the " + markdownLink("merged plan", st.URL) + " and choose **Apply this plan**."
 	default:
-		return "approved. Open the merged plan in Writ and choose **Apply this plan**."
+		return "Ready to apply. Open the merged plan in Writ and choose **Apply this plan**."
 	}
 }
 

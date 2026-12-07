@@ -100,9 +100,9 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		if in.sources != nil {
 			plan.SourceDigest = in.sources.Digest
 		}
-		existing, err = s.store.CreateOrReuseDefaultPlan(r.Context(), plan, p.use("plan"), req.entry, in.source.Ref, canStart)
+		existing, err = s.store.CreateOrReuseDefaultPlan(r.Context(), plan, p.planTokenUse(), req.entry, in.source.Ref, canStart)
 	} else {
-		err = s.store.CreatePlan(r.Context(), plan, p.use("plan"), req.entry)
+		err = s.store.CreatePlan(r.Context(), plan, p.planTokenUse(), req.entry)
 	}
 	if err != nil {
 		if canStart {
@@ -132,17 +132,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Location", "/v1/plans/"+existing.Ref)
 		if s.cfg.Policy.Decide(p.teams, authz.Read, []string{stack}, env, nil).Allowed {
-			var approvals []control.Approval
-			if existing.ID != "" {
-				byID, err := s.store.Approvals(r.Context(), []string{existing.ID})
-				if err != nil {
-					s.log.Error("read the reused plan's approvals", "plan", existing.Ref, "err", err)
-					s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", req.id)
-					return
-				}
-				approvals = byID[existing.ID]
-			}
-			s.reply(w, http.StatusAccepted, s.remotePlan(existing, approvals, nil))
+			s.reply(w, http.StatusAccepted, s.remotePlan(existing, nil))
 		} else {
 			s.reply(w, http.StatusAccepted, RemotePlan{Format: FormatRemotePlan, OK: true, Plan: &PlanInfo{Ref: existing.Ref}, Diagnostics: []Diagnostic{}})
 		}
@@ -152,7 +142,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("plan started", "request", req.id, "plan", ref, "env", env, "stack", stack, "author", p.info.Person, "repo", in.source.Repo, "commit", in.source.Commit)
 	w.Header().Set("Location", "/v1/plans/"+ref)
 	plan.Status = control.Planning
-	s.reply(w, http.StatusAccepted, s.remotePlan(plan, nil, nil))
+	s.reply(w, http.StatusAccepted, s.remotePlan(plan, nil))
 }
 
 func (s *Server) startPlan(plan control.Plan, in planInput, p *principal) {
@@ -229,13 +219,8 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		cancel()
 	}
 	res.MadeAt = s.now()
-	if res.ID != "" && res.Status == control.Pending {
+	if res.ID != "" && res.Status == control.Ready {
 		res.ExpiresAt = res.MadeAt.Add(s.cfg.PlanTTL)
-		res.Need, res.NeedRules = s.cfg.Policy.Need(stack, env, res.Risks, res.Changes)
-		res.NeedRules = oneBased(res.NeedRules)
-		if res.Need == 0 {
-			res.Status = control.Approved
-		}
 	}
 	e := control.Entry{At: res.MadeAt, Request: ref, Kind: "plan-finished", Issuer: p.info.Issuer, Subject: p.info.Subject, Person: p.info.Person,
 		Principal: p.info.Display, PrincipalKind: p.info.Kind, Via: p.via(), Teams: p.teams, Op: "plan", Env: env, Stacks: []string{stack},
@@ -265,7 +250,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	}
 	s.log.Info("plan saved", "plan", ref, "id", res.ID, "status", res.Status, "env", env, "stack", stack, "author", p.info.Person, "changes", res.Changes, "risks", res.Risks)
 	s.notifyPlan(ref, env, stack, res, p, onDefault)
-	if res.Status == control.Approved && s.wantReadyNotification(env, stack) {
+	if onDefault && res.Status == control.Ready && s.wantReadyNotification(env, stack) {
 		s.notifyReadyPlan(res.ID)
 	}
 	s.postPlan(ref)
@@ -283,13 +268,13 @@ func (s *Server) plan(ctx context.Context, ref, env, stack string, in planInput,
 	return s.planTofu(ctx, ref, env, stack, in, snap, p)
 }
 
-// remotePlan is the API's document of a kept plan, with its approvals.
-func (s *Server) remotePlan(p control.Plan, approvals []control.Approval, diags []Diagnostic) RemotePlan {
+// remotePlan is the API's document of a kept plan, with its masked output.
+func (s *Server) remotePlan(p control.Plan, diags []Diagnostic) RemotePlan {
 	ok := p.Status != control.RefusedPlan && p.Status != control.Failed
 	if diags == nil {
 		diags = []Diagnostic{}
 	}
-	doc := RemotePlan{Format: FormatRemotePlan, OK: ok, Plan: s.planInfo(p, approvals), Document: p.Document, Text: p.Text, Policy: p.Policy, Network: p.Network, Diagnostics: diags}
+	doc := RemotePlan{Format: FormatRemotePlan, OK: ok, Plan: s.planInfo(p), Document: p.Document, Text: p.Text, Policy: p.Policy, Network: p.Network, Diagnostics: diags}
 	if doc.Document == nil {
 		doc.Document = json.RawMessage("null")
 	}
@@ -302,17 +287,15 @@ func (s *Server) remotePlan(p control.Plan, approvals []control.Approval, diags 
 	return doc
 }
 
-func (s *Server) planInfo(p control.Plan, approvals []control.Approval) *PlanInfo {
+func (s *Server) planInfo(p control.Plan) *PlanInfo {
 	var author Principal
 	_ = json.Unmarshal(p.Author.Detail, &author)
-	t := s.rules().Tally(p, approvals)
 	info := &PlanInfo{
-		Ref: p.Ref, ID: p.ID, Status: string(t.Status), Env: p.Env,
+		Ref: p.Ref, ID: p.ID, Status: string(p.Status), Env: p.Env,
 		Stacks: []PlanStack{{Stack: p.Stack, Changes: p.Changes, SourceDigest: p.SourceDigest}},
 		Author: author, StartedBy: control.StartedByOf(author.Kind),
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
-		Approvals: PlanApprovals{Need: t.Need, Rules: orEmptyInts(p.NeedRules), ApprovedBy: approvalInfos(t.Approvals), TeamsThatMayApprove: []string{}},
 	}
 	if info.StartedBy == StartedByWrit && p.Merge.Number > 0 {
 		info.Origin = fmt.Appendf(nil, `{"merged_request":%d}`, p.Merge.Number)
@@ -324,22 +307,10 @@ func (s *Server) planInfo(p control.Plan, approvals []control.Approval) *PlanInf
 	if p.Source.Commit != "" {
 		info.Source = PlanSourceInfo{Kind: SourceCommit, Repo: p.Source.Repo, Ref: p.Source.Ref, Commit: p.Source.Commit, RefCheck: string(p.Source.RefCheck)}
 	}
-	if rj := p.Rejection; rj != nil {
-		info.Rejection = &RejectionInfo{Person: rj.Person, Display: rj.Display, Reason: rj.Reason}
-	}
 	if p.Status.Live() {
 		info.TeamsThatMayApply = s.cfg.Policy.TeamsWith(authz.Apply, p.Stack, p.Env, p.Risks)
-		info.Approvals.TeamsThatMayApprove = s.cfg.Policy.TeamsWith(authz.Approve, p.Stack, p.Env, nil)
 	}
 	return info
-}
-
-func approvalInfos(as []control.Approval) []ApprovalInfo {
-	out := make([]ApprovalInfo, len(as))
-	for i, a := range as {
-		out[i] = ApprovalInfo{Person: a.Person, Display: a.Display, Via: a.Via, At: stamp(a.ApprovedAt)}
-	}
-	return out
 }
 
 func orEmptyInts(xs []int) []int {
@@ -408,18 +379,10 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, http.StatusOK, doc)
 }
 
-// planDoc is GET /v1/plans/{id}'s document: the plan, its approvals, its
+// planDoc is GET /v1/plans/{id}'s document: the plan, its
 // history, and its run.
 func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal) (RemotePlan, error) {
-	var approvals []control.Approval
-	if p.ID != "" {
-		got, err := s.store.Approvals(ctx, []string{p.ID})
-		if err != nil {
-			return RemotePlan{}, err
-		}
-		approvals = got[p.ID]
-	}
-	doc := s.remotePlan(p, approvals, nil)
+	doc := s.remotePlan(p, nil)
 	if p.Tofu != nil {
 		if plan, ok := readPlanGuidance(p.Document); ok {
 			doc.Text += moveText(TofuMoves(plan))
@@ -434,7 +397,7 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			doc.Plan.MergedPlan = merged
 		}
 	}
-	check, err := s.applyGate(ctx, p, viewer, approvals, applyOptions{planDetails: true})
+	check, err := s.applyGate(ctx, p, viewer, applyOptions{planDetails: true})
 	if err != nil {
 		return RemotePlan{}, err
 	}
@@ -454,6 +417,13 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 		doc.Plan.History = append(doc.Plan.History, PlanEvent{At: stamp(ev.At), From: string(ev.From), To: string(ev.To), Person: ev.Person, By: ev.Display, Run: ev.Run, Reason: ev.Reason})
 	}
 	if p.ID != "" {
+		approvals, err := s.store.RecordedApprovals(ctx, p.ID)
+		if err != nil {
+			return RemotePlan{}, err
+		}
+		for _, a := range approvals {
+			doc.Plan.RecordedApprovals = append(doc.Plan.RecordedApprovals, RecordedApproval{Person: a.Person, Display: a.Display, At: stamp(a.At)})
+		}
 		run, err := s.store.PlanRun(ctx, p.ID)
 		switch {
 		case err == nil:
@@ -467,7 +437,7 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 
 // StackAccess holds the grant decisions that the control UI can act on.
 type StackAccess struct {
-	Plan, Approve string
+	Plan string
 }
 
 // BrowserStackAccess returns the reasons each action is unavailable to
@@ -484,7 +454,11 @@ func (s *Server) BrowserStackAccess(session *Session, stack, env string) StackAc
 		}
 		return reason
 	}
-	return StackAccess{Plan: why(authz.Plan), Approve: why(authz.Approve)}
+	return StackAccess{Plan: why(authz.Plan)}
+}
+
+func (s *Server) removedPlanReview(w http.ResponseWriter, r *http.Request) {
+	s.refuse(w, r, FormatError, diag.Usage, http.StatusGone, "Writ removed plan approval and rejection. Review changes on the Git host")
 }
 
 // listPlans is GET /v1/plans. It filters by environment, stack, status,
@@ -494,7 +468,18 @@ func (s *Server) BrowserStackAccess(session *Session, stack, env string) StackAc
 // denied or warned on at the plan point, each with the set's outcome.
 func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Repo: q.Get("repo"), Commit: q.Get("commit"), Rules: s.rules(), Cursor: q.Get("cursor"), Limit: 50}
+	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Repo: q.Get("repo"), Commit: q.Get("commit"), Cursor: q.Get("cursor"), Limit: 50}
+	switch f.Status {
+	case "pending", "approved":
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "plan status %q was removed. Use ready", f.Status)
+		return
+	case "":
+	default:
+		if !slices.Contains(PlanStatuses, f.Status) {
+			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "unknown plan status %q. Use one of %s", trunc(f.Status), strings.Join(PlanStatuses, ", "))
+			return
+		}
+	}
 	set := q.Get("policy_set")
 	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request")) {
 		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, or merge_request")
@@ -568,31 +553,20 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		req.entry.Stacks = []string{f.Stack}
 	}
 	doc := RemotePlans{Format: FormatRemotePlans, OK: true, Plans: []PlanInfo{}, Next: next, Diagnostics: []Diagnostic{}}
-	var ids []string
-	for _, p := range plans {
-		if p.ID != "" {
-			ids = append(ids, p.ID)
-		}
-	}
-	approvals, err := s.store.Approvals(r.Context(), ids)
-	if err != nil {
-		s.refuse(w, r, FormatRemotePlans, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
-		return
-	}
 	newer, err := s.newerPlans(r.Context(), plans)
 	if err != nil {
 		s.refuse(w, r, FormatRemotePlans, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 		return
 	}
 	for _, p := range plans {
-		info := s.planInfo(p, approvals[p.ID])
+		info := s.planInfo(p)
 		info.PolicyOutcome, info.NewerPlan = outcomes[p.Ref], newer[p.Ref]
 		doc.Plans = append(doc.Plans, *info)
 	}
 	s.reply(w, http.StatusOK, doc)
 }
 
-// newerPlans names, for each pending or approved plan of plans by its
+// newerPlans names, for each ready plan of plans by its
 // ref, the newer plan of its stack@env that makes it stale, as planDoc
 // names it for one plan. Every list of plans carries it, so a plan reads
 // the same in each.
@@ -638,4 +612,31 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// planByID reads a saved plan by its id for a change. A ref names a plan
+// only while it plans, and it cannot apply then.
+func (s *Server) planByID(w http.ResponseWriter, r *http.Request, format, id string) (control.Plan, bool) {
+	if !planIDRE.MatchString(id) {
+		s.refuse(w, r, format, diag.Usage, http.StatusNotFound, "%q is not a plan id, 32 hex digits", trunc(id))
+		return control.Plan{}, false
+	}
+	p, err := s.store.Plan(r.Context(), id, s.now())
+	if errors.Is(err, control.ErrNotFound) {
+		if !s.driftRefusal(w, r, format, id) {
+			s.refuse(w, r, format, diag.Usage, http.StatusNotFound, "no plan %s", id)
+		}
+		return control.Plan{}, false
+	}
+	if err != nil {
+		s.dbFailed(w, r, format, err)
+		return control.Plan{}, false
+	}
+	reqOf(r).entry.Plan = p.ID
+	return p, true
+}
+
+func (s *Server) dbFailed(w http.ResponseWriter, r *http.Request, format string, err error) {
+	s.log.Error("control database", "request", reqOf(r).id, "err", err)
+	s.refuse(w, r, format, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 }

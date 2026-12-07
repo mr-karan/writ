@@ -39,7 +39,7 @@ func (a *App) Status(ctx context.Context) (err error) {
 		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatOverview)
 	}
 	rows := make([]stackStatus, 0, len(overview.Stacks))
-	approved := 0
+	ready := 0
 	for _, st := range overview.Stacks {
 		if a.opts.Env != "" && st.Env != a.opts.Env {
 			continue
@@ -56,17 +56,12 @@ func (a *App) Status(ctx context.Context) (err error) {
 			}
 		}
 		rows = append(rows, row)
-		approved += st.Plans.Approved
+		ready += st.Plans.Ready
 	}
 	more := overview.StacksMore
 	var plans []server.PlanInfo
-	for _, pending := range overview.Pending {
-		if a.opts.Env == "" || pending.Plan.Env == a.opts.Env {
-			plans = append(plans, pending.Plan)
-		}
-	}
-	if approved > 0 {
-		q := url.Values{"status": {server.PlanApproved}, "limit": {"200"}}
+	if ready > 0 {
+		q := url.Values{"status": {server.PlanReady}, "limit": {"200"}}
 		if a.opts.Env != "" {
 			q.Set("env", a.opts.Env)
 		}
@@ -107,7 +102,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 	out := a.humanOutput()
 	var needsApply, drifted int
 	for _, row := range rows {
-		if row.defaultPlan != nil && row.defaultPlan.Status == server.PlanApproved {
+		if row.defaultPlan != nil && row.defaultPlan.Status == server.PlanReady {
 			needsApply++
 		}
 		if row.drift == server.DriftDrifted {
@@ -125,7 +120,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 				return 0
 			case s.defaultPlan != nil:
 				return 1
-			case s.plans.Pending > 0:
+			case s.plans.Ready > 0:
 				return 2
 			default:
 				return 3
@@ -134,16 +129,13 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 		return cmp.Compare(priority(a), priority(b))
 	})
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "STACK\tENV\tPENDING\tDEFAULT BRANCH\tDRIFT")
+	fmt.Fprintln(tw, "STACK\tENV\tSAVED\tDEFAULT BRANCH\tDRIFT")
 	for _, row := range rows {
 		branch := "-"
 		if p := row.defaultPlan; p != nil {
-			branch = "Needs approval " + p.ID
-			if p.Status == server.PlanApproved {
-				branch = "Needs apply " + p.ID
-			}
+			branch = "Needs apply " + p.ID
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", row.target.stack, row.target.env, row.plans.Pending, branch, dash(row.drift))
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", row.target.stack, row.target.env, row.plans.Ready, branch, dash(row.drift))
 	}
 	if err := tw.Flush(); err != nil {
 		return err

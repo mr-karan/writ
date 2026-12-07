@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"maps"
 	"net"
 	"net/netip"
 	"net/url"
@@ -163,6 +162,10 @@ func (d *decoder) grants(bs []*hclsyntax.Block, cfg *Config) {
 			}
 		}
 		for _, c := range get("can") {
+			if c == "approve" {
+				d.errorf(r["can"].value, "grant %d: approve was removed; delete it from can", i+1)
+				continue
+			}
 			op, err := authz.ParseOp(c)
 			if err != nil {
 				d.errorf(r["can"].value, "grant %d: %v", i+1, err)
@@ -178,63 +181,7 @@ func (d *decoder) grants(bs []*hclsyntax.Block, cfg *Config) {
 	}
 }
 
-// approvals reads the approval rules: each names stacks, envs, risk
-// classes, and how many approvals a plan they match needs, which may be 0.
-func (d *decoder) approvals(bs []*hclsyntax.Block, cfg *Config) {
-	for i, ae := range bs {
-		r := d.attrs(ae, fmt.Sprintf("approval rule %d", i+1), "stacks", "envs", "risks", "need")
-		var rule authz.ApprovalRule
-		for _, k := range []string{"stacks", "envs", "risks", "need"} {
-			if _, ok := r[k]; !ok {
-				d.errorf(ae, "approval rule %d needs %s", i+1, k)
-			}
-		}
-		if f, ok := r["stacks"]; ok {
-			rule.Stacks = d.strs(f.value, "stacks")
-			for _, s := range rule.Stacks {
-				if err := authz.ParsePattern(s); err != nil {
-					d.errorf(f.value, "approval rule %d: stack pattern %q %v", i+1, s, err)
-				}
-			}
-		}
-		if f, ok := r["envs"]; ok {
-			rule.Envs = d.strs(f.value, "envs")
-			for _, en := range rule.Envs {
-				if _, ok := cfg.Envs[en]; !ok && en != "*" {
-					d.errorf(f.value, "approval rule %d names env %s, which no env block defines", i+1, en)
-				}
-			}
-		}
-		if f, ok := r["risks"]; ok {
-			rule.Risks = d.strs(f.value, "risks")
-			for _, risk := range rule.Risks {
-				if !slices.Contains(authz.Risks, risk) {
-					d.errorf(f.value, "approval rule %d: risk class %q is not one of %s", i+1, risk, strings.Join(authz.Risks, ", "))
-				}
-			}
-		}
-		if f, ok := r["need"]; ok {
-			n, isInt := d.wholeNumber(f.value)
-			if !isInt || n < 0 || n > maxNeed {
-				d.errorf(f.value, "approval rule %d: need must be a whole number from 0 to %d", i+1, maxNeed)
-			} else {
-				rule.Need = int(n)
-			}
-		}
-		cfg.Policy.Approvals = append(cfg.Policy.Approvals, rule)
-	}
-}
-
-// maxNeed bounds how many approvals a rule may ask for.
-const maxNeed = 10
-
-// userClaims are the claims of a CI token that name the person who ran
-// the job, rather than the job.
-var userClaims = []string{"user_access_level", "user_id", "user_login", "github_team", "actor", "actor_id"}
-
-// checkPeopleOps refuses the grants that would let a job, not a person,
-// approve, override, or adopt: approve needs a team that matches a
-// person's claim, and override and adopt a team of people.
+// checkPeopleOps requires a team of people for overrides and adoption.
 func (d *decoder) checkPeopleOps(bs []*hclsyntax.Block, cfg *Config) {
 	kinds := map[string]oidc.Kind{}
 	for _, is := range cfg.Issuers {
@@ -256,52 +203,11 @@ func (d *decoder) checkPeopleOps(bs []*hclsyntax.Block, cfg *Config) {
 			if slices.Contains(g.Can, authz.Adopt) {
 				d.errorf(bs[i], "grant %d gives adopt to team %s, whose issuer %s is a CI issuer: an adoption needs a person's reason, so give it to a team of people", i+1, t.Name, t.Issuer)
 			}
-			person := slices.ContainsFunc(t.Match, func(r authz.Rule) bool { return slices.Contains(userClaims, r.Claim) })
-			if slices.Contains(g.Can, authz.Approve) && !person {
-				d.errorf(bs[i], "grant %d gives approve to team %s, which matches only claims of the job: match a claim of the person who runs it, such as user_access_level, user_id, or user_login, so an approval is a person's", i+1, t.Name)
-			}
 		}
 	}
 }
 
-// lintIdentities warns when issuers of two identities, or a forge of the
-// same name as one of them, have URLs that look like one host. One forge
-// under two identities gives each person two ids, and an author could
-// approve their own plan with the second. The comparison is best effort:
-// an identity is what the config says, never what a URL spells.
-func (d *decoder) lintIdentities(cfg *Config) {
-	type use struct{ identity, what string }
-	byHost := map[string][]use{}
-	add := func(raw, identity, what string) {
-		if h := hostKey(raw); h != "" {
-			byHost[h] = append(byHost[h], use{identity, what})
-		}
-	}
-	identities := map[string]bool{}
-	for _, is := range cfg.Issuers {
-		if is.Identity != "" {
-			identities[is.Identity] = true
-			add(is.URL, is.Identity, "issuer "+is.Name)
-		}
-	}
-	for _, fg := range cfg.Forges {
-		if identities[fg.Name] {
-			add(fg.URL, fg.Name, "forge "+fg.Name)
-		}
-	}
-	for _, h := range slices.Sorted(maps.Keys(byHost)) {
-		us := byHost[h]
-		for _, u := range us[1:] {
-			if u.identity != us[0].identity {
-				d.warnf(nil, "%s (identity %s) and %s (identity %s) look like one host, %s: if they are one forge, give them one identity, or each person there has two ids and can approve their own plans with the second",
-					us[0].what, us[0].identity, u.what, u.identity, h)
-				break
-			}
-		}
-	}
-}
-
-// hostKey is a URL's host in one spelling, for lintIdentities: IDNA's
+// hostKey is a URL's host in one spelling, for forge identity matching: IDNA's
 // ASCII form in lowercase without a trailing dot, an IP address in its
 // shortest form, and the port as a number, without the scheme's default.
 func hostKey(raw string) string {

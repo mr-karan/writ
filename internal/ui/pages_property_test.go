@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,11 +38,11 @@ var pageEstates = append(slices.Clone(overviewEstates), estate{
 	plans: []planPart{
 		{env: "prod", stack: "web-app", n: 1, status: "applied", ref: "refs/heads/main"},
 		{env: "prod", stack: "web-app", n: 3, status: "pending"},
-		{env: "prod", stack: "web-app", n: 2, status: "approved", ref: "refs/heads/fix/params"},
-		{env: "prod", stack: "web-app", n: 1, status: "approved", ref: "refs/heads/main", by: "web"},
-		{env: "prod", stack: "web-api", n: 1, status: "approved", ref: "refs/heads/main"},
+		{env: "prod", stack: "web-app", n: 2, status: "pending", ref: "refs/heads/fix/params"},
+		{env: "prod", stack: "web-app", n: 1, status: "pending", ref: "refs/heads/main", by: "web"},
+		{env: "prod", stack: "web-api", n: 1, status: "pending", ref: "refs/heads/main"},
 		{env: "prod", stack: "web-api", n: 2, status: "pending"},
-		{env: "prod", stack: "web-job", n: 1, status: "approved", ref: "-"},
+		{env: "prod", stack: "web-job", n: 1, status: "pending", ref: "-"},
 		{env: "staging", stack: "web-db", n: 2, status: "applied", ref: "refs/heads/main"},
 		{env: "staging", stack: "web-db", n: 1, status: "expired", ref: "refs/pull/7/merge"},
 	},
@@ -108,7 +107,6 @@ func TestListEmptyStates(t *testing.T) {
 	}{
 		{"/ui/", []string{"nothing", "calm", "waiting", "applying", "stateless"}},
 		{"/ui/stacks", []string{"no-stack"}},
-		{"/ui/approvals?env=prod", []string{"no-others", "no-mine"}},
 		{"/ui/plans?env=prod&view=all", []string{"no-plan"}},
 		{"/ui/plans?env=prod&view=apply", []string{"no-apply"}},
 		{"/ui/stack?env=prod&stack=network&view=plans", []string{"no-stack-plan"}},
@@ -162,8 +160,7 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 						b := signInAs(f, rd)
 						pc := &pageCheck{t: t, b: b, rd: rd, w: countTruth(t, raw, f.clock.Now(), rd), rows: readRows(t, raw, f.clock.Now(), rd)}
 						for _, env := range rd.envs {
-							pc.approvals(env)
-							for _, status := range []string{"", "pending", "approved", "applied", "expired"} {
+							for _, status := range []string{"", "ready", "applied", "expired"} {
 								pc.plans(env, "", status)
 							}
 							pc.plansByStack(env, "", "")
@@ -176,8 +173,7 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 							}
 						}
 						// The All tab of each list, of every environment.
-						pc.approvals("*")
-						for _, status := range []string{"", "pending", "approved", "applied", "expired"} {
+						for _, status := range []string{"", "ready", "applied", "expired"} {
 							pc.plans("*", "", status)
 						}
 						pc.plansByStack("*", "", "")
@@ -232,11 +228,11 @@ func readRows(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) est
 	for _, r := range repos {
 		defaults[r[0].(string)] = r[1].(string)
 	}
-	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, requested_at, `+approvalsOf+`,
+	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, requested_at,
 		ref, coalesce(id, ''), seq, source_ref, origin_merge_request, repo, tofu_state IS NOT NULL FROM plans`)
 	for _, p := range plans {
-		r := planRow{env: p[0].(string), stack: p[1].(string), status: showsNow(p[2].(string), p[3], p[6].(int64), now), person: p[4].(string), at: p[5].(int64),
-			ref: p[7].(string), id: p[8].(string), seq: p[9].(int64), source: sourceTruth(p[10].(string), p[11], defaults[p[12].(string)]), tofu: truthy(p[13])}
+		r := planRow{env: p[0].(string), stack: p[1].(string), status: showsNow(p[2].(string), p[3], now), person: p[4].(string), at: p[5].(int64),
+			ref: p[6].(string), id: p[7].(string), seq: p[8].(int64), source: sourceTruth(p[9].(string), p[10], defaults[p[11].(string)]), tofu: truthy(p[12])}
 		out.all = append(out.all, r)
 		if reads(r.env, r.stack) {
 			out.plans = append(out.plans, r)
@@ -374,46 +370,6 @@ func rowsOf(root *html.Node) int {
 	return len(everyOf(root, func(n *html.Node) bool { return n.Data == "tr" && up(n, isTag("tbody")) != nil }))
 }
 
-func (pc *pageCheck) approvals(env string) {
-	pending, mine := pc.rows.countPlans(env, "", "pending"), 0
-	for _, p := range pc.rows.plans {
-		if inEnv(env, p.env) && p.status == "pending" && p.person == pc.rd.person() {
-			mine++
-		}
-	}
-	path := "/ui/approvals?env=" + env
-	main := pc.page(path, map[string]int{"others": pending - mine, "mine": mine}, func(n *html.Node) (string, int, bool) {
-		if tab, ok := tabEnv(n); ok {
-			return "plans that wait in " + tab, pc.rows.countPlans(tab, "", "pending"), true
-		}
-		if h := up(n, isTag("h2")); h != nil {
-			switch id, _ := attr(h, "id"); id {
-			case "h-others":
-				return "plans by others that wait", pending - mine, true
-			case "h-mine":
-				return "plans of the reader that wait", mine, true
-			}
-		}
-		if up(n, classed("note")) != nil {
-			return "plans that wait writ serve read", min(pending, waitRead), true
-		}
-		if up(n, isTag("td")) != nil {
-			return "a plan's changes", field, true
-		}
-		return "", 0, false
-	})
-	for _, id := range []string{"h-others", "h-mine"} {
-		sec := first(main, labelledBy(id))
-		f, _ := readFig(first(first(sec, isTag("h2")), classed("n")))
-		if got := rowsOf(sec); got != f.n {
-			pc.t.Errorf("(p) %s: %s says %s and lists %d", path, id, f, got)
-		}
-	}
-	if cut := pending > waitRead; cut != (first(main, classed("note")) != nil) {
-		pc.t.Errorf("(p) %s: %d plans wait and the page says it read only some: %v", path, pending, !cut)
-	}
-}
-
 func (pc *pageCheck) plans(env, stack, status string) {
 	count := pc.rows.countPlans(env, stack, status)
 	path := "/ui/plans?" + url.Values{"view": {"all"}, "env": {env}, "stack": {stack}, "status": {status}}.Encode()
@@ -483,7 +439,7 @@ func (pc *pageCheck) plansByStack(env, stack, view string) {
 			heads[k] = p
 			// The newest plan of a default branch needs an apply while it
 			// is approved and writ serve holds no newer plan of its stack.
-			needs[k] = p.status == "approved" && !(p.tofu && slices.ContainsFunc(pc.rows.all, func(o planRow) bool {
+			needs[k] = p.status == "ready" && !(p.tofu && slices.ContainsFunc(pc.rows.all, func(o planRow) bool {
 				return o.env == p.env && o.stack == p.stack && o.id != "" && o.ref != p.ref && o.seq > p.seq
 			}))
 		}
@@ -611,7 +567,7 @@ func (pc *pageCheck) livePlans(env string) int {
 	return n
 }
 
-// opens holds Approvals, Plans, and Runs with no ?env= to the environment
+// opens holds Plans and Runs with no ?env= to the environment
 // they open on: the one with the most plans that wait, the most live
 // plans, and the most plans that apply, then failed runs, then live
 // plans, the first of the tabs on a tie. writ serve reads 200 plans of
@@ -628,7 +584,6 @@ func (pc *pageCheck) opens() {
 		path  string
 		score func(env string) []int
 	}{
-		{"/ui/approvals", func(env string) []int { return []int{pc.rows.countPlans(env, "", "pending")} }},
 		{"/ui/plans", func(env string) []int { return []int{pc.livePlans(env)} }},
 		{"/ui/runs", func(env string) []int {
 			return []int{pc.rows.countPlans(env, "", "applying"), pc.w.failed[env], pc.livePlans(env)}
@@ -878,25 +833,11 @@ func (pc *pageCheck) start() {
 // it reads, and settings to the words it may say.
 func (pc *pageCheck) config() {
 	var cfg struct {
-		Grants    []json.RawMessage `json:"grants"`
-		Teams     []json.RawMessage `json:"teams"`
-		Approvals []struct {
-			Rule int `json:"rule"`
-			Need int `json:"need"`
-		} `json:"approvals"`
+		Grants []json.RawMessage `json:"grants"`
+		Teams  []json.RawMessage `json:"teams"`
 	}
 	pc.getJSON("/ui/access?as=json", &cfg)
-	pc.page("/ui/access", map[string]int{"approval-rules": len(cfg.Approvals)}, func(n *html.Node) (string, int, bool) {
-		if td := up(n, isTag("td")); td != nil {
-			if label, _ := attr(td, "data-label"); label == "Needs" {
-				id, _ := attr(up(td, isTag("tr")), "id")
-				for _, a := range cfg.Approvals {
-					if id == fmt.Sprintf("approval-rule-%d", a.Rule) {
-						return "the approvals rule " + strconv.Itoa(a.Rule) + " needs", a.Need, true
-					}
-				}
-			}
-		}
+	pc.page("/ui/access", map[string]int{"grants": len(cfg.Grants), "teams": len(cfg.Teams)}, func(n *html.Node) (string, int, bool) {
 		h := up(n, isTag("h2"))
 		if h == nil {
 			return "", 0, false
@@ -906,8 +847,7 @@ func (pc *pageCheck) config() {
 			return "grants", len(cfg.Grants), true
 		case "h-teams":
 			return "teams", len(cfg.Teams), true
-		case "h-approval-rules":
-			return "approval rules", len(cfg.Approvals), true
+
 		}
 		return "", 0, false
 	})

@@ -19,7 +19,7 @@
 <div class="scroll">
 <table class="list">
 <caption class="sr-only">{{.Caption}}</caption>
-<thead><tr>{{if .Status}}<th scope="col">Status</th>{{end}}<th scope="col">Plan</th>{{if .Stack}}<th scope="col">Stack</th>{{end}}{{if .Env}}<th scope="col">Env</th>{{end}}<th scope="col">Changes</th><th scope="col">By</th>{{if .Approvals}}<th scope="col">Approvals</th>{{end}}<th scope="col" class="end">Made</th><th scope="col" class="end">Expires</th></tr></thead>
+<thead><tr>{{if .Status}}<th scope="col">Status</th>{{end}}<th scope="col">Plan</th>{{if .Stack}}<th scope="col">Stack</th>{{end}}{{if .Env}}<th scope="col">Env</th>{{end}}<th scope="col">Changes</th><th scope="col">By</th><th scope="col" class="end">Made</th><th scope="col" class="end">Expires</th></tr></thead>
 <tbody>
 {{- range .Plans}}{{$p := .}}
 <tr>
@@ -29,7 +29,6 @@
 {{- if $.Env}}<td data-label="Env"><span class="env-token">{{.Env}}</span></td>{{end -}}
 <td class="c-wide">{{if .ID}}{{range $i, $s := .Stacks}}{{if $i}}, {{end}}{{template "n" (exact $s.Changes)}}{{end}}{{end}} {{template "risks" .Risks}}</td>
 <td data-record="{{planRecord .}}"><span class="by">{{template "started-by" .}}{{if ne .StartedBy "writ"}}<span class="ref" data-field="author.display">{{.Author.Display}}</span>{{end}}</span>{{with from .Origin}} <span class="under"><span class="ref" data-field="origin.{{.Field}}">{{.Where}}</span>{{with .Kind}} {{.}}{{end}} <span class="id">{{.ID}}</span></span>{{end}}</td>
-{{- if $.Approvals}}<td data-label="Approvals">{{template "n" (exact (len .Approvals.ApprovedBy))}} of {{template "n" (exact .Approvals.Need)}}</td>{{end -}}
 <td class="end" data-label="Made">{{template "when" .MadeAt}}</td>
 <td class="end" data-label="Expires">{{if and .ExpiresAt (live .Status)}}<time datetime="{{.ExpiresAt}}">{{since .ExpiresAt}}</time>{{end}}</td>
 </tr>
@@ -75,7 +74,6 @@
 
 {{define "drift-status"}}{{with .Check}}{{template "status" .Status}}{{if eq .Status "drifted"}} <span class="muted">{{template "n" (exact .Outside)}} outside, {{template "n" (exact .Code)}} in code</span>{{end}}{{else}}<span class="muted">not checked</span>{{end}}{{if .Checking}} <span class="chip">checking</span>{{end}}{{if .OutsideWrite}} <span class="chip chip-warn">written outside writ</span>{{end}}{{end}}
 
-{{define "rule-refs"}} ({{range $i, $r := .}}{{if $i}}, {{end}}<a href="/ui/access#approval-rule-{{$r}}">rule <code>{{$r}}</code></a>{{end}}){{end}}
 
 {{define "grant-rows"}}
 <div class="scroll">

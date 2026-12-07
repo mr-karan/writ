@@ -16,19 +16,18 @@ func (f receiveChat) RoundTrip(r *http.Request) (*http.Response, error) { return
 
 func TestChatGroupsPlansByMergeRequestOrCommit(t *testing.T) {
 	for _, tc := range []struct {
-		name, reviewer, merger, mentions string
+		name, merger, mentions string
 	}{
-		{"Slack", "UAPPROVER", "UMERGER", "<@UMERGER> <@UAPPROVER>"},
-		{"Mattermost", "@reviewer", "@merger", "@merger @reviewer"},
+		{"Slack", "UMERGER", "<@UMERGER>"},
+		{"Mattermost", "@merger", "@merger"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				received := make(chan slackMessage, 16)
 				d := New(Options{Targets: []Target{{
 					Kind: KindSlack, URL: "http://localhost",
-					Events:           []EventKind{EventReadyToApply, EventApprovalNeeded, EventApplied},
-					ApprovalMentions: []string{tc.reviewer, tc.reviewer},
-					Mentions:         map[string]string{"forge/user/42": tc.merger},
+					Events:   []EventKind{EventReadyToApply, EventApplied},
+					Mentions: map[string]string{"forge/user/42": tc.merger},
 				}}})
 				defer d.Close()
 				d.client.Transport = receiveChat(func(r *http.Request) (*http.Response, error) {
@@ -42,11 +41,10 @@ func TestChatGroupsPlansByMergeRequestOrCommit(t *testing.T) {
 				})
 				merge := &Source{Repo: "infra", Commit: "a", Forge: "gitlab", MergeRequest: 42,
 					MergeRequestTitle: "Update network", MergeRequestURL: "https://git.example.com/infra/-/merge_requests/42"}
-				waiting := Event{ID: "p1", Event: EventApprovalNeeded, Source: merge, Stack: "cache", Env: "prod",
-					Counts: &Counts{Need: 2}, Resources: &Resources{Import: 7},
-					ApplyBlocked: "This plan has 0 of the 2 approvals its rules need. Get the remaining approvals."}
-				d.Emit(waiting)
-				d.Emit(waiting)
+				ready := Event{ID: "p1", Event: EventReadyToApply, Source: merge, Stack: "cache", Env: "prod",
+					Resources: &Resources{Import: 7}}
+				d.Emit(ready)
+				d.Emit(ready)
 				d.Emit(Event{Event: EventApplied, Stack: "db", Env: "prod", MergedBy: &Actor{Person: "forge/user/42"}})
 				synctest.Wait()
 				if len(received) != 1 {
@@ -80,8 +78,8 @@ func TestChatGroupsPlansByMergeRequestOrCommit(t *testing.T) {
 					t.Fatalf("received %d batches, want 3", len(received))
 				}
 				checks := map[string]struct{ text, mentions string }{
-					"!42 Update network: 2 stacks planned in prod": {
-						"• `cache`: imports 7 existing objects · This plan has 0 of the 2 approvals its rules need. Get the remaining approvals.\n• `network`: adds 2 · ready to apply", tc.mentions},
+					"!42 Update network: 2 stacks ready to apply in prod": {
+						"• `cache`: imports 7 existing objects\n• `network`: adds 2", tc.mentions},
 					"Plan ready to apply": {"Changes 1.", ""},
 					"1 stack ready to apply across 2 environments": {
 						"• `dns@prod`: adds 1\n• `dns@staging`: adds 1", ""},

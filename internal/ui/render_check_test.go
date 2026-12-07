@@ -71,7 +71,7 @@ func fields(n *html.Node) bool {
 func noneScope(path string) bool {
 	p, _, _ := strings.Cut(path, "?")
 	switch p {
-	case "/ui/", "/ui/stacks", "/ui/approvals", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/policies", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
+	case "/ui/", "/ui/stacks", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/policies", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
 		return true
 	}
 	return strings.HasPrefix(p, "/ui/repos/") && p != "/ui/repos/new"
@@ -669,10 +669,10 @@ func TestRenderCheckVouchesByField(t *testing.T) {
 	f.plan(map[string]any{"pipeline_id": "12345"})
 	b := f.browser()
 	b.signIn("/ui/")
-	if !strings.Contains(string(b.read("/ui/?as=json")), `"12345"`) {
-		t.Fatal("the overview holds no string 12345, so this test would prove nothing")
+	if !strings.Contains(string(b.read("/ui/plans?view=all&as=json")), `"12345"`) {
+		t.Fatal("the plans page holds no string 12345, so this test would prove nothing")
 	}
-	real := b.get("/ui/")
+	real := b.get("/ui/plans?view=all")
 	for _, c := range []struct {
 		name, main string
 		caught     bool
@@ -688,7 +688,7 @@ func TestRenderCheckVouchesByField(t *testing.T) {
 				t.Fatal(err)
 			}
 			var r reports
-			checkWords(&r, "/ui/", doc, real.served, nil, nil)
+			checkWords(&r, "/ui/plans?view=all", doc, real.served, nil, nil)
 			if caught := len(r.errs) > 0; caught != c.caught {
 				t.Errorf("caught %v, want %v: %q", caught, c.caught, r.errs)
 			}

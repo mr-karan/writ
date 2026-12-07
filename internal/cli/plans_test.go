@@ -16,7 +16,7 @@ func plansStandIn(t *testing.T, next string) (*httptest.Server, <-chan string, [
 	t.Helper()
 	queries := make(chan string, 1)
 	plans := []server.PlanInfo{
-		{ID: "5be0c1d27f3a4e968b2d0a71c4f9e352", Status: "pending", Env: "prod", Stacks: []server.PlanStack{{Stack: "network"}}, StartedBy: "ci",
+		{ID: "5be0c1d27f3a4e968b2d0a71c4f9e352", Status: "ready", Env: "prod", Stacks: []server.PlanStack{{Stack: "network"}}, StartedBy: "ci",
 			Author: server.Principal{Display: "gitlab acme/infra #1849213 (alice)"}, RequestedAt: "2026-11-19T10:02:00Z"},
 		{ID: "c0ffee00c0ffee00c0ffee00c0ffee00", Status: "applied", Env: "prod", Stacks: []server.PlanStack{{Stack: "app"}}, StartedBy: "person",
 			Author: server.Principal{Display: "carol"}, RequestedAt: "2026-11-19T09:40:00Z"},
@@ -52,19 +52,19 @@ func TestRemotePlans(t *testing.T) {
 	var out bytes.Buffer
 	a := standInApp(t, s.URL, &out)
 	a.opts.Env = "prod"
-	if err := a.RemotePlans(context.Background(), PlansOptions{Stack: "network", Status: "pending", StartedBy: "ci", Limit: 20}); err != nil {
+	if err := a.RemotePlans(context.Background(), PlansOptions{Stack: "network", Status: "ready", StartedBy: "ci", Limit: 20}); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	select {
 	case got := <-queries:
-		if want := "env=prod&limit=20&stack=network&started_by=ci&status=pending"; got != want {
+		if want := "env=prod&limit=20&stack=network&started_by=ci&status=ready"; got != want {
 			t.Errorf("GET /v1/plans?%s, want ?%s", got, want)
 		}
 	default:
 		t.Fatal("writ plans sent no request")
 	}
 	want := `PLAN                              REQUESTED             STACK    STATUS   STARTED BY  BY
-5be0c1d27f3a4e968b2d0a71c4f9e352  2026-11-19T10:02:00Z  network  pending  ci          gitlab acme/infra #1849213 (alice)
+5be0c1d27f3a4e968b2d0a71c4f9e352  2026-11-19T10:02:00Z  network  ready    ci          gitlab acme/infra #1849213 (alice)
 c0ffee00c0ffee00c0ffee00c0ffee00  2026-11-19T09:40:00Z  app      applied  person      carol
 `
 	if out.String() != want {

@@ -99,7 +99,7 @@ limits {
 			if err := f.store.CreatePlan(ctx, pl, control.TokenUse{}, en); err != nil {
 				t.Fatal(err)
 			}
-			res := control.PlanResult{ID: r.plan, Status: control.Pending, MadeAt: at, ExpiresAt: now.Add(time.Hour), Changes: 1, Need: 1, Saved: []byte("saved")}
+			res := control.PlanResult{ID: r.plan, Status: control.Ready, MadeAt: at, ExpiresAt: now.Add(time.Hour), Changes: 1, Saved: []byte("saved")}
 			if err := f.store.FinishPlan(ctx, ref, res, en); err != nil {
 				t.Fatal(err)
 			}

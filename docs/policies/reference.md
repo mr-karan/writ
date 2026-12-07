@@ -40,7 +40,7 @@ policy set baseline: iam.rego:6:12: rego_type_error: undefined ref: input.planne
 
 A mandatory deny at plan time sets the plan to `refused` and discards the saved plan. Writ keeps the masked document and the policy decision. Replan a refused change after moving its rule to an overridable set.
 
-At apply time, Writ evaluates the live plan against the current sets with `decision = "apply"`, the applicant, and the approvals that count. A policy deny returns `403` with its masked results and leaves the plan available for review. Writ checks the approvals again when it starts the run. A change to the approvals since evaluation returns `409`.
+At apply time, Writ evaluates the saved plan against the current sets with `decision = "apply"` and the person applying. A policy deny returns `403` with masked results and keeps the plan available for review.
 
 An [override](../use/plan-and-apply.md#apply-with-an-override) can cover policy denies. Every deny must come from an overridable set. Every set must finish evaluation successfully. Put rules that must always hold in mandatory sets.
 
@@ -54,7 +54,7 @@ Writ skips policy evaluation on [drift checks](../use/drift.md).
 Rules live in `package main` of a policy set directory:
 
 - `deny`, `violation`, `deny_*`, and `violation_*` follow the set's [level](#how-policy-decisions-work).
-- `warn` and `warn_*` attach warnings without blocking approval or apply.
+- `warn` and `warn_*` attach warnings without blocking apply.
 - Each rule returns a set of strings or objects with a string `msg` field.
 
 `package main` can import helper packages. Each set compiles and evaluates in isolation, so one set can't alter another's rules. Writ refuses:
@@ -89,7 +89,7 @@ deny_rsa contains msg if {
 For rules that read non-secret fields the mask keeps, `conftest` and `writ serve` return the same verdicts and messages. Expected differences:
 
 - Sensitive values become `"(sensitive)"` in `writ serve`, while `conftest` sees cleartext.
-- `input.writ` (`decision`, `now`, `environment`, `stack`, `actor`, `approvals`) exists only in `writ serve`. Read it with `object.get(input, ["writ", "environment"], "")` so rules work in both.
+- `input.writ` (`decision`, `now`, `environment`, `stack`, `actor`) exists only in `writ serve`. Read it with `object.get(input, ["writ", "environment"], "")` so rules work in both.
 - Built-in runtime errors are strict in `writ serve` (triggering a deny) and silent in `conftest`.
 - Rules referencing dropped keys (`planned_values`, `prior_state`) or disallowed built-ins fail `writ serve` startup.
 - `writ serve` doesn't load `exception` rules or external `--data` documents.
@@ -114,7 +114,6 @@ Writ type-checks every policy against this schema at startup. Referencing an abs
 | `environment` | Plan environment | Same |
 | `stack` | Plan stack | Same |
 | `actor` | Plan author (`person`, `display`, `kind`, `teams`) | Caller requesting apply |
-| `approvals` | `[]` | Counting approvals (`person`, `display`, `via`) |
 
 Under `conftest`, `input.writ` is absent. Use `object.get` for defaults, as in `examples/policy/writ.rego`:
 

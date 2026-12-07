@@ -271,7 +271,7 @@ func (x *tofuUI) wait(path, key, pending string, into any) {
 func (x *tofuUI) plan(rec tofuRecording) server.RemotePlan {
 	x.t.Helper()
 	p := x.planEnded(rec, server.DevEnv)
-	if p.Plan.Status != "approved" || p.Plan.ID == "" {
+	if p.Plan.Status != "ready" || p.Plan.ID == "" {
 		x.t.Fatalf("plan %+v: %s", p.Plan, p.Document)
 	}
 	return p
@@ -882,11 +882,13 @@ func TestTofuRunLogFollows(t *testing.T) {
 	if follow, _ := attr(pre, "data-follow"); follow != "/ui/runs/"+id+"/log" {
 		t.Errorf("the log follows %q", follow)
 	}
-	if next, _ := attr(pre, "data-next"); next != strconv.Itoa(live.Next) {
-		t.Errorf("the log follows from line %q, want %d", next, live.Next)
+	// The page can pick up more lines than the earlier log request.
+	pageLines := strings.Split(strings.TrimSpace(text(pre)), "\n")
+	if len(pageLines) < len(live.Lines) || !slices.Equal(pageLines[:len(live.Lines)], live.Lines) {
+		t.Errorf("the page's log: %q, want it to begin with %q", pageLines, live.Lines)
 	}
-	if got := strings.Split(strings.TrimSpace(text(pre)), "\n"); !slices.Equal(got, live.Lines) {
-		t.Errorf("the page's log: %q, want %q", got, live.Lines)
+	if next, _ := attr(pre, "data-next"); next != strconv.Itoa(len(pageLines)) {
+		t.Errorf("the log follows from line %q, want %d", next, len(pageLines))
 	}
 	for _, want := range []string{`<noscript><meta http-equiv="refresh" content="5"></noscript>`, "follows the run", "as OpenTofu writes it"} {
 		if !strings.Contains(page, want) {
@@ -901,11 +903,11 @@ func TestTofuRunLogFollows(t *testing.T) {
 	var run server.RemoteRun
 	x.wait("/v1/runs/"+id, "run", "applying", &run)
 	kept := readLog("")
-	if kept.Status != "applied" || len(kept.Lines) <= len(live.Lines) || !slices.Equal(kept.Lines[:len(live.Lines)], live.Lines) {
-		t.Fatalf("the log the run keeps: %+v, want it to begin with %q", kept, live.Lines)
+	if kept.Status != "applied" || len(kept.Lines) <= len(pageLines) || !slices.Equal(kept.Lines[:len(pageLines)], pageLines) {
+		t.Fatalf("the log the run keeps: %+v, want it to begin with %q", kept, pageLines)
 	}
-	if rest := readLog("?after=" + strconv.Itoa(live.Next)); !slices.Equal(rest.Lines, kept.Lines[live.Next:]) {
-		t.Errorf("the log past line %d: %q, want %q", live.Next, rest.Lines, kept.Lines[live.Next:])
+	if rest := readLog("?after=" + strconv.Itoa(len(pageLines))); !slices.Equal(rest.Lines, kept.Lines[len(pageLines):]) {
+		t.Errorf("the log past line %d: %q, want %q", len(pageLines), rest.Lines, kept.Lines[len(pageLines):])
 	}
 	page, doc = x.page("/ui/runs/" + id)
 	pre = first(doc, func(n *html.Node) bool { got, _ := attr(n, "id"); return got == "run-log" })

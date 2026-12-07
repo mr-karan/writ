@@ -45,7 +45,7 @@ const (
 	tofuRootEnv  = "WRIT_E2E_TOFU_ROOT"
 )
 
-// tofuKey is the value of the sensitive variable TestTofuApproveApply
+// tofuKey is the value of the sensitive variable TestTofuApplySavedPlan
 // keys a resource by, and tofuKeyRotated the value it changes to.
 const (
 	tofuKey        = "e2e-key/7d41+aa90-old"
@@ -247,16 +247,14 @@ func realPath(t *testing.T, p string) string {
 type tofuPlanDoc struct {
 	OK   bool `json:"ok"`
 	Plan struct {
-		Ref       string   `json:"ref"`
-		ID        string   `json:"id"`
-		Status    string   `json:"status"`
-		Risks     []string `json:"risks"`
-		Approvals struct {
-			Need int `json:"need"`
-		} `json:"approvals"`
+		Ref    string   `json:"ref"`
+		ID     string   `json:"id"`
+		Status string   `json:"status"`
+		Risks  []string `json:"risks"`
 		Source struct {
 			Kind   string `json:"kind"`
 			Commit string `json:"commit"`
+			Ref    string `json:"ref"`
 		} `json:"source"`
 		Stacks []struct {
 			Stack   string `json:"stack"`
@@ -399,7 +397,7 @@ output "file" {
 		var p tofuPlanDoc
 		r := s.runJSON(0, &p, "plan", "--remote", "--json")
 		served = append(served, r.stdout)
-		if !p.OK || p.Plan.Status != "approved" || p.Plan.ID == "" || p.Plan.Source.Kind != "commit" || p.Plan.Source.Commit != head {
+		if !p.OK || p.Plan.Status != "ready" || p.Plan.ID == "" || p.Plan.Source.Kind != "commit" || p.Plan.Source.Commit != head {
 			t.Fatalf("plan of %s: %+v\n%s", stack, p.Plan, p.Text)
 		}
 		if len(p.Plan.Stacks) != 1 || p.Plan.Stacks[0].Stack != stack || p.Plan.Stacks[0].Changes != 3 {
@@ -487,14 +485,11 @@ output "file" {
 		t.Fatalf("writ plan --remote in checksum: want a refusal before tofu runs that says %q\n%s", want, sr)
 	}
 
-	// The CI component names the repository, the commit, and the stack,
-	// and reads no file.
-	ci := repo.run(0, "plan", "--remote", "--repo", "infra", "--commit", head, "--stack", "net")
-	served = append(served, ci.stdout)
-	for _, line := range []string{"commit plan of net@dev: " + head[:8], "OpenTofu 1.13.9 plan of net@dev\n", "Plan: 3 to add, 0 to change, 0 to destroy.\n", "It is a commit plan of infra at " + head[:8]} {
-		if !strings.Contains(ci.stdout+ci.stderr, line) {
-			t.Errorf("writ plan --remote --commit lacks %q:\n%s", line, ci)
-		}
+	var defaultPlan tofuPlanDoc
+	r = repo.runJSON(0, &defaultPlan, "plan", "--remote", "--json", "--repo", "infra", "--default-branch", "--stack", "net")
+	served = append(served, r.stdout)
+	if !defaultPlan.OK || defaultPlan.Plan.Source.Ref != "refs/heads/main" || defaultPlan.Plan.Source.Commit != head {
+		t.Fatalf("the explicit default-branch plan: %+v\n%s", defaultPlan.Plan, defaultPlan.Text)
 	}
 
 	// Step 2: a commit that the policy refuses. net's key becomes an RSA
@@ -521,7 +516,7 @@ output "file" {
 	for _, res := range denied.Policy.Results {
 		found = found || res == struct{ Set, Rule, Outcome, Message string }{"examples", "deny_rsa", "deny", refusal}
 	}
-	if !found || !strings.Contains(denied.Text, "Policy: denied, so this plan cannot be approved or applied.\n  deny: [examples] "+refusal+"\n") {
+	if !found || !strings.Contains(denied.Text, "Policy: denied, so this plan cannot be applied.\n  deny: [examples] "+refusal+"\n") {
 		t.Fatalf("the refusal of the RSA key: %+v\n%s", denied.Policy.Results, denied.Text)
 	}
 	deniedHuman := net.run(1, "plan", "--remote")

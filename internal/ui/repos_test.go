@@ -167,18 +167,15 @@ func TestDevAddRepository(t *testing.T) {
 			t.Fatalf("the plan did not finish: %s", doc)
 		}
 	}
-	if finished.Plan.Status != "approved" {
+	if finished.Plan.Status != "ready" {
 		t.Fatalf("plan finished as %s: %s", finished.Plan.Status, finished.Document)
 	}
 	status, _, body = visit(t, c, "GET", base+"/ui/plans", nil)
 	if status != http.StatusOK || !strings.Contains(body, `href="/ui/plans/`+finished.Plan.ID+`"`) || strings.Contains(body, "status-planning") {
 		t.Fatalf("the plan is not on the Plans page: %d %s", status, body)
 	}
-	// The plan's page says it needs no approval, so it offers the apply
-	// button and no approve button. The approve form's route still asks
-	// the API, which passes a plan that has its approvals.
 	_, at, body = visit(t, c, "GET", base+"/ui/plans/"+created.Plan.Ref, nil)
-	if !strings.Contains(body, "No approval rule matches this plan.") || strings.Contains(body, `<button type="submit" class="approve">`) || !strings.Contains(body, `/apply" data-once>`) {
+	if !strings.Contains(body, `/apply" data-once>`) {
 		t.Fatalf("the plan's page: %s %s", at, body)
 	}
 	id := regexp.MustCompile(`/ui/plans/([0-9a-f]{32})`).FindStringSubmatch(at)
@@ -187,12 +184,6 @@ func TestDevAddRepository(t *testing.T) {
 	}
 	if id == nil {
 		t.Fatalf("no plan id on the page: %s", body)
-	}
-	if status, at, _ := visit(t, c, "POST", base+"/ui/plans/"+id[1]+"/approve", url.Values{}); status != 200 || at != "/ui/plans/"+id[1] {
-		t.Fatalf("approve: %d %s", status, at)
-	}
-	if status, _, body := visit(t, c, "POST", base+"/ui/plans/"+strings.Repeat("0", 32)+"/approve", url.Values{}); status != http.StatusNotFound || !strings.Contains(body, "no plan") {
-		t.Fatalf("approve an unknown plan: %d %s", status, body)
 	}
 	// The apply button starts a run as writ apply --remote does, and the
 	// browser lands on the run's page.

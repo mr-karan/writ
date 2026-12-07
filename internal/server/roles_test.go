@@ -87,7 +87,7 @@ func TestPlanRole(t *testing.T) {
 	tok := f.mrToken(nil, nil)
 	r := f.do("POST", "/v1/plans", tok, planRequest(nil))
 	ref := r.doc["plan"].(map[string]any)["ref"].(string)
-	if got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil); got.doc["plan"].(map[string]any)["status"] != "approved" {
+	if got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil); got.doc["plan"].(map[string]any)["status"] != "ready" {
 		t.Fatalf("the plan: %s", got.body)
 	}
 
@@ -211,9 +211,6 @@ func TestApplyRoleAlone(t *testing.T) {
 	p, _ := f.planCommit(tofuFiles(), "main")
 	if len(st.Requests()) != 0 {
 		t.Fatalf("the plan assumed a role: %+v", st.Requests())
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != "applied" {

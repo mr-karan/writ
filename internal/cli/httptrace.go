@@ -55,7 +55,7 @@ func traceRoute(path string) string {
 		}
 		_, tail, _ := strings.Cut(rest, "/")
 		switch tail {
-		case "log", "approvals", "approvals/mine", "reject", "outcome":
+		case "log", "outcome":
 			return prefix + param + "/" + tail
 		default:
 			return prefix + param

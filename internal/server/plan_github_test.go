@@ -111,7 +111,7 @@ grant {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := plan(token(map[string]any{"sha": tc.sha, "ref": tc.ref, "event_name": tc.event}))
-			if p.Plan.Status != "approved" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "web", Ref: tc.ref, Commit: tc.sha, RefCheck: "on-ref"}) {
+			if p.Plan.Status != "ready" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "web", Ref: tc.ref, Commit: tc.sha, RefCheck: "on-ref"}) {
 				t.Fatalf("plan %+v: %s", p.Plan, p.Text)
 			}
 			if tc.event == "pull_request" {

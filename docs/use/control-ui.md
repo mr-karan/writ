@@ -12,7 +12,7 @@ To turn off `/ui/` on a team server, set `ui { enabled = false }` in [Server con
 
 ## Navigation and pages
 
-The sidebar links to ten sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Approvals**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), **Approvals** (plans waiting), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button.
+The sidebar links to nine sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button.
 
 Every page footer shows when the page loaded (and its auto-reload interval when active), an expandable **API** section listing the matching `/v1` routes and CLI command, and a **JSON** (`?as=json`) link to the raw document.
 
@@ -22,19 +22,18 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Stacks | `/ui/stacks` | Searchable list of stacks across environments, with stacks needing action first |
 | Stack | `/ui/stack?stack=STACK&env=ENV` | One stack's **Resources** (state index), **Drift**, **Runs**, and **Plans** |
 | Runs | `/ui/runs`, `/ui/runs/{id}` | Apply history across environments and per-run masked apply events or diagnostics |
-| Plans | `/ui/plans`, `/ui/plans/{id}` | Filterable plan list and masked plan diffs with approval actions |
-| Approvals | `/ui/approvals` | Pending plans split into **Plans by others** and **Yours** |
+| Plans | `/ui/plans`, `/ui/plans/{id}` | Filterable plan list and masked plan diffs with apply actions |
 | Drift check | `/ui/drift/{ref}` | One drift check's timing, commit, outside vs code changes, or failure details |
 | Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll and webhook status, discovered stacks, and the Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
 | Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a scannable rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
 | Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary, and notifier delivery counts |
-| Getting started | `/ui/start` | Setup checklist from control plane connection through first approved apply |
+| Getting started | `/ui/start` | Setup checklist from control plane connection through first apply |
 
 ### Overview and Stacks
 
-**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and four summary cards: **Waiting for approval** (split into plans by others and yours), **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below them, **Alerts** surfaces drift (changes the default branch's code would make read "merged code not applied yet: apply the default branch's plan"), failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls, followed by **Waiting for approval**, **Applying now**, **Planning now** (when active), and **Stacks with state**.
+**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below them, **Alerts** surfaces drift (changes the default branch's code would make read "merged code not applied yet: apply the default branch's plan"), failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls, followed by **Applying now**, **Planning now** (when active), and **Stacks with state**.
 
 **Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
 
@@ -49,13 +48,12 @@ Four tabs inspect the stack:
 - **Runs:** Recent apply runs for the stack.
 - **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans` and a **By source** link to the stack's plans grouped by source.
 
-### Approvals and Plans
+### Plans
 
-**Approvals** (`/ui/approvals`) shows pending plans waiting for approval across environment tabs (**All** and each environment, opening on the environment with the most pending plans and showing waiting counts on each tab). It separates **Plans by others** (plans you can review) from **Yours** (plans you authored and can't approve).
 
 **Plans** (`/ui/plans`) groups plans by stack across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Three views share the page:
 
-- **By stack** (the default) shows one row per `stack@env`, built from the newest 200 plans. The row shows where the default branch's newest plan stands (`needs apply` when it's approved and nothing replaced it, otherwise its status), the newest plan of each other source, and a **Review and apply** button when an apply is due. Open a row to see one lane per source: the default branch, each merge request or pull request, each other branch, and commits planned with no ref. Each lane shows its newest plan with its older plans folded under it.
+- **By stack** (the default) shows one row per `stack@env`, built from the newest 200 plans. The row shows where the default branch's newest plan stands (`needs apply` when a current plan can apply, otherwise its status), the newest plan of each other source, and a **Review and apply** button when an apply is due. Open a row to see one lane per source: the default branch, each merge request or pull request, each other branch, and commits planned with no ref. Each lane shows its newest plan with its older plans folded under it.
 - **Needs apply** keeps only the stacks whose default branch's plan is waiting for its apply.
 - **All plans** lists every plan newest first. Filter by stack name, status, and starter (`person` or `ci`), and page through older plans with cursors.
 
@@ -67,7 +65,7 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 
 - **Deletes and replacements** appear at the top with the attributes that force replacement and how many of the stack's resources the plan destroys.
 - **Possible renames** show a `moved` block when a delete and a create match unambiguously. Add it to the stack's code if you meant to rename the resource, then plan again.
-- **Decision card:** Progress steps, required approvals, list of approvers, the **Approve this plan** button, a **Reject this plan** form that takes a reason of 10 to 500 characters (for the plan's author and approvers, while the plan is `pending` or `approved`; see [Reject a plan](plan-and-apply.md#reject-a-plan)), and a **Plan timeline** link to the plan's audit rows, oldest first. If your grants don't cover an action, Writ disables it and shows which teams have the required grants. Apply also shows known refusals, such as plans from review branches, stale or expired plans, and policy denies. You can't approve your own plan, a speculative plan, or a plan Writ can't read.
+- **Plan progress:** Shows the plan and apply stages. For an eligible default-branch plan, people with an apply grant can choose **Apply this plan**. A policy deny shows the reason and, when allowed, offers **Apply with override**.
 - **Metadata:** Plan ID or ref, author and person ID, starter, Git commit/origin, timestamps, teams that can apply, risk classes, policy verdict, and OpenTofu version.
 - **Diagnostics and Policy:** Plan diagnostics and Rego policy results (`deny` and `warn` messages).
 - **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address with `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
@@ -75,9 +73,9 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 
 ### Runs
 
-**Runs** (`/ui/runs`) lists apply runs newest first with an **All** tab across every readable environment (which adds an `Env` column) plus one tab per environment. When opened without `?env=`, it opens on the busiest environment (active applies, then recent failures, then live plans). Each row shows status, run ID, stack, plan ID, actor (with an `override` chip when approvals were skipped), start time, and duration.
+**Runs** (`/ui/runs`) lists apply runs newest first with an **All** tab across every readable environment (which adds an `Env` column) plus one tab per environment. When opened without `?env=`, it opens on the busiest environment (active applies, then recent failures, then live plans). Each row shows status, run ID, stack, plan ID, actor (with an `override` chip when a person overrides a policy deny), start time, and duration.
 
-A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, approvers, override reason if any, start and end times, state version, a **Log** of what OpenTofu did to each resource, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
+A **run page** (`/ui/runs/{id}`) shows progress steps, linked plan and author, actor, override reason if any, start and end times, state version, a **Log** of what OpenTofu did to each resource, masked failure diagnostics, per-resource apply summary (`added`, `changed`, `destroyed`, `imported`) and event table (address, action, outcome, duration), **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`.
 
 A failed run opens with how many resources finished, failed to finish, or never started. Writ explains the cause from the run's masked diagnostics. **Retry** plans the newest commit of the default branch against the current state.
 
@@ -129,6 +127,6 @@ Pages work with JavaScript disabled. JavaScript adds local-timezone tooltips, re
 
 ## Next steps
 
-- [Plan and apply](plan-and-apply.md): approve and apply plans from the CLI or CI.
+- [Plan and apply](plan-and-apply.md): apply default-branch plans.
 - [Audit log](audit-log.md): filter and paginate audit entries from the CLI, UI, and API.
 - [Sign in and access](../server/sign-in-and-access.md): configure OIDC `people` issuers and browser sessions.

@@ -206,7 +206,7 @@ func TestActionsTokenRefreshedMidPoll(t *testing.T) {
 			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","status":"planning"},"diagnostics":[]}`))
 		default:
 			gets = append(gets, tok)
-			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","id":"0123","status":"pending"},"diagnostics":[]}`))
+			_, _ = w.Write([]byte(`{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"REF","id":"0123","status":"ready"},"diagnostics":[]}`))
 		}
 	}))
 	defer writ.Close()
@@ -214,7 +214,7 @@ func TestActionsTokenRefreshedMidPoll(t *testing.T) {
 	env["WRIT_ENV"] = "prod"
 	a := precedenceApp(t, t.TempDir(), writ.URL, env)
 	_, doc, err := a.sendRemotePlan(context.Background(), RemotePlanOptions{RemoteOptions: RemoteOptions{Stack: "app"}, Repo: "web", Commit: strings.Repeat("a", 40), JSON: true})
-	if err != nil || !strings.Contains(string(doc), `"status":"pending"`) {
+	if err != nil || !strings.Contains(string(doc), `"status":"ready"`) {
 		t.Fatalf("got %s, %v", doc, err)
 	}
 	mu.Lock()

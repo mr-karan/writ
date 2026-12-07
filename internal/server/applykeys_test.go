@@ -20,13 +20,10 @@ import (
 
 // approvedMerge plans a change on a merge request's branch, has bob
 // approve it, merges it, and returns the merged commit.
-func approvedMainPlan(f *fixture, pipeline, extra string) string {
+func readyMainPlan(f *fixture, pipeline, extra string) string {
 	f.t.Helper()
 	files := changed(extra)
 	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", pipeline)
-	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": pipeline}), nil); res.status != http.StatusOK {
-		f.t.Fatalf("approve: %d %s", res.status, res.body)
-	}
 	return p.Plan.ID
 }
 
@@ -56,11 +53,11 @@ func runPlanID(id string) map[string]any {
 // is refused as used. Another request with the key is refused. Requests
 // with one key at the same time start one run.
 func TestApplyKeyRepeat(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	gate := holdApplies(f.tofu)
 	defer close(gate)
 	f.addInfra()
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	tok := f.person("3003", "infra_main")
 	key := server.NewApplyKey(time.Now())
 	first := f.apply(tok, key, runPlanID(id))
@@ -94,7 +91,7 @@ func TestApplyKeyRepeat(t *testing.T) {
 	dr := &fakeTofu{}
 	dgate := holdApplies(dr)
 	defer close(dgate)
-	d, devTok := devServer(t, dr, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
+	d, devTok := devServer(t, dr)
 	id = d.devPlan(devTok).Plan.ID
 	both := server.NewApplyKey(time.Now())
 	var wg sync.WaitGroup
@@ -118,21 +115,18 @@ func TestApplyKeyRepeat(t *testing.T) {
 // send the key again. A key the outcome route closed starts no run, and
 // the CI token stays unspent.
 func TestApplyKeyRolledBack(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
 	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", "400")
 	id := p.Plan.ID
 	tok := f.person("3003", "infra_main")
 	first := server.NewApplyKey(time.Now())
-	if res := f.apply(tok, first, runPlanID(id)); res.status != http.StatusForbidden {
-		t.Fatalf("before the approval: %d %s", res.status, res.body)
+	if res := f.apply(f.person("3003"), first, runPlanID(id)); res.status != http.StatusForbidden {
+		t.Fatalf("without an apply grant: %d %s", res.status, res.body)
 	}
 	if _, err := f.store.Key(context.Background(), first); !errors.Is(err, control.ErrNotFound) {
 		t.Fatalf("a refused request left its key's row: %v", err)
-	}
-	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "400"}), nil); res.status != http.StatusOK {
-		t.Fatalf("approve: %d %s", res.status, res.body)
 	}
 	closed := server.NewApplyKey(time.Now())
 	if res := f.outcome(tok, closed); res.status != http.StatusOK || res.doc["outcome"] != "none" || res.doc["run"] != nil {
@@ -142,7 +136,7 @@ func TestApplyKeyRolledBack(t *testing.T) {
 	if res.status != http.StatusConflict || res.class() != "state" || !strings.Contains(string(res.body), "closed with no run") {
 		t.Fatalf("a closed key: %d %s", res.status, res.body)
 	}
-	if got, _ := f.store.Plan(context.Background(), p.Plan.ID, time.Now()); got.Status != control.Approved {
+	if got, _ := f.store.Plan(context.Background(), p.Plan.ID, time.Now()); got.Status != control.Ready {
 		t.Fatalf("the plan is %s after a closed key", got.Status)
 	}
 	if res := f.apply(tok, first, runPlanID(id)); res.status != http.StatusAccepted {
@@ -153,11 +147,11 @@ func TestApplyKeyRolledBack(t *testing.T) {
 // Only the principal of a started run and an admin learn the run. Any
 // principal that knows a key with no run can close it.
 func TestApplyOutcomeAuthorization(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	gate := holdApplies(f.tofu)
 	defer close(gate)
 	f.addInfra()
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	tok := f.person("3003", "infra_main")
 	stranger := f.token(nil)
 
@@ -233,7 +227,7 @@ func TestApplyCommitError(t *testing.T) {
 		{"durable, never settled", durable, -1, http.StatusServiceUnavailable, "unknown", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f, tok := devServer(t, &fakeTofu{}, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
+			f, tok := devServer(t, &fakeTofu{})
 			var fails, calls atomic.Int32
 			fails.Store(int32(c.fails))
 			looked := make(chan struct{})
@@ -308,9 +302,9 @@ func TestRestartWithAnUnresolvedCommit(t *testing.T) {
 	if controltest.Default().Name != "postgres" {
 		t.Skip("SQLite's write lock makes a new process wait for the commit, and its start fails the run")
 	}
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	held, release, dead := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(dead) })
 	f.srv.HoldCommit(func(commit func() error) error {
@@ -362,9 +356,9 @@ func TestRestartWithAnUnresolvedCommit(t *testing.T) {
 // before it reads the key's row.
 func TestPruneThenReplay(t *testing.T) {
 	c := newClock(time.Now())
-	f := planFixture(t, withApprovals(t), c.set())
+	f := planFixture(t, withMainJobs(t), c.set())
 	f.addInfra()
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	key := server.NewApplyKey(time.Now())
 	if res := f.outcome(bob(f), key); res.status != http.StatusOK || res.doc["outcome"] != "none" {
 		t.Fatalf("close the key: %d %s", res.status, res.body)
@@ -388,7 +382,7 @@ func TestPruneThenReplay(t *testing.T) {
 
 // Every 503 of POST /v1/runs says whether the request started a run.
 func TestApplyRequest503HasOutcome(t *testing.T) {
-	f, tok := devServer(t, &fakeTofu{}, func(cfg *server.Config) { cfg.Policy.Approvals = nil })
+	f, tok := devServer(t, &fakeTofu{})
 	f.srv.HoldCommit(func(func() error) error { return errors.New("lost") })
 	f.srv.CloseKeyWith(func(context.Context, string, time.Time, time.Time) (control.KeyRow, error) {
 		return control.KeyRow{}, errors.New("down")
@@ -410,7 +404,7 @@ func TestApplyRequest503HasOutcome(t *testing.T) {
 func TestPruneThenClockBack(t *testing.T) {
 	start := time.Now()
 	c := newClock(start)
-	f := planFixture(t, withApprovals(t), c.set())
+	f := planFixture(t, withMainJobs(t), c.set())
 	f.addInfra()
 	key := server.NewApplyKey(start)
 	if res := f.outcome(bob(f), key); res.status != http.StatusOK || res.doc["outcome"] != "none" {
@@ -421,7 +415,7 @@ func TestPruneThenClockBack(t *testing.T) {
 		t.Fatalf("prune: %+v, %v", got, err)
 	}
 	c.add(-26 * time.Hour)
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	tok := f.person("3003", "infra_main")
 	res := f.apply(tok, key, runPlanID(id))
 	if res.status != http.StatusConflict || res.class() != "state" || res.doc["key_closed"] != true {
@@ -455,9 +449,9 @@ func failCommits(f *fixture, n int32) *atomic.Int32 {
 // key: the 503 and every later 409 for the key say key_closed, and
 // writ apply --remote sends the request again with a new key.
 func TestApplyKeyClosedBySettle(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
-	id := approvedMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
+	id := readyMainPlan(f, "400", "resource \"random_pet\" \"pet2\" {}\n")
 	tok := f.person("3003", "infra_main")
 	failCommits(f, 1)
 	key := server.NewApplyKey(time.Now())
@@ -478,7 +472,7 @@ func TestApplyKeyClosedBySettle(t *testing.T) {
 		t.Fatalf("the first apply: %s %s", run.Run.Status, run.Document)
 	}
 
-	id = approvedMainPlan(f, "401", "resource \"random_pet\" \"pet3\" {}\n")
+	id = readyMainPlan(f, "401", "resource \"random_pet\" \"pet3\" {}\n")
 	failCommits(f, 1)
 	var out bytes.Buffer
 	data := t.TempDir()

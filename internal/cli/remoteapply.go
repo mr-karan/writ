@@ -12,126 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/server"
 )
-
-// ApproveOptions are the flags of `writ approve --remote`.
-type ApproveOptions struct {
-	JSON bool
-	// ID is the plan to approve, or with Withdraw the plan whose approval
-	// to take back.
-	ID string
-	// Pipeline approves every live plan of the CI job's own pipeline.
-	Pipeline bool
-	Withdraw bool
-}
-
-// Approve approves a plan writ serve keeps, every plan of the CI job's
-// pipeline, or withdraws an approval.
-func (a *App) Approve(ctx context.Context, o ApproveOptions) (err error) {
-	defer escapeError(&err, o.JSON)
-	switch {
-	case o.Pipeline && (o.ID != "" || o.Withdraw):
-		return usagef("--pipeline approves the plans of the CI job's pipeline, and takes no plan id or --withdraw")
-	case !o.Pipeline && o.ID == "":
-		return usagef("approve takes a plan id, or --pipeline in a CI job")
-	}
-	r, err := a.remote(ctx)
-	if err != nil {
-		return err
-	}
-	method, path, body := http.MethodPost, "/v1/plans/"+url.PathEscape(o.ID)+"/approvals", []byte(nil)
-	switch {
-	case o.Pipeline:
-		path, body = "/v1/approvals", []byte(`{"format":"`+server.FormatApproveReq+`","pipeline":true}`)
-	case o.Withdraw:
-		method, path = http.MethodDelete, "/v1/plans/"+url.PathEscape(o.ID)+"/approvals/mine"
-	}
-	status, resp, err := r.call(ctx, method, path, body, remoteTimeout)
-	if err != nil {
-		return err
-	}
-	if status != http.StatusOK {
-		return a.remoteFailed(o.JSON, resp)
-	}
-	var doc server.ApproveDoc
-	if err := json.Unmarshal(resp, &doc); err != nil || doc.Format != server.FormatApprove {
-		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatApprove)
-	}
-	if o.JSON {
-		_, err := a.opts.Stdout.Write(resp)
-		return err
-	}
-	out := a.humanOutput()
-	verb := "Approved"
-	if o.Withdraw {
-		verb = "Withdrew your approval of"
-	}
-	for _, p := range doc.Plans {
-		if p.Status == server.PlanNoChanges {
-			fmt.Fprintf(out, "Plan %s for %s (%s) changes no resource, so it takes no approval.\n", p.ID, p.Env, escapeHuman(p.Stack, false))
-			continue
-		}
-		var by []string
-		for _, ap := range p.ApprovedBy {
-			by = append(by, ap.Display)
-		}
-		fmt.Fprintf(out, "%s plan %s for %s (%s): %d of %d approvals%s, %s.\n", verb, p.ID, p.Env, escapeHuman(p.Stack, false), len(p.ApprovedBy), p.Need,
-			withWho(by), p.Status)
-	}
-	return nil
-}
-
-// RejectOptions are the flags of `writ reject --remote`.
-type RejectOptions struct {
-	JSON   bool
-	ID     string
-	Reason string
-}
-
-// Reject ends a plan writ serve keeps, with a reason, so it is never
-// approved or applied.
-func (a *App) Reject(ctx context.Context, o RejectOptions) (err error) {
-	defer escapeError(&err, o.JSON)
-	if n := len(o.Reason); n < control.MinOverride || n > control.MaxReason {
-		return usagef("reject takes --reason, of %d to %d characters: why the plan should not apply", control.MinOverride, control.MaxReason)
-	}
-	r, err := a.remote(ctx)
-	if err != nil {
-		return err
-	}
-	body, _ := json.Marshal(server.RejectRequest{Format: server.FormatRejectReq, Reason: o.Reason})
-	status, resp, err := r.call(ctx, http.MethodPost, "/v1/plans/"+url.PathEscape(o.ID)+"/reject", body, remoteTimeout)
-	if err != nil {
-		return err
-	}
-	if status != http.StatusOK {
-		return a.remoteFailed(o.JSON, resp)
-	}
-	var doc server.RemotePlan
-	if err := json.Unmarshal(resp, &doc); err != nil || doc.Format != server.FormatRemotePlan || doc.Plan == nil {
-		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatRemotePlan)
-	}
-	if o.JSON {
-		_, err := a.opts.Stdout.Write(resp)
-		return err
-	}
-	p := doc.Plan
-	var stacks []string
-	for _, st := range p.Stacks {
-		stacks = append(stacks, st.Stack)
-	}
-	fmt.Fprintf(a.humanOutput(), "Rejected plan %s for %s (%s): %s.\n", p.ID, p.Env, escapeHuman(strings.Join(stacks, ", "), false), escapeHuman(strings.TrimRight(o.Reason, "."), false))
-	return nil
-}
-
-func withWho(by []string) string {
-	if len(by) == 0 {
-		return ""
-	}
-	return " (" + escapeHuman(strings.Join(by, ", "), false) + ")"
-}
 
 // RemoteApplyOptions are the flags of `writ apply --remote`.
 type RemoteApplyOptions struct {
@@ -164,8 +46,8 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 	}
 	r.explain("Env", run.Env, "environment of the saved plan")
 	if !o.JSON {
-		fmt.Fprintf(a.humanOutput(), "Run %s of plan %s for %s (%s), by %s%s%s.\n", run.ID, run.Plan, run.Env, escapeHuman(run.Stack, false),
-			escapeHuman(run.Actor.Display, false), approvedWords(run), overrideWords(run))
+		fmt.Fprintf(a.humanOutput(), "Run %s of plan %s for %s (%s), by %s%s.\n", run.ID, run.Plan, run.Env, escapeHuman(run.Stack, false),
+			escapeHuman(run.Actor.Display, false), overrideWords(run))
 	}
 	doc, err := a.waitRun(ctx, r, run.ID)
 	if errors.Is(err, errDetached) {
@@ -179,17 +61,6 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 		return err
 	}
 	return a.printRemoteRun(o.JSON, doc)
-}
-
-func approvedWords(run *server.RunInfo) string {
-	if len(run.ApprovedBy) == 0 {
-		return ""
-	}
-	var by []string
-	for _, a := range run.ApprovedBy {
-		by = append(by, a.Display)
-	}
-	return ", approved by " + escapeHuman(strings.Join(by, ", "), false)
 }
 
 func overrideWords(run *server.RunInfo) string {
@@ -547,8 +418,8 @@ func (a *App) printRemoteRun(asJSON bool, doc []byte) error {
 			case "applying":
 				fmt.Fprintf(out, "Run %s of plan %s for %s (%s) is still applying, started %s.\n", r.ID, r.Plan, r.Env, escapeHuman(r.Stack, false), r.StartedAt)
 			default:
-				fmt.Fprintf(out, "Run %s of plan %s for %s (%s), by %s%s%s: %s at %s.\n", r.ID, r.Plan, r.Env, escapeHuman(r.Stack, false),
-					escapeHuman(r.Actor.Display, false), approvedWords(r), overrideWords(r), r.Status, r.EndedAt)
+				fmt.Fprintf(out, "Run %s of plan %s for %s (%s), by %s%s: %s at %s.\n", r.ID, r.Plan, r.Env, escapeHuman(r.Stack, false),
+					escapeHuman(r.Actor.Display, false), overrideWords(r), r.Status, r.EndedAt)
 			}
 		}
 	}

@@ -230,7 +230,7 @@ grant {
   teams  = ["platform"]
   stacks = ["*"]
   envs   = ["*"]
-  can    = ["read", "approve"]
+  can    = ["read"]
 }
 
 grant {
@@ -258,12 +258,6 @@ env "staging" {
   key = "staging.key"
 }
 
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
-}
 
 provider_uids = "61000-61063"
 poll_every    = "1h"

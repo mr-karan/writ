@@ -93,16 +93,15 @@ type Config struct {
 // Notifier is one notification target writ serve sends events to. Its
 // webhook URL and optional HMAC signing secret stay in files.
 type Notifier struct {
-	Name             string
-	Kind             notify.Kind
-	URLFile          string
-	SecretFile       string
-	Events           []notify.EventKind
-	Envs             []string
-	Stacks           []string
-	DriftMode        notify.DriftMode
-	Mentions         map[string]string
-	ApprovalMentions []string
+	Name       string
+	Kind       notify.Kind
+	URLFile    string
+	SecretFile string
+	Events     []notify.EventKind
+	Envs       []string
+	Stacks     []string
+	DriftMode  notify.DriftMode
+	Mentions   map[string]string
 }
 
 // defaultProviderRegistries is provider_registries when the config sets
@@ -336,7 +335,4 @@ const (
 	// DefaultDriftEvery is drift.every when the config sets no drift
 	// block, has a tofu block, and has limits.plans of at least 2.
 	DefaultDriftEvery = 24 * time.Hour
-	// DefaultUnmatchedNeed is how many approvals a plan with changes
-	// needs when no approval rule matches it.
-	DefaultUnmatchedNeed = 1
 )

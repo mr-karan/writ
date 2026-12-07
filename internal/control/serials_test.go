@@ -123,7 +123,7 @@ func TestS3Stacks(t *testing.T) {
 			t.Fatalf("stacks on S3 with a limit of one: %v %v", got, err)
 		}
 		since := t0.Add(time.Hour)
-		id := l.plan("stack", since, control.Approved, 0)
+		id := l.plan("stack", since, control.Ready)
 		if _, err := l.begin(id, "RUN9", "", since); err != nil {
 			t.Fatal(err)
 		}
@@ -323,7 +323,7 @@ func TestObserveSerial(t *testing.T) {
 
 		// RUN1 starts at t0+1h, and its plan read serial 4.
 		since := t0.Add(time.Hour)
-		id := l.plan("app", since, control.Approved, 0)
+		id := l.plan("app", since, control.Ready)
 		if _, err := l.begin(id, "RUN1", "", since); err != nil {
 			t.Fatal(err)
 		}
@@ -364,7 +364,7 @@ func TestObserveSerialWaitsForTheStack(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		id := l.plan("app", t0, control.Approved, 0)
+		id := l.plan("app", t0, control.Ready)
 		if _, err := l.begin(id, "RUN1", "", t0); err != nil {
 			t.Fatal(err)
 		}

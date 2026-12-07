@@ -278,10 +278,8 @@ func withSummary(parts []auditPart, summary string) []auditPart {
 
 func planFinished(status string) string {
 	switch status {
-	case server.PlanPending:
-		return "needs approval"
-	case server.PlanApproved:
-		return "is ready to apply"
+	case server.PlanReady, "pending", "approved":
+		return "finished with changes"
 	case server.PlanNoChanges:
 		return "found the stack up to date"
 	case server.PlanRefused:

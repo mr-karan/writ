@@ -49,11 +49,8 @@ func TestStackRolesReachEveryRun(t *testing.T) {
 		t.Fatalf("the adoption: %d %s", r.status, r.body)
 	}
 	p, _ := f.planCommit(tofuS3Files(), "main")
-	if p.Plan.Status != "pending" {
+	if p.Plan.Status != "ready" {
 		t.Fatalf("a plan after the adoption: %+v\n%s", p.Plan, p.Text)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != "applied" {

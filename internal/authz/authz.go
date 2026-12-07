@@ -18,15 +18,14 @@ type Op string
 const (
 	Read     Op = "read"     // plans, state, the journal, runs
 	Plan     Op = "plan"     // remote plans
-	Apply    Op = "apply"    // runs of approved plans
-	Approve  Op = "approve"  // approvals of plans
+	Apply    Op = "apply"    // runs of saved plans
 	Override Op = "override" // applies that skip an overridable block
 	Adopt    Op = "adopt"    // secret sets for states no apply sealed one with
 	Admin    Op = "admin"    // sessions
 )
 
 // Ops are the operations, in the order tables print them.
-var Ops = []Op{Read, Plan, Apply, Approve, Override, Adopt, Admin}
+var Ops = []Op{Read, Plan, Apply, Override, Adopt, Admin}
 
 // The risk classes of a plan, by the names a contract and a grant use.
 const (
@@ -88,7 +87,7 @@ type Grant struct {
 	Risks  []string
 }
 
-// ParsePattern checks a stack pattern of a grant or an approval rule. The
+// ParsePattern checks a grant's stack pattern. The
 // pattern's parts, split at /, match the parts of a stack name. A part is a
 // path.Match glob, whose * and ? stop at a slash, or ** alone, which
 // matches any number of parts, including none. At most one part is **, so
@@ -141,76 +140,15 @@ func matchParts(pat, name []string) bool {
 	return true
 }
 
-// Policy is the teams, grants, and approval rules of one config.
+// Policy is the teams and grants of one config.
 type Policy struct {
-	Teams     []Team
-	Grants    []Grant
-	Approvals []ApprovalRule
-	// Unmatched is how many approvals a plan with changes needs when no
-	// approval rule matches it: 1 in a team's config, 0 under writ serve
-	// --dev, which serves one person.
-	Unmatched int
-}
-
-// ApprovalRule says how many approvals a plan needs: Need, when the plan
-// changes a stack that matches Stacks (see ParsePattern) in an environment
-// in Envs ("*" for all) with any risk class in Risks.
-type ApprovalRule struct {
-	Stacks []string
-	Envs   []string
-	Risks  []string
-	Need   int
-}
-
-// Need returns how many approvals a plan of stack in env with risks needs:
-// the largest Need among the rules that match, which may be 0, with the
-// indexes into Approvals of those rules. A plan that no rule matches needs
-// Unmatched. A plan with no changes needs none.
-func (p *Policy) Need(stack, env string, risks []string, changes int) (int, []int) {
-	if changes == 0 {
-		return 0, nil
-	}
-	need := 0
-	var rules []int
-	for i, r := range p.Approvals {
-		if !envMatches(r.Envs, env) ||
-			!slices.ContainsFunc(r.Stacks, func(pat string) bool { return MatchStack(pat, stack) }) ||
-			!slices.ContainsFunc(r.Risks, func(x string) bool { return slices.Contains(risks, x) }) {
-			continue
-		}
-		rules = append(rules, i)
-		need = max(need, r.Need)
-	}
-	if len(rules) == 0 {
-		return p.Unmatched, nil
-	}
-	return need, rules
-}
-
-// changeRisks are the risk classes of which every plan with changes has at
-// least one: data-loss comes with a delete or a replace.
-var changeRisks = []string{RiskCreate, RiskUpdate, RiskReplace, RiskDelete}
-
-// Uncovered reports whether a plan with changes in env may match no approval
-// rule, and so need Unmatched: no set of rules for every stack ("**") in
-// env covers every risk class a change has. It looks only at rules for
-// every stack, so it may report true for an env whose rules name each of
-// its stacks.
-func (p *Policy) Uncovered(env string) bool {
-	covered := map[string]bool{}
-	for _, r := range p.Approvals {
-		if envMatches(r.Envs, env) && slices.Contains(r.Stacks, "**") {
-			for _, x := range r.Risks {
-				covered[x] = true
-			}
-		}
-	}
-	return slices.ContainsFunc(changeRisks, func(x string) bool { return !covered[x] })
+	Teams  []Team
+	Grants []Grant
 }
 
 // TeamsWith returns the teams that some grant gives op on stack@env, in
 // config order, for the teams a plan's page lists as those that may
-// approve or apply it. For apply, risks must be granted too.
+// perform it.
 func (p *Policy) TeamsWith(op Op, stack, env string, risks []string) []string {
 	out := []string{}
 	for _, t := range p.Teams {

@@ -20,7 +20,7 @@ import (
 	"github.com/mr-karan/writ/internal/notify"
 )
 
-// TestSettingsShowsNotifiers follows the link of an approval-needed
+// TestSettingsShowsNotifiers follows the link of an ready-to-apply
 // notification to the plan's page, then holds the Settings page's
 // Notifications card to each notifier, its events, its counts, and its last
 // error, by the rules of the design, with no URL or secret on it.
@@ -49,7 +49,7 @@ notify "ops-webhook" {
   kind        = "webhook"
   url_file    = %q
   secret_file = %q
-  events      = ["approval-needed", "drift"]
+  events      = ["ready-to-apply", "drift"]
   envs        = ["prod"]
 }
 
@@ -60,15 +60,15 @@ notify "pager" {
 }
 `, write("hook_url", sink.URL+hookPath), write("hook_secret", signing), write("pager_url", "https://hooks.example.com/services/T000/B000/PAGER_URL_SECRET")))
 
-		id := f.plan(nil)
+		id := f.planMain()
 		var ev notify.Event
 		select {
 		case ev = <-got:
 		case <-time.After(10 * time.Second):
-			t.Fatal("no approval-needed notification came")
+			t.Fatal("no ready-to-apply notification came")
 		}
-		if ev.Event != notify.EventApprovalNeeded || ev.URL != f.url+"/ui/plans/"+id {
-			t.Fatalf("notification %+v, want approval-needed linking plan %s", ev, id)
+		if ev.Event != notify.EventReadyToApply || ev.URL != f.url+"/ui/plans/"+id {
+			t.Fatalf("notification %+v, want ready-to-apply linking plan %s", ev, id)
 		}
 		b := f.browser()
 		b.signIn("/ui/")
@@ -107,7 +107,7 @@ notify "pager" {
 			}
 		})
 		want := []string{
-			"ops-webhook webhook approval-needed drift drift on-change 1 0 ",
+			"ops-webhook webhook ready-to-apply drift drift on-change 1 0 ",
 			"pager slack apply-failed 0 1 not yet failed http status 502 ",
 		}
 		if len(rows) != len(want) {

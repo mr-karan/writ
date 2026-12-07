@@ -5,7 +5,7 @@
       "color": "#d1242f",
       "title": "State written outside Writ",
       "title_link": "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift",
-      "text": "Serial 577 was written outside Writ. Plans for this stack can't be approved until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`",
+      "text": "Serial 577 was written outside Writ. Plans for this stack can't be applied until someone adopts the state:\n`writ state adopt payments/api --env prod --serial 577 --reason \"...\"`",
       "fields": [
         {
           "title": "Stack",

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,9 +25,7 @@ import (
 	"github.com/mr-karan/writ/internal/tofu"
 )
 
-// tofuApplyFixture is tofuFixture with withApprovals' rules: a change to
-// prod needs one approval, by a maintainer, and maintainers may apply
-// every risk class of app. limits are lines of the limits block.
+// tofuApplyFixture starts a server with a repository and a human apply grant.
 func tofuApplyFixture(t *testing.T, runner *fakeTofu, limits ...string) *fixture {
 	t.Helper()
 	return tofuApplyFixtureEdit(t, runner, func(text string) string {
@@ -40,7 +37,7 @@ func tofuApplyFixture(t *testing.T, runner *fakeTofu, limits ...string) *fixture
 // config, and setup, which changes the server's options.
 func tofuApplyFixtureEdit(t *testing.T, runner *fakeTofu, edit func(string) string, setup ...func(*server.Options)) *fixture {
 	t.Helper()
-	approvals := withApprovals(t, func(text string) string {
+	editGrants := withMainJobs(t, func(text string) string {
 		return text + `grant {
   teams = ["reviewers"]
   stacks = ["app"]
@@ -51,7 +48,7 @@ func tofuApplyFixtureEdit(t *testing.T, runner *fakeTofu, edit func(string) stri
 `
 	})
 	f := tofuFixtureEdit(t, runner, `provider_uids = "61000-61063"`+"\n", func(text string) string {
-		return edit(approvals(text))
+		return edit(editGrants(text))
 	}, setup...)
 	files := tofuFiles()
 	f.gitlab.Commit(4242, "main", files)
@@ -70,17 +67,15 @@ func (f *fixture) tofuRun(tok string, body map[string]any) server.RemoteRun {
 	return f.waitRun(tok, r.doc["run"].(map[string]any)["id"].(string))
 }
 
-// An OpenTofu plan of a commit is approved by someone other than its
-// author and applied by writ serve: OpenTofu gets the saved plan the plan
-// sealed, the commit's files, the apply role's environment, and a token
+// An apply passes OpenTofu the exact saved plan, the commit's files, the apply role's environment, and a token
 // that writes the stack's state, which ends with the run. The run keeps
 // the masked events, and the saved plan is deleted.
-func TestTofuApproveApply(t *testing.T) {
+func TestTofuApplySavedPlan(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	p, author := f.planCommit(tofuFiles(), "main")
 	id := p.Plan.ID
-	if p.Plan.Status != "pending" || p.Plan.Approvals.Need != 1 {
+	if p.Plan.Status != "ready" {
 		t.Fatalf("plan %+v", p.Plan)
 	}
 	sealed, err := f.store.SavedPlan(context.Background(), id)
@@ -91,21 +86,8 @@ func TestTofuApproveApply(t *testing.T) {
 		t.Fatalf("the API serves the saved plan: %s", got.body)
 	}
 
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", f.token(map[string]any{"user_access_level": "maintainer"}), nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "cannot approve it") {
-		t.Fatalf("the author's approval: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id})); r.status != http.StatusForbidden || r.class() != "denied" {
-		t.Fatalf("an apply with no approval: %d %s", r.status, r.body)
-	}
-	if len(runner.applied) != 0 {
-		t.Fatal("OpenTofu applied a plan with no approval")
-	}
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusOK || !strings.Contains(string(r.body), `"status":"approved"`) {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
-
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
-	if run.Run.Status != "applied" || run.Run.Plan != id || len(run.Run.ApprovedBy) != 1 || run.Run.ApprovedBy[0].Person != "gitlab/user/2002" {
+	if run.Run.Status != "applied" || run.Run.Plan != id {
 		t.Fatalf("run %+v\n%s", run.Run, run.Text)
 	}
 	var doc server.TofuApply
@@ -166,7 +148,7 @@ func TestTofuApproveApply(t *testing.T) {
 // OpenTofu makes the same saved plan and document from one commit and
 // state when two plans run within its timestamp's second, so they have
 // one id. The second request answers with the first plan and the status
-// its approvals give it, and neither request is left planning.
+// its results give it, and neither request is left planning.
 func TestTofuSamePlanTwice(t *testing.T) {
 	f := tofuApplyFixture(t, &fakeTofu{})
 	sha := f.gitlab.Commit(4242, "main", tofuFiles())
@@ -180,15 +162,12 @@ func TestTofuSamePlanTwice(t *testing.T) {
 		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	}
 	first := plan()
-	if first.Plan.Status != "pending" {
+	if first.Plan.Status != "ready" {
 		t.Fatalf("the first plan: %+v", first.Plan)
 	}
-	if r := f.do("POST", "/v1/plans/"+first.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	second := plan()
-	if second.Plan.ID != first.Plan.ID || second.Plan.Ref != first.Plan.Ref || second.Plan.Status != "approved" || len(second.Plan.Approvals.ApprovedBy) != 1 {
-		t.Fatalf("the second plan: %+v, want the first, approved", second.Plan)
+	if second.Plan.ID != first.Plan.ID || second.Plan.Ref != first.Plan.Ref || second.Plan.Status != "ready" {
+		t.Fatalf("the second plan: %+v, want the first", second.Plan)
 	}
 	if n := plansIn(t, f, "planning"); n != 0 {
 		t.Fatalf("%d plans are left planning", n)
@@ -214,9 +193,7 @@ func TestTofuPlanRecordFails(t *testing.T) {
 	}
 }
 
-// A plan that a second pipeline made byte for byte the same is that
-// pipeline's plan too: its approval job approves it and its apply job
-// applies it by id. A pipeline that requested neither still cannot.
+// Two pipelines can receive the same saved preview. Neither can apply it.
 func TestTofuSamePlanOtherPipeline(t *testing.T) {
 	f := tofuApplyFixture(t, &fakeTofu{})
 	sha := f.gitlab.Commit(4242, "add-cert", tofuFiles())
@@ -230,24 +207,12 @@ func TestTofuSamePlanOtherPipeline(t *testing.T) {
 		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	}
 	first, second := plan("801"), plan("802")
-	if first.Plan.Status != "pending" || second.Plan.ID != first.Plan.ID {
-		t.Fatalf("the plans: %+v and %+v, want one pending plan", first.Plan, second.Plan)
+	if first.Plan.Status != "ready" || second.Plan.ID != first.Plan.ID {
+		t.Fatalf("the plans: %+v and %+v, want one ready plan", first.Plan, second.Plan)
 	}
 	id := first.Plan.ID
-	approveJob := func(pipeline string) response {
-		return f.do("POST", "/v1/approvals", bob(f, map[string]any{"pipeline_id": pipeline}), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)())
-	}
-	if r := approveJob("803"); r.status != http.StatusNotFound {
-		t.Fatalf("pipeline 803's approval job: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f, map[string]any{"pipeline_id": "803"}), nil); r.status != http.StatusForbidden {
-		t.Fatalf("pipeline 803 approved plan %s by id: %d %s", id, r.status, r.body)
-	}
 	if r := f.do("POST", "/v1/runs", bob(f, map[string]any{"pipeline_id": "803"}), runRequest(map[string]any{"plan": id})); r.status != http.StatusForbidden {
 		t.Fatalf("pipeline 803 applied plan %s by id: %d %s", id, r.status, r.body)
-	}
-	if r := approveJob("802"); r.status != http.StatusOK {
-		t.Fatalf("pipeline 802's approval job: %d %s", r.status, r.body)
 	}
 	if r := f.do("POST", "/v1/runs", bob(f, map[string]any{"pipeline_id": "802"}), runRequest(runPlanID(id))); r.status != http.StatusForbidden {
 		t.Fatalf("pipeline 802 applied plan %s: %d %s", id, r.status, r.body)
@@ -255,7 +220,7 @@ func TestTofuSamePlanOtherPipeline(t *testing.T) {
 }
 
 // A request of the same commit through a repository registered again
-// under another name gets the approved plan of the first registration,
+// under another name gets the saved plan of the first registration,
 // and an apply after the merge of that repository finds the plan by the
 // request's own sources.
 func TestTofuSamePlanReplacedRepo(t *testing.T) {
@@ -276,9 +241,6 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	}
 	first := plan("infra", "801")
-	if r := f.do("POST", "/v1/plans/"+first.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "801"}), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	// syncRepos replaces a repository whose config changed the same way.
 	removed := control.Entry{At: time.Now(), Request: "sync", Kind: "repo-removed", Decision: control.NoDecision}
 	if err := f.store.DeleteRepo(context.Background(), "infra", removed); err != nil {
@@ -287,8 +249,8 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(func(m map[string]any) { m["name"] = "mirror" })); r.status != http.StatusCreated {
 		t.Fatalf("add mirror: %d %s", r.status, r.body)
 	}
-	if second := plan("mirror", "802"); second.Plan.ID != first.Plan.ID || second.Plan.Status != "approved" {
-		t.Fatalf("the mirror's plan: %+v, want approved plan %s", second.Plan, first.Plan.ID)
+	if second := plan("mirror", "802"); second.Plan.ID != first.Plan.ID || second.Plan.Status != "ready" {
+		t.Fatalf("the mirror's plan: %+v, want saved plan %s", second.Plan, first.Plan.ID)
 	}
 	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(runPlanID(first.Plan.ID))); r.status != http.StatusConflict {
 		t.Fatalf("the replaced repository plan applied: %d %s", r.status, r.body)
@@ -320,20 +282,11 @@ func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 	if p := f.waitPlan(bob(f), older).Plan; newer == older || p.SupersededBy != newer {
 		t.Fatalf("plan %s after plan %s: %+v", older, newer, p)
 	}
-	want := "plan " + older + " is stale: plan " + newer + " of app@prod is newer; plan again"
-	job := bob(f, map[string]any{"pipeline_id": "801"})
-	if r := f.do("POST", "/v1/plans/"+older+"/approvals", job, nil); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
-		t.Fatalf("an approval of the older plan: %d %s", r.status, r.body)
-	}
 	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": older})); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+newer+" of app@prod is newer") {
 		t.Fatalf("an apply of the older plan: %d %s", r.status, r.body)
 	}
 	if len(runner.applied) != 0 {
 		t.Fatal("OpenTofu ran the older plan")
-	}
-	job = bob(f, map[string]any{"pipeline_id": "802"})
-	if r := f.do("POST", "/v1/plans/"+newer+"/approvals", job, nil); r.status != http.StatusOK {
-		t.Fatalf("an approval of the newer plan: %d %s", r.status, r.body)
 	}
 	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(runPlanID(newer))); r.status != http.StatusConflict ||
 		decodeApplyVerdict(t, r.body).Reason != server.ApplyNotDefaultBranch {
@@ -386,13 +339,10 @@ func auditKind(f *fixture, kind string) []control.Entry {
 	return out
 }
 
-// approvedTofuPlan plans app on branch and has bob approve it.
-func approvedTofuPlan(t *testing.T, f *fixture, branch string) string {
+// readyTofuPlan plans app on the default branch.
+func readyTofuPlan(t *testing.T, f *fixture, branch string) string {
 	t.Helper()
 	p, _ := f.planCommit(tofuFiles(), "main")
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	return p.Plan.ID
 }
 
@@ -403,11 +353,11 @@ func TestTofuStaleApply(t *testing.T) {
 	t.Run("a newer plan", func(t *testing.T) {
 		runner := &fakeTofu{}
 		f := tofuApplyFixture(t, runner)
-		older := approvedTofuPlan(t, f, "one")
+		older := readyTofuPlan(t, f, "one")
 		if p := f.waitPlan(bob(f), older).Plan; p.NewerPlan != "" {
 			t.Fatalf("the newest plan names a newer one: %+v", p)
 		}
-		newer := approvedTofuPlan(t, f, "two")
+		newer := readyTofuPlan(t, f, "two")
 		// GET /v1/plans/{id} names the plan that makes the older one stale.
 		if p := f.waitPlan(bob(f), older).Plan; p.NewerPlan != newer {
 			t.Fatalf("plan %s names newer plan %q, want %s", older, p.NewerPlan, newer)
@@ -447,7 +397,7 @@ func TestTofuStaleApply(t *testing.T) {
 			return out, fmt.Errorf("%w: %w", tofu.ErrStale, &tofu.StepError{Step: "apply", Code: 1, Stdout: out})
 		}}
 		f := tofuApplyFixture(t, runner)
-		id := approvedTofuPlan(t, f, "one")
+		id := readyTofuPlan(t, f, "one")
 		run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 		if run.Run.Status != "failed" || !strings.Contains(run.Text, "OpenTofu refused plan "+id+": the state of app@prod changed after the plan was made; plan again") {
 			t.Fatalf("run %+v\n%s", run.Run, run.Text)
@@ -470,7 +420,7 @@ func TestTofuFailedApply(t *testing.T) {
 		return out, &tofu.StepError{Step: "apply", Code: 1, Stdout: out, Stderr: []byte("Error: " + tofuCanary)}
 	}}
 	f := tofuApplyFixture(t, runner)
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 	if run.Run.Status != "failed" {
 		t.Fatalf("run %+v", run.Run)
@@ -499,7 +449,7 @@ func TestTofuApplyTimeout(t *testing.T) {
 		return []byte(`{"type":"apply_start","hook":{"resource":{"addr":"random_pet.p"},"action":"create"}}` + "\n"), context.Cause(ctx)
 	}}
 	f := tofuApplyFixture(t, runner, `apply_timeout = "1s"`)
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 	want := "error: the apply ran past limits.apply_timeout, 1s: OpenTofu was interrupted, started no more changes, and wrote the state it reached; plan again\n"
 	if run.Run.Status != "failed" || !strings.Contains(run.Text, want) || strings.Contains(run.Text, "drain") {
@@ -518,10 +468,8 @@ func tofuPlanOf(actions, change string) func() (tofu.Plan, error) {
 	}
 }
 
-// Every action OpenTofu writes carries a risk class, so a plan that only
-// forgets or imports a resource needs the approval its rules ask for
-// before it applies, and a plan with an action Writ does not know is
-// refused.
+// Every supported action, including forget and import, carries a risk
+// class. Writ refuses plans with unknown actions.
 func TestTofuPlanRisks(t *testing.T) {
 	const (
 		forget = `"before":{"id":"artistic-katydid","length":2,"separator":"-"},"after":null,"after_unknown":{},"before_sensitive":{},"after_sensitive":false`
@@ -540,21 +488,11 @@ func TestTofuPlanRisks(t *testing.T) {
 			runner := &fakeTofu{plan: tofuPlanOf(tc.actions, tc.change)}
 			f := tofuApplyFixture(t, runner)
 			p, _ := f.planCommit(tofuFiles(), "main")
-			if p.Plan.Status != "pending" || p.Plan.Approvals.Need != 1 || !slices.Equal(p.Plan.Risks, tc.risks) || p.Plan.Stacks[0].Changes != 1 {
-				t.Fatalf("plan %+v, want pending with risks %v and one approval needed\n%s", p.Plan, tc.risks, p.Text)
+			if p.Plan.Status != "ready" || !slices.Equal(p.Plan.Risks, tc.risks) || p.Plan.Stacks[0].Changes != 1 {
+				t.Fatalf("plan %+v, want ready with risks %v\n%s", p.Plan, tc.risks, p.Text)
 			}
 			if !strings.Contains(p.Text, tc.text) || strings.Contains(p.Text, "No changes.") {
 				t.Fatalf("the plan's text lacks %q:\n%s", tc.text, p.Text)
-			}
-			if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusForbidden || r.class() != "denied" {
-				t.Fatalf("an apply with no approval: %d %s", r.status, r.body)
-			}
-			rows, _ := f.auditAll(f.token(nil), url.Values{"plan": {p.Plan.ID}, "op": {"apply"}})
-			if len(rows) != 1 || rows[0].Summary != "approvals missing: 0 of 1" {
-				t.Errorf("apply's missing approvals in the audit log: %+v", rows)
-			}
-			if len(runner.applied) != 0 {
-				t.Fatal("OpenTofu applied a plan with no approval")
 			}
 		})
 	}
@@ -598,7 +536,7 @@ func TestTofuRestartEndsState(t *testing.T) {
 		return nil, nil
 	}
 	f := tofuApplyFixture(t, tofuRunner)
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 	if r.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", r.status, r.body)
@@ -645,7 +583,7 @@ func TestTofuRestartEndsState(t *testing.T) {
 		t.Fatalf("the audit rows of the orphan's stack: %+v", unlocks)
 	}
 
-	next := approvedTofuPlan(t, f, "two")
+	next := readyTofuPlan(t, f, "two")
 	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": next}); run.Run.Status != "applied" {
 		t.Fatalf("the apply after the restart: %+v\n%s", run.Run, run.Text)
 	}
@@ -728,7 +666,7 @@ func TestTofuRunEndEndsState(t *testing.T) {
 	held := make(chan stateCall, 1)
 	r.apply = lockThenFail(r, held)
 	f := tofuApplyFixture(t, r)
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	failTokenDeletes(t, f, "(SELECT status FROM runs WHERE id = OLD.run_id) = 'applying'")
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 	if run.Run.Status != "failed" {
@@ -755,7 +693,7 @@ func TestTofuSweepEndsState(t *testing.T) {
 	held := make(chan stateCall, 1)
 	r.apply = lockThenFail(r, held)
 	f := tofuApplyFixture(t, r)
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	lift := failTokenDeletes(t, f, "1 = 1")
 	resp := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 	if resp.status != http.StatusAccepted {
@@ -800,14 +738,11 @@ func TestTofuSweepEndsState(t *testing.T) {
 	}
 }
 
-// appliedApp plans and approves tofuFiles at a new branch, has bob apply
+// appliedApp plans tofuFiles on the default branch, then has a person apply
 // it, and returns the run.
 func appliedApp(t *testing.T, f *fixture, branch string) server.RemoteRun {
 	t.Helper()
 	p, _ := f.planCommit(tofuFiles(), "main")
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	if run.Run.Status != "applied" {
 		t.Fatalf("run %+v\n%s", run.Run, run.Text)
@@ -1039,10 +974,8 @@ func scanForCanaries(t *testing.T, f *fixture, canaries ...string) {
 	}
 }
 
-// GET /v1/runs lists the runs of an OpenTofu stack, which Writ's engine
-// keeps no state for, as writ.runs/v0, from the runs the control database
-// recorded: who applied which plan of which sources, with the approvals
-// that counted. A stack@env with no run still has none to list.
+// GET /v1/applies lists who applied each saved plan and which sources
+// the plan used.
 func TestTofuRunsListed(t *testing.T) {
 	f := tofuApplyFixture(t, &fakeTofu{})
 	list := func() server.RemoteRuns {
@@ -1068,7 +1001,7 @@ func TestTofuRunsListed(t *testing.T) {
 	}
 	got := doc.Runs[0]
 	if got.ID != run.Run.ID || got.Plan != plan.ID || got.Sources != plan.SourceDigest || got.Sources == "" || got.Actor.Person != "gitlab/user/2002" || got.Actor.Kind != "person" ||
-		got.StartedAt != run.Run.StartedAt || len(got.ApprovedBy) != 1 || got.ApprovedBy[0].Person != "gitlab/user/2002" {
+		got.StartedAt != run.Run.StartedAt {
 		t.Fatalf("the run listed: %+v", got)
 	}
 }
@@ -1077,7 +1010,7 @@ func TestTofuRunsListed(t *testing.T) {
 // newest first, each with its stack and plan, and only to a principal
 // that may read the stack.
 func TestTofuRunList(t *testing.T) {
-	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n", withApprovals(t, func(text string) string {
+	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n", withMainJobs(t, func(text string) string {
 		return text + `grant {
   teams = ["reviewers"]
   stacks = ["app"]
@@ -1103,7 +1036,7 @@ grant {
 	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 		t.Fatalf("add: %d %s", r.status, r.body)
 	}
-	id := approvedTofuPlan(t, f, "one")
+	id := readyTofuPlan(t, f, "one")
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 	var doc server.RemoteRuns
 	list := func(tok, query string) response {

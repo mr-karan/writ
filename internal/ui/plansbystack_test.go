@@ -11,9 +11,10 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 )
 
-// carolPlan stores a pending plan of network in prod, with id, that the
+// carolPlan stores a ready plan of network in prod, with id, that the
 // person carol started from her session of ref of repository infra, with
 // the document of plan from, and returns its id.
 func (f *fixture) carolPlan(from, ref, id, sourceRef string) string {
@@ -33,8 +34,8 @@ func (f *fixture) carolPlan(from, ref, id, sourceRef string) string {
 	if err := f.store.CreatePlan(ctx, p, control.TokenUse{}, control.Entry{At: now, Request: ref, Kind: "request", Decision: control.Allowed}); err != nil {
 		f.t.Fatal(err)
 	}
-	res := control.PlanResult{ID: id, Status: control.Pending, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: src.Risks, Changes: src.Changes,
-		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Need: 1, NeedRules: []int{1}, Tofu: src.Tofu}
+	res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: src.Risks, Changes: src.Changes,
+		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Tofu: src.Tofu}
 	if err := f.store.FinishPlan(ctx, ref, res, control.Entry{At: now, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 		f.t.Fatal(err)
 	}
@@ -77,6 +78,12 @@ func TestPlansByStack(t *testing.T) {
 		}
 	}
 
+	all := b.get("/ui/plans?env=*&view=all")
+	checkPage(t, all, cookie)
+	if got := words(first(all.doc, isTag("thead"))); !strings.Contains(got, "Env") {
+		t.Errorf("All plans table headers = %q, want Env", got)
+	}
+
 	// Before any plan of the default branch, the stack needs no apply.
 	p := b.get("/ui/plans?env=prod")
 	if p.status != 200 {
@@ -96,9 +103,6 @@ func TestPlansByStack(t *testing.T) {
 	}
 
 	main := f.carolPlan(second42, "CAR0LMAINCAR0LMAINCAR0LMAI", "c0ffee11c0ffee11c0ffee11c0ffee11", "refs/heads/main")
-	if p := b.post("/ui/plans/"+main+"/approve", url.Values{}, "same-origin"); p.status != 200 {
-		t.Fatalf("approve the default branch's plan: %d %s", p.status, text(p.doc))
-	}
 
 	p = b.get("/ui/plans?env=prod")
 	checkPage(t, p, cookie)
@@ -110,7 +114,7 @@ func TestPlansByStack(t *testing.T) {
 		t.Error("the stack that needs an apply is folded")
 	}
 	summary := words(first(groups[0], isTag("summary")))
-	for _, want := range []string{"network@prod", "Default branch needs apply " + short(main), "Source !42 pending", "Review and apply"} {
+	for _, want := range []string{"network@prod", "Default branch needs apply " + short(main), "Source !42 ready", "Review and apply"} {
 		if !strings.Contains(summary, want) {
 			t.Errorf("the stack's row lacks %q: %s", want, summary)
 		}
@@ -127,7 +131,7 @@ func TestPlansByStack(t *testing.T) {
 	if len(lanes) != 2 || lanes[0] != laneOf(t, p.doc, "default") {
 		t.Fatalf("%d lanes, want the default branch's, then the merge request's", len(lanes))
 	}
-	if got := words(lanes[0]); !strings.HasPrefix(got, "main default branch "+short(main)+" approved") || !strings.Contains(got, "carol from the CLI") {
+	if got := words(lanes[0]); !strings.HasPrefix(got, "main default branch "+short(main)+" ready") || !strings.Contains(got, "carol from the CLI") {
 		t.Errorf("the default branch's lane: %s", got)
 	}
 
@@ -140,7 +144,7 @@ func TestPlansByStack(t *testing.T) {
 		t.Fatalf("the merge request's lane lists %d plans, want 2: %s", len(rows), words(mr))
 	}
 	head, older := words(rows[0]), words(rows[1])
-	if !strings.HasPrefix(head, short(second42)+" pending") {
+	if !strings.HasPrefix(head, short(second42)+" ready") {
 		t.Errorf("the merge request's newest plan: %s", head)
 	}
 	if want := "Replaced by " + short(second42) + ", a newer plan of this merge request made by a CI job, gitlab acme/infra #1849213 (alice)."; !strings.HasPrefix(older, short(first42)+" stale") || !strings.Contains(older, want) {
@@ -222,5 +226,43 @@ func TestPlansByStack(t *testing.T) {
 	}
 	if !strings.Contains(page.body, `href="/ui/plans?env=prod&amp;stack=network"`) {
 		t.Error("the stale plan's page does not link the stack's plans by source")
+	}
+}
+
+func TestPastPlanReview(t *testing.T) {
+	f := newFixture(t)
+	id := f.plan(nil)
+	ctx := t.Context()
+	now := f.clock.Now()
+	p, err := f.store.Plan(ctx, id, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := controltest.Raw(t, f.loc)
+	if _, err := raw.ExecContext(ctx, "UPDATE plans SET status = 'rejected' WHERE id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO plan_events (plan_ref, at, from_status, to_status, person, display, reason)
+		VALUES (?, ?, 'pending', 'rejected', 'gitlab/user/3003', 'Carol', 'Keep the database')`, p.Ref, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO approvals (plan_id, person, display, issuer, subject, via, approved_at)
+		VALUES (?, 'gitlab/user/2002', 'Bob', 'gitlab', '2002', 'ui', ?)`, id, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	b := f.browser()
+	b.signIn("/ui/")
+	page := b.get("/ui/plans/" + id)
+	if page.status != 200 {
+		t.Fatalf("plan page status = %d, want 200", page.status)
+	}
+	checkPage(t, page, "")
+	for _, want := range []string{"Rejected by Carol", "Keep the database", "Past approvals Bob"} {
+		if !strings.Contains(words(page.doc), want) {
+			t.Errorf("plan page lacks %q", want)
+		}
+	}
+	if strings.Contains(page.body, "/plans/"+id+"/apply") {
+		t.Error("plan page offers apply for a rejected plan")
 	}
 }

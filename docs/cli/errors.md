@@ -41,7 +41,7 @@ Output of real runs, 2026-11-16.
 | --- | --- | --- | --- |
 | [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions (`writ agent init` may still write `AGENTS.md` before exiting 2 on a symlink error); `1` for server refusals or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
 | [`auth`](#auth) | Missing or invalid token, spent CI token, or failed webhook verification | `1` | `401` |
-| [`denied`](#denied) | Grant missing, approvals missing, or author tried to approve | `1` | `403` |
+| [`denied`](#denied) | Grant required | `1` | `403` |
 | [`policy`](#policy) | Mandatory Rego policy refused the apply | `1` | `403` |
 | [`state`](#state) | Plan stale/expired/`no-changes`, stack busy, or key closed | `1` | `409` (`404` when `writ state adopt` specifies an unknown version or serial) |
 | [`saved-plan`](#saved-plan) | Plan sources don't match or branch moved | `1` | `409` |
@@ -65,7 +65,6 @@ Common messages:
 - `more than N requests a second from PRINCIPAL`
 - `more than 10 webhook deliveries a second from ADDRESS`, `more than 5 webhook deliveries a second for repository NAME`
 - `writ serve is running N applies; try again when one ends`
-- `a rejection's reason needs 10 to 500 characters, such as what is wrong with the plan`
 - `the apply ran past limits.apply_timeout, DURATION: OpenTofu was interrupted, started no more changes, and wrote the state it reached; plan again`
 
 **Recovery:** Fix the flags or request per the message (`writ help`), or retry after `429`.
@@ -86,15 +85,11 @@ Common messages:
 
 Common messages:
 
-- `PRINCIPAL may not apply plan ID: REASON`, `PRINCIPAL may not approve plan ID: REASON`
-- `PRINCIPAL made plan ID and cannot approve it: it needs 1 approval from someone else`
+- `PRINCIPAL may not apply plan ID: REASON`
 - Writ refuses apply requests from CI jobs. Remove the CI apply job. Open the default-branch plan in Writ, or run `writ apply --remote PLAN_ID` from a signed-in session.
 - `the key KEY started a run of another principal`
-- `PRINCIPAL may not reject plan ID: only its author or a person who may approve it may: REASON`
-- `a rejection is a person's, and PRINCIPAL names no person`
-- `a CI job rejects only the plans of its own pipeline, and plan ID is not of it`
 
-**Recovery:** Obtain required teammate approvals or missing grants ([Plan and apply](../use/plan-and-apply.md)).
+**Recovery:** Check your apply grants ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `policy`
 
@@ -108,18 +103,15 @@ Common messages:
 
 - A newer plan replaced this one. Open the newer plan.
 - `plan ID expired at TIME: plan again`
-- `plan ID was rejected by WHO: REASON: plan again`
-- `plan ID is STATUS, and only a pending or approved plan can be rejected`
-- `plan ID changes no resource; there is nothing to apply` / `nothing to approve or apply`
+- `plan ID changes no resource; there is nothing to apply`
 - Writ could not verify that the plan still matches state. Plan again.
 - `another run is applying to STACK@ENV; try again when it ends`
-- `plan ID is a drift check of STACK@ENV, which writ serve never approves or applies: plan the stack to change it`
-- `plan ID is a speculative plan, of files a client sent, which writ serve never approves: push the commit and plan it`
+- `plan ID is a drift check of STACK@ENV, which writ serve never applies: plan the stack to change it`
 - `the key KEY is closed with no run: no run started; run the command again`
 - `state version N of STACK@ENV is not its newest, version N: adopt the newest`
 - `an apply of STACK@ENV runs, which may write a newer state: adopt after it ends`
 
-**Recovery:** Plan again, wait for the active apply, or adopt the newest state. For a speculative plan, push the commit and plan it ([Why an approved plan can still be refused](../concepts/how-writ-works.md#why-an-approved-plan-can-still-be-refused)).
+**Recovery:** Plan again, wait for the active apply, or adopt the newest state. For a speculative plan, push the commit and plan it ([Why a ready plan can still be refused](../concepts/how-writ-works.md#why-a-ready-plan-can-still-be-refused)).
 
 ## `saved-plan`
 
@@ -128,7 +120,7 @@ Common messages:
 - Writ has no saved plan to apply. Plan the default branch again.
 - For a speculative plan, push the commit, merge it, and plan the default branch.
 
-**Recovery:** Plan the current default branch and get the new plan approved ([Plan and apply](../use/plan-and-apply.md)).
+**Recovery:** Plan the current default branch ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `state-io`
 

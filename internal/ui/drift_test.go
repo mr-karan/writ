@@ -264,7 +264,7 @@ func TestStackOutsideWriteAdoption(t *testing.T) {
 			if want := fmt.Sprintf("writ state adopt app --env %s --serial %d --reason REASON", env, tt.serial); !strings.HasSuffix(note, want) {
 				t.Errorf("adoption note lacks %q: %s", want, note)
 			}
-			if tt.notes == 1 && (!strings.Contains(note, "State serial 5 was written outside Writ") || !strings.Contains(note, "You can't approve plans for this stack until someone adopts the state.")) {
+			if tt.notes == 1 && (!strings.Contains(note, "State serial 5 was written outside Writ") || !strings.Contains(note, "You can't apply plans for this stack until someone adopts the state.")) {
 				t.Errorf("the merged adoption note: %s", note)
 			}
 			body, _ := x.page("/ui/?env="+env, control.BackendS3)

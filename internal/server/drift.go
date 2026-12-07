@@ -325,7 +325,7 @@ func firstStep(path []any) (string, bool) {
 
 // driftRefusal refuses a change of a plan id that no plan has, when a
 // drift check of a stack@env the principal may read made it: a drift plan
-// is never approved or applied. It reports false, and answers nothing,
+// is never applied. It reports false, and answers nothing,
 // when no such check made it.
 func (s *Server) driftRefusal(w http.ResponseWriter, r *http.Request, format, id string) bool {
 	c, err := s.store.DriftPlan(r.Context(), id)
@@ -339,7 +339,7 @@ func (s *Server) driftRefusal(w http.ResponseWriter, r *http.Request, format, id
 		return false
 	}
 	reqOf(r).entry.Plan = id
-	s.refuse(w, r, format, diag.State, http.StatusConflict, "plan %s is a drift check of %s@%s, which writ serve never approves or applies: plan the stack to change it", id, c.Stack, c.Env)
+	s.refuse(w, r, format, diag.State, http.StatusConflict, "plan %s is a drift check of %s@%s, which writ serve never applies: plan the stack to change it", id, c.Stack, c.Env)
 	return true
 }
 

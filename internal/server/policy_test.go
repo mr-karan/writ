@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -52,7 +51,7 @@ func decisionOf(t *testing.T, raw json.RawMessage) policy.Decision {
 
 // A plan that a policy denies at the plan point is refused, with the
 // decision and its masked messages kept with it and in its text, and
-// keeps no saved plan, so no approval or apply can use it.
+// keeps no saved plan, so it cannot apply.
 func TestTofuPolicyRefusesPlan(t *testing.T) {
 	runner := &fakeTofu{}
 	f := policyFixture(t, runner, `deny_replace contains msg if {
@@ -87,7 +86,7 @@ warn contains "the provider env holds `+tofuEnvSecret+`" if input.writ.decision 
 	if d.Point != policy.PlanPoint || d.Outcome != policy.Deny || !slices.Equal(d.Results, want) {
 		t.Fatalf("the decision %+v\nwant results %+v", d, want)
 	}
-	for _, line := range []string{"\nPolicy: denied, so this plan cannot be approved or applied.\n", "  deny: [base] module.cert.random_id.i is replaced in prod, planned by ", "  warn: [base] the provider env holds (sensitive)\n"} {
+	for _, line := range []string{"\nPolicy: denied, so this plan cannot be applied.\n", "  deny: [base] module.cert.random_id.i is replaced in prod, planned by ", "  warn: [base] the provider env holds (sensitive)\n"} {
 		if !strings.Contains(p.Text, line) {
 			t.Errorf("the plan's text lacks %q:\n%s", line, p.Text)
 		}
@@ -97,9 +96,6 @@ warn contains "the provider env holds `+tofuEnvSecret+`" if input.writ.decision 
 	}
 	if got := f.do("GET", "/v1/plans/"+p.Plan.ID, author, nil); got.status != http.StatusOK || !strings.Contains(string(got.body), `"outcome":"deny"`) {
 		t.Fatalf("GET of the refused plan: %d %s", got.status, got.body)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status == http.StatusOK {
-		t.Fatalf("an approval of the refused plan: %d %s", r.status, r.body)
 	}
 	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusConflict {
 		t.Fatalf("an apply of the refused plan: %d %s", r.status, r.body)
@@ -121,35 +117,33 @@ func TestTofuPolicyErrorRefusesPlan(t *testing.T) {
 	}
 }
 
-// The apply point judges the plan again, for the person who asks for the
-// apply and with the approvals that count. A deny there refuses the
-// request with each masked message, starts no run, and leaves the plan
-// approved; a warning lets the run begin and is kept with it.
+// An apply-time deny returns masked diagnostics and leaves the plan ready.
+// A warning is kept with the run.
 func TestTofuPolicyJudgesApply(t *testing.T) {
 	rule := func(name string) string {
 		return name + ` contains msg if {
 	input.writ.decision == "apply"
-	msg := sprintf("%s applied by %s with %d approvals, near ` + tofuEnvSecret + `", [input.writ.stack, input.writ.actor.display, count(input.writ.approvals)])
+	msg := sprintf("%s applied by %s near ` + tofuEnvSecret + `", [input.writ.stack, input.writ.actor.display])
 }
 `
 	}
 	t.Run("a deny refuses the apply", func(t *testing.T) {
 		runner := &fakeTofu{}
 		f := policyFixture(t, runner, rule("deny"))
-		id := approvedTofuPlan(t, f, "deny-at-apply")
+		id := readyTofuPlan(t, f, "deny-at-apply")
 		p := f.do("GET", "/v1/plans/"+id, bob(f), nil)
 		var plan struct {
 			Plan   struct{ Status string } `json:"plan"`
 			Policy policy.Decision         `json:"policy"`
 		}
-		if err := json.Unmarshal(p.body, &plan); err != nil || plan.Plan.Status != "approved" || plan.Policy.Outcome != policy.Pass {
+		if err := json.Unmarshal(p.body, &plan); err != nil || plan.Plan.Status != "ready" || plan.Policy.Outcome != policy.Pass {
 			t.Fatalf("the plan point passes the rule, which reads only the apply point: %s", p.body)
 		}
 		browser := &server.Session{ID: "browser-session", Display: "bob", Person: "gitlab/user/2002", Teams: []string{"reviewers"}}
 		body := mustCall(t, f, httptest.NewRequest("GET", "/ui/", nil), browser, "/v1/plans/"+id)
 		var viewed server.RemotePlan
 		if err := json.Unmarshal([]byte(body), &viewed); err != nil || viewed.Plan == nil ||
-			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply") || !strings.Contains(body, "app applied by bob with 1 approvals, near (sensitive)") ||
+			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply") || !strings.Contains(body, "app applied by bob near (sensitive)") ||
 			strings.Contains(body, tofuEnvSecret) {
 			t.Fatalf("the browser's apply refusal: %s", body)
 		}
@@ -158,13 +152,13 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 			t.Fatalf("the apply: %d %s", r.status, r.body)
 		}
 		if !strings.Contains(string(r.body), "A policy denies this apply") || !strings.Contains(string(r.body), "deny: [base] app applied by ") ||
-			!strings.Contains(string(r.body), "with 1 approvals, near (sensitive)") || strings.Contains(string(r.body), tofuEnvSecret) {
+			!strings.Contains(string(r.body), "near (sensitive)") || strings.Contains(string(r.body), tofuEnvSecret) {
 			t.Fatalf("the refusal: %s", r.body)
 		}
 		if len(runner.applied) != 0 {
 			t.Fatal("OpenTofu applied a plan the apply point refused")
 		}
-		if after := f.do("GET", "/v1/plans/"+id, bob(f), nil); !strings.Contains(string(after.body), `"status":"approved"`) {
+		if after := f.do("GET", "/v1/plans/"+id, bob(f), nil); !strings.Contains(string(after.body), `"status":"ready"`) {
 			t.Fatalf("the plan after the refusal: %s", after.body)
 		}
 		scanForCanaries(t, f, tofuCanary, tofuEnvSecret)
@@ -172,7 +166,7 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 	t.Run("a warning is kept with the run", func(t *testing.T) {
 		runner := &fakeTofu{}
 		f := policyFixture(t, runner, rule("warn"))
-		id := approvedTofuPlan(t, f, "warn-at-apply")
+		id := readyTofuPlan(t, f, "warn-at-apply")
 		run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 		if run.Run.Status != "applied" {
 			t.Fatalf("run %+v\n%s", run.Run, run.Text)
@@ -186,7 +180,7 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		}
 		d := got.Policy
 		if d.Point != policy.ApplyPoint || d.Outcome != policy.Warn || len(d.Results) != 1 ||
-			!strings.HasPrefix(d.Results[0].Message, "app applied by ") || !strings.HasSuffix(d.Results[0].Message, " with 1 approvals, near (sensitive)") {
+			!strings.HasPrefix(d.Results[0].Message, "app applied by ") || !strings.HasSuffix(d.Results[0].Message, " near (sensitive)") {
 			t.Fatalf("the run's decision %+v", d)
 		}
 		scanForCanaries(t, f, tofuCanary, tofuEnvSecret)
@@ -227,7 +221,7 @@ func TestTofuPolicyApplyMasksPastSecrets(t *testing.T) {
 			return tofu.Plan{File: []byte("saved rotated plan"), JSON: []byte(rotatedPlanJSON)}, nil
 		}
 		runner.mu.Unlock()
-		return runner, f, &log, approvedTofuPlan(t, f, "rotate")
+		return runner, f, &log, readyTofuPlan(t, f, "rotate")
 	}
 	leaks := func(t *testing.T, f *fixture, log *syncBuffer, answers ...[]byte) {
 		t.Helper()
@@ -282,9 +276,6 @@ func TestTofuPolicyApplyMasksPastSecrets(t *testing.T) {
 		f := tofuS3Fixture(t, runner, policyConfig(t, rule("deny")))
 		approve := func(branch string) string {
 			p, _ := f.planCommit(tofuS3Files(), "main")
-			if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-				t.Fatalf("bob's approval of the plan at %s: %d %s", branch, r.status, r.body)
-			}
 			return p.Plan.ID
 		}
 		if run := f.tofuRun(f.reviewer(), map[string]any{"plan": approve("first")}); run.Run.Status != "applied" {
@@ -329,9 +320,6 @@ func TestTofuPolicyMasksQuotedMessages(t *testing.T) {
 		o.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})
 	p, _ := f.planCommit(tofuFiles(), "main")
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 	served := f.do("GET", "/v1/runs/"+run.Run.ID, bob(f), nil)
 	plan, _ := json.Marshal(p)
@@ -352,7 +340,7 @@ func TestTofuPolicyMasksQuotedMessages(t *testing.T) {
 	}
 }
 
-// A drift check's plan is never approved or applied, so no policy judges
+// A drift check's plan is never applied, so no policy judges
 // it, and a policy that would deny that plan leaves its drift reported.
 func TestDriftCheckSkipsPolicy(t *testing.T) {
 	runner := &fakeTofu{}
@@ -421,7 +409,7 @@ func TestTofuPolicyReadsStructureThatSpellsASecret(t *testing.T) {
 			t.Run("apply point", func(t *testing.T) {
 				runner := &fakeTofu{}
 				f := tofuApplyFixtureEdit(t, runner, withEnvSecret(t, secret, "deny contains msg if {\n\tinput.writ.decision == \"apply\"\n\t"+match+"\n}\n"))
-				id := approvedTofuPlan(t, f, "structure-apply")
+				id := readyTofuPlan(t, f, "structure-apply")
 				r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 				if r.status != http.StatusForbidden || r.class() != "policy" || len(runner.applied) != 0 {
 					t.Fatalf("the apply: %d %s", r.status, r.body)
@@ -454,7 +442,7 @@ func TestTofuPolicyReadsUnicodeAddressThatSpellsASecret(t *testing.T) {
 	t.Run("apply point", func(t *testing.T) {
 		runner := &fakeTofu{plan: planned}
 		f := tofuApplyFixtureEdit(t, runner, withEnvSecret(t, "terraform_data", "deny contains msg if {\n\tinput.writ.decision == \"apply\"\n\t"+match+"\n}\n"))
-		id := approvedTofuPlan(t, f, "unicode-apply")
+		id := readyTofuPlan(t, f, "unicode-apply")
 		r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 		if r.status != http.StatusForbidden || r.class() != "policy" || len(runner.applied) != 0 {
 			t.Fatalf("the apply: %d %s", r.status, r.body)
@@ -462,9 +450,8 @@ func TestTofuPolicyReadsUnicodeAddressThatSpellsASecret(t *testing.T) {
 	})
 }
 
-// A provider_env value that spells an action leaves the plan's actions,
-// and with them its risk classes, the approvals it needs, and the teams
-// that may apply it, as they are with a value that spells nothing.
+// A secret that matches an action name leaves the plan's actions,
+// risk classes, and apply grants intact.
 func TestTofuRisksIgnoreTheMask(t *testing.T) {
 	plan := func(t *testing.T, secret string) server.RemotePlan {
 		t.Helper()
@@ -473,7 +460,7 @@ func TestTofuRisksIgnoreTheMask(t *testing.T) {
 		return p
 	}
 	base := plan(t, "synthetic-unrelated-value")
-	if base.Plan.Status != "pending" || !slices.Equal(base.Plan.Risks, []string{"create", "replace"}) || base.Plan.Approvals.Need != 1 {
+	if base.Plan.Status != "ready" || !slices.Equal(base.Plan.Risks, []string{"create", "replace"}) {
 		t.Fatalf("the plan with an unrelated value: %+v", base.Plan)
 	}
 	for _, secret := range []string{"create", "delete"} {
@@ -490,8 +477,8 @@ func TestTofuRisksIgnoreTheMask(t *testing.T) {
 			if a := doc.ResourceChanges[1].Change.Actions; !slices.Equal(a, []string{"delete", "create"}) {
 				t.Errorf("the actions of module.cert.random_id.i are %q", a)
 			}
-			if p.Plan.Status != base.Plan.Status || !slices.Equal(p.Plan.Risks, base.Plan.Risks) || p.Plan.Approvals.Need != base.Plan.Approvals.Need ||
-				!slices.Equal(p.Plan.Approvals.Rules, base.Plan.Approvals.Rules) || !slices.Equal(p.Plan.TeamsThatMayApply, base.Plan.TeamsThatMayApply) {
+			if p.Plan.Status != base.Plan.Status || !slices.Equal(p.Plan.Risks, base.Plan.Risks) ||
+				!slices.Equal(p.Plan.TeamsThatMayApply, base.Plan.TeamsThatMayApply) {
 				t.Errorf("plan %+v\nwant it as %+v\n%s", p.Plan, base.Plan, p.Text)
 			}
 		})
@@ -508,8 +495,8 @@ func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
 		status       string
 	}{
 		{"deny", `deny contains "this must refuse" if true`, policy.Deny, "refused"},
-		{"warn", `warn contains "a warning" if true`, policy.Warn, "pending"},
-		{"pass", `deny contains "never" if false`, policy.Pass, "pending"},
+		{"warn", `warn contains "a warning" if true`, policy.Warn, "ready"},
+		{"pass", `deny contains "never" if false`, policy.Pass, "ready"},
 	}
 	for _, c := range cases {
 		t.Run(c.secret, func(t *testing.T) {
@@ -522,9 +509,6 @@ func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
 			if c.outcome != policy.Deny {
 				return
 			}
-			if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status == http.StatusOK {
-				t.Fatalf("an approval of the refused plan: %d %s", r.status, r.body)
-			}
 			if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": p.Plan.ID})); r.status == http.StatusAccepted || len(runner.applied) != 0 {
 				t.Fatalf("an apply of the refused plan: %d %s", r.status, r.body)
 			}
@@ -533,7 +517,7 @@ func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
 	t.Run("deny at the apply point", func(t *testing.T) {
 		runner := &fakeTofu{}
 		f := tofuApplyFixtureEdit(t, runner, withEnvSecret(t, "deny", `deny contains "this must refuse" if input.writ.decision == "apply"`+"\n"))
-		id := approvedTofuPlan(t, f, "verdict-apply")
+		id := readyTofuPlan(t, f, "verdict-apply")
 		r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 		if r.status != http.StatusForbidden || r.class() != "policy" || len(runner.applied) != 0 {
 			t.Fatalf("the apply: %d %s", r.status, r.body)
@@ -578,58 +562,6 @@ func TestTofuPolicyCutKeepsTheMarkerWhole(t *testing.T) {
 	d := decisionOf(t, p.Policy)
 	if len(d.Results) != 1 || d.Results[0].Message != prefix+" (cut)" {
 		t.Fatalf("the decision %+v", d)
-	}
-}
-
-// Approvals that change between the apply point's decision and the start
-// of the run refuse the apply, so no run begins with approvals the policy
-// did not see. Here Bob withdraws and Carol approves in that gap: the rule
-// needs Bob, and Carol alone meets the approval rules.
-func TestTofuPolicyApprovalsChangedRefusesApply(t *testing.T) {
-	var armed atomic.Bool
-	var f *fixture
-	var id string
-	runner := &fakeTofu{}
-	f = policyFixture(t, runner, `deny contains "Bob must approve" if {
-	input.writ.decision == "apply"
-	not bob_approved
-}
-
-bob_approved if {
-	some a in input.writ.approvals
-	a.person == "gitlab/user/2002"
-}
-`, func(o *server.Options) {
-		o.Now = func() time.Time {
-			// createRun reads the clock once, after the apply point's
-			// decision and before the run begins.
-			pc, _, _, _ := runtime.Caller(1)
-			if strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".(*Server).createRun") && armed.CompareAndSwap(true, false) {
-				if r := f.do("DELETE", "/v1/plans/"+id+"/approvals/mine", bob(f), nil); r.status != http.StatusOK {
-					t.Errorf("bob's withdrawal: %d %s", r.status, r.body)
-				}
-				if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f, map[string]any{"user_id": "3003", "user_login": "carol"}), nil); r.status != http.StatusOK {
-					t.Errorf("carol's approval: %d %s", r.status, r.body)
-				}
-			}
-			return time.Now()
-		}
-	})
-	id = approvedTofuPlan(t, f, "approvals-changed")
-	armed.Store(true)
-	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
-	if armed.Load() {
-		t.Fatal("the approvals did not change between the decision and the run")
-	}
-	if r.status != http.StatusConflict || decodeApplyVerdict(t, r.body).Reason != server.ApplyApprovalsChanged || len(runner.applied) != 0 {
-		t.Fatalf("the apply: %d %s", r.status, r.body)
-	}
-	if after := f.do("GET", "/v1/plans/"+id, bob(f), nil); !strings.Contains(string(after.body), `"status":"approved"`) {
-		t.Fatalf("the plan after the refusal: %s", after.body)
-	}
-	// Applied again, the policy sees Carol's approval only and denies.
-	if again := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id})); again.status != http.StatusForbidden || again.class() != "policy" {
-		t.Fatalf("the second apply: %d %s", again.status, again.body)
 	}
 }
 

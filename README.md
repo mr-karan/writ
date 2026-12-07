@@ -2,19 +2,15 @@
 
 # Writ
 
-**Plan, approve, and apply OpenTofu on your own server.**
+**Plan and apply OpenTofu on your own server.**
 
-Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentofu.org), shipped as one Go binary under Apache 2.0 with no limits on users, runs, or resources. Point `writ serve` at a Git repository of stacks; when you or a CI job send a commit, Writ plans it on your server, enforces Rego policies, waits for peer approval on that exact plan, and applies it.
+Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentofu.org), shipped as one Go binary under Apache 2.0 with no limits on users, runs, or resources. CI requests a preview for review on the Git host. After merge, Writ plans the default branch and a person applies the exact saved plan.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="website/public/ui/overview-1280-dark.webp">
-  <img src="website/public/ui/overview-1280-light.webp" alt="Writ control UI showing plans waiting for approval, active applies, failed runs, and drifted stacks." width="900">
-</picture>
 
 ## Why Writ
 
-- **No cloud credentials in CI or on laptops.** CI jobs authenticate with single-use OIDC tokens and never touch cloud keys or state encryption keys. `writ serve` assumes `plan_role` (read-only) for plans and `apply_role` only for approved or overridden applies.
-- **Plan-bound peer approvals.** Reviewers approve a SHA-256 plan ID, and `writ apply --remote` runs that exact saved plan. Wherever an approval rule applies, the plan's author can't approve it.
+- **No cloud credentials in CI or on laptops.** CI jobs authenticate with single-use OIDC tokens and never touch cloud keys or state encryption keys. `writ serve` assumes `plan_role` (read-only) for plans and `apply_role` only for applies.
+- **Apply the saved plan.** A person selects a default-branch plan after merge. Writ runs that exact saved plan and checks that the sources and state still match.
 - **Server-enforced Rego policies.** OPA Rego policy sets run on `writ serve` at plan time and again before apply. Mandatory denials have no override.
 - **Synchronous audit log.** Every API, UI, and state request (except health checks, discovery, and per-IP rate limits) commits an audit row to your database before `writ serve` responds.
 
@@ -46,7 +42,7 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 - **Single secret-masking boundary.** One mask strips secrets from every stored or served plan, run log, diagnostic, egress record, and state index row. [Secrets and the mask](docs/server/secrets.md)
 - **GitHub and GitLab integration.** Polls GitHub and GitLab with a read-only token, accepts signed push webhooks, and generates CI workflows with `writ ci github` and `writ ci gitlab`. [Set up GitHub Actions](docs/ci/github-actions.md), [Set up GitLab CI](docs/ci/gitlab-ci.md)
 - **State backends and drift checks.** Includes a sealed, versioned HTTP state backend in Postgres (SQLite under `--dev`) and supports existing `backend "s3"` buckets, scheduled drift checks, and Slack or HMAC-signed webhook notifications. [AWS roles and credentials](docs/server/aws-credentials.md), [Drift checks](docs/use/drift.md), [Notifications](docs/ci/notifications.md)
-- **Web UI, JSON CLI, bulk imports, and MCP.** Review and approve plans in `/ui/`, script every command with `--json`, generate `resource` and `import` blocks with `writ import bulk`, or expose read-only planning to coding agents through `writ mcp`. [Control UI](docs/use/control-ui.md), [Import existing objects](docs/use/import.md), [Use Writ with a coding agent](docs/agents/agents.md)
+- **Web UI, JSON CLI, bulk imports, and MCP.** Review and apply default-branch plans in `/ui/`, script every command with `--json`, generate `resource` and `import` blocks with `writ import bulk`, or expose read-only planning to coding agents through `writ mcp`. [Control UI](docs/use/control-ui.md), [Import existing objects](docs/use/import.md), [Use Writ with a coding agent](docs/agents/agents.md)
 
 ## Install
 

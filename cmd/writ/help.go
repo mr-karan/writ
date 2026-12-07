@@ -25,8 +25,6 @@ var helpEntries = map[string]helpEntry{
 	"plan":          {"Plan an OpenTofu stack on the control plane.", "[options]", [2]string{"plan", "plan --default-branch --env prod"}},
 	"apply":         {"Apply a saved plan and follow the run.", "PLAN_ID [options]", [2]string{"apply --remote " + examplePlan, "apply --remote " + examplePlan + " --json"}},
 	"show":          {"Read a masked plan, an apply run, or an apply request.", "ID [options] | --request KEY", [2]string{"show " + examplePlan, "show " + examplePlan + " --json"}},
-	"approve":       {"Approve a teammate's plan or withdraw your approval.", "PLAN [options] | --pipeline", [2]string{"approve " + examplePlan, "approve " + examplePlan + " --withdraw"}},
-	"reject":        {"End a plan and record why it should no longer apply.", "PLAN --reason TEXT [options]", [2]string{`reject ` + examplePlan + ` --reason "Keep the existing database"`, `reject ` + examplePlan + ` --reason "Replaced by the reviewed change" --json`}},
 	"status":        {"Show stacks with pending plans, plans ready to apply, or drift.", "[options]", [2]string{"status", "status --env prod"}},
 	"plans":         {"List saved plans and their status.", "[options]", [2]string{"plans --env prod", "plans --repo infra --mr 42"}},
 	"runs":          {"List apply runs and their status.", "[options]", [2]string{"runs --env prod", "runs --env prod --stack app --limit 10"}},

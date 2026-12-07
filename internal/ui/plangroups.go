@@ -30,7 +30,7 @@ var planSources = []string{sourceDefault, sourceMR, sourceBranch, sourceCLI}
 var sourceWords = map[string]string{sourceDefault: "default branch", sourceMR: "merge request", sourceBranch: "branch", sourceCLI: "CLI"}
 
 // needsApply is the verdict of a stack whose default branch's newest plan
-// has its approvals and can still apply.
+// can still apply.
 const needsApply = "needs apply"
 
 // planSource is what a plan is a plan of.
@@ -83,7 +83,7 @@ func sourceOf(p *server.PlanInfo, defaults map[string]string) planSource {
 type planRow struct {
 	Plan   *server.PlanInfo
 	Source planSource
-	// Status is the status the row shows: stale for a pending or approved
+	// Status is the status the row shows: stale for a ready
 	// plan that a newer plan replaced, as the plan's own page shows it.
 	Status string
 	// Why says what replaced the plan or ended it unapplied, nil for a
@@ -160,7 +160,7 @@ func (g planGroup) rank() int {
 	switch verdict {
 	case needsApply:
 		return 0
-	case server.PlanPending:
+	case server.PlanReady:
 		return 1
 	case server.PlanPlanning, server.PlanApplying:
 		return 2
@@ -177,8 +177,7 @@ func stale(p *server.PlanInfo) bool {
 	return server.PlanLive(p.Status) && replacedBy(p) != ""
 }
 
-// shownStatus is the status a list shows of p: stale for a pending or
-// approved plan a newer plan replaced, as the plan's own page shows it.
+// shownStatus is the status a list shows of p: stale for a ready plan a newer plan replaced, as the plan's own page shows it.
 func shownStatus(p server.PlanInfo) string {
 	if stale(&p) {
 		return planStale
@@ -275,7 +274,7 @@ func groupPlans(rows []*planRow) []planGroup {
 		})
 		if g.Main != nil {
 			g.Verdict, g.Tone = g.Main.Status, tone(g.Main.Status)
-			if g.Verdict == server.PlanApproved {
+			if g.Verdict == server.PlanReady {
 				g.Verdict, g.Tone = needsApply, "wait"
 			}
 		}

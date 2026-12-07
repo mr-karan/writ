@@ -29,9 +29,6 @@ func TestOverviewByGrant(t *testing.T) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
 		failing, _ := f.planCommit(tofuFiles(), "main")
-		if r := f.do("POST", "/v1/plans/"+failing.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
-		}
 		runner.mu.Lock()
 		runner.apply = func(context.Context, stateCall) ([]byte, error) {
 			return nil, &tofu.StepError{Step: "apply", Code: 1}
@@ -42,7 +39,7 @@ func TestOverviewByGrant(t *testing.T) {
 			t.Fatalf("run %+v", failed.Run)
 		}
 		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if waiting.Plan.Status != "pending" {
+		if waiting.Plan.Status != "ready" {
 			t.Fatalf("plan %+v", waiting.Plan)
 		}
 		runner.mu.Lock()
@@ -62,7 +59,7 @@ func TestOverviewByGrant(t *testing.T) {
 			pending []string
 			repos   bool
 		}
-		prod := server.OverviewEnv{Name: "prod", Plans: server.LiveCounts{Pending: 1}, Failed: 1, Stacks: 2, Checked: 2, Drifted: 1}
+		prod := server.OverviewEnv{Name: "prod", Plans: server.LiveCounts{Ready: 1}, Failed: 1, Stacks: 2, Checked: 2, Drifted: 1}
 		app := []string{`"app"`, failing.Plan.ID, failed.Run.ID, waiting.Plan.ID}
 		for _, c := range []struct {
 			name, tok string
@@ -120,19 +117,16 @@ func TestOverviewByGrant(t *testing.T) {
 				if !slices.Equal(drifted, fromDrift) {
 					t.Errorf("the stacks with state %v, GET /v1/drift %v", drifted, fromDrift)
 				}
-				var pending, fromPlans []string
-				for _, p := range doc.Pending {
-					pending = append(pending, p.Plan.ID)
-				}
+				var fromPlans []string
 				var plans server.RemotePlans
-				if r := f.do("GET", "/v1/plans?env=prod&status=pending", c.tok, nil); r.status != http.StatusOK || json.Unmarshal(r.body, &plans) != nil {
+				if r := f.do("GET", "/v1/plans?env=prod&status=ready", c.tok, nil); r.status != http.StatusOK || json.Unmarshal(r.body, &plans) != nil {
 					t.Fatalf("GET /v1/plans: %d %s", r.status, r.body)
 				}
 				for _, p := range plans.Plans {
 					fromPlans = append(fromPlans, p.ID)
 				}
-				if !slices.Equal(pending, c.want.pending) || !slices.Equal(pending, fromPlans) {
-					t.Errorf("the pending plans %v, want %v, GET /v1/plans %v", pending, c.want.pending, fromPlans)
+				if !slices.Equal(fromPlans, c.want.pending) {
+					t.Errorf("ready plans %v, want %v", fromPlans, c.want.pending)
 				}
 				var runs server.RemoteRuns
 				if r := f.do("GET", "/v1/applies?env=prod", c.tok, nil); r.status != http.StatusOK || json.Unmarshal(r.body, &runs) != nil {
@@ -152,180 +146,6 @@ func TestOverviewByGrant(t *testing.T) {
 					t.Errorf("%d failed runs, GET /v1/applies %d", counted, failedRuns)
 				}
 			})
-		}
-	})
-}
-
-// GET /v1/overview counts the plans of each environment as GET
-// /v1/plans?env= answers them: 200 newer pending plans of an environment
-// writ serve no longer serves leave prod's pending plan in it.
-func TestOverviewPlansOfEachEnv(t *testing.T) {
-	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		f := driftFixtureOn(t, e, &fakeTofu{})
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if waiting.Plan.Status != "pending" {
-			t.Fatalf("plan %+v", waiting.Plan)
-		}
-		copyPlan(t, f.loc, waiting.Plan.ID, "retired", 200)
-		r := f.do("GET", "/v1/overview", f.token(nil), nil)
-		var doc server.OverviewDoc
-		if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil {
-			t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
-		}
-		var pending []string
-		for _, p := range doc.Pending {
-			pending = append(pending, p.Plan.ID)
-		}
-		if !slices.Equal(pending, []string{waiting.Plan.ID}) || len(doc.Envs) != 1 || doc.Envs[0].Plans.Pending != 1 {
-			t.Errorf("the pending plans %v and envs %+v, want prod's %s", pending, doc.Envs, waiting.Plan.ID)
-		}
-	})
-}
-
-// GET /v1/overview sorts a plan by the status GET /v1/plans/{id} shows, which
-// its approvals and the rules give it now: bob approves app's plan under a
-// rule that needs one approval, writ serve starts again with a rule that
-// needs two, and the plan waits again in the overview's list, its
-// environment's counts, and its stack's counts.
-func TestOverviewStatusOfNow(t *testing.T) {
-	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		f := driftFixtureOn(t, e, &fakeTofu{})
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if r := f.do("POST", "/v1/plans/"+waiting.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
-		}
-		check := func(status string, counts server.LiveCounts, pending []string) {
-			t.Helper()
-			var plan server.RemotePlan
-			if r := f.do("GET", "/v1/plans/"+waiting.Plan.ID, f.token(nil), nil); r.status != http.StatusOK || json.Unmarshal(r.body, &plan) != nil || plan.Plan.Status != status {
-				t.Fatalf("GET /v1/plans/%s: %d %s, want %s", waiting.Plan.ID, r.status, r.body, status)
-			}
-			r := f.do("GET", "/v1/overview", f.token(nil), nil)
-			var doc server.OverviewDoc
-			if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil {
-				t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
-			}
-			var ids []string
-			for _, p := range doc.Pending {
-				ids = append(ids, p.Plan.ID)
-				if p.Plan.Status != "pending" {
-					t.Errorf("the waiting list holds plan %s of status %s", p.Plan.ID, p.Plan.Status)
-				}
-			}
-			if !slices.Equal(ids, pending) {
-				t.Errorf("the waiting list %v, want %v", ids, pending)
-			}
-			if len(doc.Envs) != 1 || doc.Envs[0].Plans != counts {
-				t.Errorf("the counts of prod %+v, want %+v", doc.Envs, counts)
-			}
-			i := slices.IndexFunc(doc.Stacks, func(st server.OverviewStack) bool { return st.Stack == "app" })
-			if i < 0 || doc.Stacks[i].Plans != counts {
-				t.Errorf("the stacks %+v, want app with %+v", doc.Stacks, counts)
-			}
-		}
-		check("approved", server.LiveCounts{Approved: 1}, nil)
-		f.restart(func(text string) string { return strings.ReplaceAll(text, "need = 1", "need = 2") })
-		check("pending", server.LiveCounts{Pending: 1}, []string{waiting.Plan.ID})
-	})
-}
-
-// GET /v1/plans?status= lists a plan by the status each item shows, which
-// its approvals and the rules give it now: bob approves app's plan under a
-// rule that needs one approval, writ serve starts again with a rule that
-// needs two, and ?status=approved stops listing the plan while
-// ?status=pending lists it.
-func TestPlansStatusOfNow(t *testing.T) {
-	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		f := driftFixtureOn(t, e, &fakeTofu{})
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if r := f.do("POST", "/v1/plans/"+waiting.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
-		}
-		check := func(status string) {
-			t.Helper()
-			for _, filter := range []string{"pending", "approved"} {
-				var plans server.RemotePlans
-				if r := f.do("GET", "/v1/plans?env=prod&status="+filter, f.token(nil), nil); r.status != http.StatusOK || json.Unmarshal(r.body, &plans) != nil {
-					t.Fatalf("GET /v1/plans?status=%s: %d %s", filter, r.status, r.body)
-				}
-				var ids []string
-				for _, p := range plans.Plans {
-					ids = append(ids, p.ID)
-					if p.Status != filter {
-						t.Errorf("?status=%s lists plan %s, which shows %s", filter, p.ID, p.Status)
-					}
-				}
-				if want := filter == status; slices.Contains(ids, waiting.Plan.ID) != want {
-					t.Errorf("?status=%s lists %v; want plan %s listed: %v", filter, ids, waiting.Plan.ID, want)
-				}
-			}
-		}
-		check("approved")
-		f.restart(func(text string) string { return strings.ReplaceAll(text, "need = 1", "need = 2") })
-		check("pending")
-	})
-}
-
-// GET /v1/overview counts a plan once while its status changes between
-// its reads of each status: app's plan flips between pending and applying
-// while 50 approved plans keep the reads between the two long, and no
-// answer lists the plan twice or counts more plans than there are.
-func TestOverviewPlanChangesStatus(t *testing.T) {
-	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		f := driftFixtureOn(t, e, &fakeTofu{})
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if waiting.Plan.Status != "pending" {
-			t.Fatalf("plan %+v", waiting.Plan)
-		}
-		const approved = 50
-		copyPlan(t, f.loc, waiting.Plan.ID, "prod", approved)
-		raw := controltest.Raw(t, f.loc)
-		if _, err := raw.ExecContext(context.Background(), "UPDATE plans SET status = 'approved' WHERE ref LIKE 'prod-ref-%'"); err != nil {
-			t.Fatal(err)
-		}
-		ctx, stop := context.WithCancel(context.Background())
-		flipped := make(chan error, 1)
-		go func() {
-			for ctx.Err() == nil {
-				if _, err := raw.ExecContext(ctx, "UPDATE plans SET status = CASE status WHEN 'pending' THEN 'applying' ELSE 'pending' END WHERE id = ?", waiting.Plan.ID); err != nil && ctx.Err() == nil {
-					flipped <- err
-					return
-				}
-				if e.Name == controltest.SQLite.Name {
-					// A pause lets the overview's audit row past SQLite's one writer.
-					time.Sleep(10 * time.Millisecond)
-				}
-			}
-			flipped <- nil
-		}()
-		total := func(c server.LiveCounts) int { return c.Planning + c.Pending + c.Approved + c.Applying }
-		// The overview answers for two seconds and at least ten times, which
-		// is many fast answers and a few slow ones under the race detector.
-		twice, answers := 0, 0
-		for deadline := time.Now().Add(2 * time.Second); answers < 10 || time.Now().Before(deadline); answers++ {
-			r := f.do("GET", "/v1/overview", f.token(nil), nil)
-			var doc server.OverviewDoc
-			if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil || len(doc.Envs) != 1 {
-				stop()
-				t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
-			}
-			listed := 0
-			for _, lp := range slices.Concat(doc.Pending, doc.Applying, doc.Planning) {
-				if lp.Plan.ID == waiting.Plan.ID {
-					listed++
-				}
-			}
-			i := slices.IndexFunc(doc.Stacks, func(st server.OverviewStack) bool { return st.Stack == "app" })
-			if listed > 1 || total(doc.Envs[0].Plans) > approved+1 || i >= 0 && total(doc.Stacks[i].Plans) > approved+1 {
-				twice++
-			}
-		}
-		stop()
-		if err := <-flipped; err != nil {
-			t.Fatal(err)
-		}
-		if twice > 0 {
-			t.Errorf("%d of %d answers counted one plan twice", twice, answers)
 		}
 	})
 }
@@ -383,9 +203,6 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
 		failing, _ := f.planCommit(tofuFiles(), "main")
-		if r := f.do("POST", "/v1/plans/"+failing.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
-		}
 		runner.mu.Lock()
 		runner.apply = func(context.Context, stateCall) ([]byte, error) {
 			return nil, &tofu.StepError{Step: "apply", Code: 1}
@@ -396,7 +213,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 			t.Fatalf("run %+v", failed.Run)
 		}
 		waiting, _ := f.planCommit(tofuFiles(), "waits")
-		if waiting.Plan.Status != "pending" {
+		if waiting.Plan.Status != "ready" {
 			t.Fatalf("plan %+v", waiting.Plan)
 		}
 		copyPlan(t, f.loc, waiting.Plan.ID, "prod", 200)
@@ -407,7 +224,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 		if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil || len(doc.Envs) != 1 {
 			t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
 		}
-		if env := doc.Envs[0]; env.Failed != 1 || !env.PlansMore || env.Plans.Pending != 200 {
+		if env := doc.Envs[0]; env.Failed != 1 || !env.PlansMore || env.Plans.Ready != 200 {
 			t.Errorf("prod %+v, want 1 failed run and 200 pending plans or more", env)
 		}
 		if !slices.ContainsFunc(doc.Alerts, func(a server.Alert) bool { return a.Kind == "run-failed" && a.Run == failed.Run.ID }) {
@@ -517,7 +334,6 @@ func (f *fixture) restart(edit func(string) string) {
 	if diags.HasErrors() {
 		f.t.Fatal(diags)
 	}
-	cfg.Policy.Unmatched = f.cfg.Policy.Unmatched
 	v, err := server.NewVerifier(context.Background(), cfg, nil, nil)
 	if err != nil {
 		f.t.Fatal(err)

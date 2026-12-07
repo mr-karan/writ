@@ -33,7 +33,6 @@
 <div class="wide"><dt>Run</dt><dd><code class="id-full">{{$r.ID}}</code></dd></div>
 <div class="wide"><dt>Plan</dt><dd><a class="id-full" href="/ui/plans/{{$r.Plan}}">{{$r.Plan}}</a>{{with .Plan}} <span class="muted" data-record="{{planDoc .}}">by <span class="ref" data-field="plan.author.display">{{.Author.Display}}</span>{{with from .Origin}}, <span class="ref" data-field="plan.origin.{{.Field}}">{{.Where}}</span>{{with .Kind}} {{.}}{{end}} <span class="id">{{.ID}}</span>{{end}}</span>{{end}}</dd></div>
 <div><dt>Applied by</dt><dd><span class="ref" data-record="{{record "id" $r.ID}}" data-field="actor.display">{{$r.Actor.Display}}</span>{{with $r.Actor.Person}} <code class="muted">{{.}}</code>{{end}}</dd></div>
-<div><dt>Approved by</dt><dd>{{range $i, $a := $r.ApprovedBy}}{{if $i}}, {{end}}<span class="ref" data-record="{{record "id" $r.ID}}" data-field="approved_by[].display">{{$a.Display}}</span>{{with $a.At}} <span class="muted">{{template "when" .}}</span>{{end}}{{end}}</dd></div>
 <div><dt>Started</dt><dd>{{template "time" $r.StartedAt}}</dd></div>
 <div><dt>Ended</dt><dd>{{if $r.EndedAt}}{{template "time" $r.EndedAt}}{{if .Took}} <span class="muted">after <time datetime="{{.TookFor}}">{{.Took}}</time></span>{{end}}{{end}}</dd></div>
 {{with .Doc}}{{with .StateVersion}}<div><dt>State version</dt><dd><code>{{.}}</code></dd></div>{{end}}{{end}}

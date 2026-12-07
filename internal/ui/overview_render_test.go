@@ -40,36 +40,32 @@ var guards = map[string]func(c sayCtx) bool{
 	"calm":      func(c sayCtx) bool { return c.view.driftAlerts+c.view.failed+c.view.expiring+c.w.pollsFailed == 0 },
 	"steady":    func(c sayCtx) bool { return c.view.driftAlerts+c.view.failed+c.w.pollsFailed == 0 },
 	"applying":  func(c sayCtx) bool { return c.view.plans["applying"] == 0 },
-	"waiting":   func(c sayCtx) bool { return c.view.plans["pending"] == 0 },
 	"stateless": func(c sayCtx) bool { return c.view.stacks == 0 },
 	"no-stack":  func(c sayCtx) bool { return c.view.tree == 0 },
 	"no-repo":   func(c sayCtx) bool { return c.w.repos == 0 },
 	"no-poll":   func(c sayCtx) bool { return c.w.repos > 0 && c.w.polled == 0 },
 
-	"no-others":        func(c sayCtx) bool { return c.zero("others") },
-	"no-mine":          func(c sayCtx) bool { return c.zero("mine") },
-	"no-plan":          func(c sayCtx) bool { return c.zero("plans") },
-	"no-apply":         func(c sayCtx) bool { return c.zero("needs-apply") },
-	"no-run":           func(c sayCtx) bool { return c.zero("runs") },
-	"no-stack-plan":    func(c sayCtx) bool { return c.zero("plans") },
-	"no-state":         func(c sayCtx) bool { return c.zero("state") },
-	"unindexed":        func(c sayCtx) bool { return c.fact("state") && c.zero("indexed") },
-	"no-resource":      func(c sayCtx) bool { return c.fact("indexed") && c.zero("resources") },
-	"unchecked":        func(c sayCtx) bool { return c.zero("checked") },
-	"no-secret":        func(c sayCtx) bool { return c.fact("unsealed") },
-	"no-found":         func(c sayCtx) bool { return c.zero("found") },
-	"no-team":          func(c sayCtx) bool { return c.zero("teams") },
-	"no-grant":         func(c sayCtx) bool { return c.zero("grants") },
-	"no-approval-rule": func(c sayCtx) bool { return c.zero("approval-rules") },
-	"no-plan-yet":      func(c sayCtx) bool { return c.zero("plans") },
-	"no-audit":         func(c sayCtx) bool { return c.zero("audit") },
-	"no-policy":        func(c sayCtx) bool { return c.zero("policies") },
-	"no-rule-hit":      func(c sayCtx) bool { return c.zero("rule-hits") },
+	"no-plan":       func(c sayCtx) bool { return c.zero("plans") },
+	"no-apply":      func(c sayCtx) bool { return c.zero("needs-apply") },
+	"no-run":        func(c sayCtx) bool { return c.zero("runs") },
+	"no-stack-plan": func(c sayCtx) bool { return c.zero("plans") },
+	"no-state":      func(c sayCtx) bool { return c.zero("state") },
+	"unindexed":     func(c sayCtx) bool { return c.fact("state") && c.zero("indexed") },
+	"no-resource":   func(c sayCtx) bool { return c.fact("indexed") && c.zero("resources") },
+	"unchecked":     func(c sayCtx) bool { return c.zero("checked") },
+	"no-secret":     func(c sayCtx) bool { return c.fact("unsealed") },
+	"no-found":      func(c sayCtx) bool { return c.zero("found") },
+	"no-team":       func(c sayCtx) bool { return c.zero("teams") },
+	"no-grant":      func(c sayCtx) bool { return c.zero("grants") },
+	"no-plan-yet":   func(c sayCtx) bool { return c.zero("plans") },
+	"no-audit":      func(c sayCtx) bool { return c.zero("audit") },
+	"no-policy":     func(c sayCtx) bool { return c.zero("policies") },
+	"no-rule-hit":   func(c sayCtx) bool { return c.zero("rule-hits") },
 }
 
 // noneTemplates are the templates of the pages of noneScope and the parts
 // they call.
-var noneTemplates = []string{"overview", "stacks", "approvals", "plans", "runs", "stack", "repos", "repo", "access", "policies", "audit", "whoami", "settings", "start"}
+var noneTemplates = []string{"overview", "stacks", "plans", "runs", "stack", "repos", "repo", "access", "policies", "audit", "whoami", "settings", "start"}
 
 // TestPagesSayNoneOnlyThroughNone holds the pages of noneScope and the
 // sidebar to saying a thing is absent only through template func none,
@@ -231,12 +227,6 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 			i = slices.Index(everyOf(sub, classed("n")), n)
 		}
 		switch [2]any{label, i} {
-		case [2]any{"Waiting for approval", -1}:
-			return "plans waiting", v.plans["pending"], true
-		case [2]any{"Waiting for approval", 0}:
-			return "plans waiting by others", v.plans["pending"] - v.mine, true
-		case [2]any{"Waiting for approval", 1}:
-			return "plans waiting of the reader", v.mine, true
 		case [2]any{"Applying", -1}:
 			return "plans applying", v.plans["applying"], true
 		case [2]any{"Applying", 0}:
@@ -257,8 +247,6 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 			return "active alerts", v.driftAlerts + v.failed + v.expiring + w.pollsFailed, true
 		case "h-applying":
 			return "Applying now", v.plans["applying"], true
-		case "h-waiting":
-			return "Waiting for approval", v.plans["pending"], true
 		case "h-planning":
 			return "Planning now", v.plans["planning"], true
 		case "h-stacks":
@@ -288,8 +276,6 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 	}
 	if a := up(n, isTag("a")); a != nil && up(a, classed("sections")) != nil {
 		switch href, _ := attr(a, "href"); href {
-		case "/ui/approvals":
-			return "the sidebar's plans waiting", all.plans["pending"], true
 		case "/ui/runs":
 			return "the sidebar's plans applying", all.plans["applying"], true
 		case "/ui/repos":
@@ -395,7 +381,7 @@ func (r *reading) note(n *html.Node) []notePart {
 	return out
 }
 
-var liveStatuses = []string{"planning", "pending", "approved", "applying"}
+var liveStatuses = []string{"planning", "ready", "applying"}
 
 // facts are what a dot may say of a stack, and the dot it says when
 // every count is exact.
@@ -405,7 +391,7 @@ type facts struct {
 }
 
 func stackFacts(s *stackTruth) facts {
-	f := facts{bad: s.check == "failed", run: s.plans["planning"]+s.plans["applying"] > 0, wait: s.plans["pending"]+s.plans["approved"] > 0 || s.check == "drifted"}
+	f := facts{bad: s.check == "failed", run: s.plans["planning"]+s.plans["applying"] > 0, wait: s.plans["ready"] > 0 || s.check == "drifted"}
 	f.want = tone(f, []string{"run", "bad", "wait"}, s.check != "")
 	return f
 }
@@ -471,7 +457,7 @@ func wantStatus(s *stackTruth) string {
 		return "planning"
 	case s.check == "failed":
 		return "check failed"
-	case s.plans["pending"]+s.plans["approved"] > 0:
+	case s.plans["ready"] > 0:
 		return "waiting"
 	case s.check != "":
 		return s.check
@@ -550,7 +536,7 @@ func (r *reading) stacks() {
 			"applying":       s.plans["applying"] > 0,
 			"planning":       s.plans["planning"] > 0,
 			"check failed":   s.check == "failed",
-			"waiting":        s.plans["pending"]+s.plans["approved"] > 0,
+			"waiting":        s.plans["ready"] > 0,
 			"drifted":        s.check == "drifted",
 			"plans not read": true,
 		}[status] {
@@ -609,15 +595,15 @@ func (r *reading) dots() {
 			switch {
 			case up(d, classed("rows")) != nil:
 				sec, _ := attr(up(d, isTag("section")), "aria-labelledby")
-				if want := map[string]string{"h-applying": "run", "h-waiting": "wait", "h-planning": "run"}[sec]; got != want {
+				if want := map[string]string{"h-applying": "run", "h-planning": "run"}[sec]; got != want {
 					r.errorf("a row of %s has a dot %s, want %s", sec, got, want)
 				}
 			case up(d, classed("stat")) != nil:
 				stat := up(d, classed("stat"))
 				label := folded(first(stat, classed("stat-label")))
 				f, _ := readFig(first(first(stat, classed("stat-n")), classed("n")))
-				says, n := map[string]string{"Waiting for approval": "wait", "Applying": "run", "Failed": "bad", "Drifted": "wait"}[label], map[string]int{
-					"Waiting for approval": r.view.plans["pending"], "Applying": r.view.plans["applying"], "Failed": r.view.failed, "Drifted": r.view.drifted}[label]
+				says, n := map[string]string{"Applying": "run", "Failed": "bad", "Drifted": "wait"}[label], map[string]int{
+					"Applying": r.view.plans["applying"], "Failed": r.view.failed, "Drifted": r.view.drifted}[label]
 				if got != says && got != "none" || got == says && n == 0 || got == "none" && n > 0 && !f.floor {
 					r.errorf("the dot of %s is %s, of %d", label, got, n)
 				}
@@ -640,7 +626,7 @@ func (r *reading) dots() {
 // lists holds each list of the overview to the number above it, and the
 // table of stacks with state to the stacks writ serve lists.
 func (r *reading) lists() {
-	for _, id := range []string{"h-alerts", "h-applying", "h-waiting", "h-planning"} {
+	for _, id := range []string{"h-alerts", "h-applying", "h-planning"} {
 		sec := first(r.main, labelledBy(id))
 		if sec == nil {
 			continue

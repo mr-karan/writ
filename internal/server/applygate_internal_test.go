@@ -35,7 +35,7 @@ func TestApplyGateVerdicts(t *testing.T) {
 		if err := store.CreatePlan(ctx, p, control.TokenUse{}, entry); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.FinishPlan(ctx, p.Ref, control.PlanResult{ID: id, Status: control.Approved, MadeAt: now, ExpiresAt: now.Add(time.Hour),
+		if err := store.FinishPlan(ctx, p.Ref, control.PlanResult{ID: id, Status: control.Ready, MadeAt: now, ExpiresAt: now.Add(time.Hour),
 			Risks: []string{authz.RiskCreate}, Saved: saved}, entry); err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +95,7 @@ func TestApplyGateVerdicts(t *testing.T) {
 				tc.edit(&cfg, &p, pr, &opts)
 			}
 			s := &Server{cfg: &cfg, store: store, now: time.Now, log: slog.New(slog.DiscardHandler)}
-			got, err := s.applyGate(t.Context(), p, pr, nil, opts)
+			got, err := s.applyGate(t.Context(), p, pr, opts)
 			if err != nil || got.Reason != tc.want || got.Allowed() != (tc.want == "") ||
 				!got.Allowed() && got.Sentence == "" || got.Overridable {
 				t.Fatalf("verdict %+v, error %v, want %q", got.ApplyVerdict, err, tc.want)
@@ -111,7 +111,6 @@ func TestApplyConflictRefusalVerdicts(t *testing.T) {
 		want ApplyReason
 	}{
 		{"busy", control.ErrBusy, ApplyBusy},
-		{"approval tally changed", control.ErrApprovalsChanged, ApplyApprovalsChanged},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Server{}

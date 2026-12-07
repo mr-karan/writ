@@ -75,7 +75,7 @@ const sections: Section[] = [
   {
     title: 'Concepts',
     pages: [
-      page('docs/concepts/how-writ-works.md', 'How Writ works', 'How a commit becomes a sealed plan, an approval, and an apply.'),
+      page('docs/concepts/how-writ-works.md', 'How Writ works', 'How a commit becomes a sealed plan and an apply.'),
       page('docs/concepts/security-model.md', 'Security model', 'Where credentials and keys live and the defenses around each run.'),
       page('docs/concepts/glossary.md', 'Glossary', 'The terms the docs use, each with its Terraform equivalent.'),
     ],
@@ -83,7 +83,7 @@ const sections: Section[] = [
   {
     title: 'Use Writ',
     pages: [
-      page('docs/use/plan-and-apply.md', 'Plan and apply', 'Plan a commit, approve that plan, and apply it by ID or after a merge.'),
+      page('docs/use/plan-and-apply.md', 'Plan and apply', 'Preview a change and apply the saved plan after merge.'),
       page('docs/use/control-ui.md', 'Control UI', 'Review plans, stacks, drift, and the audit log in a browser.'),
       page('docs/use/drift.md', 'Drift checks', 'Schedule drift checks and read their results.'),
       page('docs/use/audit-log.md', 'Audit log', 'Query who did what from the control UI, the CLI, or the API.'),
@@ -111,10 +111,10 @@ const sections: Section[] = [
   {
     title: 'CI and automation',
     pages: [
-      page('docs/ci/github-actions.md', 'GitHub Actions', 'Plan, approve, and apply from GitHub Actions with no cloud credential.'),
-      page('docs/ci/gitlab-ci.md', 'GitLab CI', 'Plan, approve, and apply from GitLab CI with no cloud credential.'),
+      page('docs/ci/github-actions.md', 'GitHub Actions', 'Preview changes from GitHub Actions with no cloud credential.'),
+      page('docs/ci/gitlab-ci.md', 'GitLab CI', 'Preview changes from GitLab CI with no cloud credential.'),
       page('docs/ci/webhooks.md', 'Webhooks', 'Have a push or merge reach writ serve in seconds.'),
-      page('docs/ci/notifications.md', 'Notifications', 'Send drift, failures, applies, and pending approvals to Slack or a signed webhook.'),
+      page('docs/ci/notifications.md', 'Notifications', 'Send drift, failures, applies, and ready plans to Slack or a signed webhook.'),
     ],
   },
   {
@@ -130,7 +130,6 @@ const sections: Section[] = [
     pages: [
       page('docs/server/deploy.md', 'Deploy', 'Run a team’s writ serve, back it up, and upgrade it.'),
       page('docs/server/sign-in-and-access.md', 'Sign-in and access', 'Set up OIDC sign-in, sessions, teams, and grants.'),
-      page('docs/server/approval-rules.md', 'Approval rules', 'Set how many approvals a plan needs by stack, environment, and risk class.'),
       page('docs/server/repositories.md', 'Repositories', 'Add a local, GitHub, or GitLab repository and set its stack rules.'),
       page('docs/server/aws-credentials.md', 'AWS credentials', 'Set up plan and apply roles, S3 state, and provider_env.'),
       page('docs/server/run-isolation.md', 'Run isolation', 'Isolate each OpenTofu step and limit the hosts it reaches.'),

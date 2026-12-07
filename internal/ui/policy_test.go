@@ -11,9 +11,8 @@ import (
 	"github.com/mr-karan/writ/internal/server"
 )
 
-// An OpenTofu plan's page shows the policy's decision: a deny says the
-// plan cannot be approved and offers no approval, and each result shows
-// its set, rule, and masked message.
+// A mandatory policy deny shows each set, rule, and masked message.
+// The page offers no way to submit an apply.
 func TestTofuPlanPolicy(t *testing.T) {
 	examples, err := policy.LoadDir("../../examples/policy")
 	if err != nil {
@@ -49,7 +48,7 @@ deny contains sprintf("%s is forgotten, with keepers %v", [rc.address, rc.change
 	page, doc := x.page("/ui/plans/" + p.Plan.ID)
 	section := words(up(byID(t, doc, "h-policy"), isTag("section")))
 	for _, want := range []string{
-		"A policy denies this plan, so it cannot be approved or applied.",
+		"A policy denies this plan, so it cannot be applied.",
 		"deny forgets deny random_pet.gone is forgotten, with keepers",
 		"warn examples warn_replace random_pet.rotated is replaced: OpenTofu deletes it and creates it again",
 	} {
@@ -57,8 +56,8 @@ deny contains sprintf("%s is forgotten, with keepers %v", [rc.address, rc.change
 			t.Errorf("the policy section lacks %q:\n%s", want, section)
 		}
 	}
-	if strings.Contains(page, "Approve this plan") {
-		t.Error("the page of a plan a policy denied offers an approval")
+	if strings.Contains(page, `action="/ui/plans/`+p.Plan.ID+`/apply"`) {
+		t.Error("the page offers an apply form for a plan denied by mandatory policy")
 	}
 	for _, c := range []string{canaryFirst, canarySecond} {
 		if strings.Contains(page, c) || strings.Contains(p.Text, c) || strings.Contains(string(p.Policy), c) {

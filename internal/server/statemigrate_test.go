@@ -129,9 +129,6 @@ func TestMigrateStateS3(t *testing.T) {
 		t.Fatalf("carol's adoption of serial 5: %d %s", r.status, r.body)
 	}
 	p, _ := f.planCommit(tofuS3Files(), "main")
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
-	}
 	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply that writes serial 6: %+v\n%s", run.Run, run.Text)
 	}
@@ -141,9 +138,6 @@ func TestMigrateStateS3(t *testing.T) {
 	}
 	runner.mu.Unlock()
 	late, _ := f.planCommit(tofuS3Files(), "main")
-	if r := f.do("POST", "/v1/plans/"+late.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval of a plan on S3: %d %s", r.status, r.body)
-	}
 
 	runner.mu.Lock()
 	runner.pull = func() (tofu.State, error) {

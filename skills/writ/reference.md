@@ -2,7 +2,7 @@
 
 Exact inputs, outputs, and refusal actions for `writ mcp` tools. `writ agent init` installs a copy of this reference as `reference.md` in your repository's skill directory; see [Use Writ with a coding agent](https://writ.mrkaran.dev/docs/agents/agents/) for setup, guarantees, and bounds.
 
-Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a committed `.terraform.lock.hcl`. Writ plans commits remotely, holds plans for human approval, and applies approved plans with server-side credentials no person or agent has.
+Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a committed `.terraform.lock.hcl`. Writ plans commits remotely and uses server-side credentials to apply the saved default-branch plan a person selects.
 
 ## The tools
 
@@ -10,7 +10,7 @@ Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a 
 
 | Tool | Input | Returns | Side effects |
 | --- | --- | --- | --- |
-| `plan` | `dir`, or `stack` + `commit` (and `repo`), `env`, `json` | Masked plan text (policy verdict first, ID, approvals) or `writ.remote-plan/v0` | Creates a remote plan (one at a time); never applies |
+| `plan` | `dir`, or `stack` + `commit` (and `repo`), `env`, `json` | Masked plan text (policy verdict first, then the plan ID) or `writ.remote-plan/v0` | Creates a remote plan (one at a time); never applies |
 | `get_plan` | `id`, `json`, `addresses` | Plan text (policy verdict first) or `writ.remote-plan/v0` filtered to `addresses` | Read-only |
 | `list_plans` | `env`, `stack`, `status`, `started_by`, `limit`, `cursor` | `writ.remote-plans/v0` newest first, plus `next` cursor | Read-only |
 | `policy` | `set`, `file` | `writ.policy/v0` (all sets, one `set`, or one `file`) | Read-only |
@@ -21,7 +21,7 @@ Writ is an OpenTofu control plane. A stack is a directory of `.tf` files with a 
 | `import_accept` | `dir`, `imports`, `plan` | `writ.import-accept/v0` | Read-only |
 | `import_bulk` | `dir`, `type`, `ids`, `provider`, `out`, `max_objects` | `writ.import-bulk/v0` | Writes two new files in `dir` (only with `--allow-providers`) |
 
-No tool approves, applies, or writes state. Results cap at `64 KiB` and `50` diagnostics (truncation is noted explicitly).
+No tool applies or writes state. Results cap at `64 KiB` and `50` diagnostics (truncation is noted explicitly).
 
 ## A plan
 
@@ -43,9 +43,8 @@ Output of `writ serve --dev`, 2026-11-15.
 
 Key fields in `writ.remote-plan/v0`:
 
-- `plan.id` (final ID), `plan.ref` (while planning), `plan.status` (`planning`, `pending`, `approved`, `applying`, `applied`, `no-changes`, `refused`, `failed`, `superseded`, `expired`, `rejected`). `no-changes` means nothing to approve or apply. `rejected` means a person ended the plan; `plan.rejection` names who and why.
+- `plan.id` (final ID), `plan.ref` (while planning), `plan.status` (`planning`, `ready`, `applying`, `applied`, `no-changes`, `refused`, `failed`, `superseded`, `expired`, `rejected`). `no-changes` means nothing to apply. `rejected` is a historical status. See the plan timeline for the reason.
 - `plan.started_by`: `person` or `ci` (with `plan.origin`).
-- `plan.approvals`: `need`, `approved_by`, `teams_that_may_approve`. The author's approval never counts.
 - `document`: masked OpenTofu plan (`format_version`, `terraform_version`, `resource_changes`, `resource_drift`, `output_changes`, `checks`; `variables` has names only). Sensitive values appear as `(sensitive)`.
 - `policy`: policy decision or `null` ([Policy](#policy)).
 
@@ -58,7 +57,7 @@ Server-configured Rego policies check every plan. A mandatory deny sets status t
 `plan` and `get_plan` prepend the verdict (`passed`, `passed with warnings`, or `denied`) and up to 20 results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first):
 
 ```
-Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.
+Policy: denied, so this plan cannot be applied, and an agent cannot override a deny.
   deny: [pets, mandatory] deny_long_pet: random_pet.long: a pet name has at most 3 words
 
 OpenTofu 1.13.9 plan of app@dev
@@ -83,7 +82,7 @@ When a deny message doesn't state the full condition, call `policy` with the set
 ## Drift, runs, and the state index
 
 - `writ.drift/v0`: per `stack@env` `backend`, `resources`, `indexed_version`, `outside_write`, `check` (`started_by: "drift"`, `status`, `changes`), and schedule `every` (or `""`).
-- `writ.remote-runs/v0` and `writ.remote-run/v0`: apply runs (`id`, `plan`, `status`, `stack`, `actor`, `approved_by`, timestamps, and `document` `writ.tofu-apply/v0` with `summary` and masked `events`).
+- `writ.remote-runs/v0` and `writ.remote-run/v0`: apply runs (`id`, `plan`, `status`, `stack`, `actor`, timestamps, and `document` `writ.tofu-apply/v0` with `summary` and masked `events`).
 - `writ.state-index/v0`: `resources` (`address`, `type`, `provider`, plus `id`, `arn`, `identifier`, `region`, `namespace`, `modify_index` when present; no secrets).
 
 ## Provider schemas

@@ -56,9 +56,10 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	s := shape{
 		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "trusted_proxies", "egress_mode", "provider_registries"},
 		blocks: []string{"tls", "limits", "retention", "ui", "aws", "tofu", "drift", "policy"},
-		lists:  []string{"grant", "approval", "repo"},
+		lists:  []string{"grant", "repo"},
 		named:  []string{"issuer", "team", "env", "forge", "notify"},
 		removed: map[string]string{
+			"approval":            "review changes on the Git host",
 			"apply_from":          removedPlanningKeys["apply_from"],
 			"plan_default_branch": removedPlanningKeys["plan_default_branch"],
 			"providers_dir":       "OpenTofu installs the providers each stack's .terraform.lock.hcl pins into tofu.plugin_cache",
@@ -185,8 +186,6 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		d.errorf(b, "the config needs a grant { ... } block")
 	}
 	d.grants(many["grant"], cfg)
-	cfg.Policy.Unmatched = DefaultUnmatchedNeed
-	d.approvals(many["approval"], cfg)
 	if f, ok := top["aws"]; ok {
 		cfg.AWS = d.aws(f.block())
 	}
@@ -662,7 +661,6 @@ func (d *decoder) lint(cfg *Config) {
 			d.warnf(span, "team %s is a CI team. Remove apply from its grants.", t.Name)
 		}
 	}
-	d.lintIdentities(cfg)
 	if cfg.TLS == nil && len(cfg.TrustedProxies) == 0 {
 		d.warnf(span, "writ serve serves plain HTTP behind a proxy, and trusted_proxies is not set, so every client counts as the proxy's address against limits.requests_per_address; list the proxy in trusted_proxies")
 	}

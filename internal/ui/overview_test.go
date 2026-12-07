@@ -3,7 +3,6 @@ package ui_test
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -16,8 +15,7 @@ import (
 
 // TestOverviewAndSidebarCount checks that the overview's cards and alerts,
 // the sidebar's counts, and the Stacks page follow the plans and runs
-// writ serve holds: a plan by someone else waits, then it is approved and
-// its run fails.
+// writ serve holds while a plan waits for apply and after its run fails.
 func TestOverviewAndSidebarCount(t *testing.T) {
 	f := newFixture(t)
 	id := f.planMain()
@@ -26,20 +24,16 @@ func TestOverviewAndSidebarCount(t *testing.T) {
 
 	p := b.get("/ui/")
 	if got := classTexts(p.doc, "stat"); !slices.Equal(got, []string{
-		"Waiting for approval11 by others · 0 yours",
 		"Applying00 planning",
 		"Failed0runs in the last 24 hours",
 		"Drifted0of 0 stacks checked",
 	}) {
 		t.Errorf("the stat cards with a plan that waits: %q", got)
 	}
-	if got := classTexts(p.doc, "row"); len(got) != 1 || !strings.HasPrefix(got[0], "network@prod") || !strings.Contains(got[0], "alice") {
-		t.Errorf("the waiting list: %q", got)
-	}
-	if got := classTexts(p.doc, "count"); !slices.Contains(got, "1 waiting") || !slices.Contains(got, "1 need action") {
+	if got := classTexts(p.doc, "count"); !slices.Contains(got, "1 need action") {
 		t.Errorf("the sidebar's counts lack the plan that waits or its stack: %q", got)
 	}
-	if got := stackRows(b.get("/ui/stacks").doc); !slices.Equal(got, []string{"network prod waiting 1 pending no state yet"}) {
+	if got := stackRows(b.get("/ui/stacks").doc); !slices.Equal(got, []string{"network prod waiting 1 ready no state yet"}) {
 		t.Errorf("the Stacks page: %q", got)
 	}
 
@@ -50,12 +44,9 @@ func TestOverviewAndSidebarCount(t *testing.T) {
 		t.Errorf("the filter queue kept a stack: %s", text(q.doc))
 	}
 
-	if q := b.post("/ui/plans/"+id+"/approve", url.Values{}, "same-origin"); q.status != 200 {
-		t.Fatalf("approve: %d", q.status)
-	}
 	run := f.apply(id)
 	p = b.get("/ui/")
-	if got := classTexts(p.doc, "stat"); len(got) != 4 || got[0] != "Waiting for approval00 by others · 0 yours" || got[2] != "Failed1runs in the last 24 hours" {
+	if got := classTexts(p.doc, "stat"); len(got) != 3 || got[1] != "Failed1runs in the last 24 hours" {
 		t.Errorf("the stat cards after a failed run: %q", got)
 	}
 	alerts := classTexts(p.doc, "alerts")
@@ -92,7 +83,7 @@ func TestOverviewPastTheList(t *testing.T) {
 	b.signIn("/ui/")
 
 	p := b.get("/ui/")
-	if got := classTexts(p.doc, "stat"); len(got) != 4 || got[3] != "Drifted1of 2 stacks checked" {
+	if got := classTexts(p.doc, "stat"); len(got) != 3 || got[2] != "Drifted1of 2 stacks checked" {
 		t.Errorf("the stat cards with network's drift past the list: %q", got)
 	}
 	if got := classTexts(p.doc, "alerts"); len(got) != 1 || !strings.Contains(got[0], "Drift found network@prod") {
@@ -135,13 +126,6 @@ func TestOverviewPastTheList(t *testing.T) {
 		if _, err := raw.ExecContext(ctx, "INSERT INTO plans ("+strings.Join(names, ", ")+") SELECT "+strings.Join(pick, ", ")+" FROM plans WHERE id = ?", append(args, id)...); err != nil {
 			t.Fatal(err)
 		}
-	}
-	p = b.get("/ui/")
-	if got := classTexts(p.doc, "stat"); len(got) != 4 || got[0] != "Waiting for approval200+ or more200+ or more by others · 0+ or more yours" {
-		t.Errorf("the stat cards with 201 plans that wait: %q", got)
-	}
-	if got := classTexts(p.doc, "count"); !slices.Contains(got, "200+ or more waiting") {
-		t.Errorf("the sidebar's counts with 201 plans that wait: %q", got)
 	}
 	// prod holds network and the 200 stacks named before it, and with
 	// plans left unread its count of stacks is a floor. network has state

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
@@ -122,10 +121,6 @@ func (s *Server) mergePeople(m control.PlanMerge) []string {
 		}
 	}
 	return people
-}
-
-func (s *Server) mergedBy(p control.Plan, person string) bool {
-	return slices.Contains(s.mergePeople(p.Merge), person)
 }
 
 func (s *Server) wakeDefaultPlans() {

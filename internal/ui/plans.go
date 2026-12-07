@@ -406,37 +406,6 @@ func (f *fetch) adoptHint(diags []docDiag, stack, env string) string {
 	return ""
 }
 
-// approve sends the signed-in person's approval of a plan to POST
-// /v1/plans/{id}/approvals, which decides it as it decides a CI job's.
-// Approved, the browser goes back to the plan's page; refused, the page
-// says why.
-func (u *UI) approve(w http.ResponseWriter, r *http.Request, s *server.Session) {
-	id := r.PathValue("id")
-	status, resp := u.api(r, s, http.MethodPost, "/v1/plans/"+url.PathEscape(id)+"/approvals", nil)
-	if status == http.StatusOK {
-		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(id), http.StatusSeeOther)
-		return
-	}
-	format, diags := refusalOf(resp)
-	u.refusalPage(w, r, s, status, "approval refused", format, diags, []string{"POST /v1/plans/" + id + "/approvals"})
-}
-
-// reject sends the signed-in person's rejection of a plan, with the
-// reason the form gives, to POST /v1/plans/{id}/reject, which decides who
-// may reject. Rejected, the browser goes back to the plan's page; refused,
-// the page says why.
-func (u *UI) reject(w http.ResponseWriter, r *http.Request, s *server.Session) {
-	id := r.PathValue("id")
-	body, _ := json.Marshal(server.RejectRequest{Format: server.FormatRejectReq, Reason: strings.TrimSpace(r.PostFormValue("reason"))})
-	status, resp := u.api(r, s, http.MethodPost, "/v1/plans/"+url.PathEscape(id)+"/reject", body)
-	if status == http.StatusOK {
-		http.Redirect(w, r, "/ui/plans/"+url.PathEscape(id), http.StatusSeeOther)
-		return
-	}
-	format, diags := refusalOf(resp)
-	u.refusalPage(w, r, s, status, "rejection refused", format, diags, []string{"POST /v1/plans/" + id + "/reject"})
-}
-
 // planAgain asks writ serve for a new plan of a stack, of the newest
 // commit of its repository's default branch, for the signed-in person,
 // as writ plan --remote does with a commit, through POST /v1/plans, which
@@ -471,43 +440,4 @@ func (u *UI) apply(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	format, diags := refusalOf(resp)
 	u.refusalPage(w, r, s, status, "apply refused", format, diags, []string{"POST /v1/runs"})
-}
-
-type approvalsData struct {
-	listEnvs
-	Mine   []server.PlanInfo
-	Others []server.PlanInfo
-	// Read counts the plans that wait writ serve read, and Next is the
-	// cursor of those it left out, "" when it read every one. With Next
-	// set, MineN and OthersN are floors.
-	Read           int
-	Next           string
-	MineN, OthersN figure
-}
-
-// approvals lists the plans that wait, split by whether the signed-in
-// person made them. Each plan's page has the approve button. It reads the
-// newest 200, and says so and links the rest when more wait.
-func (u *UI) approvals(w http.ResponseWriter, r *http.Request, s *server.Session) {
-	f := u.fetcher(w, r, s)
-	var d approvalsData
-	var ok bool
-	waiting := func(e server.OverviewEnv) figure { return figure{e.Plans.Pending, e.PlansMore} }
-	if d.listEnvs, ok = f.listEnv(r.URL.Query().Get("env"), func(e server.OverviewEnv) []int { return []int{e.Plans.Pending} }, waiting); !ok {
-		return
-	}
-	var doc server.RemotePlans
-	if !f.main(link("/v1/plans", "env", d.APIEnv(), "status", server.PlanPending, "limit", "200"), &doc) {
-		return
-	}
-	for _, p := range doc.Plans {
-		if p.Author.Person == s.Person {
-			d.Mine = append(d.Mine, p)
-		} else {
-			d.Others = append(d.Others, p)
-		}
-	}
-	d.Read, d.Next = len(doc.Plans), doc.Next
-	d.MineN, d.OthersN = figure{len(d.Mine), d.Next != ""}, figure{len(d.Others), d.Next != ""}
-	f.render("approvals", &page{Title: "Approvals", Section: "approvals", Data: d, Crumbs: []crumb{{Name: "Approvals"}}})
 }

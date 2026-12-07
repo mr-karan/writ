@@ -183,12 +183,12 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 		if in.source.Ref == "refs/heads/"+in.repo.DefaultBranch {
 			requestRef = ref
 		}
-		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(requestRef, res.Risks)...), control.Pending
+		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(requestRef, res.Risks)...), control.Ready
 		res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 		res.Tofu = &control.TofuPlan{StateVersion: version}
 	}
 	s.judgeTofuPlan(ctx, &res, body, m, env, stack, p)
-	if res.Status == control.Pending && !tofuApplyable(doc) {
+	if res.Status == control.Ready && !tofuApplyable(doc) {
 		res.Status, res.Saved = control.NoChanges, nil
 	}
 	return res, nil
@@ -199,7 +199,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 // writ serve kept them, or whose mask could not read its plan, or
 // something outside writ serve wrote it. A run against it cannot know
 // the past secrets the state keeps where nothing marks them, so a plan
-// keeps no detail and is never approved, and a drift check finds drift
+// keeps no detail and is never applied, and a drift check finds drift
 // unknown.
 type noSecretSet struct {
 	env, stack string
@@ -207,7 +207,7 @@ type noSecretSet struct {
 }
 
 func (e *noSecretSet) Error() string {
-	return fmt.Sprintf("no secret set for state version %d of %s@%s, so writ serve keeps no detail of a plan against it and never approves one: "+
+	return fmt.Sprintf("no secret set for state version %d of %s@%s, so writ serve keeps no detail of a plan against it and never applies one: "+
 		"a state keeps a past secret where nothing marks it, as an address keyed by nonsensitive() of a variable whose value changed since, "+
 		"and only the secret set sealed with the version names it; this version was written before writ serve kept secret sets, by an apply whose mask could not read its plan, or outside writ serve; "+
 		"a person with adopt on %s@%s can seal a set for it with writ state adopt",
@@ -580,7 +580,7 @@ func planBindings(requestRef string, risks []string) []string {
 }
 
 // tofuAction is what Writ calls one action list of a resource change, the
-// risk class that approval rules and grants match it by, and what it
+// risk class that grants match it by, and what it
 // counts toward in OpenTofu's summary of a plan.
 type tofuAction struct {
 	kind, risk                   string
@@ -589,7 +589,7 @@ type tofuAction struct {
 
 // tofuActions is every action list OpenTofu 1.13 writes in a plan. A plan
 // with any other is refused, so a kind of change Writ does not know never
-// applies without the approvals its risk would need.
+// applies without the grants its risk would need.
 var tofuActions = map[string]tofuAction{
 	"create":        {kind: "create", risk: authz.RiskCreate, add: 1},
 	"update":        {kind: "update", risk: authz.RiskUpdate, change: 1},
@@ -613,7 +613,7 @@ func TofuChange(c mask.ResourceChange) (string, []string, error) {
 	actions := strings.Join(c.Change.Actions, ",")
 	a, ok := tofuActions[actions]
 	if !ok {
-		return "", nil, fmt.Errorf("resource %s has the actions %s, which writ serve does not know, so it cannot tell which approvals the plan needs", printable(c.Address), printable(strconv.Quote(actions)))
+		return "", nil, fmt.Errorf("resource %s has the actions %s, which writ serve does not know, so it cannot tell which grants the plan needs", printable(c.Address), printable(strconv.Quote(actions)))
 	}
 	var risks []string
 	if a.risk != "" {

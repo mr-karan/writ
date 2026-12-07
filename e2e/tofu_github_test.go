@@ -43,8 +43,7 @@ const (
 // and real OpenTofu. writ ci github writes the workflow; a workflow job
 // with no WRIT_ID_TOKEN asks its Actions endpoint for an ID token and
 // plans stack app of the pinned GitHub repository by commit; a job of
-// another repository is refused; bob, signed in as a person, approves the
-// plan and applies it after the merge; and a signed push webhook makes
+// another repository is refused; bob, signed in as a person, applies the saved plan it after the merge; and a signed push webhook makes
 // writ serve read the new head of the default branch at once.
 func TestTofuGitHub(t *testing.T) {
 	if os.Getenv(tofuChildEnv) != "" {
@@ -236,15 +235,8 @@ grant {
   teams  = ["acme"]
   stacks = ["app"]
   envs   = ["prod"]
-  can    = ["read", "approve", "apply"]
+  can    = ["read", "apply"]
   risks  = ["create", "update", "replace", "delete"]
-}
-
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
 }
 
 env "prod" {
@@ -330,7 +322,7 @@ env "prod" {
 	claims := map[string]any{"repository_id": "777001", "repository": "acme/web", "sha": pr, "ref": "refs/pull/7/merge", "event_name": "pull_request"}
 	var p tofuPlanDoc
 	r := job(0, claims, "plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--repo", "web", "--commit", pr)
-	if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.Status != "pending" || p.Plan.Source.Commit != pr || p.Plan.Stacks[0].Changes != 4 {
+	if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.Status != "ready" || p.Plan.Source.Commit != pr || p.Plan.Stacks[0].Changes != 4 {
 		t.Fatalf("the workflow's plan: %v\n%s", err, r)
 	}
 	t.Logf("writ plan --remote in a GitHub Actions job:\n%s", p.Text)
@@ -344,10 +336,8 @@ env "prod" {
 		t.Fatalf("another repository's job:\n%s", r)
 	}
 
-	// bob approves and applies with real OpenTofu.
-	if r := person(0, "approve", "--remote", p.Plan.ID); !strings.Contains(r.stdout, ", approved.") {
-		t.Fatalf("bob's approval:\n%s", r)
-	}
+	// A person applies with real OpenTofu.
+
 	merged := gh.Commit(777001, "main", tofuAppFiles(lock, "v1"))
 	var main tofuPlanDoc
 	r = job(0, map[string]any{"repository_id": "777001", "repository": "acme/web", "sha": merged, "ref": "refs/heads/main", "event_name": "push"},
@@ -355,7 +345,6 @@ env "prod" {
 	if err := json.Unmarshal([]byte(r.stdout), &main); err != nil || main.Plan.Source.Commit != merged {
 		t.Fatalf("default-branch plan: %v\n%s", err, r)
 	}
-	person(0, "approve", "--remote", main.Plan.ID)
 	var run tofuRun
 	r = person(0, "apply", "--remote", "--json", main.Plan.ID)
 	if err := json.Unmarshal([]byte(r.stdout), &run); err != nil || !run.OK || run.Run.Status != "applied" || run.Document == nil || run.Document.StateVersion != 1 {

@@ -295,9 +295,7 @@ func nameUIAction(parent, child *request) {
 		return
 	}
 	switch {
-	case e.Route == "/ui/plans/{id}/apply" && c.Route == "/v1/runs",
-		e.Route == "/ui/plans/{id}/approve" && c.Route == "/v1/plans/{id}/approvals",
-		e.Route == "/ui/plans/{id}/reject" && c.Route == "/v1/plans/{id}/reject":
+	case e.Route == "/ui/plans/{id}/apply" && c.Route == "/v1/runs":
 		e.Op, e.Plan, e.Run, e.Env, e.Stacks = c.Op, c.Plan, c.Run, c.Env, c.Stacks
 		e.Decision, e.Summary = c.Decision, c.Summary
 	}

@@ -1,8 +1,8 @@
 # Adopt a state
 
-When a stack's state wasn't written by `writ serve`, Writ has no [secret set](../concepts/glossary.md) for it. Until a secret set exists, Writ withholds plan and drift details (plans fail with `no secret set for state version N of stack@env`, and drift checks report `drift unknown`) and refuses approval for plans against that state.
+When a stack's state wasn't written by `writ serve`, Writ has no [secret set](../concepts/glossary.md) for it. Until a secret set exists, plans fail with `no secret set for state version N of stack@env` and drift checks report `drift unknown`.
 
-`writ state adopt` reads the state, [seals](../concepts/glossary.md) (encrypts with the environment's key) a secret set for it, and populates the [state index](../concepts/glossary.md) so plans can be approved again. Use it when:
+`writ state adopt` reads the state, [seals](../concepts/glossary.md) (encrypts with the environment's key) a secret set for it, and populates the [state index](../concepts/glossary.md) so plans can apply again. Use it when:
 
 - Someone applied directly to a stack's S3 bucket outside Writ.
 - You imported a pre-existing S3 state before Writ ever planned the stack.
@@ -37,7 +37,7 @@ Output of a real run against a local S3 stand-in, 2026-11-15.
 
 ## 2. Re-plan the stack
 
-Run `writ plan --remote` after adoption. The new plan can be approved and applied (the earlier failed plan stays failed). The [control UI](control-ui.md) also prints the exact `writ state adopt` command on affected stack and failed-plan pages.
+Run `writ plan --remote` after adoption. The new plan can be applied (the earlier failed plan stays failed). The [control UI](control-ui.md) also prints the exact `writ state adopt` command on affected stack and failed-plan pages.
 
 ### When adoption is refused
 

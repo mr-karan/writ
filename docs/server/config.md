@@ -93,22 +93,8 @@ grant {
   teams  = ["platform"]
   stacks = ["*"]
   envs   = ["staging", "prod"]
-  can    = ["read", "plan", "approve", "apply"]
+  can    = ["read", "plan", "apply"]
   risks  = ["create", "update", "replace", "delete"]
-}
-
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
-}
-
-approval {
-  stacks = ["*"]
-  envs   = ["*"]
-  risks  = ["delete", "data-loss"]
-  need   = 1
 }
 
 env "staging" {
@@ -146,9 +132,8 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `trusted_proxies` | Optional CIDR list of reverse proxies permitted to supply `X-Forwarded-For` ([API: Rate limits](api.md#rate-limits)). |
 | `retention` | Optional block: `audit` and `plans`, each a positive duration or `"forever"`. `plans` defaults to `"90d"`; `audit` to `"forever"` ([Deploy and operate writ serve](deploy.md#3-configure-retention-optional)). |
 | `issuer "NAME"` | Trusted OIDC issuer. See [issuer](#issuer). |
-| `team "NAME"` | Claim-matching team rule. See [team, grant, and approval](#team-grant-and-approval). |
-| `grant` | Permission grant (numbered from 1). See [team, grant, and approval](#team-grant-and-approval). |
-| `approval` | Optional approval count rule. A plan with changes that no rule matches needs 1 approval. See [team, grant, and approval](#team-grant-and-approval). |
+| `team "NAME"` | Claim-matching team rule. See [team and grant](#team-and-grant). |
+| `grant` | Permission grant (numbered from 1). See [team and grant](#team-and-grant). |
 | `env "NAME"` | Environment definition. See [env](#env). |
 | `forge "NAME"` | Optional Git host. See [forge and repo](#forge-and-repo). |
 | `repo` | Optional pinned repository block. Disables `POST /v1/repos`. See [forge and repo](#forge-and-repo). |
@@ -167,7 +152,7 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 
 The default list covers `aws_db_instance`, `aws_rds_cluster`, `aws_ebs_volume`, `aws_s3_bucket`, `aws_dynamodb_table`, `aws_efs_file_system`, `aws_elasticache_*`, `aws_fsx_*`, `nomad_csi_volume`, `nomad_dynamic_host_volume`, `nomad_external_volume`, and `nomad_volume`.
 
-Writ adds `data-loss` to a new plan when OpenTofu will delete a matching resource, including during replacement. Approval rules can match `data-loss` and an apply needs a grant for it. The plan and the merge request comment show the risk. Plan again to classify changes in a saved plan under a different list.
+Writ adds `data-loss` to a new plan when OpenTofu will delete a matching resource, including during replacement. An apply needs a grant that covers `data-loss`. The plan and the merge request comment show the risk. Plan again to classify changes in a saved plan under a different list.
 
 ## limits
 
@@ -203,9 +188,9 @@ See [Sign in and access](sign-in-and-access.md) for OAuth setup, `identity` shar
 | `client_secret_file` | File containing the OAuth client secret | Required for `kind = "people"`. |
 | `groups` | Where to read the `groups` claim for `people` issuers | `"id_token"` (default) or `"userinfo"`. |
 
-## team, grant, and approval
+## team and grant
 
-See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `admin` scopes, and [Configure approval rules](approval-rules.md) for how `approval` rules combine.
+See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `admin` scopes.
 
 | Block | Key | Purpose and values |
 | --- | --- | --- |
@@ -214,12 +199,8 @@ See [Sign in and access](sign-in-and-access.md#teams) for claim matching and `ad
 | `grant` | `teams` | Non-empty list of configured team names. |
 | `grant` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
 | `grant` | `envs` | Non-empty list of configured environment names or `["*"]`. |
-| `grant` | `can` | Non-empty list from `read`, `plan`, `approve`, `apply`, `override`, `adopt`, `admin`. |
+| `grant` | `can` | Non-empty list from `read`, `plan`, `apply`, `override`, `adopt`, `admin`. |
 | `grant` | `risks` | Optional list from `create`, `update`, `replace`, `delete`, `data-loss` (checked for `apply` and `override`, default `[]`). |
-| `approval` | `stacks` | Non-empty list of [stack patterns](#stack-patterns). |
-| `approval` | `envs` | Non-empty list of configured environment names or `["*"]`. |
-| `approval` | `risks` | Non-empty list from `create`, `update`, `replace`, `delete`, `data-loss`. |
-| `approval` | `need` | Required approvals (`0` to `10`). The highest matching rule wins, even at `0`; with no matching rule, a plan with changes needs `1`. |
 
 ### Stack patterns
 
@@ -282,8 +263,7 @@ See [Configure notifications](../ci/notifications.md) for payload formats, signi
 | `url_file` | File containing an `https://` (or loopback `http://`) URL with no embedded credentials (read at startup). Required. |
 | `secret_file` | Optional HMAC-SHA256 signing key file (`kind = "webhook"` only; read at startup). |
 | `mentions` | Optional map of stable person IDs to Slack user IDs or Mattermost `@username` handles. Mentions the merger on default branch `ready-to-apply`, `plan-failed`, and `apply-failed` chat messages. |
-| `approval_mentions` | Optional list of Slack user IDs or Mattermost `@username` handles. Requires `kind = "slack"` and the `approval-needed` event. |
-| `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `approval-needed`, `rejected`, `ready-to-apply`. |
+| `events` | Non-empty subset of `drift`, `plan-failed`, `apply-failed`, `applied`, `outside-write`, `ready-to-apply`. |
 | `envs` | Optional environment names or `["*"]` (default: all). |
 | `stacks` | Optional [stack patterns](#stack-patterns) (default: all). |
 | `drift_mode` | Optional `"on-change"` (default) or `"every-check"` (valid only when `events` includes `drift`). |
@@ -323,7 +303,7 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 - Malformed `trusted_proxies` CIDRs or host bits set past prefix length.
 - Invalid `drift` (`every < 1m`, or an interval with missing `tofu` or `limits.plans < 2`), empty `retention` values, `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
 - Invalid `egress_mode`, `report`/`enforce` without `tofu`, `report` (the default with `tofu`) or `enforce` with loopback `http://` `s3_endpoints`, invalid `egress` entries (single-label wildcards, loopback/link-local/metadata/multicast/unspecified/NAT64 IPs), or invalid `provider_registries` hostnames.
-- Invalid stack patterns; `approve` grant to a CI team matching no user claim; `override` or `adopt` grant to any CI team.
+- Invalid stack patterns and `override` or `adopt` grants to a CI team.
 - A `stack_roles` block without `stacks`, without a role, or missing a role its env sets; a `stack_roles` pattern that an earlier one covers (the same pattern, any pattern after `**`, or a stack name after a pattern that matches it).
 - `aws.session` outside `15m` to `12h`, or `aws.session_tags` that isn't `true` or `false`.
 

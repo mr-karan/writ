@@ -24,7 +24,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
@@ -795,8 +794,6 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	}
 	x := newTofuUI(t, func(c *server.Config) {
 		c.Policies = &server.Policies{Timeout: time.Minute, Memory: policy.DefaultMemory, Sets: []server.PolicySet{{Name: "examples", Level: policy.Advisory, Files: examples}}}
-		// A rule of need 0, so each plan names the rule that let it apply.
-		c.Policy.Approvals = append(c.Policy.Approvals, authz.ApprovalRule{Stacks: []string{"app"}, Envs: []string{server.DevEnv}, Risks: authz.Risks, Need: 0})
 	})
 	p := x.plan(second)
 	run := x.apply(p.Plan.ID)
@@ -826,7 +823,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	for _, path := range []string{
 		"/ui/plans/" + p.Plan.ID + "?risk=replace", "/ui/plans/" + p3.Plan.ID,
 		"/ui/runs/" + run.Run.ID, "/ui/runs/" + failed.Run.ID, "/ui/runs", "/ui/stacks", "/ui/stacks?find=app", "/ui/runs?env=dev&stack=app", "/ui/plans?env=dev", "/ui/plans?env=dev&view=all",
-		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/approvals", "/ui/access", "/ui/policies", "/ui/policies?view=source", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
+		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/access", "/ui/policies", "/ui/policies?view=source", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
 		"/ui/repos/new", "/ui/settings",
 	} {
 		x.page(path)
@@ -853,8 +850,6 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	} {
 		visit(t, x.c, "GET", x.base+path, nil)
 	}
-	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/approve", url.Values{})
-	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}})
 	visit(t, x.c, "POST", x.base+"/ui/plans/"+p.Plan.ID+"/apply", url.Values{})
 	visit(t, x.c, "POST", x.base+"/ui/stack/plan", url.Values{"stack": {"app"}, "env": {server.DevEnv}})
 	visit(t, x.c, "POST", x.base+"/ui/repos/new", url.Values{"name": {"other"}, "forge": {"dir"}, "project": {"/nonexistent"}})

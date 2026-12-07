@@ -127,10 +127,6 @@ env "prod" {
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
-	// The fixture's config has few approval rules, and its tests apply
-	// plans that no rule matches, so a plan that no rule matches needs
-	// none here. A setup that sets Unmatched back tests the default.
-	cfg.Policy.Unmatched = 0
 	v, err := server.NewVerifier(context.Background(), cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +290,7 @@ func TestPlanFlow(t *testing.T) {
 	got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil)
 	plan = got.doc["plan"].(map[string]any)
 	id := plan["id"].(string)
-	if got.status != 200 || plan["status"] != "approved" || len(id) != 32 || got.doc["text"] == "" {
+	if got.status != 200 || plan["status"] != "ready" || len(id) != 32 || got.doc["text"] == "" {
 		t.Fatalf("after the wait: %s", got.body)
 	}
 	if plan["expires_at"] == "" || fmt.Sprint(plan["risks"]) != "[create]" {
@@ -350,7 +346,7 @@ func TestPlanFlow(t *testing.T) {
 	for _, e := range f.audit(controltest.AuditFilter{Plan: id, Stack: "network"}) {
 		if e.Kind == "plan-finished" {
 			finished++
-			if fmt.Sprint(e.Risks) != "[create]" || e.Reason != "approved" {
+			if fmt.Sprint(e.Risks) != "[create]" || e.Reason != "ready" {
 				t.Fatalf("audit of the plan's end: %+v", e)
 			}
 		}
@@ -476,6 +472,27 @@ func TestReadsAndRoutes(t *testing.T) {
 	}
 	if r := f.do("GET", "/v1/plans?env=prod&cursor=zzz", tok, nil); r.status != 400 {
 		t.Fatalf("bad cursor: %d %s", r.status, r.body)
+	}
+}
+
+func TestRemovedPlanReview(t *testing.T) {
+	f := newFixture(t, nil)
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/approvals"},
+		{http.MethodPost, "/v1/plans/old/approvals"},
+		{http.MethodDelete, "/v1/plans/old/approvals/mine"},
+		{http.MethodPost, "/v1/plans/old/reject"},
+	} {
+		r := f.do(route.method, route.path, "", nil)
+		if r.status != http.StatusGone || !strings.Contains(string(r.body), "Review changes on the Git host") {
+			t.Errorf("%s %s: %d %s", route.method, route.path, r.status, r.body)
+		}
+	}
+	for _, status := range []string{"pending", "approved", "unknown"} {
+		r := f.do(http.MethodGet, "/v1/plans?status="+status, f.token(nil), nil)
+		if r.status != http.StatusBadRequest || !strings.Contains(string(r.body), status) || !strings.Contains(string(r.body), "ready") {
+			t.Errorf("status=%s: %d %s", status, r.status, r.body)
+		}
 	}
 }
 

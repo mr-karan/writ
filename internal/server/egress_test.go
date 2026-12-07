@@ -177,7 +177,7 @@ func TestTofuEgressEnforce(t *testing.T) {
 	runner.mu.Lock()
 	runner.plan = nil
 	runner.mu.Unlock()
-	id := approvedTofuPlan(t, f, "clean")
+	id := readyTofuPlan(t, f, "clean")
 	got := f.do("GET", "/v1/plans/"+id, f.token(nil), nil)
 	if n := networkOf(t, json.RawMessage(mustJSON(t, got.doc["network"]))); n.Mode != "enforce" || len(n.Destinations) != 0 {
 		t.Errorf("a clean plan's network %+v", n)
@@ -211,7 +211,7 @@ func TestTofuEgressOff(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	p, _ := f.planCommit(tofuFiles(), "off")
-	if p.Plan.Status != "pending" || string(p.Network) != "null" {
+	if p.Plan.Status != "ready" || string(p.Network) != "null" {
 		t.Fatalf("plan %+v, network %s", p.Plan, p.Network)
 	}
 	if runner.fillNets[0] != nil || runner.fillEnvs[0] != nil {
@@ -327,7 +327,7 @@ func TestTofuEgressPlanMarks(t *testing.T) {
 		return tofu.Plan{File: []byte("saved"), JSON: []byte(tofuPlanJSON)}, nil
 	}
 	p, _ := f.planCommit(tofuFiles(), "egress-mask")
-	if p.Plan.Status != "pending" {
+	if p.Plan.Status != "ready" {
 		t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 	}
 	want := []server.NetworkDestination{{Host: "(sensitive).example.org", Port: 443, Verdict: "refused", Reason: "not in the list", Count: 1}}
@@ -437,7 +437,7 @@ func TestTofuEgressMaskRefusesPlan(t *testing.T) {
 
 	t.Run("apply", func(t *testing.T) {
 		runner, f, log := setup(t)
-		id := approvedTofuPlan(t, f, "withheld")
+		id := readyTofuPlan(t, f, "withheld")
 		runner.mu.Lock()
 		runner.applyShow = []byte(unreadable)
 		runner.apply = func(context.Context, stateCall) ([]byte, error) {
@@ -494,7 +494,7 @@ func TestTofuEgressProviderRegistries(t *testing.T) {
 			fills := len(runner.fills)
 			runner.mu.Unlock()
 			if tt.want == "" {
-				if p.Plan.Status != "pending" || fills != 1 {
+				if p.Plan.Status != "ready" || fills != 1 {
 					t.Fatalf("plan %+v after %d installs\n%s", p.Plan, fills, p.Text)
 				}
 				return
@@ -539,7 +539,7 @@ func TestTofuEgressInstall(t *testing.T) {
 				return createOnly()
 			}
 			p, _ := f.planCommit(tofuFiles(), "main")
-			if p.Plan.Status != "pending" {
+			if p.Plan.Status != "ready" {
 				t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 			}
 			wantStatuses := []string{

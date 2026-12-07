@@ -43,10 +43,9 @@ type OverviewDoc struct {
 	// is left out, never listed as one with none.
 	Stacks     []OverviewStack `json:"stacks"`
 	StacksMore bool            `json:"stacks_more"`
-	// Applying, Pending, and Planning are the plans of each status as
+	// Applying and Planning are the plans of each status as
 	// GET /v1/plans/{id} shows it, newest first.
 	Applying []LivePlan `json:"applying"`
-	Pending  []LivePlan `json:"pending"`
 	Planning []LivePlan `json:"planning"`
 	// Alerts lists, of each environment, the drift alerts of at most 200
 	// stacks and the newest 200 failed runs, then the plans that expire
@@ -83,8 +82,7 @@ type OverviewEnv struct {
 // LiveCounts counts plans by live status.
 type LiveCounts struct {
 	Planning int `json:"planning"`
-	Pending  int `json:"pending"`
-	Approved int `json:"approved"`
+	Ready    int `json:"ready"`
 	Applying int `json:"applying"`
 }
 
@@ -92,10 +90,8 @@ func (c *LiveCounts) add(status string) {
 	switch status {
 	case PlanPlanning:
 		c.Planning++
-	case PlanPending:
-		c.Pending++
-	case PlanApproved:
-		c.Approved++
+	case PlanReady:
+		c.Ready++
 	case PlanApplying:
 		c.Applying++
 	}
@@ -173,7 +169,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc := OverviewDoc{Format: FormatOverview, OK: true, Envs: []OverviewEnv{}, Stacks: []OverviewStack{},
-		Applying: []LivePlan{}, Pending: []LivePlan{}, Planning: []LivePlan{}, Alerts: []Alert{}, Diags: []Diagnostic{}}
+		Applying: []LivePlan{}, Planning: []LivePlan{}, Alerts: []Alert{}, Diags: []Diagnostic{}}
 	byEnv := map[string]*OverviewEnv{}
 	for _, name := range envs {
 		if s.cfg.Policy.InEnv(p.teams, authz.Read, name) {
@@ -278,13 +274,13 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	// another environment's plans never crowd its own out. A plan whose
 	// status changes between two reads comes back from both, so each is
 	// kept once, as the later read found it.
-	now, rules := s.now(), s.rules()
+	now := s.now()
 	var plans []control.Plan
 	seen := map[string]int{}
 	for i := range doc.Envs {
 		e := &doc.Envs[i]
-		for _, status := range []string{PlanPlanning, PlanPending, PlanApproved, PlanApplying} {
-			got, next, err := s.store.Plans(ctx, control.PlanFilter{Env: e.Name, Status: status, Rules: rules, Limit: overviewLimit,
+		for _, status := range []string{PlanPlanning, PlanReady, PlanApplying} {
+			got, next, err := s.store.Plans(ctx, control.PlanFilter{Env: e.Name, Status: status, Limit: overviewLimit,
 				Keep: reads}, now)
 			if err != nil {
 				s.dbFailed(w, r, FormatOverview, err)
@@ -310,11 +306,6 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, pl.ID)
 		}
 	}
-	approvals, err := s.store.Approvals(ctx, ids)
-	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
-	}
 	runs, err := s.store.PlanRuns(ctx, ids)
 	if err != nil {
 		s.dbFailed(w, r, FormatOverview, err)
@@ -327,7 +318,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	live := map[string][]PlanInfo{}
 	for _, pl := range plans {
-		info := s.planInfo(pl, approvals[pl.ID])
+		info := s.planInfo(pl)
 		info.NewerPlan = newer[pl.Ref]
 		live[info.Status] = append(live[info.Status], *info)
 		byEnv[pl.Env].Plans.add(info.Status)
@@ -335,7 +326,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			st.Plans.add(info.Status)
 		}
 	}
-	for status, into := range map[string]*[]LivePlan{PlanApplying: &doc.Applying, PlanPending: &doc.Pending, PlanPlanning: &doc.Planning} {
+	for status, into := range map[string]*[]LivePlan{PlanApplying: &doc.Applying, PlanPlanning: &doc.Planning} {
 		for _, pl := range live[status] {
 			lp := LivePlan{Plan: pl}
 			if run, ok := runs[pl.ID]; ok {
@@ -371,7 +362,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			Message: "the apply by " + run.Actor.Display + " failed"})
 	}
 	soon := min(expiringWindow, s.cfg.PlanTTL/4)
-	for _, pl := range append(slices.Clone(live[PlanPending]), live[PlanApproved]...) {
+	for _, pl := range live[PlanReady] {
 		exp, err := time.Parse(time.RFC3339, pl.ExpiresAt)
 		if err != nil || exp.Sub(now) > soon {
 			continue

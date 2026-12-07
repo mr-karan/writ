@@ -158,7 +158,7 @@ sync();
 wide.addEventListener("change", sync);
 
 // A form marked data-once sends once: a second click while the first
-// request runs would send the approval or the rejection again.
+// request runs would submit the action again.
 for (const form of document.querySelectorAll("form[data-once]")) {
   form.addEventListener("submit", () => {
     for (const b of form.querySelectorAll("button[type=submit]")) {
@@ -167,8 +167,7 @@ for (const form of document.querySelectorAll("form[data-once]")) {
   });
 }
 
-// A live plan's page reloads when someone else approves, rejects or
-// applies the plan, unless the reader is writing a rejection.
+// Reload when the plan's status or newer plan changes.
 const watched = document.querySelector("[data-watch]");
 if (watched) {
   const poll = async () => {
@@ -184,8 +183,8 @@ if (watched) {
       if (!p) {
         return;
       }
-      const now = p.status + " " + (p.approvals?.approved_by?.length ?? 0);
-      const reason = document.querySelector("#reject-reason");
+      const now = p.status + " | " + (p.newer_plan ?? "");
+      const reason = document.querySelector("#override-reason");
       if (now !== watched.dataset.watch && !(reason && reason.value.trim())) {
         location.reload();
       }

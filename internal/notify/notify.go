@@ -53,15 +53,13 @@ func ParseKind(s string) (Kind, error) {
 type EventKind string
 
 const (
-	EventDrift          EventKind = "drift"
-	EventPlanFailed     EventKind = "plan-failed"
-	EventApplyFailed    EventKind = "apply-failed"
-	EventApplied        EventKind = "applied"
-	EventOutsideWrite   EventKind = "outside-write"
-	EventApprovalNeeded EventKind = "approval-needed"
-	EventRejected       EventKind = "rejected"
-	EventReadyToApply   EventKind = "ready-to-apply"
-	EventTest           EventKind = "test"
+	EventDrift        EventKind = "drift"
+	EventPlanFailed   EventKind = "plan-failed"
+	EventApplyFailed  EventKind = "apply-failed"
+	EventApplied      EventKind = "applied"
+	EventOutsideWrite EventKind = "outside-write"
+	EventReadyToApply EventKind = "ready-to-apply"
+	EventTest         EventKind = "test"
 )
 
 // Events lists the configurable notification event kinds.
@@ -71,13 +69,15 @@ var Events = []EventKind{
 	EventApplyFailed,
 	EventApplied,
 	EventOutsideWrite,
-	EventApprovalNeeded,
-	EventRejected,
 	EventReadyToApply,
 }
 
 // ParseEvent parses a configurable event kind.
 func ParseEvent(s string) (EventKind, error) {
+	switch s {
+	case "approval-needed", "rejected":
+		return "", fmt.Errorf("notification event %q was removed; delete it", s)
+	}
 	if slices.Contains(Events, EventKind(s)) {
 		return EventKind(s), nil
 	}
@@ -148,7 +148,6 @@ type Counts struct {
 	Imported  int   `json:"imported,omitempty"`
 	Outside   int   `json:"outside,omitempty"`
 	Code      int   `json:"code,omitempty"`
-	Need      int   `json:"need,omitempty"`
 	Serial    int64 `json:"serial,omitempty"`
 }
 
@@ -174,19 +173,13 @@ type Event struct {
 	ErrorClass string `json:"error_class,omitempty"`
 	// TofuSummary holds only a recognized OpenTofu diagnostic heading.
 	TofuSummary string `json:"-"`
-	// Risks are the risk words of a plan that needs approval, such as
-	// create or replace.
-	Risks []string `json:"risks,omitempty"`
-	URL   string   `json:"url,omitempty"`
+	URL         string `json:"url,omitempty"`
 	// Resources is what the plan does to its resources, counted from its
-	// masked plan, on approval-needed, rejected, ready-to-apply, and applied. nil on other
+	// masked plan, on ready-to-apply and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.
 	Resources    *Resources `json:"resources,omitempty"`
 	Override     string     `json:"override,omitempty"`
 	ApplyBlocked string     `json:"apply_blocked,omitempty"`
-	// Reason is why the person rejected the plan, on rejected: their own
-	// words, on one line and cut to MaxReasonRunes.
-	Reason string `json:"reason,omitempty"`
 	// Source is the commit the plan was made from. It is nil on a plan of
 	// sources a client sent.
 	Source *Source `json:"source,omitempty"`
@@ -276,23 +269,6 @@ func (r Resources) Headline(past bool) string {
 	return capitalize(strings.Join(parts, ", ")) + "."
 }
 
-// RiskWords are a plan's risk classes as a person reads them. An import
-// adds the create risk class, so a plan that creates nothing and only
-// imports shows import in its place. The approval rules still match create.
-func RiskWords(risks []string, r *Resources) []string {
-	if r == nil || r.Import == 0 || r.Create+r.Replace > 0 {
-		return risks
-	}
-	out := make([]string, len(risks))
-	for i, w := range risks {
-		if w == "create" {
-			w = "import"
-		}
-		out[i] = w
-	}
-	return out
-}
-
 // StackEnv is one stack@env.
 type StackEnv struct{ Stack, Env string }
 
@@ -306,8 +282,7 @@ type Target struct {
 	Events    []EventKind
 	DriftMode DriftMode
 	// Mentions maps stable person IDs to Slack or Mattermost handles.
-	Mentions         map[string]string
-	ApprovalMentions []string
+	Mentions map[string]string
 	// Match filters by environment and stack when non-nil.
 	Match func(env, stack string) bool
 }
@@ -896,21 +871,7 @@ func classifyClientErr(err error) (retryable bool, msg string) {
 	return true, "connection failed"
 }
 
-// oneLine replaces every control character, and the line and paragraph
-// separators, with a space, so a field can't start a line of its own in
-// a message.
-// MaxReasonRunes is the most of a rejection's reason an event carries.
-const MaxReasonRunes = 300
-
-// ReasonText is reason on one line, cut to MaxReasonRunes with an ellipsis.
-func ReasonText(reason string) string {
-	r := []rune(strings.TrimSpace(oneLine(reason)))
-	if len(r) > MaxReasonRunes {
-		return string(r[:MaxReasonRunes-1]) + "…"
-	}
-	return string(r)
-}
-
+// oneLine flattens a field so it cannot start a line in a message.
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {

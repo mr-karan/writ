@@ -6,8 +6,7 @@ import "github.com/mr-karan/writ/internal/control"
 // name them. The control UI branches on them and may not import control.
 const (
 	PlanPlanning   = string(control.Planning)
-	PlanPending    = string(control.Pending)
-	PlanApproved   = string(control.Approved)
+	PlanReady      = string(control.Ready)
 	PlanApplying   = string(control.Applying)
 	PlanApplied    = string(control.Applied)
 	PlanNoChanges  = string(control.NoChanges)
@@ -40,8 +39,7 @@ const (
 var PlanStartedBy = []string{StartedByPerson, StartedByCI, StartedByWrit}
 
 // PlanStatuses are the statuses of a plan in the order of its lifecycle.
-var PlanStatuses = []string{PlanPlanning, PlanPending, PlanApproved, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
+var PlanStatuses = []string{PlanPlanning, PlanReady, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
 
-// PlanLive reports whether a plan of status may still be approved and
-// applied.
+// PlanLive reports whether a plan of status is ready for the apply checks.
 func PlanLive(status string) bool { return control.PlanStatus(status).Live() }

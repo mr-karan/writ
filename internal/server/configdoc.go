@@ -25,10 +25,7 @@ type ConfigDoc struct {
 	Issuers []IssuerInfo `json:"issuers"`
 	Teams   []TeamInfo   `json:"teams"`
 	Grants  []GrantInfo  `json:"grants"`
-	// Approvals are the approval rules, in order. A plan's approvals.rules
-	// name them by Rule.
-	Approvals []ApprovalRuleInfo `json:"approvals"`
-	Envs      []EnvInfo          `json:"envs"`
+	Envs    []EnvInfo    `json:"envs"`
 	// Forges are where repositories are read from. Their token files stay
 	// out of the document.
 	Forges []ForgeInfo `json:"forges"`
@@ -113,17 +110,6 @@ type GrantInfo struct {
 	Risks  []string `json:"risks"`
 }
 
-// ApprovalRuleInfo is one approval rule: a plan of a stack in Stacks, in
-// an env in Envs, with a risk class in Risks, needs Need approvals from
-// people other than its author.
-type ApprovalRuleInfo struct {
-	Rule   int      `json:"rule"`
-	Stacks []string `json:"stacks"`
-	Envs   []string `json:"envs"`
-	Risks  []string `json:"risks"`
-	Need   int      `json:"need"`
-}
-
 // EnvInfo is one environment.
 type EnvInfo struct {
 	Name string `json:"name"`
@@ -176,7 +162,7 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 	req.entry.Decision, req.entry.Grants = control.Allowed, oneBased(grants)
 	cfg := s.cfg
 	doc := ConfigDoc{
-		Format: FormatConfig, OK: true, URL: cfg.URL, Issuers: []IssuerInfo{}, Teams: []TeamInfo{}, Grants: []GrantInfo{}, Approvals: []ApprovalRuleInfo{},
+		Format: FormatConfig, OK: true, URL: cfg.URL, Issuers: []IssuerInfo{}, Teams: []TeamInfo{}, Grants: []GrantInfo{},
 		Envs: []EnvInfo{}, Forges: []ForgeInfo{}, Notifiers: []NotifierInfo{}, PollEvery: cfg.PollEvery.String(), PollEveryWithHook: cfg.PollEveryWithHook.String(),
 		PlanTTL: cfg.PlanTTL.String(), SessionTTL: cfg.SessionTTL.String(), UI: cfg.UI, Diagnostics: []Diagnostic{},
 	}
@@ -234,9 +220,6 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 			can[j] = string(op)
 		}
 		doc.Grants = append(doc.Grants, GrantInfo{Grant: i + 1, Teams: g.Teams, Stacks: g.Stacks, Envs: g.Envs, Can: can, Risks: orEmpty(g.Risks)})
-	}
-	for i, a := range cfg.Policy.Approvals {
-		doc.Approvals = append(doc.Approvals, ApprovalRuleInfo{Rule: i + 1, Stacks: a.Stacks, Envs: a.Envs, Risks: orEmpty(a.Risks), Need: a.Need})
 	}
 	envs, err := s.environments(r.Context())
 	if err != nil {

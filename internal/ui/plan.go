@@ -33,8 +33,7 @@ type planView struct {
 	// Older is set for a plan an older Writ made of a stack of the Writ
 	// language, whose document this version does not read.
 	Older bool
-	// DocError says why the plan's document could not be read. The page
-	// then offers no approval.
+	// DocError says why the plan's document could not be read.
 	DocError string
 	// Policy is the decision of the plan point, nil when no policy judged
 	// the plan.
@@ -42,10 +41,8 @@ type planView struct {
 	// Adopt is the command that adopts the state the plan read, when the
 	// plan failed because that state has no secret set.
 	Adopt string
-	// Steps are where the plan is on its line: plan, approve, apply.
+	// Steps are where the plan is on its line: plan and apply.
 	Steps []step
-	// RulesAsked is set once writ serve asked the plan's approval rules.
-	RulesAsked bool
 	// RunLine says what the plan's run did, "" when no run began.
 	RunLine string
 	// Network is what the plan's run asked writ's egress proxy for, nil
@@ -58,7 +55,7 @@ type planView struct {
 
 // newPlanView is the plan page of p before its document is read.
 func newPlanView(p *server.PlanInfo, text string, page int) *planView {
-	v := &planView{Plan: p, Text: text, Page: page, Steps: planSteps(p), RulesAsked: rulesAsked(p)}
+	v := &planView{Plan: p, Text: text, Page: page, Steps: planSteps(p)}
 	if p.Run != "" {
 		v.RunLine = runLine(v.Steps)
 	}

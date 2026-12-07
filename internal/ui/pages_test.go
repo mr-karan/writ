@@ -44,9 +44,9 @@ func TestNoScriptWalk(t *testing.T) {
 		t.Fatal("no session cookie in the jar")
 	}
 	pages := []struct{ path, want string }{
-		{"/ui/", "1 by others · 0 yours"},
-		{"/ui/?env=prod", "network"},
-		{"/ui/stacks", "1 pending"},
+		{"/ui/", "Applying now"},
+		{"/ui/?env=prod", "Applying now"},
+		{"/ui/stacks", "1 ready"},
 		{"/ui/stacks?env=prod&find=net", "1 stack matches “net”"},
 		{"/ui/stack?stack=network&env=prod", ui.Nones["no-state"]},
 		{"/ui/stack?stack=network&env=prod&view=drift", ui.Nones["no-state"]},
@@ -54,10 +54,9 @@ func TestNoScriptWalk(t *testing.T) {
 		{"/ui/stack?stack=network&env=prod&view=plans", short(id)},
 		{"/ui/runs", ui.Nones["no-run"]},
 		{"/ui/plans", short(id)},
-		{"/ui/plans?env=prod&status=pending&stack=network", short(id)},
+		{"/ui/plans?env=prod&status=ready&stack=network", short(id)},
 		{"/ui/plans/" + id, "Changes 2"},
 		{"/ui/plans/" + id + "?risk=replace", "1 of 2 changes match"},
-		{"/ui/approvals", "Plans by others 1"},
 		{"/ui/access", "acme/platform"},
 		{"/ui/policies", ui.Nones["no-policy"]},
 		{"/ui/policies?view=source", ui.Nones["no-policy"]},
@@ -95,18 +94,7 @@ func TestNoScriptWalk(t *testing.T) {
 
 	// The forms, and the pages only a form, a run, a drift check, a state
 	// with no secret set, or a failure reaches.
-	if p := b.post("/ui/plans/"+id+"/approve", url.Values{}, "same-origin"); p.status != 200 || !strings.Contains(text(p.doc), "Approved by") {
-		t.Fatalf("approve: %d %s", p.status, text(p.doc))
-	} else if strings.Contains(p.body, `/apply" data-once>`) || !strings.Contains(p.body, `disabled aria-describedby="apply-why"`) ||
-		!strings.Contains(text(p.doc), "You may not apply to network@prod.") {
-		t.Fatalf("Apply without the grant is not disabled with its reason: %s", text(p.doc))
-	}
 	run := f.apply(id)
-	if p := b.post("/ui/plans/"+id+"/reject", url.Values{"reason": {"the subnet overlaps the VPN range"}}, "same-origin"); p.status != http.StatusConflict || !strings.Contains(text(p.doc), "only a pending or approved plan can be rejected") {
-		t.Fatalf("reject an applied plan: %d %s", p.status, text(p.doc))
-	} else {
-		checkPage(t, p, cookieValue)
-	}
 	// No grant lets bob apply, so writ serve refuses the apply form and the
 	// page says why.
 	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "You may not apply to network@prod") {
@@ -176,6 +164,17 @@ func TestNoScriptWalk(t *testing.T) {
 			t.Errorf("%s: %d", path, p.status)
 		}
 	}
+	ctx := context.Background()
+	finished, err := f.store.Plan(ctx, id, f.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const planningRef = "TESTPLANNINGREF000000000000"
+	planning := control.Plan{Ref: planningRef, Env: "prod", Stack: "network", ConfigID: finished.ConfigID, Author: finished.Author, RequestedAt: f.clock.Now()}
+	if err := f.store.CreatePlan(ctx, planning, control.TokenUse{}, control.Entry{At: f.clock.Now(), Kind: "request", Decision: control.Allowed}); err != nil {
+		t.Fatal(err)
+	}
+	checkPage(t, b.get("/ui/"), cookieValue)
 	// The log a run's page follows, as its script asks for it.
 	if p := b.get("/ui/runs/" + run + "/log"); p.status != 200 || !strings.Contains(p.body, `"format":"writ.run-log/v0"`) || !strings.Contains(p.body, `"status":"`) {
 		t.Errorf("the log of run %s: %d %s", run, p.status, p.body)
@@ -434,7 +433,7 @@ func TestFailedReadSaysNoNone(t *testing.T) {
 	if start.status != 200 || strings.Contains(text(start.doc), ui.Nones["no-plan-yet"]) || !strings.Contains(text(start.doc), "could not read every environment's plans") {
 		t.Errorf("Getting started with the overview failed: %d %s", start.status, text(start.doc))
 	}
-	for _, path := range []string{"/ui/plans", "/ui/runs", "/ui/approvals", "/ui/runs/ABCDEFGHIJKLMNOPQRSTUVWXYZ"} {
+	for _, path := range []string{"/ui/plans", "/ui/runs", "/ui/runs/ABCDEFGHIJKLMNOPQRSTUVWXYZ"} {
 		if p := b.get(path); p.status != http.StatusServiceUnavailable || !strings.Contains(text(p.doc), "the control database") {
 			t.Errorf("%s with a read failed: %d %s", path, p.status, text(p.doc))
 		}
@@ -467,7 +466,7 @@ func TestDevFailedReadSaysNoNone(t *testing.T) {
 	if status, _, _ := visit(t, x.c, "GET", x.base+"/ui/?as=json", nil); status != http.StatusServiceUnavailable {
 		t.Fatalf("the overview answered %d", status)
 	}
-	for _, path := range []string{"/ui/plans", "/ui/runs", "/ui/approvals"} {
+	for _, path := range []string{"/ui/plans", "/ui/runs"} {
 		if status, _, body := visit(t, x.c, "GET", x.base+path, nil); status != http.StatusServiceUnavailable || !strings.Contains(body, "the control database") || strings.Contains(body, ui.Nones["no-plan"]) {
 			t.Errorf("%s with the overview failed: %d %s", path, status, tagless(body))
 		}
@@ -486,7 +485,7 @@ func TestCrossSitePost(t *testing.T) {
 		{"Sec-Fetch-Site same-site", "same-site", ""},
 		{"Origin of another host", "", "https://evil.example.com"},
 	} {
-		for _, path := range []string{"/ui/logout", "/ui/settings", "/ui/plans/" + strings.Repeat("0", 32) + "/approve", "/ui/plans/" + strings.Repeat("0", 32) + "/reject"} {
+		for _, path := range []string{"/ui/logout", "/ui/settings", "/ui/plans/" + strings.Repeat("0", 32) + "/apply"} {
 			req, _ := http.NewRequest("POST", f.url+path, strings.NewReader("theme=dark"))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if tt.site != "" {
@@ -673,7 +672,7 @@ func TestSidebarSaysItCouldNotLoad(t *testing.T) {
 		b := f.browser()
 		b.signIn("/ui/")
 		breakOverview(t, f.loc)
-		for _, path := range []string{"/ui/", "/ui/stacks", "/ui/plans", "/ui/runs", "/ui/approvals"} {
+		for _, path := range []string{"/ui/", "/ui/stacks", "/ui/plans", "/ui/runs"} {
 			checkPage(t, b.get(path), "")
 		}
 	})
@@ -710,7 +709,7 @@ func TestRecordNamesWhatThePageShows(t *testing.T) {
 	p := f.planEnded(nil)
 	b := f.browser()
 	b.signIn("/ui/")
-	for _, path := range []string{"/ui/", "/ui/plans?env=prod", "/ui/plans/" + p.ID} {
+	for _, path := range []string{"/ui/plans?env=prod", "/ui/plans/" + p.ID} {
 		t.Run(path, func(t *testing.T) {
 			page := b.get(path)
 			if page.status != http.StatusOK || !strings.Contains(page.body, p.ID) {

@@ -11,16 +11,19 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ### Changed
 
-- Slack and Mattermost group plan updates for a merge request into one message each 60-second window. The message lists each stack's changes, imports, or required approvals.
+- Slack and Mattermost group plan updates for a merge request into one message each 60-second window. The message lists each stack's changes and imports.
 - Requests reuse current default branch plans for the same sources. Writ sends one ready notification for each stack, environment, commit, and source digest.
 - Ready notifications suppress drift alerts for unapplied code on the same commit. Drift alerts still report changes outside OpenTofu.
 - Only default branch plans send `plan-failed` notifications. Check the merge request pipeline for branch plan failures.
 - Default branch failure messages mention the merger when configured. OpenTofu failures name the failed operation and include a diagnostic heading when safe for chat.
 - Apply refusals use the same reason in the API, plan page, merge request comment, and chat for the checks they share. Apply and override grants must each cover every risk class in the plan.
-- Open **Plan timeline** from a plan to see its audit rows in order. The audit log shows who requested, approved, and applied the plan, explains refusals, and displays each plan form with its API result in one row.
+- Open **Plan timeline** from a plan to see its audit rows in order. The audit log shows who requested and applied the plan, explains refusals, and displays each plan form with its API result in one row.
 
 ### Removed
 
+- Delete `approval` blocks, `approve` from grants, and `approval_mentions` from notifiers. Remove the `approval-needed` and `rejected` notification subscriptions and any policy that reads `input.writ.approvals`.
+- Delete the GitLab `writ-approve` component and stage, and CI jobs that run `writ approve` or `writ reject`. Review changes on the Git host. After merge, a person with an apply grant selects the saved default-branch plan in Writ.
+- The API returns `ready` for live plans that used to read `pending` or `approved`. Use `ready` in status filters. The former approval and rejection routes return `410`. The plan page and `writ show` display past approvals and the rejection reason.
 - Delete `apply_from` and `plan_default_branch` from the server config and every `repo` block. Writ automatically plans changes to the default branch. Apply requires a person and a default-branch plan whose stack sources still match the live head.
 - Remove `merged`, `env`, and `stacks` from requests to `POST /v1/runs`. Send the default-branch plan ID as `plan`. `GET /v1/config` no longer returns `apply_from` or `repo_apply_from`.
 - Remove the GitLab `writ-apply.yml` component, CI apply jobs, CI apply grants, and any jobs that plan pushes to the default branch. Regenerate the GitLab or GitHub CI config to preview merge requests. Grant `apply` to the people who apply in Writ.
@@ -29,6 +32,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ### Upgrade notes
 
+- On upgrade, unexpired default-branch plans that were waiting for Writ approvals become `ready`. This includes plans waiting for a second approver under `need = 2`. A signed-in person with the required apply grant can apply them if they pass the other apply checks. Writ sends no new `ready-to-apply` notification for the status change. Check outstanding plans before upgrading.
 - If an earlier version reused a branch plan for a default-branch request, choose **Plan again** in Writ before applying. The saved plan still points to the branch where it was created.
 
 ### Fixed
@@ -215,7 +219,7 @@ Also covers 0.1.13, which shipped the Slack and Mattermost message format below 
 
 ### Changed
 
-- **Behavior change:** on a team's `writ serve`, a plan with changes that no `approval` rule matches needs 1 approval from someone other than its author. It used to need none, so a stack no rule covered could be applied unreviewed. The matching rules still decide, the highest `need` winning, and `need` may now be `0`, so a sandbox can opt out on purpose. Plans that change nothing still need no approval, and `writ serve --dev` is unchanged. A live plan that needed none before the upgrade returns to `pending` until approved. `writ serve --check` lists each environment where a plan can match no rule. To keep the old behavior, add `approval { stacks = ["**"], envs = ["*"], risks = ["create", "update", "replace", "delete", "data-loss"], need = 0 }` (one key per line). See [Configure approval rules](docs/server/approval-rules.md#let-a-stack-apply-without-approval).
+- **Behavior change:** on a team's `writ serve`, a plan with changes that no `approval` rule matches needs 1 approval from someone other than its author. It used to need none, so a stack no rule covered could be applied unreviewed. The matching rules still decide, the highest `need` winning, and `need` may now be `0`, so a sandbox can opt out on purpose. Plans that change nothing still need no approval, and `writ serve --dev` is unchanged. A live plan that needed none before the upgrade returns to `pending` until approved. `writ serve --check` lists each environment where a plan can match no rule. To keep the old behavior, add `approval { stacks = ["**"], envs = ["*"], risks = ["create", "update", "replace", "delete", "data-loss"], need = 0 }` (one key per line).
 - `retention.plans` defaults to `"90d"`: `writ serve` deletes `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` plans older than 90 days, keeping any plan a run or approval refers to. Audit rows are still kept forever. `retention.plans` and `retention.audit` accept `"forever"`; set `retention { plans = "forever" }` to keep every plan, as before.
 - `egress_mode` defaults to `"report"` when the config has a `tofu` block, and stays `"off"` without one. Each run gets its own network namespace and reaches the network through Writ's egress proxy, which lets every unlisted destination through and records it in the plan's and run's `network`, the UI's Network card, and the `run egress` log, while refusing loopback, link-local, and metadata addresses. Provider installs reach only `provider_registries`. The unit must allow network namespaces, and an `http://` loopback `s3_endpoints` entry is refused. Set `egress_mode = "off"` to keep the old behavior.
 - Drift checks run every `24h` when the config has a `tofu` block and `limits.plans` is `2` or higher, with no `drift` block. Set `drift { every = "off" }` to turn them off, as before. Below `limits.plans = 2`, drift checks stay off rather than failing the config.

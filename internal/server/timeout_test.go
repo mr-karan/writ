@@ -101,7 +101,7 @@ func TestPlanTimeoutWithEveryUIDWithheld(t *testing.T) {
 	f.addInfra()
 	tok := f.token(nil)
 	for i := range 2 {
-		if p := f.waitPlan(tok, f.startPlan()); p.Plan.Status != "approved" {
+		if p := f.waitPlan(tok, f.startPlan()); p.Plan.Status != "ready" {
 			t.Fatalf("plan %d: %s %s", i+1, p.Plan.Status, p.Document)
 		}
 	}
@@ -128,19 +128,16 @@ func TestApplyStartTimeout(t *testing.T) {
 	limits := func(s string) string {
 		return strings.Replace(s, "requests_per_address = 1000\n", "requests_per_address = 1000\n  plans = 2\n  apply_start_timeout = \"500ms\"\n", 1)
 	}
-	f := planFixtureUIDs(t, twoUIDs(t)+"\n", withApprovals(t, limits), withheldAfter(2))
+	f := planFixtureUIDs(t, twoUIDs(t)+"\n", withMainJobs(t, limits), withheldAfter(2))
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
 	sha := f.gitlab.Commit(4242, "main", files)
 	p := f.mrPlan(sha, "main", "network", "400")
-	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "400"}), nil); res.status != http.StatusOK {
-		t.Fatalf("approve: %d %s", res.status, res.body)
-	}
 	// A plan of another stack takes the second uid, which is withheld
 	// after it.
 	tok := f.mrToken(nil, nil)
 	r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) { m["stacks"] = []string{"database"} }))
-	if p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)); p.Plan.Status != "pending" {
+	if p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)); p.Plan.Status != "ready" {
 		t.Fatalf("second plan: %s %s", p.Plan.Status, p.Document)
 	}
 	main := f.person("3003", "infra_main")

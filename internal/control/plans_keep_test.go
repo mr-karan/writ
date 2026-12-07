@@ -19,18 +19,6 @@ type keepRow struct {
 	ref, env, stack, status string
 	at                      int64 // ms after t0
 	expired                 bool
-	// approvals are the people who approved it; withdrawn approved and
-	// withdrew.
-	approvals, withdrawn []string
-}
-
-// keepRules need two approvals of web, one of private, and none of db, and
-// count no approval by ghost. A speculative plan takes approvals, so each
-// seeded live plan shows what its approvals reach.
-var keepRules = control.Rules{
-	Counts:      func(person string) bool { return person != "ghost" },
-	Need:        func(p control.Plan) int { return map[string]int{"web": 2, "private": 1}[p.Stack] },
-	Speculative: true,
 }
 
 // seedKeepPlans stores one plan through the store, then copies it raw into
@@ -46,7 +34,7 @@ func seedKeepPlans(t *testing.T, s *control.Store, loc string, rows []keepRow) *
 	if err := s.CreatePlan(ctx, newPlan("SEED", cfg, "seed", "seed", t0), use, control.Entry{At: t0, Request: "seed", Kind: "request", Decision: control.Allowed}); err != nil {
 		t.Fatal(err)
 	}
-	res := control.PlanResult{ID: "seed-id", Status: "pending", MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Changes: 1, Saved: []byte("saved")}
+	res := control.PlanResult{ID: "seed-id", Status: "ready", MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Changes: 1, Saved: []byte("saved")}
 	if err := s.FinishPlan(ctx, "SEED", res, control.Entry{At: t0, Request: "seed", Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,16 +51,7 @@ func seedKeepPlans(t *testing.T, s *control.Store, loc string, rows []keepRow) *
 			r.ref, "id-"+r.ref, r.status, r.env, r.stack, t0.UnixMilli()+r.at, expires.UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
-		for _, a := range slices.Concat(r.approvals, r.withdrawn) {
-			var withdrawn any
-			if slices.Contains(r.withdrawn, a) {
-				withdrawn = t0.UnixMilli()
-			}
-			if _, err := raw.ExecContext(ctx, `INSERT INTO approvals (plan_id, person, display, issuer, subject, via, approved_at, withdrawn_at)
-				VALUES (?, ?, ?, 'gitlab', ?, 'dev token', ?, ?)`, "id-"+r.ref, a, a, a, t0.UnixMilli(), withdrawn); err != nil {
-				t.Fatal(err)
-			}
-		}
+
 	}
 	return raw
 }
@@ -100,7 +79,7 @@ func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
 			return true
 		}
 		var refs []string
-		f := control.PlanFilter{Env: "prod", Status: "pending", Rules: keepRules, Limit: 1, Keep: keep}
+		f := control.PlanFilter{Env: "prod", Status: "ready", Limit: 1, Keep: keep}
 		for range 5 {
 			page, next, err := s.Plans(ctx, f, t0)
 			if err != nil {
@@ -126,8 +105,7 @@ func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
 // TestPlansKeepPagesAsTheModel pages a fixed estate under every filter,
 // limit, and keep, and holds each page and cursor to a model that sorts the
 // rows newest first, drops what the filter and keep drop, and cuts pages of
-// the limit. A live plan matches the status its approvals reach under
-// keepRules, not the stored one. With keep true for all, every page and cursor must equal those
+// the limit. With keep true for all, every page and cursor must equal those
 // of the list with no keep, which reads in one pass.
 func TestPlansKeepPagesAsTheModel(t *testing.T) {
 	var rows []keepRow
@@ -141,16 +119,7 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 			at:      int64(1 + i/3), // three plans a millisecond, so ref breaks ties
 			expired: i%5 == 0,
 		})
-		switch i % 7 {
-		case 1:
-			rows[i].approvals = []string{"ann", "ben"}
-		case 2:
-			rows[i].approvals, rows[i].withdrawn = []string{"ann"}, []string{"ben"}
-		case 3:
-			rows[i].approvals = []string{"ghost"}
-		case 4:
-			rows[i].approvals = []string{"ann", "ghost", "ben"}
-		}
+
 	}
 	// Passes of one more plan than the limit, so a page of a keep that
 	// drops plans takes several.
@@ -176,12 +145,12 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 		pages := 0
 		for _, env := range []string{"", "prod", "missing"} {
 			for _, stack := range []string{"", "web", "private"} {
-				for _, status := range append([]string{"", "expired"}, statuses...) {
+				for _, status := range append([]string{"", "expired", "ready"}, statuses[2:]...) {
 					for _, limit := range []int{1, 2, 7, 200} {
 						for name, keep := range keeps {
 							want := modelPlans(rows, env, stack, status, keep)
-							f := control.PlanFilter{Env: env, Stack: stack, Status: status, Rules: keepRules, Limit: limit, Keep: keep}
-							plain := control.PlanFilter{Env: env, Stack: stack, Status: status, Rules: keepRules, Limit: limit}
+							f := control.PlanFilter{Env: env, Stack: stack, Status: status, Limit: limit, Keep: keep}
+							plain := control.PlanFilter{Env: env, Stack: stack, Status: status, Limit: limit}
 							for at := 0; ; at += limit {
 								got, next, err := s.Plans(ctx, f, t0)
 								if err != nil {
@@ -222,24 +191,13 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 
 // modelPlans is the refs a list must page through: the rows of env, stack,
 // and status of now that keep holds, newest first and by ref on a tie. A
-// pending or approved plan past its expiry reads as expired, and one
-// before it reads as approved when the approvals that count reach what
-// keepRules need of its stack, and pending if not.
+// legacy pending or approved plan reads as ready until it expires.
 func modelPlans(rows []keepRow, env, stack, status string, keep func(env, stack string) bool) []string {
 	var match []keepRow
 	for _, r := range rows {
 		live := r.status
 		if live == "pending" || live == "approved" {
-			counted := 0
-			for _, a := range r.approvals {
-				if a != "ghost" {
-					counted++
-				}
-			}
-			live = "pending"
-			if counted >= map[string]int{"web": 2, "private": 1}[r.stack] {
-				live = "approved"
-			}
+			live = "ready"
 			if r.expired {
 				live = "expired"
 			}

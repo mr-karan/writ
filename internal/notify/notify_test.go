@@ -875,44 +875,21 @@ func TestResourcesHeadline(t *testing.T) {
 	}
 }
 
-// An import adds the create risk class. A plan that only imports shows
-// import in its place; one that also creates or replaces keeps create.
-func TestRiskWords(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		risks []string
-		r     *notify.Resources
-		want  []string
-	}{
-		{"import only", []string{"create"}, &notify.Resources{Import: 22}, []string{"import"}},
-		{"import and update", []string{"create", "update"}, &notify.Resources{Import: 1, Update: 2}, []string{"import", "update"}},
-		{"import and create", []string{"create"}, &notify.Resources{Import: 1, Create: 1}, []string{"create"}},
-		{"import and replace", []string{"create", "replace"}, &notify.Resources{Import: 1, Replace: 1}, []string{"create", "replace"}},
-		{"no resources", []string{"create"}, nil, []string{"create"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := notify.RiskWords(tc.risks, tc.r); !slices.Equal(got, tc.want) {
-				t.Errorf("RiskWords = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 // The webhook payload carries resources and source beside every field it
 // had before.
 func TestWebhookResourcesAndSource(t *testing.T) {
-	ev := notify.Event{ID: "01X", Event: notify.EventApprovalNeeded, At: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC), Server: "https://writ.example.com",
-		Stack: "app", Env: "prod", Status: "pending", Summary: "plan needs 1 approval: 22 changes, risks import", Plan: "abc",
-		Counts: &notify.Counts{Changes: 22, Need: 1}, Risks: []string{"create"},
+	ev := notify.Event{ID: "01X", Event: notify.EventReadyToApply, At: time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC), Server: "https://writ.example.com",
+		Stack: "app", Env: "prod", Status: "ready", Summary: "plan ready to apply: 22 changes", Plan: "abc",
+		Counts:    &notify.Counts{Changes: 22},
 		Resources: &notify.Resources{Import: 22, More: 21, Changes: []notify.ResourceChange{{Address: "aws_s3_bucket.logs", Action: "import"}}},
 		Source:    &notify.Source{Repo: "infra", Commit: "e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9", Forge: "gitlab", MergeRequest: 42}}
 	b, err := notify.FormatWebhook(ev)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"format":"writ.notification/v0","id":"01X","event":"approval-needed","at":"2026-12-03T09:00:00Z","server":"https://writ.example.com",` +
-		`"stack":"app","env":"prod","status":"pending","summary":"plan needs 1 approval: 22 changes, risks import","started_by":{"kind":"","display":""},` +
-		`"plan":"abc","counts":{"changes":22,"need":1},"risks":["create"],` +
+	const want = `{"format":"writ.notification/v0","id":"01X","event":"ready-to-apply","at":"2026-12-03T09:00:00Z","server":"https://writ.example.com",` +
+		`"stack":"app","env":"prod","status":"ready","summary":"plan ready to apply: 22 changes","started_by":{"kind":"","display":""},` +
+		`"plan":"abc","counts":{"changes":22},` +
 		`"resources":{"create":0,"update":0,"replace":0,"delete":0,"forget":0,"import":22,"changes":[{"address":"aws_s3_bucket.logs","action":"import"}],"more":21},` +
 		`"source":{"repo":"infra","commit":"e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9","forge":"gitlab","merge_request":42}}`
 	if string(b) != want {

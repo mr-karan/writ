@@ -9,7 +9,7 @@ import (
 
 func TestIdleEnvTabs(t *testing.T) {
 	busy := server.OverviewEnv{Name: "prod", Stacks: 2}
-	planned := server.OverviewEnv{Name: "new", Plans: server.LiveCounts{Pending: 1}}
+	planned := server.OverviewEnv{Name: "new", Plans: server.LiveCounts{Ready: 1}}
 	failed := server.OverviewEnv{Name: "broken", Failed: 1}
 	empty := server.OverviewEnv{Name: "qa"}
 	tests := []struct {

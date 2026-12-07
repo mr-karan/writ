@@ -4,7 +4,7 @@
 //
 //   [{ "url": "http://127.0.0.1:4318/", "out": "home-1440-light.png",
 //      "width": 1440, "height": 900, "scheme": "light", "dpr": 1,
-//      "full": true, "maxHeight": 1600, "clip": "#plan-approvals",
+//      "full": true, "maxHeight": 1600, "clip": "#plan-changes",
 //      "eval": "document.documentElement.scrollHeight" }]
 //
 // `full` shoots the whole page, up to `maxHeight` CSS pixels. `clip` shoots

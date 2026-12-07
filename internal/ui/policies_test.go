@@ -97,7 +97,7 @@ func seedPolicyPlans(t *testing.T, f *fixture) map[string]string {
 	}{
 		{"prod", "network", control.RefusedPlan, `{"set":"examples","level":"mandatory","rule":"deny_delete","outcome":"deny","message":"m"}`},
 		{"staging", "network", control.RefusedPlan, `{"set":"examples","level":"mandatory","rule":"deny_delete","outcome":"deny","message":"m"}`},
-		{"prod", "app", control.Pending, `{"set":"examples","level":"mandatory","rule":"warn_replace","outcome":"warn","message":"m"},{"set":"advice","level":"advisory","rule":"warn","outcome":"warn","message":"m"}`},
+		{"prod", "app", control.Ready, `{"set":"examples","level":"mandatory","rule":"warn_replace","outcome":"warn","message":"m"},{"set":"advice","level":"advisory","rule":"warn","outcome":"warn","message":"m"}`},
 	} {
 		at := now.Add(time.Duration(i-10) * time.Minute)
 		ref := fmt.Sprintf("POLICYUI%018d", i)
@@ -167,19 +167,19 @@ func TestPoliciesPage(t *testing.T) {
 	}
 	checkPage(t, p, "")
 	allWords := words(p.doc)
-	for _, want := range []string{"Policy sets 2", "1 mandatory · 1 advisory", "Rules 32", "Denies 2 in the last 7 days", "Warnings 2 in the last 7 days"} {
+	for _, want := range []string{"Policy sets 2", "1 mandatory · 1 advisory", "Rules 31", "Denies 2 in the last 7 days", "Warnings 2 in the last 7 days"} {
 		if !strings.Contains(allWords, want) {
 			t.Errorf("summary strip lacks %q:\n%s", want, allWords)
 		}
 	}
 	examples, advice := setSection(t, p.doc, "examples"), setSection(t, p.doc, "advice")
 	ex, ad := words(examples), words(advice)
-	for _, want := range []string{"mandatory Denies block", "Block resource deletions in prod", "Warn on resource replacements", "deny_delete", "deletes.rego:", "deny network@prod refused", "warn app@prod pending"} {
+	for _, want := range []string{"mandatory Denies block", "Block resource deletions in prod", "Warn on resource replacements", "deny_delete", "deletes.rego:", "deny network@prod refused", "warn app@prod ready"} {
 		if !strings.Contains(ex, want) {
 			t.Errorf("the section of examples lacks %q:\n%s", want, ex)
 		}
 	}
-	for _, want := range []string{"advisory Denies warn", "warn", "tags.rego:", "Warn", "warn app@prod pending"} {
+	for _, want := range []string{"advisory Denies warn", "warn", "tags.rego:", "Warn", "warn app@prod ready"} {
 		if !strings.Contains(ad, want) {
 			t.Errorf("the section of advice lacks %q:\n%s", want, ad)
 		}

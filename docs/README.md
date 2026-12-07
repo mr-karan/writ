@@ -1,6 +1,6 @@
 # Writ documentation
 
-Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentofu.org). Point `writ serve` at a Git repository of [stacks](concepts/glossary.md) and submit a commit; Writ plans it on your server, enforces OPA Rego policies, waits for peer approvals on that exact plan ID, and applies the [sealed](concepts/glossary.md) (encrypted with the environment's key) saved plan.
+Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentofu.org). Review infrastructure changes on the Git host. After merge, Writ plans changed stacks and a person applies the [sealed](concepts/glossary.md) saved plan.
 
 Writ ships as one Go binary under the Apache 2.0 license, with no limits on users, runs, or resources. A team server stores records in Postgres; `writ serve --dev` runs on loopback with SQLite and needs no cloud account.
 
@@ -26,8 +26,8 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 
 ## Use Writ
 
-- [Plan and apply](use/plan-and-apply.md): plan commits, approve plans, apply by ID or after merge, recover lost replies, and override.
-- [Control UI](use/control-ui.md): review masked plans, inspect stacks and drift, approve changes, and read audit rows in a browser.
+- [Plan and apply](use/plan-and-apply.md): preview a change and apply after merge, recover lost replies, and override.
+- [Control UI](use/control-ui.md): review masked plans, inspect stacks and drift, apply merged changes, and read audit rows in a browser.
 - [Drift checks](use/drift.md): schedule drift checks and detect out-of-band state writes.
 - [Audit log](use/audit-log.md): query who did what via the CLI, control UI, or HTTP API.
 - [Adopt existing state](use/adopt-state.md): seal a secret set for state that Writ didn't write.
@@ -48,16 +48,15 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 ## CI and automation
 
 - [Set up GitHub Actions](ci/github-actions.md): plan pull requests and pushes from GitHub Actions with OIDC tokens and `writ ci github`.
-- [Set up GitLab CI](ci/gitlab-ci.md): plan and approve with GitLab CI components and `writ ci gitlab`.
+- [Set up GitLab CI](ci/gitlab-ci.md): preview changes with GitLab CI components and `writ ci gitlab`.
 - [Webhooks](ci/webhooks.md): receive verified push webhooks from GitHub and GitLab for immediate default-branch reads.
 - [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit and a commit status for each apply.
-- [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and approval events to Slack or HMAC-signed webhooks.
+- [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and ready-to-apply events to Slack or HMAC-signed webhooks.
 
 ## Run a server
 
 - [Deploy a server](server/deploy.md): run `writ serve` with Postgres, a container image, or NixOS, and back up or upgrade.
 - [Sign-in and access](server/sign-in-and-access.md): configure OIDC issuers, browser and device login, sessions, teams, grants, and `admin`.
-- [Approval rules](server/approval-rules.md): require 1 to 10 approvals by stack, environment, and risk class.
 - [Repositories](server/repositories.md): connect GitHub, GitLab, or local repositories and configure stack discovery rules.
 - [AWS roles and credentials](server/aws-credentials.md): configure `plan_role`, `apply_role`, S3 state backends, and `provider_env`.
 - [Run isolation and egress](server/run-isolation.md): configure `provider_uids`, Linux namespaces, cgroup limits, seccomp, and the egress proxy.

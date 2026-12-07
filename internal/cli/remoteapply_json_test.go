@@ -18,7 +18,7 @@ func applyingStandIn(t *testing.T) *httptest.Server {
 	t.Helper()
 	const id = "d3f700d860a97483a7ad509c31fe9e28"
 	run := &server.RunInfo{ID: standInRun, Plan: id, Status: "applying", Env: "prod", Stack: "network",
-		Actor: server.Principal{Display: "alice"}, ApprovedBy: []server.ApprovalInfo{}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
+		Actor: server.Principal{Display: "alice"}, NamedBy: "plan", StartedAt: "2026-11-11T10:00:00Z"}
 	reply := func(w http.ResponseWriter, status int, doc any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)

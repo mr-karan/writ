@@ -18,7 +18,7 @@ raw := out.Plan
 m, version, err := s.planMask(ctx, read, raw.File, refused)
 doc, err := m.Plan(raw.JSON)                                                      // only the masked document leaves the run
 body, err := json.Marshal(doc)
-res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env), control.Pending
+res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env), control.Ready
 res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 ```
 
@@ -57,7 +57,7 @@ Four constraints shape the codebase:
 | `awsrole` | AWS STS `AssumeRole`, loopback container credential endpoint, session refresh `Keeper` | none |
 | `notify` | Outbound Slack and HMAC-signed webhook notifications, bounded queues, retries, TLS/DNS classification | none |
 | `runner` | Data-only `Job`/`Executor` interface and `Local` executor (UID pool, scratch dir, egress proxy, install proxy, loopback relay); holds no keys, DB, forge, or mask | `egress`, `runas`, `tofu` |
-| `control` | Control database store on SQLite/Postgres (configs, teams, grants, repos, blobs, plans, approvals, runs, sessions, audit, state index, HTTP state backend) | `authz`, `sqldb` |
+| `control` | Control database store on SQLite/Postgres (configs, teams, grants, repos, blobs, plans, runs, sessions, audit, state index, HTTP state backend) | `authz`, `sqldb` |
 | `mask` | Single masking boundary for plan JSON, plan/apply text, events, diagnostics, state index, and egress hostnames | `value` |
 | `tfstate` | OpenTofu `http` backend (`/v1/tfstate/`), per-run hashed tokens, sealed state storage | `control` |
 | `policy` | Host-side Rego compilation against input schema and bounded child-process OPA evaluation (sole OPA importer) | none |
@@ -98,7 +98,7 @@ commit ─ repo.TofuSources ─▶ stack files, lock file, backend block
                                  ▼
     mask.Plan ─▶ masked plan ─ policy, plan point ─▶ control: plan row, saved plan sealed
                                                           │
-    approvals ─ policy, apply point ─ tofu apply of the saved plan, as a provider uid,
+    apply grant ─ policy, apply point ─ tofu apply of the saved plan, as a provider uid,
                                       with a state token that locks and writes
                                                           │
     tfstate: a new state version, sealed, with its secret set ─ mask.Index ─▶ state index rows

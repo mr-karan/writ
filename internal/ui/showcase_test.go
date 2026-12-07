@@ -91,7 +91,7 @@ func showcaseSites(t *testing.T) []showSite {
 	sites := []showSite{
 		{Name: "full", Base: full.base, Pages: pages, srv: full.srv},
 		{Name: "empty", Base: empty.base, srv: empty.srv, Pages: map[string]string{
-			"overview": "/ui/", "stacks": "/ui/stacks", "start": "/ui/start", "plans": "/ui/plans", "approvals": "/ui/approvals", "runs": "/ui/runs", "repos": "/ui/repos", "audit": "/ui/audit",
+			"overview": "/ui/", "stacks": "/ui/stacks", "start": "/ui/start", "plans": "/ui/plans", "runs": "/ui/runs", "repos": "/ui/repos", "audit": "/ui/audit",
 			"policies": "/ui/policies",
 		}},
 	}
@@ -115,7 +115,7 @@ func showcaseSites(t *testing.T) []showSite {
 				"plans":          {`href="#i-person"`, `href="#i-ci"`},
 				"stack-drift":    {"Drift check, every <time"},
 				"drift-check":    {"Drift check, every <time"},
-				"audit-filtered": {"approvals missing: 0 of 1", `href="#i-ci"`},
+				"audit-filtered": {"the plan must come from the default branch", `href="#i-ci"`},
 			}[name] {
 				if s.Name == "full" && !strings.Contains(body, mark) {
 					t.Errorf("%s: %s %s lacks %s", s.Name, name, path, mark)
@@ -247,7 +247,6 @@ func newShowcase(t *testing.T) *showcase {
 	cfg.Policy.Grants = append(cfg.Policy.Grants, authz.Grant{
 		Teams: []string{server.DevTeam}, Envs: []string{showcaseEnv}, Stacks: []string{"app"}, Can: []authz.Op{authz.Read},
 	})
-	cfg.Policy.Approvals = []authz.ApprovalRule{{Stacks: []string{"**"}, Envs: []string{"*"}, Risks: authz.Risks, Need: 1}}
 	examples, err := policy.LoadDir("../../examples/policy")
 	if err != nil {
 		t.Fatal(err)
@@ -405,13 +404,6 @@ func (x *showcase) until(path, key, pending string) server.RemotePlan {
 	}
 }
 
-func (x *showcase) approve(reviewer *server.Server, id string) {
-	x.t.Helper()
-	if status := x.call(reviewer, http.MethodPost, "/v1/plans/"+id+"/approvals", nil, nil); status != http.StatusOK {
-		x.t.Fatalf("approve %s: %d", id, status)
-	}
-}
-
 // apply starts a run of plan id and returns its id, once it ends unless
 // wait is false.
 func (x *showcase) apply(id string, wait bool) string {
@@ -448,13 +440,11 @@ func (x *showcase) seed() map[string]string {
 	ru.Mount()
 
 	superseded := x.plan(x.srv, "app", server.DevEnv, true)
-	applied := x.plan(x.srv, "app", server.DevEnv, true)
-	x.approve(reviewer, applied.ID)
+	applied := x.planOf(x.srv, "app", server.DevEnv, "refs/heads/main", true)
 	appliedRun := x.apply(applied.ID, true)
 
 	x.tofu.set("app", third)
-	failed := x.plan(x.srv, "app", server.DevEnv, true)
-	x.approve(reviewer, failed.ID)
+	failed := x.planOf(x.srv, "app", server.DevEnv, "refs/heads/main", true)
 	failedRun := x.apply(failed.ID, true)
 	x.tofu.set("app", second)
 
@@ -464,7 +454,6 @@ func (x *showcase) seed() map[string]string {
 	pending := x.plan(x.srv, "app", server.DevEnv, true)
 	ci := x.ciPlan(pending)
 	approved := x.plan(x.srv, "network", server.DevEnv, true)
-	x.approve(reviewer, approved.ID)
 	others := x.plan(reviewer, "network", server.DevEnv, true)
 	refused := x.plan(x.srv, "app", "prod", true)
 	x.tofu.set("network", quiet)
@@ -474,22 +463,19 @@ func (x *showcase) seed() map[string]string {
 		t.Fatalf("the plan of nothing is %s", unchanged.Status)
 	}
 
-	slow := x.plan(x.srv, "slow", server.DevEnv, true)
-	x.approve(reviewer, slow.ID)
+	slow := x.planOf(x.srv, "slow", server.DevEnv, "refs/heads/main", true)
 
 	// The plans of one stack by source, as a team makes them: the default
 	// branch's plan applied, two plans of a merge request, then a plan of
 	// the default branch a person made from the CLI, which waits for its
 	// apply and made the merge request's plan stale.
 	merged := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
-	x.approve(reviewer, merged.ID)
 	x.apply(merged.ID, true)
 	x.recommit("edge")
 	x.ciPlanOf(merged, "GL1850001GL1850001GL185000", "7a10c4e95b3d4f02a6e8d1c35f9b2e47", "1850001", 57, "replica-count", true)
 	x.recommit("edge")
 	replaced := x.ciPlanOf(merged, "GL1850002GL1850002GL185000", "c93f5e1ab2d74c68905e3fa17d40b6e2", "1850002", 57, "replica-count", true)
 	waiting := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
-	x.approve(reviewer, waiting.ID)
 	reviewer.Close()
 
 	if _, err := x.store.ReplaceIndex(ctx, control.IndexWrite{Env: server.DevEnv, Stack: "app", Backend: control.BackendHTTP, Version: 1, At: time.Now(),
@@ -529,10 +515,9 @@ func (x *showcase) seed() map[string]string {
 	}
 	seedOutsideWrite(t, x.store, showcaseEnv, 5)
 
-	// An apply of the CI job's plan before its approval is refused, so its
-	// audit trail shows the missing approval.
-	if status := x.call(x.srv, http.MethodPost, "/v1/runs", map[string]any{"format": "writ.run-request/v1", "plan": ci}, nil); status != http.StatusForbidden {
-		t.Fatalf("apply the CI job's plan before its approval: %d", status)
+	// The preview is refused at apply and appears in the audit log.
+	if status := x.call(x.srv, http.MethodPost, "/v1/runs", map[string]any{"format": "writ.run-request/v1", "plan": ci}, nil); status != http.StatusConflict {
+		t.Fatalf("apply the preview: %d", status)
 	}
 
 	// Another control plane that starts on the same database ends what it
@@ -553,11 +538,9 @@ func (x *showcase) seed() map[string]string {
 		"plans-list":      "/ui/plans?view=all&env=*",
 		"plan-waiting":    "/ui/plans/" + waiting.ID,
 		"plan-replaced":   "/ui/plans/" + replaced,
-		"approvals":       "/ui/approvals",
 		"plans-failed":    "/ui/plans?env=" + showcaseEnv,
 		"plan-tags":       "/ui/plans/" + tags.ID,
 		"stack-outside":   "/ui/stack?stack=app&env=" + showcaseEnv,
-		"approvals-all":   "/ui/approvals?env=*",
 		"plan-pending":    "/ui/plans/" + pending.ID,
 		"plan-others":     "/ui/plans/" + others.ID,
 		"plan-ci":         "/ui/plans/" + ci,
@@ -640,8 +623,8 @@ func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr 
 	if err := x.store.CreatePlan(ctx, p, control.TokenUse{}, e); err != nil {
 		x.t.Fatal(err)
 	}
-	res := control.PlanResult{ID: id, Status: control.Pending, MadeAt: now, ExpiresAt: src.ExpiresAt, Risks: src.Risks, Changes: src.Changes,
-		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Need: src.Need, NeedRules: src.NeedRules, Tofu: src.Tofu}
+	res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: now, ExpiresAt: src.ExpiresAt, Risks: src.Risks, Changes: src.Changes,
+		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Tofu: src.Tofu}
 	if err := x.store.FinishPlan(ctx, ref, res, control.Entry{At: now, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 		x.t.Fatal(err)
 	}

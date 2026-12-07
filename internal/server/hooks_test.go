@@ -544,7 +544,7 @@ grant {
   teams = ["apps_readers"]
   stacks = ["apps/**"]
   envs = ["*"]
-  can = ["read", "plan", "approve"]
+  can = ["read", "plan"]
 }
 `)
 	as := func(login string) string { return f.token(map[string]any{"user_login": login, "project_id": "5000"}) }

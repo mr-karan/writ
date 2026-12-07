@@ -109,22 +109,13 @@ func TestMigrationExpiresV4Plans(t *testing.T) {
 				}
 				continue
 			}
-			from := control.PlanStatus(map[string]string{"PENDING": "pending", "PLANNING": "planning"}[ref])
+			from := map[string]control.PlanStatus{"PENDING": control.Ready, "PLANNING": control.Planning}[ref]
 			if len(evs) != 1 || evs[0].From != from || evs[0].To != control.Expired || evs[0].Reason != "made before approvals" ||
 				evs[0].At.Before(before) || evs[0].At.After(after) || evs[0].Person != "" {
 				t.Errorf("plan %s's events: %+v; want one move from %s to expired, made before approvals, between %s and %s", ref, evs, from, before, after)
 			}
 		}
 
-		// The same person under a canonical spelling of the host cannot
-		// approve the plan: it is no longer live.
-		_, err = s.Approve(ctx, control.Approval{Person: "gitlab.example.com/user/1001", Display: "alice", ApprovedAt: after},
-			[]string{"11111111111111111111111111111111"}, need(1), control.TokenUse{},
-			control.Entry{At: after, Kind: "approve", Decision: control.Allowed, ConfigID: cfg})
-		var ae *control.ApprovalError
-		if !errors.As(err, &ae) || ae.Status != control.Expired {
-			t.Errorf("approved a plan of schema version 4: %v", err)
-		}
 	})
 }
 
@@ -390,7 +381,7 @@ func TestMigratePlanNoChanges(t *testing.T) {
 		if err := insert("REF4444", "44444444444444444444444444444444", "unchanged"); err == nil {
 			t.Fatal("the CHECK took a status the lifecycle does not know")
 		}
-		for id, want := range map[string]control.PlanStatus{applied: control.Applied, approved: control.Approved, "33333333333333333333333333333333": control.NoChanges} {
+		for id, want := range map[string]control.PlanStatus{applied: control.Applied, approved: control.Ready, "33333333333333333333333333333333": control.NoChanges} {
 			if p, err := s.Plan(ctx, id, t0); err != nil || p.Status != want {
 				t.Errorf("plan %s: %s, %v; want %s", id, p.Status, err, want)
 			}
@@ -398,8 +389,9 @@ func TestMigratePlanNoChanges(t *testing.T) {
 		if run, err := s.GetRun(ctx, "RUN1"); err != nil || run.PlanID != applied {
 			t.Fatalf("the run from before: %+v, %v", run, err)
 		}
-		if as, err := s.Approvals(ctx, []string{approved}); err != nil || len(as[approved]) != 1 {
-			t.Fatalf("the approval from before: %v, %v", as, err)
+		var history int
+		if err := raw.QueryRowContext(ctx, "SELECT count(*) FROM approvals WHERE plan_id = ?", approved).Scan(&history); err != nil || history != 1 {
+			t.Fatalf("historical approval count: %d, %v", history, err)
 		}
 		if e.Name == "sqlite" {
 			for _, check := range []string{"PRAGMA integrity_check", "PRAGMA foreign_key_check"} {

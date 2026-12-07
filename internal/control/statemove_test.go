@@ -173,7 +173,7 @@ func TestMoveStateRefusesPlanAndApplyUnderOldName(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)
-		plan := l.plan("app", t0, control.Approved, 0)
+		plan := l.plan("app", t0, control.Ready)
 		if _, err := moveStateUnchanged(l, "app", "web"); err != nil {
 			t.Fatal(err)
 		}
@@ -436,7 +436,7 @@ func TestMoveStateRefusesActivePlanAndApply(t *testing.T) {
 				if err := s.FinishPlan(ctx, ref, control.PlanResult{Status: control.Failed, MadeAt: at}, l.entry("plan")); err != nil {
 					t.Fatal(err)
 				}
-				run, err := l.begin(l.plan(stack, at, control.Approved, 0), "apply-"+stack, "", at)
+				run, err := l.begin(l.plan(stack, at, control.Ready), "apply-"+stack, "", at)
 				if err != nil {
 					t.Fatal(err)
 				}

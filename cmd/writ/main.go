@@ -221,7 +221,7 @@ func (inv *invocation) run(args []string) int {
 	if g.server != "" && name != "login" && name != "logout" && name != "repo" && name != "ui" && name != "ci" && name != "mcp" {
 		f := fs.Lookup("remote")
 		if f == nil {
-			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, approve, reject, show, runs, audit, whoami, repo, ci, ui, and mcp"})
+			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, show, runs, audit, whoami, repo, ci, ui, and mcp"})
 		}
 		_ = f.Value.Set("true")
 	}
@@ -379,37 +379,6 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			}
 			return app.RemoteApply(ctx, cli.RemoteApplyOptions{JSON: *j, Override: *override, ID: pos[0]})
 		}, nil
-	case "approve":
-		j := asJSON()
-		rem := fs.Bool("remote", true, "approve on writ serve; approve has no local form")
-		pipeline := fs.Bool("pipeline", false, "in a CI job: approve every pending plan of the job's own pipeline, all or none")
-		withdraw := fs.Bool("withdraw", false, "take back your approval of the plan, until it starts applying")
-		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if !*rem {
-				return &cli.UsageError{Msg: "approve asks writ serve: writ approve --remote ID"}
-			}
-			if len(pos) > 1 {
-				return &cli.UsageError{Msg: "approve takes one plan id"}
-			}
-			o := cli.ApproveOptions{JSON: *j, Pipeline: *pipeline, Withdraw: *withdraw}
-			if len(pos) == 1 {
-				o.ID = pos[0]
-			}
-			return app.Approve(ctx, o)
-		}, nil
-	case "reject":
-		j := asJSON()
-		rem := fs.Bool("remote", true, "reject on writ serve; reject has no local form")
-		reason := fs.String("reason", "", "why the plan should not apply, `10 to 500 characters`")
-		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if !*rem {
-				return &cli.UsageError{Msg: "reject asks writ serve: writ reject --remote ID --reason TEXT"}
-			}
-			if len(pos) != 1 {
-				return &cli.UsageError{Msg: "reject takes one plan id"}
-			}
-			return app.Reject(ctx, cli.RejectOptions{JSON: *j, ID: pos[0], Reason: *reason})
-		}, nil
 	case "state":
 		j := asJSON()
 		// state always asks a control plane; --remote is kept for the
@@ -546,7 +515,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		fs.StringVar(&o.Plan, "plan", "", "the rows of the plan with this `id` or ref, of its run, and of the run's state writes")
 		fs.StringVar(&o.Run, "run", "", "the rows of the run with this `id`")
 		fs.StringVar(&o.Person, "person", "", "the rows of the person with this `id`, as writ whoami prints it")
-		fs.StringVar(&o.Op, "op", "", "the rows of this `operation`, such as plan, approve, apply, or state-write")
+		fs.StringVar(&o.Op, "op", "", "the rows of this `operation`, such as plan, apply, or state-write")
 		fs.BoolVar(&o.Changes, "changes", false, "leave out the reads: the rows of op read and state-read, and the GET requests of no op that were allowed or needed no decision")
 		fs.StringVar(&o.Since, "since", "", "the rows at or after this RFC 3339 `time`")
 		fs.StringVar(&o.Until, "until", "", "the rows before this RFC 3339 `time`")

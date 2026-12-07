@@ -19,7 +19,7 @@ type chatBatchKey struct {
 
 func batchKey(ev Event) (chatBatchKey, bool) {
 	src := ev.Source
-	if ev.Event != EventReadyToApply && ev.Event != EventApprovalNeeded || src == nil || src.Repo == "" {
+	if ev.Event != EventReadyToApply || src == nil || src.Repo == "" {
 		return chatBatchKey{}, false
 	}
 	if src.MergeRequest > 0 {
@@ -58,7 +58,6 @@ func (d *Dispatcher) deliverBatch(w *worker, b *chatBatch) {
 
 func batchAttachment(a *slackAttachment, channel Target, events []Event) string {
 	stacks, envs := map[string]bool{}, map[string]bool{}
-	var approvals int
 	var mergers, handles []string
 	src := events[0].Source
 	for _, ev := range events {
@@ -66,9 +65,7 @@ func batchAttachment(a *slackAttachment, channel Target, events []Event) string 
 		if src.MergeRequestTitle == "" && ev.Source.MergeRequestTitle != "" {
 			src = ev.Source
 		}
-		if ev.Event == EventApprovalNeeded {
-			approvals++
-		} else if ev.MergedBy != nil {
+		if ev.MergedBy != nil {
 			if handle := channel.Mentions[ev.MergedBy.Person]; ChatMention(handle) != "" {
 				handles = append(handles, handle)
 			} else if name := code(oneLine(ev.MergedBy.Display)); name != "" && !slices.Contains(mergers, name) {
@@ -76,19 +73,8 @@ func batchAttachment(a *slackAttachment, channel Target, events []Event) string 
 			}
 		}
 	}
-	count := plural(len(stacks), "stack")
 	a.Color = colorGreen
-	switch approvals {
-	case 0:
-		a.Title = count + " ready to apply"
-	case len(events):
-		a.Color, a.Title = colorAmber, count+" waiting for approval"
-	default:
-		a.Color, a.Title = colorAmber, count+" planned"
-	}
-	if approvals > 0 {
-		handles = append(handles, channel.ApprovalMentions...)
-	}
+	a.Title = plural(len(stacks), "stack") + " ready to apply"
 	if len(envs) == 1 {
 		a.Title += " in " + escapeSlack(oneLine(events[0].Env))
 	} else {
@@ -134,10 +120,6 @@ func batchAttachment(a *slackAttachment, channel Target, events []Event) string 
 		}
 		if ev.ApplyBlocked != "" {
 			row += " · " + escapeSlack(oneLine(ev.ApplyBlocked))
-		} else if ev.Event == EventApprovalNeeded && ev.Counts != nil {
-			row += " · needs " + plural(ev.Counts.Need, "approval")
-		} else if ev.Event == EventReadyToApply && approvals > 0 {
-			row += " · ready to apply"
 		}
 		// Leave room for attachment fields and JSON escaping.
 		if rows.Len()+len(row) > MaxBodyBytes/2 {

@@ -23,7 +23,6 @@ const (
 	ApplyStateMoved        ApplyReason = "state-moved"
 	ApplyStackMoved        ApplyReason = "stack-moved"
 	ApplyNotDefaultBranch  ApplyReason = "not-default-branch"
-	ApplyApprovalsMissing  ApplyReason = "approvals-missing"
 	ApplyPolicyDenied      ApplyReason = "policy-denied"
 	ApplyPolicyError       ApplyReason = "policy-error"
 	ApplyNoGrant           ApplyReason = "no-grant"
@@ -40,7 +39,6 @@ const (
 	ApplyInvalidOverride   ApplyReason = "invalid-override"
 	ApplyOverrideUnused    ApplyReason = "override-unused"
 	ApplyBusy              ApplyReason = "busy"
-	ApplyApprovalsChanged  ApplyReason = "approvals-changed"
 )
 
 // ApplyVerdict carries the same reason and next action to every surface.
@@ -91,7 +89,7 @@ type applyOptions struct {
 
 // A nil principal asks about the plan itself. Comments and notifications
 // have no applicant whose grants or apply policy can be checked.
-func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, approvals []control.Approval, opts applyOptions) (applyCheck, error) {
+func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, opts applyOptions) (applyCheck, error) {
 	if pr != nil && !pr.isPerson() {
 		return s.applyDetails(ctx, p, personApplyRequired(), opts)
 	}
@@ -123,8 +121,7 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 		}
 		opts.override = strings.TrimSpace(opts.override)
 	}
-	rules := s.rules()
-	if (p.Status.Live() || p.Status == control.NoChanges) && !rules.Approvable(p) {
+	if (p.Status.Live() || p.Status == control.NoChanges) && p.Source.Commit == "" && !s.cfg.Dev {
 		return blockApply(ApplySpeculative, diag.SavedPlan, http.StatusConflict,
 			"This speculative plan is of files a client sent", "Push the commit and plan it."), nil
 	}
@@ -173,16 +170,13 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, a
 		return blockApply(ApplyNoSavedPlan, diag.SavedPlan, http.StatusConflict,
 			"This plan has no saved plan", "Plan the commit again."), nil
 	}
-	return s.applyRequirements(ctx, p, pr, rules, approvals, opts, check), nil
+	return s.applyRequirements(ctx, p, pr, opts, check), nil
 }
 
-func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *principal, rules control.Rules, approvals []control.Approval, opts applyOptions, check applyCheck) applyCheck {
-	if refused := rules.ApplyApproval(p, rules.Tally(p, approvals)); refused != nil {
-		return approvalVerdict(refused)
-	}
+func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *principal, opts applyOptions, check applyCheck) applyCheck {
 	var blocked applyCheck
 	if pr != nil && s.policy != nil && p.Tofu != nil {
-		d, err := s.applyPolicy(ctx, p, pr, approvals)
+		d, err := s.applyPolicy(ctx, p, pr)
 		if err != nil {
 			s.log.Warn("evaluate apply policy", "plan", p.ID, "err", err)
 			return blockApply(ApplyPolicyError, diag.Policy, http.StatusConflict,
@@ -260,11 +254,7 @@ func planStatusVerdict(p control.Plan) applyCheck {
 	case control.NoChanges:
 		return blockApply(ApplyNoChanges, diag.State, http.StatusConflict, "This plan changes no resource", "")
 	case control.Rejected:
-		c := blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, "This plan was rejected", "Plan again.")
-		if p.Rejection != nil {
-			c.Diagnostics = []Diagnostic{{"error", string(diag.State), "Rejected by " + p.Rejection.Display + ": " + p.Rejection.Reason}}
-		}
-		return c
+		return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, "This plan was rejected", "Plan again.")
 	case control.RefusedPlan:
 		var d policy.Decision
 		if json.Unmarshal(p.Policy, &d) == nil && d.Outcome.Denies() {
@@ -294,16 +284,6 @@ func sourceUnavailableVerdict(re *repoError) applyCheck {
 	c := blockApply(ApplySourceUnavailable, re.class, re.status, "Writ could not verify this plan's source", "Check the Git host and try again.")
 	c.repo = re
 	c.Diagnostics = []Diagnostic{{"error", string(re.class), re.msg}}
-	return c
-}
-
-func approvalVerdict(refused *control.NotApplicableError) applyCheck {
-	if refused.Need <= refused.Have {
-		return unusedOverrideVerdict()
-	}
-	c := blockApply(ApplyApprovalsMissing, diag.Denied, http.StatusForbidden,
-		fmt.Sprintf("This plan has %d of the %s its rules need", refused.Have, approvalWords(refused.Need)), "Get the remaining approvals.")
-	c.auditSummary = fmt.Sprintf("approvals missing: %d of %d", refused.Have, refused.Need)
 	return c
 }
 
@@ -375,8 +355,6 @@ func (c applyCheck) refusalSummary() string {
 			return "limit: concurrent applies"
 		}
 		return "another run is applying to this stack"
-	case ApplyApprovalsChanged:
-		return "approvals changed before the apply could start"
 	}
 	return ""
 }

@@ -25,24 +25,15 @@ type Writ struct {
 	Environment string
 	Stack       string
 	Actor       Actor
-	// Approvals are the approvals that count, at the apply point. The plan
-	// point has none.
-	Approvals []Approval
 }
 
-// Actor is the plan's author at the plan point, and the person or CI job
+// Actor is the plan's author at the plan point, and the person
 // that asks for the apply at the apply point.
 type Actor struct {
 	Person  string   `json:"person"`
 	Display string   `json:"display"`
 	Kind    string   `json:"kind"`
 	Teams   []string `json:"teams"`
-}
-
-type Approval struct {
-	Person  string `json:"person"`
-	Display string `json:"display"`
-	Via     string `json:"via"`
 }
 
 // maskedKeys are the top-level keys of the masked plan document, the
@@ -86,19 +77,17 @@ func NewInput(doc []byte, w Writ) (Input, error) {
 		return Input{}, errors.New("the input has no time")
 	case w.Environment == "" || w.Stack == "":
 		return Input{}, errors.New("the input names no environment or no stack")
-	case w.Decision == PlanPoint && len(w.Approvals) > 0:
-		return Input{}, errors.New("the plan point has no approvals")
+
 	}
 	actor := w.Actor
 	actor.Teams = nonNil(actor.Teams)
 	head, err := json.Marshal(struct {
-		Decision    Point      `json:"decision"`
-		Now         string     `json:"now"`
-		Environment string     `json:"environment"`
-		Stack       string     `json:"stack"`
-		Actor       Actor      `json:"actor"`
-		Approvals   []Approval `json:"approvals"`
-	}{w.Decision, w.Now.UTC().Format(time.RFC3339Nano), w.Environment, w.Stack, actor, nonNil(w.Approvals)})
+		Decision    Point  `json:"decision"`
+		Now         string `json:"now"`
+		Environment string `json:"environment"`
+		Stack       string `json:"stack"`
+		Actor       Actor  `json:"actor"`
+	}{w.Decision, w.Now.UTC().Format(time.RFC3339Nano), w.Environment, w.Stack, actor})
 	if err != nil {
 		return Input{}, err
 	}

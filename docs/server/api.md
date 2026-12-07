@@ -22,7 +22,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
 | `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` for a new or reused plan |
-| `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` evaluated under current config; `started_by` is `person`, `ci`, or `writ`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
+| `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` uses current plan statuses, including `ready`; `started_by` is `person`, `ci`, or `writ`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate/v0`: copies the newest S3 state into the `http` backend ([Move a stack's state from S3 to Writ](../use/migrate-state.md)) |
@@ -37,9 +37,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/drift?env=&stack=&limit=` | `read` | `writ.drift/v0` (up to `limit`, default 50, max 200; adds `checks` history when both `env` and `stack` are set) |
 | `GET /v1/drift/{id}` | `read` | `writ.drift-check/v0` by check `ref` or plan ID (`404` once pruned past 20 kept checks) |
 | `GET /v1/index?env=&stack=` | `read` | `writ.state-index/v0` (`404` if unindexed) |
-| `GET /v1/overview` | any token | `writ.overview/v0`: authorized counts, stacks, active and pending plans, alerts, and repo poll status |
-| `POST /v1/plans/{id}/approvals`, `POST /v1/approvals`, `DELETE /v1/plans/{id}/approvals/mine` | `approve` | `writ.approve/v0` ([Approval routes](#approval-routes)) |
-| `POST /v1/plans/{id}/reject` | `approve`, or the plan's author | `writ.remote-plan/v0` ([Approval routes](#approval-routes)) |
+| `GET /v1/overview` | any token | `writ.overview/v0`: authorized counts, stacks, plans in progress, alerts, and repo poll status |
 | `POST /v1/runs` | Signed-in person with `apply` for the risk classes | `202` and `writ.remote-run/v0` (`applying`) |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
 | `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying holds until a new line arrives or the run ends |
@@ -47,7 +45,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | `writ.apply-outcome/v0`: `started` with run, or `none` (closes unused key) |
 | `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` ([Read the audit log](../use/audit-log.md)) |
 | `GET`, `POST`, `LOCK`, `UNLOCK /v1/tfstate/{stack}` (and `/lock`) | run state token | OpenTofu `http` backend (`plan` tokens: `GET` only; `apply` tokens: `GET`/`POST`/`LOCK`/`UNLOCK`) |
-| `GET`, `POST /ui/...` | browser session | [Control UI](../use/control-ui.md) (`/ui/`, `/ui/stack?stack=&env=`, `/ui/plans`, `/ui/plans/{id}`, `POST /ui/plans/{id}/approve`, `/ui/runs`, `/ui/runs/{id}`, `/ui/drift/{id}`, `/ui/approvals`, `/ui/access`, `/ui/whoami`, `/ui/audit`, `/ui/repos`, `/ui/repos/new`, `/ui/repos/{name}`, `/ui/settings`, `/ui/start`, `/ui/login`, `/ui/login/dev`, `/ui/callback`, `/ui/logout`) |
+| `GET`, `POST /ui/...` | browser session | [Control UI](../use/control-ui.md) (`/ui/`, `/ui/stack?stack=&env=`, `/ui/plans`, `/ui/plans/{id}`, `POST /ui/plans/{id}/apply`, `/ui/runs`, `/ui/runs/{id}`, `/ui/drift/{id}`, `/ui/access`, `/ui/whoami`, `/ui/audit`, `/ui/repos`, `/ui/repos/new`, `/ui/repos/{name}`, `/ui/settings`, `/ui/start`, `/ui/login`, `/ui/login/dev`, `/ui/callback`, `/ui/logout`) |
 
 ### Error classes
 
@@ -57,29 +55,19 @@ Each error's class, HTTP status, and exit code are in [Errors](../cli/errors.md#
 
 A saved plan started by Writ has `started_by: "writ"`. When Writ knows which merge changed the stack, `origin.merged_request` gives its merge request or pull request number. A CI plan from a merge request pipeline uses `origin.merge_request`.
 
-A plan receives its hash `id` only after OpenTofu finishes; the `202` response references it by `ref` and `Location`:
+A plan receives its hash `id` after OpenTofu finishes. The `202` response identifies the request by `ref` and the `Location` header.
 
-```
-$ curl -sS -i -X POST $SERVER/v1/plans -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data @req.json
-HTTP/1.1 202 Accepted
-Cache-Control: no-store
-Content-Type: application/json
-Location: /v1/plans/A37QLN5SAWRF4BPAFWTECPCBY2
-X-Content-Type-Options: nosniff
-X-Request-Id: DVMTCUXLO3LWMBRU44ORICSS7S
-Date: Mon, 16 Nov 2026 03:29:55 GMT
-Content-Length: 695
+Use `status=ready` to find saved plans with changes. Both `pending` and `approved` return `400 usage` as filters.
 
-{"format":"writ.remote-plan/v0","ok":true,"plan":{"ref":"A37QLN5SAWRF4BPAFWTECPCBY2","id":"","status":"planning","env":"dev","stacks":[{"stack":"app","changes":0,"source_digest":""}],"author":{"kind":"dev","issuer":"dev","subject":"alice","display":"alice (dev)","person":"dev/alice","expires_at":""},"requested_at":"2026-11-16T03:29:55Z","risks":[],"teams_that_may_apply":[],"origin":{"kind":"dev"},"superseded_by":"","source":{"kind":"commit","repo":"demo","ref":"refs/heads/main","commit":"552091ed387347e8948abc28dd127d91513415e2","ref_check":"on-ref"},"approvals":{"need":0,"rules":[],"approved_by":[],"teams_that_may_approve":[]}},"document":null,"text":"","policy":null,"diagnostics":[]}
-```
+`GET /v1/plans/{id}` includes past approval and rejection transitions in `plan.history`. When present, `plan.recorded_approvals` lists the plan's past approvals that had not been withdrawn.
 
-Output under `writ serve --dev`, 2026-11-16 (responses also include `network`, `null` when `egress_mode = "off"`).
+The former plan approval, withdrawal, and rejection routes return `410 usage`. Review changes on the Git host.
 
 `POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A person can send `"source": {"default_branch": true}` in place of a ref and a commit: writ serve reads the default branch's newest commit from the Git host at that moment and plans it. It finds the repository by the stack, or takes `repo` when several repositories hold a stack of that name. A CI job always plans its own commit. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
 
 A request for a default branch commit reuses an in-progress or live plan of the same stack, environment, commit, and source digest. The `Location` header and `plan.ref` identify the existing plan. The caller needs the `read` grant to receive its details.
 
-`superseded_by` links to a newer pending plan in the same merge request:
+`superseded_by` links to a newer plan in the same merge request:
 
 ```
 $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $WRIT_ID_TOKEN" | jq -c '.plans[] | {id, superseded_by}'
@@ -87,9 +75,9 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 {"id":"5f5963813d1e23e5d72d59f6d3570457","superseded_by":"03bd0af91430f472335c13a6cd274a61"}
 ```
 
-A pending or approved plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It names the newer plan of that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
-
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
+
+A ready plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It names the newer plan of that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
 
 Example CI token refusals (replayed token, wrong audience, missing grant):
 
@@ -108,14 +96,10 @@ Output of a real run, 2026-11-10.
 
 `writ serve` marks two pre-acceptance plan refusals with `X-Writ-Retry`: `plan-slots` on `429` when all plan slots for the principal or server are busy, and `forge-rate-limit` on `503` (class `provider`, with `Retry-After`) when the Git host rate-limits calls while checking the commit. Clients can retry requests with either status and header pair unchanged; any other `429` or `503` may come from a proxy after `writ serve` accepted the request.
 
-## Approval routes
+## Apply and state routes
 
 | Method and path | Grant | Body | Response |
 | --- | --- | --- | --- |
-| `POST /v1/plans/{id}/approvals` | `approve` | empty, `{}`, or `writ.approve-request/v0` | `writ.approve/v0` |
-| `POST /v1/approvals` | `approve` (CI token) | `writ.approve-request/v0` (`pipeline: true`) | `writ.approve/v0` (approves all live plans in the pipeline; passes `200` on all-`no-changes` pipelines) |
-| `DELETE /v1/plans/{id}/approvals/mine` | `approve` | none | `writ.approve/v0` |
-| `POST /v1/plans/{id}/reject` | `approve`, or the plan's author (person; a CI token only for its own pipeline's plan, once) | `{"reason": "..."}`, optionally with `"format": "writ.reject-request/v0"` | `writ.remote-plan/v0` with `plan.status` `rejected` |
 | `POST /v1/runs` | Signed-in person with `apply` for the risk classes (+ `override` if overriding) | `writ.run-request/v1` | `202` `writ.remote-run/v0` |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt-request/v0` | `writ.state-adopt/v0` |
 | `POST /v1/state/migrate` | `adopt` (person) | `writ.state-migrate-request/v0` | `writ.state-migrate/v0` |
@@ -130,8 +114,6 @@ Output of a real run, 2026-11-10.
 ```json
 {"format": "writ.run-request/v1", "plan": "d3f700d860a97483a7ad509c31fe9e28"}
 ```
-
-`POST /v1/plans/{id}/reject` refuses a reason outside 10 to 500 characters with `400` `usage`; a caller who is neither the author nor an approver, a principal with no person, or another pipeline's CI job with `403` `denied`; a CI token that already rejected with `401` `auth`; and a plan that is not `pending` or `approved` with `409` `state` ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)).
 
 Apply of a `no-changes` plan returns `409 state`.
 
@@ -300,7 +282,7 @@ Exempt from audit rows:
 - Exact paths `GET /healthz` and `GET /v1/server`.
 - Requests rejected with `429` by per-client-address rate limits (server-wide or webhook per-address).
 
-State-changing operations (plans, approvals, applies, adoptions, migrations, repo adds, sessions, state writes, locks, unlocks) commit their audit row in the same database transaction as the mutation. Because states can reach `64 MiB`, `GET /v1/tfstate/{stack}` commits its `200` audit row before streaming decrypted state (a subsequent read failure returns `500` and logs the version). `POST /v1/state/pull` also commits its `200` audit row before it sends the state.
+State-changing operations (plans, applies, adoptions, migrations, repo adds, sessions, state writes, locks, unlocks) commit their audit row in the same database transaction as the mutation. Because states can reach `64 MiB`, `GET /v1/tfstate/{stack}` commits its `200` audit row before streaming decrypted state (a subsequent read failure returns `500` and logs the version). `POST /v1/state/pull` also commits its `200` audit row before it sends the state.
 
 For `GET /v1/audit` query parameters, authorization, and sanitization rules, see [Read the audit log](../use/audit-log.md).
 

@@ -266,7 +266,7 @@ func TestMCPReadsTheControlPlane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := json.Marshal(server.RemotePlan{Format: server.FormatRemotePlan, OK: true, Plan: &server.PlanInfo{ID: "P1", Status: "pending", Env: "prod"}, Document: doc, Text: "OpenTofu 1.13.9 plan of app@prod\n"})
+	plan, err := json.Marshal(server.RemotePlan{Format: server.FormatRemotePlan, OK: true, Plan: &server.PlanInfo{ID: "P1", Status: "ready", Env: "prod"}, Document: doc, Text: "OpenTofu 1.13.9 plan of app@prod\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestMCPReadsTheControlPlane(t *testing.T) {
 		if text, isError := callTool(t, cs, "runs", map[string]any{"env": "prod"}); isError || !strings.HasPrefix(text, `{"format":"writ.remote-runs/v0"`) {
 			t.Fatalf("runs: isError %v: %s", isError, text)
 		}
-		if text, isError := callTool(t, cs, "list_plans", map[string]any{"env": "prod", "stack": "app", "status": "pending", "started_by": "ci", "limit": 10, "cursor": "abc"}); isError || !strings.HasPrefix(text, `{"format":"writ.remote-plans/v0"`) || !strings.Contains(text, `"next":"cur1"`) {
+		if text, isError := callTool(t, cs, "list_plans", map[string]any{"env": "prod", "stack": "app", "status": "ready", "started_by": "ci", "limit": 10, "cursor": "abc"}); isError || !strings.HasPrefix(text, `{"format":"writ.remote-plans/v0"`) || !strings.Contains(text, `"next":"cur1"`) {
 			t.Fatalf("list_plans: isError %v: %s", isError, text)
 		}
 	})
@@ -370,7 +370,7 @@ func TestMCPReadsTheControlPlane(t *testing.T) {
 	})
 	want := []string{
 		"/v1/plans/P1", "/v1/plans/P1", "/v1/index?env=prod&stack=app", "/v1/drift?env=prod&limit=5&stack=app",
-		"/v1/applies?env=prod&limit=20", "/v1/plans?cursor=abc&env=prod&limit=10&stack=app&started_by=ci&status=pending",
+		"/v1/applies?env=prod&limit=20", "/v1/plans?cursor=abc&env=prod&limit=10&stack=app&started_by=ci&status=ready",
 		"/v1/runs/AAAAAAAAAAAAAAAAAAAAAAAAAA", "/v1/plans/P1", "/v1/plans/P1",
 	}
 	if !slices.Equal(stub.seen, want) {
@@ -392,7 +392,7 @@ func TestMCPImportAcceptQuotesNoID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := json.Marshal(server.RemotePlan{Format: server.FormatRemotePlan, OK: true, Plan: &server.PlanInfo{ID: "P1", Status: "pending", Env: "prod"}, Document: doc})
+	plan, err := json.Marshal(server.RemotePlan{Format: server.FormatRemotePlan, OK: true, Plan: &server.PlanInfo{ID: "P1", Status: "ready", Env: "prod"}, Document: doc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -719,7 +719,7 @@ func TestMCPPlansOneAtATime(t *testing.T) {
 func TestMCPReadsThePolicy(t *testing.T) {
 	refused, err := json.Marshal(server.RemotePlan{Format: server.FormatRemotePlan, Plan: &server.PlanInfo{ID: "P2", Status: "refused", Env: "dev"},
 		Text: "OpenTofu 1.13.9 plan of net@dev\n\n  + tls_private_key.key (create)\n\nPlan: 1 to add, 0 to change, 0 to destroy.\n\n" +
-			"Policy: denied, so this plan cannot be approved or applied.\n" +
+			"Policy: denied, so this plan cannot be applied.\n" +
 			"  warn: [advice] local_file.note: file_permission is 0777\n" +
 			"  deny: [baseline] tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048\n",
 		Policy: json.RawMessage(`{"format":"writ.policy-decision/v1","point":"plan","outcome":"deny","at":"2026-11-16T00:00:00Z","input":"ab","results":[` +
@@ -733,7 +733,7 @@ func TestMCPReadsThePolicy(t *testing.T) {
 	for i := range mcp.MaxPolicyResults + 3 {
 		fmt.Fprintf(&many, `{"set":"advice","level":"advisory","rule":"warn","outcome":"warn","message":"note %d"},`, i)
 	}
-	warned := `{"format":"writ.remote-plan/v0","ok":true,"plan":{"id":"P3","status":"pending","env":"dev"},"text":"OpenTofu 1.13.9 plan of net@dev\n",` +
+	warned := `{"format":"writ.remote-plan/v0","ok":true,"plan":{"id":"P3","status":"ready","env":"dev"},"text":"OpenTofu 1.13.9 plan of net@dev\n",` +
 		`"policy":{"format":"writ.policy-decision/v1","point":"plan","outcome":"warn","results":[` + strings.TrimSuffix(many.String(), ",") + `]},"diagnostics":[]}`
 	policyDoc := `{"format":"writ.policy/v0","ok":true,"sets":[` +
 		`{"name":"baseline","level":"mandatory","files":[{"name":"files.rego","text":"package main\n"},{"name":"tls.rego","text":"package main\n\ndeny_rsa contains msg if {\n}\n"}]},` +
@@ -744,7 +744,7 @@ func TestMCPReadsThePolicy(t *testing.T) {
 
 	t.Run("a refused plan's text starts with its decision", func(t *testing.T) {
 		text, isError := callTool(t, cs, "get_plan", map[string]any{"id": "P2"})
-		want := "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.\n" +
+		want := "Policy: denied, so this plan cannot be applied, and an agent cannot override a deny.\n" +
 			"  deny: [baseline, mandatory] deny_rsa: tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048\n" +
 			"  warn: [advice, advisory] warn_file_permission: local_file.note: file_permission is 0777\n" +
 			"\nOpenTofu 1.13.9 plan of net@dev\n\n  + tls_private_key.key (create)\n\nPlan: 1 to add, 0 to change, 0 to destroy.\nPlan P2 for dev"

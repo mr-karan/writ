@@ -226,18 +226,6 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		}
 		fmt.Fprintf(w, "policy: each decision has %s and %d MiB, at the plan point and again at the apply point\n", p.Timeout, p.Memory>>20)
 	}
-	for i, a := range cfg.Policy.Approvals {
-		fmt.Fprintf(w, "approvals: rule %d: %s in %s with %s needs %d\n", i+1, strings.Join(a.Stacks, ","), strings.Join(a.Envs, ","), strings.Join(a.Risks, " "), a.Need)
-	}
-	var uncovered []string
-	for _, name := range sortedKeys(cfg.Envs) {
-		if cfg.Policy.Uncovered(name) {
-			uncovered = append(uncovered, name)
-		}
-	}
-	if len(uncovered) > 0 {
-		fmt.Fprintf(w, "approvals: in env %s, a plan with changes that no rule matches needs %s from someone other than its author; earlier versions needed none, and an approval rule with need = 0 keeps that\n", strings.Join(uncovered, ", "), plural(cfg.Policy.Unmatched, "approval"))
-	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "TEAM\tENV\tSTACKS\tCAN\tRISKS")
 	for _, t := range cfg.Policy.Teams {

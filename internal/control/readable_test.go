@@ -29,9 +29,6 @@ func readableRows(n int) []keepRow {
 			status: []string{"pending", "applied", "failed"}[i/3%3],
 			at:     int64(1 + i/4),
 		}
-		if i%11 == 0 {
-			r.approvals = []string{"ann", "ben"}
-		}
 		rows = append(rows, r)
 	}
 	return rows
@@ -86,11 +83,11 @@ func TestPlansReadable(t *testing.T) {
 				keep = func(env, stack string) bool { return gives(scope, env, stack) }
 			}
 			for _, env := range []string{"", "prod"} {
-				for _, status := range []string{"", "pending", "failed"} {
+				for _, status := range []string{"", "ready", "failed"} {
 					for _, limit := range []int{1, 4, 200} {
 						want := modelPlans(rows, env, "", status, func(e, st string) bool { return gives(scope, e, st) })
 						var got []string
-						f := control.PlanFilter{Env: env, Status: status, Rules: keepRules, Limit: limit, Readable: scope, Keep: keep}
+						f := control.PlanFilter{Env: env, Status: status, Limit: limit, Readable: scope, Keep: keep}
 						for range len(want) + 2 {
 							page, next, err := s.Plans(ctx, f, t0)
 							if err != nil {
@@ -133,11 +130,11 @@ func TestPlansScanBound(t *testing.T) {
 		seedKeepPlans(t, s, loc, rows)
 		scope := readableScopes["class"]
 		keep := func(env, stack string) bool { return gives(scope, env, stack) }
-		for _, status := range []string{"", "pending"} {
+		for _, status := range []string{"", "ready"} {
 			want := modelPlans(rows, "", "", status, keep)
 			var got []string
 			short := false
-			f := control.PlanFilter{Status: status, Rules: keepRules, Limit: 2, Readable: scope, Keep: keep}
+			f := control.PlanFilter{Status: status, Limit: 2, Readable: scope, Keep: keep}
 			for range 200 {
 				page, next, err := s.Plans(ctx, f, t0)
 				if err != nil {

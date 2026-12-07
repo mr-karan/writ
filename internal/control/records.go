@@ -122,31 +122,23 @@ type Plan struct {
 	Origin       json.RawMessage
 	RequestedAt  time.Time
 	MadeAt       time.Time // zero while planning
-	ExpiresAt    time.Time // zero until pending
+	ExpiresAt    time.Time // zero until ready
 	Risks        []string
 	Changes      int
 	SourceDigest string
 	ConfigID     int64
 	Document     json.RawMessage
 	Text         string
-	// SupersededBy is the id of a newer pending plan of the same stack@env
+	// SupersededBy is the id of a newer saved plan of the same stack@env
 	// from the same merge request, "" when none. On a request whose plan
 	// was the same as an earlier request's, which has no id, it is that
 	// plan's id.
 	SupersededBy string
 	// Source is the commit the plan was made from. Its zero value is a
 	// plan of sources the client sent.
-	Source PlanSource
-	Merge  PlanMerge
-	// Need is how many approvals the rules asked for when the plan was
-	// made, and NeedRules the 1-based positions of those rules.
-	Need      int
-	NeedRules []int
-	// SupersededWhy says why the plan was superseded, "" otherwise.
+	Source        PlanSource
+	Merge         PlanMerge
 	SupersededWhy string
-	// Rejection is who rejected the plan and why, nil unless it is
-	// rejected.
-	Rejection *Rejection
 	// Tofu is set on a plan of an OpenTofu stack, nil on one of Writ's
 	// engine.
 	Tofu *TofuPlan
@@ -233,13 +225,6 @@ func (s *Store) createPlan(ctx context.Context, p Plan, use TokenUse, e Entry, c
 				return err
 			}
 			if reused.Ref != "" {
-				if o.Issuer != "" && o.ProjectID != "" && o.Pipeline != "" {
-					_, err := tx.ExecContext(ctx, `INSERT INTO plan_pipeline_reuses (origin_issuer, origin_project_id, origin_pipeline, plan_ref)
-						VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`, o.Issuer, o.ProjectID, o.Pipeline, reused.Ref)
-					if err != nil {
-						return err
-					}
-				}
 				e.Plan = reused.Ref
 				return insertAudit(ctx, tx, e)
 			}
@@ -347,11 +332,7 @@ type PlanResult struct {
 	Merge PlanMerge
 	// ID is the saved plan's signature, "" for a plan that could not be
 	// saved.
-	ID string
-	// Status is Pending, NoChanges, Refused, or Failed. A pending plan
-	// whose rules need no approval is stored Approved, and a pending or
-	// no-changes plan that an apply on its stack@env overlapped is stored
-	// Superseded.
+	ID        string
 	Status    PlanStatus
 	MadeAt    time.Time
 	ExpiresAt time.Time
@@ -363,9 +344,6 @@ type PlanResult struct {
 	// SourceDigest replaces the plan's digest when set: a plan of a commit
 	// knows it only once the commit is read.
 	SourceDigest string
-	// Need and NeedRules are what the approval rules ask of the plan.
-	Need      int
-	NeedRules []int
 	// Tofu is set on a plan of an OpenTofu stack.
 	Tofu *TofuPlan
 	// Policy is the decision of the plan point, nil when no policy judged
@@ -384,7 +362,7 @@ type PlanResult struct {
 // superseded by it and reads as it.
 func (s *Store) FinishPlan(ctx context.Context, ref string, r PlanResult, e Entry) error {
 	switch r.Status {
-	case Pending, Approved, NoChanges, RefusedPlan, Failed:
+	case Ready, NoChanges, RefusedPlan, Failed:
 	default:
 		return fmt.Errorf("a plan cannot end %s", r.Status)
 	}
@@ -424,7 +402,7 @@ func (s *Store) FinishPlan(ctx context.Context, ref string, r PlanResult, e Entr
 			}
 			// OpenTofu wrote the same saved plan and document from the same
 			// commit as request same, so it is that plan: this request
-			// points at it, and its approvals and policy decision count for
+			// points at it, and its policy decision counts for
 			// both. Its digest is stored as on any request, since a lookup
 			// of the plan by this request's repository matches the
 			// request's own digest.
@@ -475,10 +453,10 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE plans SET id = ?, made_at = ?, expires_at = ?, risks = ?, changes = ?,
 				document = ?, text = ?, saved = ?, source_digest = CASE WHEN ? = '' THEN source_digest ELSE ? END,
-				need = ?, need_rules = ?, lock = ?, tofu_state = ?, policy = ?, network = ?
+				lock = ?, tofu_state = ?, policy = ?, network = ?
 			WHERE ref = ?`,
 		id, r.MadeAt.UnixMilli(), msOrNil(r.ExpiresAt), list(r.Risks), r.Changes, doc, r.Text, r.Saved, r.SourceDigest, r.SourceDigest,
-		r.Need, list(r.NeedRules), "", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), ref)
+		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), ref)
 	if err != nil {
 		return err
 	}
@@ -537,17 +515,17 @@ func (s *Store) FailPlanning(ctx context.Context, now time.Time) (int64, error) 
 }
 
 // planColumns are a plan's columns; the query's first parameter is the time
-// against which a pending plan reads as expired.
+// against which a ready plan reads as expired.
 const planColumns = `ref, coalesce(id, ''),
 	` + liveStatus + `,
 	env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
 	requested_at, made_at, expires_at, risks, changes, source_digest, config_id, coalesce(document, 'null'), coalesce(text, ''),
-	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, need, need_rules, superseded_why, tofu_state,
-	coalesce(policy, 'null'), coalesce(network, 'null'), rejected_person, rejected_display, rejected_why, merge_info`
+	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, superseded_why, tofu_state,
+	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info`
 
 // liveStatus is a plan's status as a reader sees it: a live plan past its
 // expiry reads as expired before Prune marks it. Its parameter is the time.
-const liveStatus = `CASE WHEN status IN ('pending', 'approved') AND expires_at <= ? THEN 'expired' ELSE status END`
+const liveStatus = `CASE WHEN ` + storedLive + ` THEN CASE WHEN expires_at <= ? THEN 'expired' ELSE 'ready' END ELSE status END`
 
 // scanner is a row or a set of rows.
 type scanner interface{ Scan(dest ...any) error }
@@ -556,26 +534,19 @@ func scanPlan(r scanner) (Plan, error) {
 	var p Plan
 	var made, expires, tofuState sqldb.NullInt64
 	var requested int64
-	var author, teams, origin, risks, doc, needRules, policy, network, merge string
-	var rej Rejection
+	var author, teams, origin, risks, doc, policy, network, merge string
 	err := r.Scan(&p.Ref, &p.ID, &p.Status, &p.Env, &p.Stack, &p.Author.Issuer, &p.Author.Subject, &p.Author.Person, &p.Author.Display,
 		&author, &teams, &origin, &requested, &made, &expires, &risks, &p.Changes, &p.SourceDigest, &p.ConfigID, &doc, &p.Text, &p.SupersededBy,
-		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.Need, &needRules, &p.SupersededWhy, &tofuState, &policy, &network,
-		&rej.Person, &rej.Display, &rej.Reason, &merge)
+		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.SupersededWhy, &tofuState, &policy, &network,
+		&merge)
 	if err != nil {
 		return Plan{}, err
 	}
 	if err := json.Unmarshal([]byte(merge), &p.Merge); err != nil {
 		return Plan{}, err
 	}
-	if p.Status == Rejected {
-		p.Rejection = &rej
-	}
 	if tofuState.Valid {
 		p.Tofu = &TofuPlan{StateVersion: tofuState.Int64}
-	}
-	if p.NeedRules, err = unlist[int](needRules); err != nil {
-		return Plan{}, err
 	}
 	if p.Teams, err = unlist[string](teams); err != nil {
 		return Plan{}, err
@@ -620,7 +591,7 @@ func plansOfRequests(where string) string {
 }
 
 // Plan returns the plan whose id or ref is key, without its saved form.
-// A pending plan past its expiry reads as expired. A request reads as the
+// A ready plan past its expiry reads as expired. A request reads as the
 // plan it stands for, and one still planning or with no plan as itself.
 func (s *Store) Plan(ctx context.Context, key string, now time.Time) (Plan, error) {
 	return readPlan(ctx, s.db, key, now)
@@ -657,14 +628,8 @@ type PlanFilter struct {
 	Env, Stack   string
 	Repo, Commit string
 	MergeRequest int64
-	// Status matches the status each plan shows: a live plan's is the
-	// status Rules tally from its approvals, which a change of config can
-	// move with no write, and any other plan's is the stored one.
-	Status string
-	// Rules tally a live plan's status. A Status of pending or approved
-	// needs them.
-	Rules Rules
-	Limit int
+	Status       string
+	Limit        int
 	// Cursor is the opaque value Plans returned as next.
 	Cursor string
 	// Keep, when set, drops each plan of a stack@env it reports false for
@@ -758,14 +723,9 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	default:
 		return nil, "", fmt.Errorf("a list of plans started by %q: plans are started by %s, %s, or %s", f.StartedBy, StartedByPerson, StartedByCI, StartedByWrit)
 	}
-	tally := PlanStatus(f.Status).Live()
 	switch {
-	case tally && (f.Rules.Need == nil || f.Rules.Counts == nil):
-		return nil, "", fmt.Errorf("a list of %s plans needs the approval rules", f.Status)
-	case tally:
-		// The plans liveStatus reads as pending or approved, written so
-		// that the partial index plans_live serves it.
-		add("status IN ('pending', 'approved') AND expires_at > ?", now.UnixMilli())
+	case f.Status == string(Ready):
+		add(storedLive+" AND expires_at > ?", now.UnixMilli())
 	case f.Status != "":
 		add("("+liveStatus+") = ?", now.UnixMilli(), f.Status)
 	}
@@ -777,8 +737,8 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 		}
 		after = &planKey{at, ref}
 	}
-	if f.Keep != nil || tally {
-		return s.keptPlans(ctx, strings.Join(where, " AND "), args, after, f, tally, now)
+	if f.Keep != nil {
+		return s.keptPlans(ctx, strings.Join(where, " AND "), args, after, f, now)
 	}
 	if after != nil {
 		add(afterPlan, after.at, after.at, after.ref)
@@ -805,21 +765,8 @@ type planKey struct {
 // afterPlan is the SQL condition that a plan sorts after a planKey.
 const afterPlan = "(requested_at < ? OR requested_at = ? AND ref < ?)"
 
-// keptPlans pages the plans that match where and come after after, that
-// f.Keep reports true for, and, with tally, whose tally under f.Rules is
-// f.Status, newest first. It reads the matching plans in passes of a
-// bounded number, ordered by requested_at and ref, each starting where the
-// last ended, until the page and one plan past it are found. Past listScan
-// plans read, it answers with the plans it kept and a cursor past the last
-// it read.
-//
-// A pass reads only the columns these checks need, so a plan that is not
-// kept costs no document or text. With tally it reads one row per
-// approval that is not withdrawn, so a plan comes as a run of rows. The
-// last query reads the page's rows by ref alone: filtering again would see
-// a plan whose status changed in between drop out of the page while the
-// cursor, set from the passes, passed it.
-func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *planKey, f PlanFilter, tally bool, now time.Time) ([]Plan, string, error) {
+// keptPlans filters a bounded series of batches before loading the page.
+func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *planKey, f PlanFilter, now time.Time) ([]Plan, string, error) {
 	batch := max(f.Limit+1, listBatch)
 	var refs []any
 	var next string
@@ -829,24 +776,24 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *
 		if after != nil {
 			cond, condArgs = where+" AND "+afterPlan, append(slices.Clip(args), after.at, after.at, after.ref)
 		}
-		page, err := s.planPass(ctx, cond, condArgs, batch, tally, now)
+		page, err := s.planPass(ctx, cond, condArgs, batch)
 		if err != nil {
 			return nil, "", err
 		}
 		for _, c := range page {
-			if f.Keep != nil && !f.Keep(c.p.Env, c.p.Stack) || tally && f.Rules.Tally(c.p, c.approvals).Status != PlanStatus(f.Status) {
+			if !f.Keep(c.Env, c.Stack) {
 				continue
 			}
 			if len(refs) == f.Limit {
 				return s.plansByRef(ctx, refs, encodeCursor(fromMS(last.at), last.ref), now)
 			}
-			refs, last = append(refs, c.p.Ref), planKey{c.p.RequestedAt.UnixMilli(), c.p.Ref}
+			refs, last = append(refs, c.Ref), planKey{c.RequestedAt.UnixMilli(), c.Ref}
 		}
 		read += len(page)
 		if len(page) < batch {
 			break
 		}
-		end := page[len(page)-1].p
+		end := page[len(page)-1]
 		after = &planKey{end.RequestedAt.UnixMilli(), end.Ref}
 		if read >= listScan {
 			next = encodeCursor(fromMS(after.at), after.ref)
@@ -856,61 +803,25 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *
 	return s.plansByRef(ctx, refs, next, now)
 }
 
-// candidate is a plan as a pass of keptPlans reads it, with the people
-// whose approvals are not withdrawn when the pass tallies.
-type candidate struct {
-	p         Plan
-	approvals []Approval
-}
-
 // planPass reads at most n plans that match where, newest first, with
 // what keptPlans checks.
-func (s *Store) planPass(ctx context.Context, where string, args []any, n int, tally bool, now time.Time) ([]candidate, error) {
+func (s *Store) planPass(ctx context.Context, where string, args []any, n int) ([]Plan, error) {
 	q := "SELECT ref, requested_at, env, stack FROM plans WHERE " + where + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	args = append(slices.Clip(args), n)
-	if tally {
-		q = "SELECT p.ref, p.requested_at, p.env, p.stack, p.live, p.need, p.source_commit, p.risks, p.changes, p.merge_info, approvals.person FROM (" +
-			"SELECT ref, id, requested_at, env, stack, " + liveStatus + " AS live, need, source_commit, risks, changes, merge_info FROM plans WHERE " + where +
-			" ORDER BY requested_at DESC, ref DESC LIMIT ?) p LEFT JOIN approvals ON approvals.plan_id = p.id AND approvals.withdrawn_at IS NULL" +
-			" ORDER BY p.requested_at DESC, p.ref DESC"
-		args = append([]any{now.UnixMilli()}, args...)
-	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []candidate
+	var out []Plan
 	for rows.Next() {
 		var row Plan
 		var at int64
-		var risks, merge string
-		var person sqldb.NullString
-		dest := []any{&row.Ref, &at, &row.Env, &row.Stack}
-		if tally {
-			dest = append(dest, &row.Status, &row.Need, &row.Source.Commit, &risks, &row.Changes, &merge, &person)
-		}
-		if err := rows.Scan(dest...); err != nil {
-			return nil, s.db.Error(err)
-		}
-		if len(out) > 0 && out[len(out)-1].p.Ref == row.Ref {
-			out[len(out)-1].approvals = append(out[len(out)-1].approvals, Approval{Person: person.String})
-			continue
+		if err := rows.Scan(&row.Ref, &at, &row.Env, &row.Stack); err != nil {
+			return nil, err
 		}
 		row.RequestedAt = fromMS(at)
-		c := candidate{p: row}
-		if tally {
-			if c.p.Risks, err = unlist[string](risks); err != nil {
-				return nil, err
-			}
-			if err := json.Unmarshal([]byte(merge), &c.p.Merge); err != nil {
-				return nil, err
-			}
-			if person.Valid {
-				c.approvals = []Approval{{Person: person.String}}
-			}
-		}
-		out = append(out, c)
+		out = append(out, row)
 	}
 	return out, rows.Err()
 }
@@ -1063,7 +974,7 @@ type Retention struct {
 	// Audit is the age past which audit rows are deleted.
 	Audit time.Duration
 	// Plans is the age past which plans that can no longer be applied
-	// (no-changes, refused, failed, expired, superseded, rejected) are
+	// (no-changes, refused, failed, expired, superseded) are
 	// deleted, with
 	// their saved form.
 	Plans time.Duration
@@ -1078,7 +989,7 @@ type Pruned struct {
 // ids past their token's expiry, role sessions two weeks past theirs, and
 // the none rows of apply requests' keys an hour past their KeyLife, and
 // deletes what the retention says.
-// Plans that a run or an approval names are kept.
+// Plans referenced by a run are kept.
 func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (Pruned, error) {
 	var out Pruned
 	exec := func(n *int64, q string, args ...any) error {

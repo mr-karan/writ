@@ -27,7 +27,7 @@ func TestWritStartedPlan(t *testing.T) {
 		{"unknown merge", `{}`, "Writ from the default branch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := testPlan("abcdef0123456789abcdef0123456789", "app", server.PlanApproved, "refs/heads/main", 10)
+			p := testPlan("abcdef0123456789abcdef0123456789", "app", server.PlanReady, "refs/heads/main", 10)
 			p.StartedBy, p.Author = "writ", server.Principal{Display: "Writ", Person: "writ-serve"}
 			p.Origin = json.RawMessage(tc.origin)
 			for _, view := range []struct {
@@ -110,14 +110,14 @@ func estatePlans() []server.PlanInfo {
 	newer := func(id string) func(*server.PlanInfo) { return func(p *server.PlanInfo) { p.NewerPlan = id } }
 	return []server.PlanInfo{
 		testPlan("", "app", server.PlanSuperseded, "refs/heads/main", 21, func(p *server.PlanInfo) { p.Ref, p.SupersededBy = "REFAGAIN", "B" }),
-		testPlan("D1", "db", server.PlanPending, "refs/heads/fix/params", 20),
-		testPlan("B", "app", server.PlanApproved, "refs/heads/main", 14, byPerson("karan")),
+		testPlan("D1", "db", server.PlanReady, "refs/heads/fix/params", 20),
+		testPlan("B", "app", server.PlanReady, "refs/heads/main", 14, byPerson("karan")),
 		testPlan("N1", "network", server.PlanNoChanges, "refs/heads/main", 12),
-		testPlan("A2", "app", server.PlanApproved, "refs/heads/add-replica", 10, mergeRequest(42), newer("B")),
+		testPlan("A2", "app", server.PlanReady, "refs/heads/add-replica", 10, mergeRequest(42), newer("B")),
 		testPlan("C2", "cache", server.PlanSuperseded, "refs/heads/main", 8, func(p *server.PlanInfo) {
 			p.SupersededWhy = "run R1 applied to cache@prod after the plan was requested"
 		}),
-		testPlan("A1", "app", server.PlanApproved, "refs/heads/add-replica", 6, mergeRequest(42), newer("B"), func(p *server.PlanInfo) { p.SupersededBy = "A2" }),
+		testPlan("A1", "app", server.PlanReady, "refs/heads/add-replica", 6, mergeRequest(42), newer("B"), func(p *server.PlanInfo) { p.SupersededBy = "A2" }),
 		testPlan("C1", "cache", server.PlanExpired, "", 4, byPerson("meera")),
 		testPlan("M0", "app", server.PlanApplied, "refs/heads/main", 2),
 		testPlan("", "db", server.PlanSuperseded, "refs/heads/main", 1, func(p *server.PlanInfo) { p.Ref, p.SupersededBy = "REFOLD", "GONE" }),
@@ -170,7 +170,7 @@ func TestGroupPlans(t *testing.T) {
 	}
 	wants := []want{
 		{"app", needsApply, "wait", "B", 0, []string{
-			"default main: B approved > M0 applied",
+			"default main: B ready > M0 applied",
 			"mr !42: A2 stale (replaced by B of default main) > A1 stale (replaced by A2 of mr !42, same source)",
 		}},
 		// db's default branch has only a request for a plan the page did
@@ -178,7 +178,7 @@ func TestGroupPlans(t *testing.T) {
 		// its newest plan, D1.
 		{"db", "", "", "", 1, []string{
 			"default main: REFOLD superseded (same by GONE)",
-			"branch fix/params: D1 pending",
+			"branch fix/params: D1 ready",
 		}},
 		{"network", server.PlanNoChanges, "none", "N1", 4, []string{"default main: N1 no-changes"}},
 		{"cache", server.PlanSuperseded, "void", "C2", 4, []string{
@@ -227,7 +227,7 @@ func TestPlanFilter(t *testing.T) {
 		want   []string
 	}{
 		{"every plan", planFilter{}, []string{"D1", "B", "N1", "A2", "C2", "A1", "C1", "M0", "REFOLD"}},
-		{"a status", planFilter{Status: server.PlanApproved}, []string{"B"}},
+		{"a status", planFilter{Status: server.PlanReady}, []string{"D1", "B"}},
 		{"stale is a status", planFilter{Status: planStale}, []string{"A2", "A1"}},
 		{"the default branch", planFilter{Source: sourceDefault}, []string{"B", "N1", "C2", "M0", "REFOLD"}},
 		{"merge requests", planFilter{Source: sourceMR}, []string{"A2", "A1"}},

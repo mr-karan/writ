@@ -256,7 +256,7 @@ func (s *Store) DefaultPlanAt(ctx context.Context, p Plan, head, digest string, 
 }
 
 // ClaimReadyNotification records the first ready notification for an
-// approved plan's stack, environment, commit, and source digest.
+// ready plan's stack, environment, commit, and source digest.
 func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now time.Time) (bool, error) {
 	var claimed bool
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
@@ -267,7 +267,7 @@ func (s *Store) ClaimReadyNotification(ctx context.Context, id, ref string, now 
 		if err != nil {
 			return err
 		}
-		if p.Status != Approved || p.Tofu == nil || p.SupersededBy != "" && p.SupersededBy != p.ID {
+		if !p.Status.Live() || p.Tofu == nil || p.SupersededBy != "" && p.SupersededBy != p.ID {
 			return nil
 		}
 		newer, err := newerPlanID(ctx, tx, p, ref)

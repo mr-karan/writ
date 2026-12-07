@@ -1,6 +1,6 @@
 # Use the CLI
 
-Install `writ`, sign in to your team's control plane, run everyday plan, approve, and apply commands, and configure how the CLI picks its server and token. For every command and flag, see [Commands](commands.md).
+Install `writ`, sign in to your team's control plane, run everyday plan and apply commands, and configure how the CLI picks its server and token. For every command and flag, see [Commands](commands.md).
 
 ## Install
 
@@ -47,23 +47,7 @@ Writ uses the Git remote and current directory to find the stack. It picks the e
 
 Run `writ plan --default-branch` to plan the newest commit of the default branch. In CI, pass `--repo`, `--commit`, `--env`, and `--stack` explicitly.
 
-### 2. Approve a teammate's plan
-
-Approve a plan by its plan ID:
-
-```sh
-writ approve PLAN_ID
-```
-
-Where an approval rule applies, the plan's author can't approve it. Pass `--withdraw` to revoke your approval before an apply starts, or `--pipeline` in GitLab CI to approve all live plans of the current pipeline atomically. See [Plan and apply](../use/plan-and-apply.md).
-
-If the plan should not apply at all, reject it with a reason of 10 to 500 characters. Its author or anyone who may approve it can do this while it is `pending` or `approved`, and no one can approve or apply it after ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)):
-
-```sh
-writ reject PLAN_ID --reason "TEXT"
-```
-
-### 3. Apply an approved plan
+### 2. Apply a default-branch plan
 
 Open the default-branch plan in Writ and choose **Apply this plan**. From the CLI, pass the plan ID.
 
@@ -75,11 +59,11 @@ If a run fails, plan the default branch again and apply the new plan.
 
 Press Ctrl-C while following a run to detach. Inspect the run later with `writ show RUN_ID`.
 If the network drops the reply to the apply request, use the `writ show --request KEY` command that Writ prints to check whether a run started before you retry.
-See [Plan and apply](../use/plan-and-apply.md) for the apply modes and approval rules.
+See [Plan and apply](../use/plan-and-apply.md) for apply grants and policy checks.
 
 ### 4. List plans, runs, and audit rows
 
-Run `writ status` to see which stacks have pending plans, a default-branch plan ready to apply, or drift.
+Run `writ status` to see which stacks have plans in progress, a saved default-branch plan, or drift.
 
 ```sh
 writ plans --env prod
@@ -184,4 +168,4 @@ writ: warning: writ serve is v0.1.7 and this writ is v0.1.5: a newer writ serve 
 - [Commands](commands.md): complete command, flag, and `install.sh` reference.
 - [JSON output](json-output.md): scripting with `--json`.
 - [Errors](errors.md): exit codes, error classes, and recovery steps.
-- [Plan and apply](../use/plan-and-apply.md): approval rules, default-branch applies, and overrides.
+- [Plan and apply](../use/plan-and-apply.md): default-branch applies and overrides.

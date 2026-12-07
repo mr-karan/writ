@@ -68,7 +68,6 @@
 <symbol id="i-stacks" viewBox="0 0 24 24"><path d="M12 3 21 7.5 12 12 3 7.5z"/><path d="m3 12 9 4.5 9-4.5M3 16.5l9 4.5 9-4.5"/></symbol>
 <symbol id="i-runs" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
 <symbol id="i-plans" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
-<symbol id="i-approvals" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/></symbol>
 <symbol id="i-repos" viewBox="0 0 24 24"><circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8v8M18 10.500c0 4-12 2-12 5.5"/></symbol>
 <symbol id="i-access" viewBox="0 0 24 24"><circle cx="8" cy="16" r="4"/><path d="m11 13 9-9M16.5 7.500l3 3M14 10l2 2"/></symbol>
 <symbol id="i-policies" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m8.5 11.800 2.500 2.500 4.500-5"/></symbol>
@@ -142,7 +141,7 @@
 {{define "steps"}}
 <ol class="steps" aria-label="Where this change is">
 {{- range .}}
-<li class="step step-{{.State}}"><span class="step-name">{{.Name}}</span> <span class="sr-only">{{.State}}</span> <span class="step-note">{{with .Given}}{{template "n" .}} {{end}}{{with .Need}}of {{template "n" .}}{{end}}{{.Note}}</span></li>
+<li class="step step-{{.State}}"><span class="step-name">{{.Name}}</span> <span class="sr-only">{{.State}}</span> <span class="step-note">{{.Note}}</span></li>
 {{- end}}
 </ol>
 {{end}}

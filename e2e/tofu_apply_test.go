@@ -25,32 +25,17 @@ import (
 )
 
 // tofuPGEnv names the Postgres database of the child of
-// TestTofuApproveApply, which the parent made.
+// TestTofuApplySavedPlan, which the parent made.
 const tofuPGEnv = "WRIT_E2E_TOFU_PG"
 
 // tofuTeamNamespace adds the subordinate uids to tofuNamespace, so writ
 // serve, root of the namespace, can run OpenTofu as a provider uid.
 var tofuTeamNamespace = append(slices.Clone(tofuNamespace), "--map-users=auto", "--map-groups=auto")
 
-// TestTofuApproveApply is steps 1, 3, 4, 5, and 6 of the end-to-end test,
-// against a team's writ serve:
-// a test issuer, a stand-in of GitLab, Postgres, and provider uids, since
-// writ serve --dev has one person and approves every plan. A merge
-// request job plans stack app by commit, its author cannot approve the
-// plan, a maintainer approves it, and the job on main applies it with
-// real tofu: state version 1, with an event for each resource, and the
-// state index of each resource the state holds. A plan of
-// the same files has no changes, and an edit has exactly one update. A
-// plan that a newer plan of app@prod replaced is refused, and the newer
-// one applies. A plan that only forgets or only imports a resource needs
-// an approval too. After app's key changes, the drift check of a
-// restarted writ serve and a plan mask the old key, which the state keeps
-// only in an address keyed by nonsensitive(). Then neither the control
-// database nor the data directory holds the canary or either key.
-//
-// The parent starts Postgres on a Unix socket, which the child, in its
-// own network namespace, reaches through the socket's directory.
-func TestTofuApproveApply(t *testing.T) {
+// TestTofuApplySavedPlan previews a change, applies the saved default-branch
+// plan, verifies state and the index, and checks that stale plans refuse.
+// The parent starts Postgres on a Unix socket the child can reach.
+func TestTofuApplySavedPlan(t *testing.T) {
 	if os.Getenv(tofuChildEnv) != "" {
 		tofuApplyChild(t)
 		return
@@ -60,7 +45,7 @@ func TestTofuApproveApply(t *testing.T) {
 		t.Fatalf("this test needs Postgres's initdb, pg_ctl, and createdb on PATH, as just e2e gives: %v", err)
 	}
 	t.Cleanup(stop)
-	inTofuNamespace(t, "TestTofuApproveApply", tofuTeamNamespace, tofuPGEnv+"="+pgtest.Database(t, base))
+	inTofuNamespace(t, "TestTofuApplySavedPlan", tofuTeamNamespace, tofuPGEnv+"="+pgtest.Database(t, base))
 }
 
 // tofuAppFiles is repository infra with stack app on the http backend,
@@ -245,16 +230,6 @@ team "infra_mr" {
   match  = { project_id = ["4242"], pipeline_source = ["merge_request_event"] }
 }
 
-team "infra_reviewers" {
-  issuer = "gitlab"
-  match  = { project_id = ["4242"], user_access_level = ["maintainer", "owner"] }
-}
-
-team "infra_main" {
-  issuer = "gitlab"
-  match  = { project_id = ["4242"], ref_path = ["refs/heads/main"], ref_protected = ["true"] }
-}
-
 team "acme" {
   issuer = "sso"
   match  = { groups = ["acme"] }
@@ -268,33 +243,11 @@ grant {
 }
 
 grant {
-  teams  = ["infra_reviewers"]
-  stacks = ["app"]
-  envs   = ["prod"]
-  can    = ["approve"]
-}
-
-grant {
-  teams  = ["infra_main"]
-  stacks = ["app"]
-  envs   = ["prod"]
-  can    = ["read", "apply"]
-  risks  = ["create", "update", "replace", "delete"]
-}
-
-grant {
   teams  = ["acme"]
   stacks = ["app"]
   envs   = ["prod"]
   can    = ["read", "apply"]
   risks  = ["create", "update", "replace", "delete"]
-}
-
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
 }
 
 env "prod" {
@@ -345,20 +298,20 @@ env "prod" {
 	s.outs = append(s.outs, whoami.stdout, whoami.stderr)
 	s.outsMu.Unlock()
 	t.Logf("writ whoami:\n%s", whoami.stdout)
-	if whoami.code != 0 || !strings.Contains(whoami.stdout, "session of bob (gitlab/user/2002, issuer sso)") || !regexp.MustCompile(`(?m)^prod +app +read +-$`).MatchString(whoami.stdout) {
+	if whoami.code != 0 || !strings.Contains(whoami.stdout, "Signed in as bob (gitlab/user/2002).") ||
+		!regexp.MustCompile(`(?m)^prod +app +read apply +create update replace delete$`).MatchString(whoami.stdout) {
 		t.Fatalf("writ whoami after a browser sign-in:\n%s", whoami)
 	}
 	session := sessionTokenIn(t, laptop[0][len("XDG_CONFIG_HOME="):])
 
 	// Onboarding: the team sees stack app served in prod and writes the CI
-	// jobs that plan, approve, and apply it.
+	// jobs that preview it.
 	if r := s.writ(0, s.token(nil), "repo", "show", "infra"); !regexp.MustCompile(`(?m)^app +prod$`).MatchString(r.stdout) {
 		t.Fatalf("writ repo show does not serve app in prod:\n%s", r)
 	}
 	ci := s.writ(0, s.token(nil), "ci", "gitlab", "--repo", "infra", "--image", "registry.example.com/writ:0.5.0")
 	for _, want := range []string{
 		"  - component: $CI_SERVER_FQDN/platform/writ-ci/writ-plan@0.1.0\n    inputs:\n      server: " + srvURL + "\n      env: prod\n      stack: app\n      image: registry.example.com/writ:0.5.0\n",
-		"  - component: $CI_SERVER_FQDN/platform/writ-ci/writ-approve@0.1.0\n",
 	} {
 		if !strings.Contains(ci.stdout, want) {
 			t.Fatalf("writ ci gitlab lacks %q:\n%s", want, ci)
@@ -367,9 +320,6 @@ env "prod" {
 	t.Logf("writ ci gitlab:\n%s", ci.stdout)
 
 	pipeline := 1849400
-	// pipelines are the pipeline of each plan, whose jobs alone may
-	// approve it.
-	pipelines := map[string]string{}
 	// plan has a merge request job plan app at a new commit of branch with
 	// files, and returns the plan.
 	plan := func(branch string, files map[string]forgetest.File) tofuPlanDoc {
@@ -383,17 +333,7 @@ env "prod" {
 			t.Fatalf("the plan of app at %s: %v\n%s", branch, err, r)
 		}
 		t.Logf("writ plan --remote of app at %s:\n%s", branch, p.Text)
-		pipelines[p.Plan.ID] = fmt.Sprint(pipeline)
 		return p
-	}
-	approve := func(id string) {
-		t.Helper()
-		bob := s.token(map[string]any{"user_id": "2002", "user_login": "bob", "user_access_level": "maintainer", "pipeline_id": pipelines[id]})
-		r := s.writ(0, bob, "approve", "--remote", id)
-		if !strings.Contains(r.stdout, ", approved.") {
-			t.Fatalf("bob's approval of %s:\n%s", id, r)
-		}
-		t.Logf("writ approve --remote by bob:\n%s", r.stdout)
 	}
 	apply := func(want int, id string) result {
 		t.Helper()
@@ -420,7 +360,7 @@ env "prod" {
 	// Step 1: a plan by commit, masked.
 	p := plan("add-app", v1)
 	want := map[string]string{"random_pet.name": "create", "terraform_data.secret": "create", "terraform_data.note": "create", "module.cert.tls_private_key.key": "create"}
-	if got := actions(p); p.Plan.Status != "pending" || p.Plan.Stacks[0].Changes != 4 || !maps.Equal(got, want) {
+	if got := actions(p); p.Plan.Status != "ready" || p.Plan.Stacks[0].Changes != 4 || !maps.Equal(got, want) {
 		t.Fatalf("the first plan: %+v, changes %v", p.Plan, got)
 	}
 	for _, line := range []string{"OpenTofu 1.13.9 plan of app@prod\n", "Plan: 4 to add, 0 to change, 0 to destroy.\n"} {
@@ -444,21 +384,13 @@ env "prod" {
 		}
 	}
 
-	// Step 3: the author cannot approve, a second person approves, and the
-	// job on main applies.
-	if r := s.writ(1, s.token(map[string]any{"user_access_level": "maintainer", "pipeline_id": pipelines[p.Plan.ID]}), "approve", "--remote", p.Plan.ID); !strings.Contains(r.stdout, "cannot approve it") {
-		t.Fatalf("the author's approval:\n%s", r)
-	} else {
-		t.Logf("writ approve --remote by the plan's author:\n%s", r.stdout+r.stderr)
+	if r := apply(1, p.Plan.ID); !strings.Contains(r.stdout, "not-default-branch") {
+		t.Fatalf("apply of a preview: %s", r)
 	}
 	p = plan("main", v1)
-	if r := apply(1, p.Plan.ID); !strings.Contains(r.stdout, "approvals-missing") {
-		t.Fatalf("an apply with no approval:\n%s", r)
-	}
-	approve(p.Plan.ID)
 	run := applied(p.Plan.ID)
 	doc := run.Document
-	if !run.OK || run.Run.Status != "applied" || run.Run.Plan != p.Plan.ID || len(run.Run.ApprovedBy) != 1 || !strings.Contains(run.Run.ApprovedBy[0].Display, "bob") {
+	if !run.OK || run.Run.Status != "applied" || run.Run.Plan != p.Plan.ID {
 		t.Fatalf("the first apply: %+v\n%s", run.Run, run.Text)
 	}
 	if doc.Format != server.FormatTofuApply || !doc.Applied || doc.StateVersion != 1 || doc.Summary == nil || *doc.Summary != (server.TofuApplySummary{Add: 4}) {
@@ -555,9 +487,7 @@ env "prod" {
 		t.Fatalf("writ runs --remote after the first apply:\n%s", r)
 	}
 
-	// Step 4: the same files plan no changes: the plan is no-changes, takes
-	// no approval, and the job on main after their merge has nothing to
-	// apply and passes. An edit plans exactly one update.
+	// Step 4: the same files plan no changes: the plan is no-changes. An edit plans exactly one update.
 	again := plan("again", v1)
 	if again.Plan.Status != "no-changes" || again.Plan.Stacks[0].Changes != 0 || !strings.Contains(again.Text, "No changes.") {
 		t.Fatalf("the plan of the applied files: %+v, changes %v\n%s", again.Plan, actions(again), again.Text)
@@ -567,23 +497,15 @@ env "prod" {
 	} else {
 		t.Logf("writ show --remote of the plan of no change:\n%s", r.stdout)
 	}
-	bob := s.token(map[string]any{"user_id": "2002", "user_login": "bob", "user_access_level": "maintainer", "pipeline_id": pipelines[again.Plan.ID]})
-	if r := s.writ(1, bob, "approve", "--remote", again.Plan.ID); !strings.Contains(r.stdout+r.stderr, "changes no resource") {
-		t.Fatalf("an approval of the plan of no change:\n%s", r)
-	} else {
-		t.Logf("writ approve --remote of the plan of no change:\n%s", r.stdout+r.stderr)
-	}
 	v2 := tofuAppFiles(lock, "v2")
 	edit := plan("main", v2)
 	if got := actions(edit); edit.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" || len(nonNoop(got)) != 1 {
 		t.Fatalf("the plan of the edit: %+v, changes %v", edit.Plan, got)
 	}
-	approve(edit.Plan.ID)
 
 	// Step 5: a newer plan of app@prod makes the edit's plan stale.
 	v3 := tofuAppFiles(lock, "v3")
 	newer := plan("main", v3)
-	approve(newer.Plan.ID)
 	r := apply(1, edit.Plan.ID)
 	if !strings.Contains(r.stdout, "A newer plan replaced this one") || !strings.Contains(r.stdout, newer.Plan.ID) {
 		t.Fatalf("the apply of the stale plan:\n%s", r)
@@ -597,7 +519,7 @@ env "prod" {
 
 	// A plan that only forgets a resource, as removed { lifecycle {
 	// destroy = false } } does, or only imports one, has the risk class
-	// of a delete or a create, and needs its approval before it applies.
+	// of a delete or a create.
 	forget := tofuAppFiles(lock, "v3")
 	forget["infra/app/main.tf"] = forgetest.File{Content: strings.Replace(forget["infra/app/main.tf"].Content, `resource "terraform_data" "note" {
   input = "v3"
@@ -626,11 +548,8 @@ resource "random_string" "imported" {
 		{"import-string", "random_string.imported", "no-op", "create", "Plan: 1 to import, 0 to add, 0 to change, 0 to destroy.\n", imported},
 	} {
 		p := plan("main", tc.files)
-		if got := actions(p); got[tc.addr] != tc.action || p.Plan.Stacks[0].Changes != 1 || p.Plan.Status != "pending" || p.Plan.Approvals.Need != 1 || !slices.Equal(p.Plan.Risks, []string{tc.risk}) || !strings.Contains(p.Text, tc.text) {
+		if got := actions(p); got[tc.addr] != tc.action || p.Plan.Stacks[0].Changes != 1 || p.Plan.Status != "ready" || !slices.Equal(p.Plan.Risks, []string{tc.risk}) || !strings.Contains(p.Text, tc.text) {
 			t.Fatalf("the plan at %s: %+v, changes %v\n%s", tc.branch, p.Plan, got, p.Text)
-		}
-		if r := apply(1, p.Plan.ID); !strings.Contains(r.stdout, "approvals-missing") {
-			t.Fatalf("an apply of the plan at %s with no approval:\n%s", tc.branch, r)
 		}
 	}
 
@@ -657,7 +576,6 @@ resource "terraform_data" "keyed" {
 	if got := actions(keyed); got[`terraform_data.keyed["(sensitive)"]`] != "create" || len(nonNoop(got)) != 1 {
 		t.Fatalf("the plan of the keyed resource: %+v, changes %v", keyed.Plan, got)
 	}
-	approve(keyed.Plan.ID)
 	if run := applied(keyed.Plan.ID); run.Run.Status != "applied" || run.Document.StateVersion != 3 {
 		t.Fatalf("the apply of the keyed resource: %+v %+v\n%s", run.Run, run.Document, run.Text)
 	}

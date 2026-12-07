@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,24 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
-	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
 	"github.com/mr-karan/writ/internal/server"
 )
 
-// withApprovals is the merge request flow's config: any change to prod
-// needs one approval, maintainers of the project approve, and the jobs of
-// protected main apply after a merge. edit, when set, changes the result.
-func withApprovals(t *testing.T, more ...func(string) string) func(string) string {
-	forge := withForge(t, `approval {
-  stacks = ["*"]
-  envs = ["prod"]
-  risks = ["create", "update", "replace", "delete", "data-loss"]
-  need = 1
-}`)
+// withMainJobs adds a CI apply grant to exercise CI apply refusals.
+func withMainJobs(t *testing.T, more ...func(string) string) func(string) string {
+	forge := withForge(t, "")
 	return func(text string) string {
 		text = forge(text)
 		text += `team "infra_main" {
@@ -41,13 +30,6 @@ func withApprovals(t *testing.T, more ...func(string) string) func(string) strin
 }
 `
 		text = strings.Replace(text, "grant {", `grant {
-  teams = ["reviewers"]
-  stacks = ["*"]
-  envs = ["prod"]
-  can = ["approve"]
-}
-
-grant {
   teams = ["infra_main"]
   stacks = ["*"]
   envs = ["prod"]
@@ -63,7 +45,7 @@ grant {`, 1)
 	}
 }
 
-// bob is a maintainer who runs the approve job of alice's pipeline.
+// bob is a maintainer whose job can read merge request plans.
 func bob(f *fixture, edits ...map[string]any) string {
 	claims := map[string]any{"user_id": "2002", "user_login": "bob", "user_access_level": "maintainer"}
 	for _, e := range edits {
@@ -143,30 +125,7 @@ func (c *tickClock) add(d time.Duration)        { c.at.Add(int64(d)) }
 func newClock(t time.Time) *tickClock           { c := &tickClock{}; c.at.Store(t.UnixNano()); return c }
 func (c *tickClock) set() func(*server.Options) { return func(o *server.Options) { o.Now = c.now } }
 
-// An apply by plan id is refused when the plan's branch moved to sources
-// that differ, or is gone, or the plan expired; a branch that moved with
-// no change to the stack's sources has not moved for the plan.
-func TestPipelineApprovalAllOrNone(t *testing.T) {
-	narrow := func(text string) string {
-		return strings.Replace(text, "teams = [\"reviewers\"]\n  stacks = [\"*\"]\n  envs = [\"prod\"]\n  can = [\"approve\"]", "teams = [\"reviewers\"]\n  stacks = [\"network\"]\n  envs = [\"prod\"]\n  can = [\"approve\"]", 1)
-	}
-	f := planFixture(t, withApprovals(t, narrow))
-	f.addInfra()
-	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	files["infra/database/main.tf"] = forgetest.File{Content: files["infra/database/main.tf"].Content + "resource \"random_id\" \"id2\" {\n  byte_length = 4\n}\n"}
-	sha := f.gitlab.Commit(4242, "both", files)
-	n := f.mrPlan(sha, "both", "network", "300")
-	f.mrPlan(sha, "both", "database", "300")
-	r := f.do("POST", "/v1/approvals", bob(f, map[string]any{"pipeline_id": "300"}), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)())
-	if r.status != http.StatusForbidden || !strings.Contains(string(r.body), "database") {
-		t.Fatalf("approved part of a pipeline: %d %s", r.status, r.body)
-	}
-	if got := f.waitPlan(f.token(nil), n.Plan.ID); got.Plan.Status != "pending" || len(got.Plan.Approvals.ApprovedBy) != 0 {
-		t.Fatalf("network after a refused approval: %+v", got.Plan)
-	}
-}
-
-// devServer is a dev control plane with an approval rule, which no config
+// devServer starts a dev control plane.
 // of writ serve --dev sets, for the paths only a person takes. r stands in
 // for OpenTofu, and repository infra is acme/infra on the forge.
 func devServer(t *testing.T, r *fakeTofu, edits ...func(*server.Config)) (*fixture, string) {
@@ -195,7 +154,6 @@ func devServerWithOptions(t *testing.T, r *fakeTofu, setup func(*server.Options)
 	t.Cleanup(store.Close)
 	cfg := server.DevConfig(server.DevOptions{URL: "http://127.0.0.1:1", Listen: "127.0.0.1:1", Database: filepath.Join(data, "control.db"), Data: data})
 	cfg.Forges = []server.Forge{{Name: "gitlab", Kind: control.GitLab, URL: is.URL, ReadTokenFile: tokenFile, CAFile: ca}}
-	cfg.Policy.Approvals = []authz.ApprovalRule{{Stacks: []string{"*"}, Envs: []string{"*"}, Risks: []string{"create"}, Need: 1}}
 	for _, edit := range edits {
 		edit(cfg)
 	}
@@ -257,43 +215,11 @@ func keptSpeculative(t *testing.T, f *fixture) string {
 		t.Fatal(err)
 	}
 	id := strings.Repeat("5", 32)
-	res := control.PlanResult{ID: id, Status: control.Pending, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: []string{"create"}, Changes: 1, Need: 1, Saved: []byte("saved")}
+	res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: []string{"create"}, Changes: 1, Saved: []byte("saved")}
 	if err := f.store.FinishPlan(ctx, pl.Ref, res, e); err != nil {
 		t.Fatal(err)
 	}
 	return id
-}
-
-// No control plane takes an approval of a speculative plan, a dev one
-// included, and the UI offers none: it is refused as a drift plan is, and
-// stores no approval.
-func TestSpeculativePlanTakesNoApproval(t *testing.T) {
-	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		store, _ := controltest.Open(t, e)
-		dev, devTok := devServerWithOptions(t, &fakeTofu{}, func(o *server.Options) { o.Store = store })
-		dev.store = store
-		team := tofuFixtureOn(t, e, &fakeTofu{plan: createOnly}, uidLines(t), withApprovals(t))
-		for _, tt := range []struct {
-			name string
-			f    *fixture
-			tok  string
-		}{
-			{"dev", dev, devTok},
-			{"team", team, bob(team)},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				id := keptSpeculative(t, tt.f)
-				r := tt.f.do("POST", "/v1/plans/"+id+"/approvals", tt.tok, nil)
-				if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+id+" is a speculative plan, of files a client sent, which writ serve never approves") {
-					t.Errorf("approve a speculative plan: %d %s", r.status, r.body)
-				}
-				got, err := tt.f.store.Approvals(context.Background(), []string{id})
-				if err != nil || len(got[id]) != 0 {
-					t.Errorf("approvals of the speculative plan: %+v, %v", got[id], err)
-				}
-			})
-		}
-	})
 }
 
 // A control plane that stops during an apply fails the run at its next
@@ -301,15 +227,12 @@ func TestSpeculativePlanTakesNoApproval(t *testing.T) {
 func TestRestartFailsApplying(t *testing.T) {
 	gate := make(chan struct{})
 	defer close(gate)
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	f.tofu.apply = func(context.Context, stateCall) ([]byte, error) { <-gate; return nil, nil }
 	f.addInfra()
 	files := changed("resource \"random_pet\" \"pet2\" {}\n")
 	sha := f.gitlab.Commit(4242, "main", files)
 	p := f.mrPlan(sha, "main", "network", "400")
-	if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f, map[string]any{"pipeline_id": "400"}), nil); res.status != http.StatusOK {
-		t.Fatalf("approve: %d %s", res.status, res.body)
-	}
 	res := f.do("POST", "/v1/runs", f.person("3003", "infra_main"), runRequest(runPlanID(p.Plan.ID)))
 	if res.status != http.StatusAccepted {
 		t.Fatalf("apply: %d %s", res.status, res.body)
@@ -355,11 +278,6 @@ func TestApplyRoutesRefuseBadInput(t *testing.T) {
 		{"a body over the limit", "POST", "/v1/runs", big, 413, "writ.remote-run/v0", "over"},
 		{"a run id that is not one", "GET", "/v1/runs/..%2Fplans", nil, 404, "writ.remote-run/v0", "not a run id"},
 		{"an unknown run", "GET", "/v1/runs/" + strings.Repeat("A", 26), nil, 404, "writ.remote-run/v0", "no run"},
-		{"an approval of a ref", "POST", "/v1/plans/" + strings.Repeat("A", 26) + "/approvals", nil, 404, "writ.approve/v0", "not a plan id"},
-		{"an approval body of another format", "POST", "/v1/plans/" + id + "/approvals", []byte(`{"format":"writ.approve/v0"}`), 400, "writ.approve/v0", "not writ.approve-request/v0"},
-		{"a pipeline approval without a CI token", "POST", "/v1/approvals", []byte(`{"format":"writ.approve-request/v0","pipeline":true}`), 400, "writ.approve/v0", "only a CI job"},
-		{"an approvals body without pipeline", "POST", "/v1/approvals", []byte(`{"format":"writ.approve-request/v0"}`), 400, "writ.approve/v0", "pipeline: true"},
-		{"a withdrawal with no approval", "DELETE", "/v1/plans/" + id + "/approvals/mine", nil, 404, "writ.approve/v0", "no approval of plan"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var body *bytes.Reader
@@ -374,264 +292,16 @@ func TestApplyRoutesRefuseBadInput(t *testing.T) {
 			}
 		})
 	}
-	if got := f.waitPlan(tok, id); got.Plan.Status != "pending" || got.Plan.Run != "" {
+	if got := f.waitPlan(tok, id); got.Plan.Status != "ready" || got.Plan.Run != "" {
 		t.Fatalf("a refused request changed the plan: %+v", got.Plan)
 	}
 }
 
-// A project, pipeline, or repository id is unique only within one GitLab
-// instance, or one GitHub, so a CI job owns a plan only when the plan came
-// from its own issuer. A job of a second GitLab whose project and pipeline
-// ids equal the plan's approves, applies, and finds nothing, and a GitHub
-// job, whose token names no project_id, owns no plan of a person.
-func TestCIOwnershipNamesTheIssuer(t *testing.T) {
-	other, actions := oidctest.New(t), oidctest.New(t)
-	dir := t.TempDir()
-	caOf := func(is *oidctest.Issuer, name string) string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, is.CAPEM(), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	edit := func(s string) string {
-		s += fmt.Sprintf(`
-issuer "other" {
-  kind = "gitlab-ci"
-  identity = "other"
-  url = %q
-  ca_file = %q
-}
-
-issuer "actions" {
-  kind = "github-actions"
-  identity = "github-enterprise"
-  url = %q
-  ca_file = %q
-}
-
-team "other_reviewers" {
-  issuer = "other"
-  match = { project_id = ["4242"], user_access_level = ["maintainer"] }
-}
-
-team "other_main" {
-  issuer = "other"
-  match = { project_id = ["4242"], ref_path = ["refs/heads/main"] }
-}
-
-team "actions_reviewers" {
-  issuer = "actions"
-  match = { repository_owner = ["acme"], actor_id = ["2002"] }
-}
-`, other.URL, caOf(other, "other.pem"), actions.URL, caOf(actions, "actions.pem"))
-		return strings.Replace(s, "grant {", `grant {
-  teams = ["other_reviewers", "actions_reviewers"]
-  stacks = ["*"]
-  envs = ["prod"]
-  can = ["read", "approve", "apply"]
-  risks = ["create"]
-}
-
-grant {
-  teams = ["other_main"]
-  stacks = ["*"]
-  envs = ["prod"]
-  can = ["read", "apply"]
-  risks = ["create"]
-}
-
-grant {`, 1)
-	}
-	f := planFixture(t, withApprovals(t, edit))
-	f.addInfra()
-	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	sha := f.gitlab.Commit(4242, "mr", files)
-	p := f.mrPlan(sha, "mr", "network", "1849213")
-
-	otherJob := func(edits map[string]any) string {
-		c := oidctest.GitLabJob(other.URL, audience, time.Now())
-		c["user_id"], c["user_login"], c["user_access_level"] = "2002", "bob", "maintainer"
-		for k, v := range edits {
-			c[k] = v
-		}
-		return oidctest.Sign(other.Keys()[0], c)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", otherJob(nil), nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "own pipeline") {
-		t.Errorf("another GitLab's job approved by id: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/approvals", otherJob(nil), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)()); r.status != http.StatusNotFound {
-		t.Errorf("another GitLab's job approved its pipeline: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/runs", otherJob(nil), runRequest(map[string]any{"plan": p.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "person-required") {
-		t.Errorf("another GitLab's job applied by id: %d %s", r.status, r.body)
-	}
-
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob: %d %s", r.status, r.body)
-	}
-
-	// A person's commit plan names no CI run, so no CI job owns it.
-	sess := &server.Session{ID: "S1", Display: "carol", Person: "gitlab/user/3003", Issuer: "sso", Subject: "3003", Teams: []string{"infra_mr"}, EndsAt: time.Now().Add(time.Hour)}
-	body, _ := io.ReadAll(commitPlan(map[string]any{"repo": "infra", "commit": sha, "ref": "refs/heads/mr"}))
-	status, out := f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/plans", body)
-	var started server.RemotePlan
-	if err := json.Unmarshal(out, &started); status != http.StatusAccepted || err != nil || started.Plan == nil {
-		t.Fatalf("carol's plan: %d %s", status, out)
-	}
-	mine := f.waitPlan(f.token(nil), started.Plan.Ref)
-	gh := oidctest.Sign(actions.Keys()[0], oidctest.GitHubJob(actions.URL, audience, time.Now()))
-	// The person is named by the issuer's identity, not by its host.
-	if r := f.do("GET", "/v1/whoami", gh, nil); r.status != http.StatusOK || !strings.Contains(string(r.body), `"person":"github-enterprise/user/2002"`) {
-		t.Errorf("the GitHub job's person: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/plans/"+mine.Plan.ID+"/approvals", gh, nil); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "own pipeline") {
-		t.Errorf("a GitHub job approved a person's plan: %d %s", r.status, r.body)
-	}
-	if r := f.do("POST", "/v1/runs", gh, runRequest(map[string]any{"plan": mine.Plan.ID})); r.status != http.StatusForbidden || !strings.Contains(string(r.body), "person-required") {
-		t.Errorf("a GitHub job applied a person's plan: %d %s", r.status, r.body)
-	}
-}
-
-// A person id holds the identity of its issuer, and the self-approval
-// check compares ids, so neither side may hold an id of an identity the
-// config does not define: a session from an older build, whose id held a
-// host, or a plan made under a config that named its author another way.
-// The author under the config's identity is refused as the author.
-func TestApprovalNeedsKnownIdentity(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
-	f.addInfra()
-	sha := f.gitlab.Commit(4242, "mr", changed("resource \"random_pet\" \"pet2\" {}\n"))
-	p := f.mrPlan(sha, "mr", "network", "1849213")
-	if p.Plan.Author.Person != "gitlab/user/1001" {
-		t.Fatalf("alice's job names person %q, want gitlab/user/1001", p.Plan.Author.Person)
-	}
-	approve := func(person string) (int, string) {
-		sess := &server.Session{ID: "S1", Display: "someone", Person: person, Issuer: "sso", Subject: "x", Teams: []string{"reviewers"}, EndsAt: time.Now().Add(time.Hour)}
-		status, out := f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/plans/"+p.Plan.ID+"/approvals", nil)
-		return status, string(out)
-	}
-	if status, out := approve("gitlab.com/user/2002"); status != http.StatusForbidden || !strings.Contains(out, "of no identity the config defines: sign in again") {
-		t.Errorf("a session of a host-named person approved: %d %s", status, out)
-	}
-	if status, out := approve("gitlab/user/1001"); status != http.StatusForbidden || !strings.Contains(out, "cannot approve it") {
-		t.Errorf("alice approved her own plan with a session: %d %s", status, out)
-	}
-
-	raw := controltest.Raw(t, f.loc)
-	if _, err := raw.ExecContext(context.Background(), "UPDATE plans SET author_person = ? WHERE id = ?", "GITLAB.example.com:443/user/1001", p.Plan.ID); err != nil {
-		t.Fatal(err)
-	}
-	if status, out := approve("gitlab/user/2002"); status != http.StatusConflict || !strings.Contains(out, "of no identity the config defines, so its author cannot be told from an approver: plan again") {
-		t.Errorf("a plan of a host-named author was approved: %d %s", status, out)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusConflict {
-		t.Errorf("bob's job approved a plan of a host-named author: %d %s", r.status, r.body)
-	}
-}
-
-// An approval kept under an identity the config no longer defines counts
-// nowhere. Two approvals are needed and bob gives one as review-old; the
-// config renames that issuer's identity to review-new, and the server
-// restarts. Bob's second approval, as review-new/user/2002, is the only
-// one that counts, so the plan stays pending and the merged apply is
-// refused until a second person approves.
-func TestRenamedIdentityCountsOnce(t *testing.T) {
-	reviewer := oidctest.New(t)
-	f := planFixture(t, withApprovals(t, func(s string) string {
-		s = strings.ReplaceAll(s, "need = 1", "need = 2")
-		s += fmt.Sprintf(`
-issuer "review_sso" {
-  kind = "people"
-  identity = "review-old"
-  url = %q
-  client_id = "review-client"
-  client_secret_file = "synthetic-secret"
-}
-
-team "review_people" {
-  issuer = "review_sso"
-  match = { groups = ["reviewers"] }
-}
-`, reviewer.URL)
-		return strings.Replace(s, "grant {", `grant {
-  teams = ["review_people"]
-  stacks = ["*"]
-  envs = ["prod"]
-  can = ["approve"]
-}
-
-grant {`, 1)
-	}))
-	f.addInfra()
-	files := changed("resource \"random_pet\" \"pet2\" {}\n")
-	sha := f.gitlab.Commit(4242, "main", files)
-	p := f.mrPlan(sha, "main", "network", "1849213")
-	approve := func(identity, id string) server.ApproveDoc {
-		t.Helper()
-		sess := &server.Session{ID: identity + id, Display: "user " + id, Person: identity + "/user/" + id, Issuer: "review_sso", Subject: id, Teams: []string{"review_people"}, EndsAt: time.Now().Add(time.Hour)}
-		status, body := f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/plans/"+p.Plan.ID+"/approvals", nil)
-		var doc server.ApproveDoc
-		if err := json.Unmarshal(body, &doc); status != http.StatusOK || err != nil || len(doc.Plans) != 1 {
-			t.Fatalf("approval of %s/user/%s: %d %s", identity, id, status, body)
-		}
-		return doc
-	}
-	if got := approve("review-old", "2002").Plans[0]; got.Status != "pending" || len(got.ApprovedBy) != 1 {
-		t.Fatalf("bob's first approval: %+v", got)
-	}
-
-	f.srv.Close()
-	next, diags := server.ParseConfig(filepath.Join(f.dir, "serve"), []byte(strings.ReplaceAll(f.cfg.Text, "review-old", "review-new")))
-	if diags.HasErrors() {
-		t.Fatal(diags)
-	}
-	next.Policy.Unmatched = f.cfg.Policy.Unmatched
-	f.cfg = next
-	verifier, err := server.NewVerifier(context.Background(), f.cfg, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.srv, err = server.New(context.Background(), server.Options{Config: f.cfg, Store: f.store, Verifier: verifier, Tofu: f.tofu, Reap: func(uint32) error { return nil }, Version: "test"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(f.srv.Close)
-
-	got := approve("review-new", "2002").Plans[0]
-	if got.Status != "pending" || len(got.ApprovedBy) != 1 || got.ApprovedBy[0].Person != "review-new/user/2002" || got.Need != 2 {
-		t.Fatalf("bob counted twice under two identities: %+v", got)
-	}
-	apply := func() (int, []byte) {
-		sess := &server.Session{ID: "apply-session", Person: "gitlab/user/4004", Issuer: "gitlab", Subject: "4004", Display: "operator",
-			Teams: []string{"infra_main"}, EndsAt: time.Now().Add(time.Hour)}
-		body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: p.Plan.ID})
-		return f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, "/v1/runs", body)
-	}
-	if status, body := apply(); status != http.StatusForbidden || !strings.Contains(string(body), "1 of the 2 approvals its rules need") {
-		t.Fatalf("apply with one reviewer: %d %s", status, body)
-	}
-	stored, err := f.store.Approvals(context.Background(), []string{p.Plan.ID})
-	if err != nil || len(stored[p.Plan.ID]) != 2 {
-		t.Fatalf("the approval under review-old is no longer kept: %+v, %v", stored, err)
-	}
-
-	if got := approve("review-new", "3003").Plans[0]; got.Status != "approved" || len(got.ApprovedBy) != 2 {
-		t.Fatalf("a second reviewer's approval: %+v", got)
-	}
-	if status, body := apply(); status != http.StatusAccepted {
-		t.Fatalf("apply with two reviewers: %d %s", status, body)
-	}
-}
-
 func TestCIJobCannotApply(t *testing.T) {
-	f := planFixture(t, withApprovals(t))
+	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
 	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"preview\" {}\n"))
 	plan := f.mrPlan(head, "main", "network", "100")
-	if r := f.do("POST", "/v1/plans/"+plan.Plan.ID+"/approvals", f.reviewer(), nil); r.status != http.StatusOK {
-		t.Fatalf("approve: %d %s", r.status, r.body)
-	}
 	job := mainJob(f, head)
 	for _, body := range []*bytes.Reader{
 		runRequest(map[string]any{"plan": plan.Plan.ID}),
@@ -647,8 +317,4 @@ func TestCIJobCannotApply(t *testing.T) {
 	if len(f.tofu.appliedSoFar()) != 0 {
 		t.Fatal("the CI job reached OpenTofu apply")
 	}
-}
-
-func runRequestBody(s string) func() *bytes.Reader {
-	return func() *bytes.Reader { return bytes.NewReader([]byte(s)) }
 }

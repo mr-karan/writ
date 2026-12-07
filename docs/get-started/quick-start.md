@@ -22,7 +22,7 @@ You can also build from source with Go 1.27.3+ and `just build`, or run `nix dev
 
 ## 2. Start the dev control plane
 
-`writ serve --dev` runs a single-user [control plane](../concepts/glossary.md) on loopback with SQLite, no sign-in, and no approval rules. Leave it running in one terminal:
+`writ serve --dev` runs a single-user [control plane](../concepts/glossary.md) on loopback with SQLite and no sign-in. Leave it running in one terminal:
 
 ```
 $ writ serve --dev
@@ -111,9 +111,9 @@ I3EP3I6DTYNC5PMVULSW6JYINL  2026-11-16T05:32:18Z  app    applied  alice (dev)  7
 
 Press Ctrl-C in the first terminal when done.
 
-## With a second person
+## Preview a team change
 
-On a team server with an approval rule, a pull request or merge request produces a masked plan:
+CI produces a masked plan for review on the Git host.
 
 ```
 OpenTofu 1.13.9 plan of app@prod
@@ -127,41 +127,16 @@ Plan: 4 to add, 0 to change, 0 to destroy.
 Outputs that change: pet.
 ```
 
-If `alice`, the plan's author, tries to approve it, Writ refuses:
 
-```
-$ writ approve --remote 927b69ec7af23641c68c3ce3cce370ec
-error: denied: gitlab acme/infra #1849401 (alice) made plan 927b69ec7af23641c68c3ce3cce370ec and cannot approve it: it needs 1 approval from someone else
-```
-
-`bob`, a reviewer, approves that plan ID:
-
-```
-$ writ approve --remote 927b69ec7af23641c68c3ce3cce370ec
-Approved plan 927b69ec7af23641c68c3ce3cce370ec for prod (app): 1 of 1 approvals (gitlab acme/infra #1849401 (bob)), approved.
-```
-
-After merge, Writ applies the exact [sealed](../concepts/glossary.md) saved plan `bob` approved:
-
-```
-OpenTofu apply of app@prod
-  terraform_data.note: create complete
-  terraform_data.secret: create complete
-  random_pet.name: create complete
-  module.cert.tls_private_key.key: create complete
-Apply: 4 added, 0 changed, 0 destroyed.
-State version 1 of app@prod.
-```
-
-Real runs against Postgres and a local GitLab stand-in, 2026-11-16.
+After merge, Writ plans the default branch. Open that plan in Writ and choose **Apply this plan** if your apply grant covers the change.
 
 ## Set up Writ for a team
 
-To run a team `writ serve` with Postgres, OIDC sign-in, and peer approvals:
+To run a team `writ serve` with Postgres and OIDC sign-in:
 
 1. [Deploy a server](../server/deploy.md) on Linux with Postgres, a container image, or NixOS.
 2. [Configure sign-in and access](../server/sign-in-and-access.md) for OIDC issuers, `writ login`, the control UI, teams, and grants.
-3. [Configure approval rules](../server/approval-rules.md) by stack, environment, and risk class, then connect [GitHub Actions](../ci/github-actions.md) or [GitLab CI](../ci/gitlab-ci.md).
+3. Connect [GitHub Actions](../ci/github-actions.md) or [GitLab CI](../ci/gitlab-ci.md) to preview changes before merge.
 
 ## Troubleshooting
 
@@ -176,6 +151,6 @@ To run a team `writ serve` with Postgres, OIDC sign-in, and peer approvals:
 ## Next steps
 
 - [Use the CLI](../cli/using-the-cli.md): sign in, everyday commands, and environment variables.
-- [Plan and apply](../use/plan-and-apply.md): approve plans, apply after merge, recover lost replies, and override.
+- [Plan and apply](../use/plan-and-apply.md): apply after merge, recover lost replies, and override policy.
 - [How Writ works](../concepts/how-writ-works.md): plan lifecycle, staleness checks, and run records.
 - [Compare Writ](compare.md): how Writ compares with plain GitLab CI and other control planes.

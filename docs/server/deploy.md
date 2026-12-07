@@ -163,17 +163,11 @@ ready in 400 ms
 
 Check your access in a second terminal:
 
-```
-$ writ whoami
-http://127.0.0.1:7340 (from the dev control plane), dev token of alice (dev)
-teams: dev
-*  **  read plan apply approve override adopt admin  create update replace delete data-loss
-```
 
-Real run, 2026-11-16, with a `tofu` block setting the binary, plugin cache, and scratch directory.
+
 
 - Remote CLI commands discover a running `writ serve --dev` automatically ([Using the CLI](../cli/using-the-cli.md)). No command starts one implicitly.
-- Dev mode has no approval rules, so plans end `approved` and `writ apply --remote ID` applies them immediately.
+- In dev mode, use the saved plan ID with `writ apply --remote ID`.
 - Defaults for storage, listen address, identity, environments, credentials, and isolation are in [Server config: writ serve --dev defaults](config.md#writ-serve---dev-defaults).
 
 > **Warning:** dev mode runs OpenTofu as your user. On Linux, runs can't read your other files but share your network; elsewhere, OpenTofu has your user's filesystem access. Plan only stacks you trust with that access.
@@ -207,7 +201,7 @@ retention {
 }
 ```
 
-`retention.plans` deletes `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` plans (and their events) older than the duration unless referenced by an approval or run. `retention.audit` deletes older audit rows. Set either to `"forever"` to keep every row.
+`retention.plans` removes older terminal plans, including rejected plans, together with their events and approval rows. Writ keeps plans referenced by runs. `retention.audit` deletes older audit rows. Set either to `"forever"` to disable its age limit.
 
 ## Upgrade writ serve
 

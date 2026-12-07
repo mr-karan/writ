@@ -43,7 +43,7 @@ The infrastructure code here is OpenTofu, and Writ's control plane plans and app
 
 - Before you change a ` + "`.tf`" + ` file or ship an infrastructure change, load the ` + "`writ`" + ` skill, or read ` + "`.agents/skills/writ/SKILL.md`" + `.
 - Commit a change, then plan the commit with the ` + "`plan`" + ` tool of the ` + "`writ`" + ` MCP server, or ` + "`writ plan --remote --json`" + ` in the stack directory. Tell the user the plan's id.
-- Do not run ` + "`tofu`" + ` or ` + "`terraform`" + ` yourself, and never apply or approve a plan: a person does, and a plan's author cannot approve it.
+- Do not run ` + "`tofu`" + ` or ` + "`terraform`" + ` yourself, and leave apply to a person with an apply grant.
 `
 
 // File is one file of the skill.

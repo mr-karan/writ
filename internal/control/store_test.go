@@ -181,7 +181,7 @@ func testPlanLifecycle(t *testing.T, s *control.Store, loc string) {
 		t.Fatalf("got %+v, %v", p, err)
 	}
 	res := control.PlanResult{
-		ID: "3f9c2a7e5b1d48c09e6a2f71b4d8c5e0", Status: "pending", MadeAt: t0.Add(time.Second), ExpiresAt: t0.Add(24 * time.Hour),
+		ID: "3f9c2a7e5b1d48c09e6a2f71b4d8c5e0", Status: "ready", MadeAt: t0.Add(time.Second), ExpiresAt: t0.Add(24 * time.Hour),
 		Risks: []string{"create"}, Changes: 1, Document: json.RawMessage(`{"format":"writ.plan.json/v2"}`), Text: "Plan: 1 create.", Saved: []byte("saved"),
 	}
 	if err := s.FinishPlan(ctx, "REF1", res, control.Entry{At: t0, Request: "r1", Kind: "plan-finished", Decision: control.NoDecision, Plan: res.ID}); err != nil {
@@ -191,7 +191,7 @@ func testPlanLifecycle(t *testing.T, s *control.Store, loc string) {
 		t.Fatal("finished a plan twice")
 	}
 	byID, err := s.Plan(ctx, res.ID, t0.Add(time.Hour))
-	if err != nil || byID.Ref != "REF1" || byID.Status != "pending" || byID.Changes != 1 {
+	if err != nil || byID.Ref != "REF1" || byID.Status != "ready" || byID.Changes != 1 {
 		t.Fatalf("got %+v, %v", byID, err)
 	}
 	if saved, err := s.SavedPlan(ctx, res.ID); err != nil || string(saved) != "saved" {
@@ -285,7 +285,7 @@ func testSupersededBy(t *testing.T, s *control.Store, _ string) {
 		if err := s.CreatePlan(ctx, p, control.TokenUse{Issuer: "g", JTI: ref, Op: "plan", Expires: at.Add(time.Hour)}, e); err != nil {
 			t.Fatal(err)
 		}
-		res := control.PlanResult{ID: id, Status: "pending", MadeAt: at, ExpiresAt: at.Add(time.Hour)}
+		res := control.PlanResult{ID: id, Status: "ready", MadeAt: at, ExpiresAt: at.Add(time.Hour)}
 		if id == "" {
 			res.Status = "refused"
 		}
@@ -326,7 +326,7 @@ func testPlansStartedBy(t *testing.T, s *control.Store, _ string) {
 		if err := s.CreatePlan(ctx, p, control.TokenUse{Issuer: "g", JTI: ref, Op: "plan", Expires: t0.Add(time.Hour)}, e); err != nil {
 			t.Fatal(err)
 		}
-		res := control.PlanResult{ID: strings.Repeat(string(rune('a'+i)), 32), Status: "pending", MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
+		res := control.PlanResult{ID: strings.Repeat(string(rune('a'+i)), 32), Status: "ready", MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
 		if err := s.FinishPlan(ctx, ref, res, control.Entry{At: t0, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 			t.Fatal(err)
 		}
@@ -342,10 +342,10 @@ func testPlansStartedBy(t *testing.T, s *control.Store, _ string) {
 		{"ci", control.StartedByCI, nil, "", "DB"},
 		{"every", "", nil, "", "FEDCBA"},
 		{"person, kept", control.StartedByPerson, keep, "", "FECA"},
-		{"ci, pending", control.StartedByCI, keep, "pending", "DB"},
+		{"ci, ready", control.StartedByCI, keep, "ready", "DB"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := control.PlanFilter{Env: "prod", StartedBy: c.by, Status: c.status, Rules: keepRules, Keep: c.keep, Limit: 10}
+			f := control.PlanFilter{Env: "prod", StartedBy: c.by, Status: c.status, Keep: c.keep, Limit: 10}
 			page, _, err := s.Plans(ctx, f, t0)
 			if err != nil {
 				t.Fatal(err)

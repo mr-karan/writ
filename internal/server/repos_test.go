@@ -350,7 +350,7 @@ func TestCommitPlan(t *testing.T) {
 	p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	// The fixture's config has no approval rule, and the fixture makes a
 	// plan that no rule matches need none.
-	if p.Plan.Status != "approved" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/add-subnet-d", Commit: mr, RefCheck: "on-ref"}) {
+	if p.Plan.Status != "ready" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/add-subnet-d", Commit: mr, RefCheck: "on-ref"}) {
 		t.Fatalf("plan %+v: %s", p.Plan, p.Text)
 	}
 	if p.Plan.Stacks[0].SourceDigest == "" {

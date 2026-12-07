@@ -6,7 +6,7 @@ import rego.v1
 # place. created_or_updated is in cookbook.rego, and environment in
 # writ.rego.
 
-# stateful_types hold data that a delete destroys. change.rego reads it too.
+# stateful_types hold data that a delete destroys.
 stateful_types := {
 	"aws_db_instance",
 	"aws_dynamodb_table",

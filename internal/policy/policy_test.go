@@ -272,7 +272,7 @@ func TestPolicyInput(t *testing.T) {
 			t.Errorf("the input changed the document's key %s", k)
 		}
 	}
-	want := `{"decision":"plan","now":"2026-11-11T05:00:00Z","environment":"prod","stack":"network","actor":{"person":"p","display":"P","kind":"person","teams":[]},"approvals":[]}`
+	want := `{"decision":"plan","now":"2026-11-11T05:00:00Z","environment":"prod","stack":"network","actor":{"person":"p","display":"P","kind":"person","teams":[]}}`
 	if string(got["writ"]) != want || len(got) != len(doc)+1 {
 		t.Fatalf("input.writ is %s, want %s", got["writ"], want)
 	}
@@ -291,7 +291,6 @@ func TestPolicyInput(t *testing.T) {
 		{"a document with input.writ", []byte(`{"format_version":"1.2","resource_changes":[],"writ":{}}`), w, `the key "writ"`},
 		{"a plan that errored", []byte(`{"format_version":"1.2","resource_changes":[],"errored":true}`), w, "the plan errored"},
 		{"no resource_changes", []byte(`{"format_version":"1.2"}`), w, "no resource_changes"},
-		{"approvals at the plan point", fixture(t, "masked-create.json"), policy.Writ{Decision: policy.PlanPoint, Now: wednesday, Environment: "prod", Stack: "s", Approvals: []policy.Approval{{Person: "a"}}}, "the plan point has no approvals"},
 		{"no decision point", fixture(t, "masked-create.json"), policy.Writ{Now: wednesday, Environment: "prod", Stack: "s"}, "not plan or apply"},
 		{"past 16 MiB", []byte(`{"format_version":"1.2","resource_changes":[],"checks":"` + strings.Repeat("x", 16<<20) + `"}`), w, "larger than the 16 MiB limit"},
 	}
@@ -327,12 +326,12 @@ func TestPolicyInputKeysAreTheMasks(t *testing.T) {
 // TestPolicyDecisionPoint judges one rule at both points: input.writ
 // tells them apart, and under conftest it is absent.
 func TestPolicyDecisionPoint(t *testing.T) {
-	e := compile(t, rules("s", `deny contains sprintf("%s by %s with %d approvals", [input.writ.decision, input.writ.actor.display, count(input.writ.approvals)]) if true
+	e := compile(t, rules("s", `deny contains sprintf("%s by %s", [input.writ.decision, input.writ.actor.display]) if true
 `))
-	if got := messages(decide(t, e, planInput(t, "masked-create.json", "prod")), "deny"); !slices.Equal(got, []string{"plan by Person A with 0 approvals"}) {
+	if got := messages(decide(t, e, planInput(t, "masked-create.json", "prod")), "deny"); !slices.Equal(got, []string{"plan by Person A"}) {
 		t.Fatalf("plan point: %q", got)
 	}
-	if got := messages(decide(t, e, applyInput(t, "masked-create.json", "prod", wednesday)), "deny"); !slices.Equal(got, []string{"apply by Person A with 1 approvals"}) {
+	if got := messages(decide(t, e, applyInput(t, "masked-create.json", "prod", wednesday)), "deny"); !slices.Equal(got, []string{"apply by Person A"}) {
 		t.Fatalf("apply point: %q", got)
 	}
 }
@@ -452,8 +451,8 @@ warn_plain contains "plain" if {
 		t.Fatal(err)
 	}
 	ex := e.SetRules("examples")
-	if len(ex) != 31 {
-		t.Fatalf("examples has %d rules, want 31", len(ex))
+	if len(ex) != 30 {
+		t.Fatalf("examples has %d rules, want 30", len(ex))
 	}
 	for _, r := range ex {
 		if r.Title == "" || r.Description == "" || r.File == "" || r.Line == 0 || len(r.Snippets) == 0 {

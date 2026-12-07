@@ -28,7 +28,14 @@ func move(ctx context.Context, tx *sqldb.Tx, ref string, from, to PlanStatus, ev
 	if err := mustMoves([]PlanStatus{from}, to); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, "UPDATE plans SET status = ? WHERE ref = ? AND status = ?", string(to), ref, string(from))
+	where := "status = ?"
+	args := []any{to.stored(), ref}
+	if from.Live() {
+		where = storedLive
+	} else {
+		args = append(args, from.stored())
+	}
+	res, err := tx.ExecContext(ctx, "UPDATE plans SET status = ? WHERE ref = ? AND "+where, args...)
 	if err != nil {
 		return err
 	}
@@ -38,10 +45,6 @@ func move(ctx context.Context, tx *sqldb.Tx, ref string, from, to PlanStatus, ev
 	switch to {
 	case Superseded:
 		if _, err := tx.ExecContext(ctx, "UPDATE plans SET superseded_why = ? WHERE ref = ?", ev.Reason, ref); err != nil {
-			return err
-		}
-	case Rejected:
-		if _, err := tx.ExecContext(ctx, "UPDATE plans SET rejected_person = ?, rejected_display = ?, rejected_why = ? WHERE ref = ?", ev.Person, ev.Display, ev.Reason, ref); err != nil {
 			return err
 		}
 	}
@@ -102,28 +105,24 @@ func overlappingRun(ctx context.Context, q rowQuerier, env, stack, planID string
 func (s *Store) expire(ctx context.Context, now time.Time) (int64, error) {
 	var n int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT ref, status FROM plans WHERE status IN ('pending', 'approved') AND expires_at <= ?"+forUpdate(tx), now.UnixMilli())
+		rows, err := tx.QueryContext(ctx, "SELECT ref FROM plans WHERE "+storedLive+" AND expires_at <= ?"+forUpdate(tx), now.UnixMilli())
 		if err != nil {
 			return err
 		}
-		type live struct {
-			ref    string
-			status PlanStatus
-		}
-		var plans []live
+		var plans []string
 		for rows.Next() {
-			var p live
-			if err := rows.Scan(&p.ref, &p.status); err != nil {
+			var ref string
+			if err := rows.Scan(&ref); err != nil {
 				rows.Close()
 				return err
 			}
-			plans = append(plans, p)
+			plans = append(plans, ref)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
 		for _, p := range plans {
-			if err := move(ctx, tx, p.ref, p.status, Expired, event{At: now, Reason: "plan_ttl passed"}); err != nil {
+			if err := move(ctx, tx, p, Ready, Expired, event{At: now, Reason: "plan_ttl passed"}); err != nil {
 				return err
 			}
 		}
@@ -134,11 +133,11 @@ func (s *Store) expire(ctx context.Context, now time.Time) (int64, error) {
 }
 
 // deletePlans deletes the plans that can never be applied, requested
-// before cutoff, that no run or approval names, with their events.
+// before cutoff when no run references them. Historical approvals expire
+// with the plan they name.
 func (s *Store) deletePlans(ctx context.Context, cutoff time.Time) (int64, error) {
 	const gone = `status IN ('no-changes', 'refused', 'failed', 'expired', 'superseded', 'rejected') AND requested_at < ?
-		AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.plan_id = plans.id)
-		AND NOT EXISTS (SELECT 1 FROM approvals WHERE approvals.plan_id = plans.id)`
+		AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.plan_id = plans.id)`
 	var n int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		at := cutoff.UnixMilli()
@@ -152,6 +151,9 @@ func (s *Store) deletePlans(ctx context.Context, cutoff time.Time) (int64, error
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM plan_policy_rule WHERE plan_ref IN (SELECT ref FROM plans WHERE "+gone+")", at); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM approvals WHERE plan_id IN (SELECT id FROM plans WHERE "+gone+")", at); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM plans WHERE "+gone, at)
@@ -214,48 +216,45 @@ func (s *Store) PlanEvents(ctx context.Context, ref string) ([]PlanEvent, error)
 		if err := rows.Scan(&at, &ev.From, &ev.To, &ev.Person, &ev.Display, &ev.Run, &ev.Reason); err != nil {
 			return nil, err
 		}
+		if ev.From == ev.To {
+			continue
+		}
+		// Keep the original approval and withdrawal transitions. Their two
+		// statuses now both read as ready on the plan itself.
+		if from, to := ev.From.current(), ev.To.current(); from != to {
+			ev.From, ev.To = from, to
+		}
 		ev.At = fromMS(at)
 		out = append(out, ev)
 	}
 	return out, rows.Err()
 }
 
-// Pipeline names one CI pipeline: the issuer's URL, and the project and
-// pipeline ids on GitLab, or the repository and run ids on GitHub, which
-// are unique only within that issuer.
-type Pipeline struct {
-	Issuer, ProjectID, Pipeline string
+// RecordedApproval is an approval from before Writ removed plan review.
+type RecordedApproval struct {
+	Person, Display string
+	At              time.Time
 }
 
-// ok reports whether the pipeline is named in full. One named in part
-// has no plans.
-func (p Pipeline) ok() bool { return p.Issuer != "" && p.ProjectID != "" && p.Pipeline != "" }
-
-const pipelineOrigin = "origin_issuer = ? AND origin_project_id = ? AND origin_pipeline = ?"
-const ofPipeline = pipelineOrigin + " OR ref IN (SELECT plan_ref FROM plan_pipeline_reuses WHERE " + pipelineOrigin + ")"
-
-// PipelinePlans returns the live and no-changes plans that requests of
-// one pipeline stand for, for an approval from a job of that pipeline,
-// oldest first, at most limit.
-func (s *Store) PipelinePlans(ctx context.Context, p Pipeline, now time.Time, limit int) ([]Plan, error) {
-	if !p.ok() {
-		return nil, nil
+// RecordedApprovals reads a plan's approvals that had not been withdrawn.
+func (s *Store) RecordedApprovals(ctx context.Context, id string) ([]RecordedApproval, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT person, display, approved_at FROM approvals
+		WHERE plan_id = ? AND withdrawn_at IS NULL ORDER BY approved_at, id`, id)
+	if err != nil {
+		return nil, err
 	}
-	return s.scanPlans(ctx, `SELECT `+planColumns+` FROM plans WHERE `+plansOfRequests(ofPipeline)+`
-		AND (status IN ('pending', 'approved') AND expires_at > ? OR status = 'no-changes') ORDER BY requested_at, ref LIMIT ?`,
-		now.UnixMilli(), p.Issuer, p.ProjectID, p.Pipeline, p.Issuer, p.ProjectID, p.Pipeline, now.UnixMilli(), limit)
-}
-
-// PipelineHas reports whether a request of pipeline p stands for the plan
-// with id: the request that made it, or one whose plan was the same.
-func (s *Store) PipelineHas(ctx context.Context, p Pipeline, id string) (bool, error) {
-	if !p.ok() {
-		return false, nil
+	defer rows.Close()
+	var approvals []RecordedApproval
+	for rows.Next() {
+		var approval RecordedApproval
+		var at int64
+		if err := rows.Scan(&approval.Person, &approval.Display, &at); err != nil {
+			return nil, err
+		}
+		approval.At = fromMS(at)
+		approvals = append(approvals, approval)
 	}
-	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM plans WHERE id = ? AND "+plansOfRequests(ofPipeline),
-		id, p.Issuer, p.ProjectID, p.Pipeline, p.Issuer, p.ProjectID, p.Pipeline).Scan(&n)
-	return n > 0, err
+	return approvals, rows.Err()
 }
 
 // LastApplied returns the newest plan of stack@env whose run applied it,
@@ -295,8 +294,6 @@ type Run struct {
 	Status     RunStatus
 	Actor      Principal
 	Via        string
-	// Approvals are the approvals that counted when the run started.
-	Approvals []Approval
 	// Override records the reason for an exception to an overridable policy.
 	Override     string
 	NamedBy      NamedBy
@@ -321,9 +318,7 @@ type ApplyRequest struct {
 	Actor  Principal
 	Via    string
 	// Override records the reason for an exception to an overridable policy.
-	Override string
-	// Rules count the plan's approvals.
-	Rules       Rules
+	Override    string
 	RoleSession string
 	Now         time.Time
 	Audit       Entry
@@ -339,10 +334,6 @@ type ApplyRequest struct {
 	// Policy is the decision of the apply point that allowed the run, nil
 	// when no policy judged it.
 	Policy json.RawMessage
-	// PolicyApprovals is the ApprovalsDigest of the approvals the apply
-	// point judged, "" when no policy judged the run. The run begins only
-	// when the approvals it records have the same digest.
-	PolicyApprovals string
 	// StaleRef, when set, is the only ref of the plan's repository whose
 	// newer plans make the plan stale. An empty ref checks all sources.
 	StaleRef string
@@ -360,47 +351,27 @@ type StaleError struct {
 
 func (e *StaleError) Error() string { return e.Reason }
 
-// NotApplicableError is an apply refused by the plan's status or its
-// approvals. Nothing changed.
+// NotApplicableError is an apply refused by the plan's status.
 type NotApplicableError struct {
 	Plan   string
 	Status PlanStatus
-	// Have and Need count the approvals, for a plan that lacks them.
-	Have, Need int
-	Msg        string
+	Msg    string
 }
 
 func (e *NotApplicableError) Error() string { return e.Msg }
 
-// ApplyApproval checks the approval requirements using a tally of the
-// approvals that count. BeginApply repeats it with the plan locked.
-func (r Rules) ApplyApproval(p Plan, t Tally) *NotApplicableError {
-	var why string
-	switch {
-	case !r.Approvable(p):
-		why = fmt.Sprintf("plan %s is a speculative plan, of files a client sent, which a team's control plane never applies", p.ID)
-	case t.Status != Approved:
-		why = fmt.Sprintf("plan %s has %d of the %s its rules need", p.ID, len(t.Approvals), approvals(t.Need))
-	default:
-		return nil
-	}
-	return &NotApplicableError{Plan: p.ID, Status: t.Status, Have: len(t.Approvals), Need: t.Need, Msg: why}
-}
-
 // ErrBusy means another run applies to the same stack@env.
 var ErrBusy = errors.New("another run is applying to this stack@env")
-
-// ErrApprovalsChanged means the approvals that count changed after the
-// apply point's policy judged them.
-var ErrApprovalsChanged = errors.New("approvals changed since policy was evaluated; apply again")
 
 // ErrCommitUnknown means the commit of BeginApply returned an error, so
 // the run may have begun or not. CloseKey on the request's key tells.
 var ErrCommitUnknown = errors.New("the commit of the run's start returned an error")
 
-// BeginApply starts a run of a plan, in one transaction: it records the
-// token's use, locks the plan, checks its status, expiry, and approvals,
-// that they are the ones the apply point's policy judged, and that no run
+// MaxReason is the longest reason an override takes.
+const MaxReason = 500
+
+// BeginApply starts a run of a plan in one transaction. It locks the plan
+// and checks its status and expiry and that no run
 // changed state since the plan was requested, moves the plan to applying
 // with a conditional update, inserts the run, and writes the plan's event
 // and the audit row. Two requests for one plan, or for
@@ -410,12 +381,12 @@ var ErrCommitUnknown = errors.New("the commit of the run's start returned an err
 // does, so it waits for an adoption of the stack@env that holds it.
 //
 // A plan found stale is moved to expired or superseded, that move is
-// committed, and the error is a *StaleError. The key's row and the
-// token's use are deleted before that commit, so the refusal spends no
-// token and the key can start a run later. Every other refusal rolls back.
+// committed, and the error is a *StaleError. The key's row is deleted
+// before that commit, so the key can start a run later. Every other
+// refusal rolls back.
 //
 // The key's insert is the first statement, so a request whose key has a
-// row checks nothing and spends no token: the error is ErrKeyUsed. On
+// row checks nothing and returns ErrKeyUsed. On
 // Postgres the insert waits for a transaction that inserted the same key
 // and has not ended, and on SQLite the write lock does the same.
 // A key at or below the floor of pruned keys ends it with ErrKeyClosed.
@@ -424,7 +395,7 @@ var ErrCommitUnknown = errors.New("the commit of the run's start returned an err
 // the Run is the one the transaction began if it committed.
 //
 // A later check that must hold when the plan starts applying, such as a
-// fresh second factor, belongs in this transaction, beside the approvals.
+// fresh second factor, belongs in this transaction.
 func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 	if r.Override != "" && !ValidOverrideReason(r.Override) {
 		return Run{}, fmt.Errorf("an override reason needs %d to %d characters", MinOverride, MaxReason)
@@ -456,8 +427,8 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 			stale = &StaleError{Plan: p.ID, Status: Expired, Reason: fmt.Sprintf("plan %s expired at %s: plan again", p.ID, p.ExpiresAt.Format(time.RFC3339))}
 			return spendNothing(ctx, tx, r)
 		}
-		if why, newer := liveCheck(p); why != "" && newer == "" {
-			return &NotApplicableError{Plan: p.ID, Status: p.Status, Msg: why}
+		if !p.Status.Live() {
+			return &NotApplicableError{Plan: p.ID, Status: p.Status, Msg: fmt.Sprintf("plan %s is %s", p.ID, p.Status)}
 		}
 		conflict, err := applyConflict(ctx, tx, p, r.StaleRef)
 		if err != nil {
@@ -471,39 +442,17 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 			stale = &StaleError{Plan: p.ID, Status: Superseded, Reason: staleReason(p.ID, ev.Reason), Conflict: conflict}
 			return spendNothing(ctx, tx, r)
 		}
-		stored, err := liveApprovals(ctx, tx, p.ID)
-		if err != nil {
-			return err
-		}
-		t := r.Rules.Tally(p, stored)
-		have, need := t.Approvals, t.Need
-		if err := r.Rules.ApplyApproval(p, t); err != nil {
-			return err
-		}
-		if r.PolicyApprovals != "" && ApprovalsDigest(have) != r.PolicyApprovals {
-			return ErrApprovalsChanged
-		}
-		ev.Reason = fmt.Sprintf("%d of %d approvals", len(have), need)
-		// The stored status takes the tally's first, so the plan's history
-		// shows each status it had: a plan whose approvals count again after
-		// a change of config moves to approved, and one whose approvals
-		// stopped counting moves to pending, before it moves to applying.
-		if err := settle(ctx, tx, &p, t.Status, ev); err != nil {
-			return err
-		}
 		if r.Override != "" {
 			ev.Reason = "override: " + r.Override
 		}
 		if err := move(ctx, tx, p.Ref, p.Status, Applying, ev); err != nil {
 			return err
 		}
-		run.Approvals = have
-		approvals, _ := json.Marshal(approvalRows(have))
 		res, err := tx.ExecContext(ctx, `INSERT INTO runs (id, plan_id, env, stack, status, actor_issuer, actor_subject, actor_person, actor_display, actor,
 				via, approvals, override, named_by, role_session, started_at, owner, policy)
-			VALUES (?, ?, ?, ?, 'applying', ?, ?, ?, ?, ?, ?, ?, ?, 'plan', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			VALUES (?, ?, ?, ?, 'applying', ?, ?, ?, ?, ?, ?, '[]', ?, 'plan', ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 			r.RunID, p.ID, p.Env, p.Stack, r.Actor.Issuer, r.Actor.Subject, r.Actor.Person, r.Actor.Display, jsonOr(r.Actor.Detail, "{}"),
-			r.Via, string(approvals), r.Override, r.RoleSession, r.Now.UnixMilli(), r.Owner, rawOrNil(r.Policy))
+			r.Via, r.Override, r.RoleSession, r.Now.UnixMilli(), r.Owner, rawOrNil(r.Policy))
 		if err != nil {
 			return err
 		}
@@ -592,15 +541,16 @@ func (s *Store) SettleApplyConflict(ctx context.Context, id, ref string, actor P
 }
 
 func expireApplyPlan(ctx context.Context, tx *sqldb.Tx, p Plan, ev event) error {
-	var stored PlanStatus
-	if err := tx.QueryRowContext(ctx, "SELECT status FROM plans WHERE ref = ?", p.Ref).Scan(&stored); err != nil {
-		return err
-	}
-	if !stored.Live() {
+	var ref string
+	err := tx.QueryRowContext(ctx, "SELECT ref FROM plans WHERE ref = ? AND "+storedLive, p.Ref).Scan(&ref)
+	if errors.Is(err, sqldb.ErrNoRows) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
 	ev.Reason = "plan_ttl passed"
-	return move(ctx, tx, p.Ref, stored, Expired, ev)
+	return move(ctx, tx, ref, Ready, Expired, ev)
 }
 
 func applyConflict(ctx context.Context, q rowQuerier, p Plan, ref string) (ApplyConflict, error) {
@@ -643,29 +593,6 @@ func stateVersionMoved(ctx context.Context, q rowQuerier, p Plan) (string, error
 	return "", nil
 }
 
-// liveCheck is the check Approve and BeginApply share that plan p can
-// still be approved or applied: its status is pending or approved, and no
-// newer, different plan of its merge request superseded it. It returns
-// "" when p can, and otherwise why not. newer is set when such a plan
-// superseded p, and is the reason BeginApply records as it moves p to
-// superseded.
-func liveCheck(p Plan) (why, newer string) {
-	switch {
-	case p.Status == Rejected:
-		return rejectedReason(p), ""
-	case p.Status == Superseded:
-		return fmt.Sprintf("plan %s is superseded: %s; plan again", p.ID, p.SupersededWhy), ""
-	case p.Status == NoChanges:
-		return fmt.Sprintf("plan %s changes no resource; there is nothing to approve or apply", p.ID), ""
-	case !p.Status.Live():
-		return fmt.Sprintf("plan %s is %s, and only a pending or approved plan is approved or applied", p.ID, p.Status), ""
-	case p.SupersededBy != "" && p.SupersededBy != p.ID:
-		newer = newerPlan(p, p.SupersededBy)
-		return staleReason(p.ID, newer), newer
-	}
-	return "", ""
-}
-
 // newerPlan is the reason plan p is stale when plan id of its stack@env
 // is newer.
 func newerPlan(p Plan, id string) string {
@@ -682,14 +609,6 @@ func spendNothing(ctx context.Context, tx *sqldb.Tx, r ApplyRequest) error {
 	return dropKey(ctx, tx, r.Key.Key)
 }
 
-// approvals counts approvals in words: 1 approval, 2 approvals.
-func approvals(n int) string {
-	if n == 1 {
-		return "1 approval"
-	}
-	return fmt.Sprintf("%d approvals", n)
-}
-
 // MinOverride is the shortest reason an override takes.
 const MinOverride = 10
 
@@ -697,23 +616,6 @@ const MinOverride = 10
 func ValidOverrideReason(reason string) bool {
 	n := utf8.RuneCountInString(strings.TrimSpace(reason))
 	return n >= MinOverride && n <= MaxReason
-}
-
-type approvalRow struct {
-	Person  string `json:"person"`
-	Display string `json:"display"`
-	Issuer  string `json:"issuer"`
-	Subject string `json:"subject"`
-	Via     string `json:"via"`
-	At      int64  `json:"at"`
-}
-
-func approvalRows(as []Approval) []approvalRow {
-	out := make([]approvalRow, len(as))
-	for i, a := range as {
-		out[i] = approvalRow{a.Person, a.Display, a.Issuer, a.Subject, a.Via, a.ApprovedAt.UnixMilli()}
-	}
-	return out
 }
 
 // RunResult is how a run ended.
@@ -785,19 +687,18 @@ func finishRun(ctx context.Context, tx *sqldb.Tx, id string, r RunResult) ([]str
 }
 
 func supersedeLivePlans(ctx context.Context, tx *sqldb.Tx, env, stack string, ev event) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT ref, coalesce(id, ''), status FROM plans WHERE env = ? AND stack = ? AND status IN ('pending', 'approved') ORDER BY ref"+forUpdate(tx),
+	rows, err := tx.QueryContext(ctx, "SELECT ref, coalesce(id, '') FROM plans WHERE env = ? AND stack = ? AND "+storedLive+" ORDER BY ref"+forUpdate(tx),
 		env, stack)
 	if err != nil {
 		return nil, err
 	}
 	type live struct {
 		ref, id string
-		status  PlanStatus
 	}
 	var others []live
 	for rows.Next() {
 		var l live
-		if err := rows.Scan(&l.ref, &l.id, &l.status); err != nil {
+		if err := rows.Scan(&l.ref, &l.id); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -808,7 +709,7 @@ func supersedeLivePlans(ctx context.Context, tx *sqldb.Tx, env, stack string, ev
 	}
 	var voided []string
 	for _, o := range others {
-		if err := move(ctx, tx, o.ref, o.status, Superseded, ev); err != nil {
+		if err := move(ctx, tx, o.ref, Ready, Superseded, ev); err != nil {
 			return nil, err
 		}
 		voided = append(voided, o.id)
@@ -885,7 +786,7 @@ func (s *Store) FailApplying(ctx context.Context, now time.Time, owner string, h
 }
 
 // runFacts are the columns of a run before its document and text.
-const runFacts = `id, plan_id, env, stack, status, actor_issuer, actor_subject, actor_person, actor_display, actor, via, approvals, override,
+const runFacts = `id, plan_id, env, stack, status, actor_issuer, actor_subject, actor_person, actor_display, actor, via, override,
 	named_by, merged_commit, role_session, started_at, ended_at`
 
 const runSummaryColumns = runFacts + `, 'null', '', 'null', 'null'`
@@ -894,20 +795,13 @@ const runColumns = runFacts + `, coalesce(document, 'null'), coalesce(text, ''),
 
 func scanRun(r scanner) (Run, error) {
 	var run Run
-	var actor, approvals, doc, policy, network string
+	var actor, doc, policy, network string
 	var started int64
 	var ended sqldb.NullInt64
 	err := r.Scan(&run.ID, &run.PlanID, &run.Env, &run.Stack, &run.Status, &run.Actor.Issuer, &run.Actor.Subject, &run.Actor.Person,
-		&run.Actor.Display, &actor, &run.Via, &approvals, &run.Override, &run.NamedBy, &run.MergedCommit, &run.RoleSession, &started, &ended, &doc, &run.Text, &policy, &network)
+		&run.Actor.Display, &actor, &run.Via, &run.Override, &run.NamedBy, &run.MergedCommit, &run.RoleSession, &started, &ended, &doc, &run.Text, &policy, &network)
 	if err != nil {
 		return Run{}, err
-	}
-	var rows []approvalRow
-	if err := json.Unmarshal([]byte(approvals), &rows); err != nil {
-		return Run{}, fmt.Errorf("read run %s's approvals: %w", run.ID, err)
-	}
-	for _, a := range rows {
-		run.Approvals = append(run.Approvals, Approval{PlanID: run.PlanID, Person: a.Person, Display: a.Display, Issuer: a.Issuer, Subject: a.Subject, Via: a.Via, ApprovedAt: fromMS(a.At)})
 	}
 	run.Actor.Detail = json.RawMessage(actor)
 	run.StartedAt = fromMS(started)

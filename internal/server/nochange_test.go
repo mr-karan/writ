@@ -65,7 +65,7 @@ func noChangeFixture(t *testing.T, e controltest.Engine) (*fixture, func(func() 
 
 grant {`, 1)
 	}
-	f := tofuFixtureOn(t, e, runner, uidLines(t), withApprovals(t, mrApply))
+	f := tofuFixtureOn(t, e, runner, uidLines(t), withMainJobs(t, mrApply))
 	f.addInfra()
 	return f, func(p func() (tofu.Plan, error)) {
 		mu.Lock()
@@ -83,7 +83,7 @@ func TestNoChangePlan(t *testing.T) {
 		files := changed("# a comment\n")
 		p := f.mrPlan(f.gitlab.Commit(4242, "comment", files), "comment", "network", "300")
 		id := p.Plan.ID
-		if p.Plan.Status != "no-changes" || p.Plan.Approvals.Need != 0 || p.Plan.ExpiresAt != "" || p.Plan.Stacks[0].Changes != 0 {
+		if p.Plan.Status != "no-changes" || p.Plan.ExpiresAt != "" || p.Plan.Stacks[0].Changes != 0 {
 			t.Fatalf("plan %+v", p.Plan)
 		}
 		var moves []string
@@ -94,27 +94,16 @@ func TestNoChangePlan(t *testing.T) {
 			t.Fatalf("history %v", moves)
 		}
 
-		// Neither an approval nor an apply by id takes it.
-		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f, map[string]any{"pipeline_id": "300"}), nil); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "changes no resource") {
-			t.Fatalf("an approval: %d %s", r.status, r.body)
-		}
+		// A no-change plan cannot apply.
 		r := f.do("POST", "/v1/runs", f.person("3003", "infra_main"), runRequest(map[string]any{"plan": id}))
 		if want := "This plan changes no resource"; r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
 			t.Fatalf("an apply by id: %d %s", r.status, r.body)
 		}
 
-		// The pipeline's approve job passes, and approves nothing.
-		r = f.do("POST", "/v1/approvals", bob(f, map[string]any{"pipeline_id": "300"}), runRequestBody(`{"format":"writ.approve-request/v0","pipeline":true}`)())
-		var ad server.ApproveDoc
-		if err := json.Unmarshal(r.body, &ad); err != nil || r.status != http.StatusOK || len(ad.Plans) != 1 || ad.Plans[0].ID != id ||
-			ad.Plans[0].Status != "no-changes" || len(ad.Plans[0].ApprovedBy) != 0 {
-			t.Fatalf("the approve job: %d %s", r.status, r.body)
-		}
-
 		// Lists of plans find it by its status, and none of the live ones
 		// counts it.
 		reader := f.token(nil)
-		for status, want := range map[string]bool{"no-changes": true, "approved": false, "pending": false} {
+		for status, want := range map[string]bool{"no-changes": true, "ready": false} {
 			r := f.do("GET", "/v1/plans?env=prod&status="+status, reader, nil)
 			if r.status != http.StatusOK {
 				t.Fatalf("plans of status %s: %d %s", status, r.status, r.body)
@@ -161,12 +150,12 @@ func TestNoChangeIsOpenTofusNothingToApply(t *testing.T) {
 		}{
 			{"no resource", "[]", "{}", "[]", "", "no-changes"},
 			{"a no-op and the same output", "[" + petNoOp + "]", outputSame, "[]", "", "no-changes"},
-			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "", "approved"},
-			{"a move", "[" + petMoved + "]", "{}", "[]", "", "approved"},
-			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "", "approved"},
-			{"a change outside OpenTofu the code relies on", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["length"]}]`, "approved"},
+			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "", "ready"},
+			{"a move", "[" + petMoved + "]", "{}", "[]", "", "ready"},
+			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "", "ready"},
+			{"a change outside OpenTofu the code relies on", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["length"]}]`, "ready"},
 			{"a value that moved on its own", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["id"]}]`, "no-changes"},
-			{"a deletion outside OpenTofu", "[]", "{}", "[" + petGone + "]", "", "approved"},
+			{"a deletion outside OpenTofu", "[]", "{}", "[" + petGone + "]", "", "ready"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				set(tofuPlanJSONOf(tc.resources, tc.outputs, tc.drift, cmp.Or(tc.relevant, "[]")))

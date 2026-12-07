@@ -14,7 +14,7 @@ import (
 // keyed is an apply request with a key and a token's use.
 func (l *lifecycle) keyed(id, run, key string, now time.Time, commit func(func() error) error) (control.Run, error) {
 	return l.s.BeginApply(context.Background(), control.ApplyRequest{RunID: run, PlanID: id, Actor: applier, Via: "gitlab job 2",
-		Rules: need(0), Now: now, Audit: l.entry("apply"), Owner: "P1", Commit: commit,
+		Now: now, Audit: l.entry("apply"), Owner: "P1", Commit: commit,
 		Key: control.RequestKey{Key: key, IssuedAt: now, Request: "req"}})
 }
 
@@ -25,7 +25,7 @@ func TestApplyKeys(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		id := l.plan("network", t0, control.Approved, 0)
+		id := l.plan("network", t0, control.Ready)
 		if _, err := l.keyed(id, "RUN1", "K1", t0, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestApplyKeys(t *testing.T) {
 			t.Fatalf("the repeat began a run: %v", err)
 		}
 
-		other := l.plan("cache", t0, control.Approved, 0)
+		other := l.plan("cache", t0, control.Ready)
 		closed, err := s.CloseKey(ctx, "K2", t0, t0)
 		if err != nil || closed.Outcome != control.KeyNone || closed.RunID != "" {
 			t.Fatalf("close a key with no row: %+v, %v", closed, err)
@@ -65,7 +65,7 @@ func TestApplyKeys(t *testing.T) {
 		if _, err := s.Key(ctx, "K3"); !errors.Is(err, control.ErrNotFound) {
 			t.Fatalf("a stale plan left the key's row: %v", err)
 		}
-		fresh := l.plan("cache", late, control.Approved, 0)
+		fresh := l.plan("cache", late, control.Ready)
 		if _, err := l.keyed(fresh, "RUN5", "K3", late, nil); err != nil {
 			t.Fatalf("the key after a refusal: %v", err)
 		}
@@ -79,7 +79,7 @@ func TestApplyCommitUnknown(t *testing.T) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
 		lost := errors.New("the answer was lost")
-		durable := l.plan("network", t0, control.Approved, 0)
+		durable := l.plan("network", t0, control.Ready)
 		run, err := l.keyed(durable, "RUN1", "K1", t0, func(commit func() error) error {
 			if err := commit(); err != nil {
 				return err
@@ -92,14 +92,14 @@ func TestApplyCommitUnknown(t *testing.T) {
 		if k, err := s.CloseKey(ctx, "K1", t0, t0); err != nil || k.Outcome != control.KeyStarted || k.RunID != "RUN1" {
 			t.Fatalf("the durable commit's key: %+v, %v", k, err)
 		}
-		rolled := l.plan("cache", t0, control.Approved, 0)
+		rolled := l.plan("cache", t0, control.Ready)
 		if _, err := l.keyed(rolled, "RUN2", "K2", t0, func(func() error) error { return lost }); !errors.Is(err, control.ErrCommitUnknown) {
 			t.Fatalf("a commit rolled back: %v", err)
 		}
 		if k, err := s.CloseKey(ctx, "K2", t0, t0); err != nil || k.Outcome != control.KeyNone {
 			t.Fatalf("the rolled back commit's key: %+v, %v", k, err)
 		}
-		if l.status(rolled, t0) != control.Approved {
+		if l.status(rolled, t0) != control.Ready {
 			t.Fatalf("the rolled back plan is %s", l.status(rolled, t0))
 		}
 	})
@@ -112,7 +112,7 @@ func TestCloseKeyWaitsForBeginApply(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		id := l.plan("network", t0, control.Approved, 0)
+		id := l.plan("network", t0, control.Ready)
 		held, release := make(chan struct{}), make(chan struct{})
 		began := make(chan error, 1)
 		go func() {
@@ -149,7 +149,7 @@ func TestPruneKeys(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		id := l.plan("network", t0, control.Approved, 0)
+		id := l.plan("network", t0, control.Ready)
 		if _, err := l.keyed(id, "RUN1", "STARTED", t0, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -183,8 +183,8 @@ func TestFailApplyingOwners(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
-		mine := l.plan("network", t0, control.Approved, 0)
-		lost := l.plan("cache", t0, control.Approved, 0)
+		mine := l.plan("network", t0, control.Ready)
+		lost := l.plan("cache", t0, control.Ready)
 		if _, err := l.keyed(mine, "MINE", "K1", t0, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -229,7 +229,7 @@ func TestPruneFloor(t *testing.T) {
 		if got, err := s.Prune(ctx, late, control.Retention{}); err != nil || got.Keys != 1 {
 			t.Fatalf("prune the older key: %+v, %v", got, err)
 		}
-		id := l.plan("network", t0, control.Approved, 0)
+		id := l.plan("network", t0, control.Ready)
 		for _, key := range []string{"K1", "K0"} {
 			if _, err := l.keyed(id, "RUN-"+key, key, t0, nil); !errors.Is(err, control.ErrKeyClosed) {
 				t.Fatalf("the pruned key %s with the clock back at its time: %v", key, err)

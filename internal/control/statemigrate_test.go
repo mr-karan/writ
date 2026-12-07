@@ -71,7 +71,7 @@ func TestMigrateState(t *testing.T) {
 			}, control.ErrHTTPState},
 			{"an apply that runs", func(stack string) control.StateMigrate {
 				m := migration(stack, 3, put(stack, 3, "RUN1"))
-				if _, err := l.begin(l.plan(stack, at, control.Approved, 0), "RUN-"+stack, "", at); err != nil {
+				if _, err := l.begin(l.plan(stack, at, control.Ready), "RUN-"+stack, "", at); err != nil {
 					t.Fatal(err)
 				}
 				return m

@@ -14,8 +14,7 @@ import (
 // A Slack message is one attachment, which Slack and Mattermost both
 // render: a colored bar, a title linked to the control UI, a sentence or
 // two of context, short fields, and a footer. The attachment's fallback
-// supplies the notification text. Configured approval mentions sit above
-// the attachment.
+// supplies the notification text.
 //
 // Every name and count that goes into
 // the text, the fields, or the fallback is made one line and escaped, and a
@@ -93,7 +92,7 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 	switch ev.Event {
 	case EventOutsideWrite:
 		a.Color, a.Title = colorRed, "State written outside Writ"
-		a.Text = fmt.Sprintf("Serial %d was written outside Writ. Plans for this stack can't be approved until someone adopts the state:\n%s",
+		a.Text = fmt.Sprintf("Serial %d was written outside Writ. Plans for this stack can't be applied until someone adopts the state:\n%s",
 			c.Serial, code(fmt.Sprintf(`writ state adopt %s --env %s --serial %d --reason "..."`, ev.Stack, ev.Env, c.Serial)))
 		stackFields()
 	case EventDrift:
@@ -116,23 +115,6 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 			a.Text = strings.Join(s, " ")
 		}
 		stackFields()
-	case EventApprovalNeeded:
-		msg.Text = chatMentions(channel.ApprovalMentions)
-		a.Color, a.Title = colorAmber, "Plan waiting for approval"
-		why := ev.ApplyBlocked
-		if why == "" {
-			why = "Needs " + plural(c.Need, "approval") + "."
-		}
-		a.Text = planText(ev.Resources, false, escapeSlack(why))
-		stackFields()
-		f.add("Plan", code(shortID(ev.Plan)))
-		if ev.Resources == nil {
-			f.add("Changes", strconv.Itoa(c.Changes))
-		}
-		if len(ev.Risks) > 0 {
-			f.add("Risks", code(oneLine(strings.Join(RiskWords(ev.Risks, ev.Resources), ", "))))
-		}
-		sourceFields(&f, ev.Source)
 	case EventReadyToApply:
 		a.Color, a.Title = colorGreen, "Plan ready to apply"
 		a.Text = planText(ev.Resources, false, "")
@@ -142,21 +124,6 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 			f.add("Changes", strconv.Itoa(c.Changes))
 		}
 		mergedBy()
-		sourceFields(&f, ev.Source)
-	case EventRejected:
-		a.Color, a.Title = colorGrey, "Plan rejected"
-		who := code(ev.StartedBy.Display) + " rejected this plan."
-		if ev.Reason != "" {
-			who = code(ev.StartedBy.Display) + " rejected this plan: " + code(ev.Reason)
-		} else if a.TitleLink != "" {
-			who += " The plan page has the reason."
-		}
-		a.Text = planText(ev.Resources, false, who)
-		stackFields()
-		f.add("Plan", code(shortID(ev.Plan)))
-		if ev.Resources == nil {
-			f.add("Changes", strconv.Itoa(c.Changes))
-		}
 		sourceFields(&f, ev.Source)
 	case EventApplied:
 		a.Color, a.Title = colorGreen, "Apply succeeded"
@@ -339,7 +306,7 @@ var classReasons = map[string]string{
 	"state-io":   "Writ could not read or write its database. Try again.",
 	"usage":      "Writ could not start this operation.",
 	"auth":       "The token is missing or invalid.",
-	"denied":     "A grant or an approval is missing.",
+	"denied":     "A grant is missing.",
 	"policy":     "A mandatory policy refused it.",
 	"internal":   "Writ hit a bug; the code is not at fault. Tell the Writ maintainers.",
 }

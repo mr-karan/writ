@@ -28,7 +28,6 @@ const images: { name: string; page: string; heights: Record<number, number>; cli
   { name: 'overview', page: 'overview', heights: tall },
   { name: 'plan', page: 'plan-others', heights: tall },
   { name: 'stack', page: 'stack-drift', heights: tall },
-  { name: 'approve', page: 'plan-others', heights: { 1280: 0 }, clip: '.card:has(> section.decision)' },
   { name: 'drift', page: 'stack-drift', heights: { 1280: 0 }, clip: '#drift-changes' },
 ];
 

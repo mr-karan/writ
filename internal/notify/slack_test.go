@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,35 +52,6 @@ func TestFormatSlack(t *testing.T) {
 			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
 			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
 		})},
-		{"approval-needed", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
-			ev.Status, ev.Summary = "pending", "plan needs 2 approvals: 3 changes, risks create, replace"
-			ev.StartedBy = notify.Actor{Kind: "ci", Display: "GitLab CI: infra/payments !42"}
-			ev.Counts = &notify.Counts{Changes: 3, Need: 2}
-			ev.Risks = []string{"create", "replace"}
-		})},
-		{"approval-needed-import", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
-			ev.Stack, ev.Status, ev.Summary = "infra/buckets", "pending", "plan needs 1 approval: 22 changes, risks import"
-			ev.StartedBy = notify.Actor{Kind: "person", Display: "karan"}
-			ev.Counts = &notify.Counts{Changes: 22, Need: 1}
-			ev.Risks = []string{"create"}
-			ev.Resources = &notify.Resources{Import: 22, More: 17}
-			for i := range notify.MaxChanges {
-				ev.Resources.Changes = append(ev.Resources.Changes, notify.ResourceChange{Address: fmt.Sprintf("aws_s3_bucket.logs[%q]", fmt.Sprint("bucket-", i)), Action: "import"})
-			}
-			ev.Source = &notify.Source{Repo: "infra", Commit: "e125a7d9c0ffee00e125a7d9c0ffee00e125a7d9", Forge: "gitlab", MergeRequest: 42,
-				MergeRequestURL: "https://gitlab.example.com/acme/infra/-/merge_requests/42"}
-		})},
-		{"approval-needed-mixed", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
-			ev.Status, ev.Summary = "pending", "plan needs 2 approvals: 7 changes, risks create, update, replace, delete"
-			ev.Counts = &notify.Counts{Changes: 7, Need: 2}
-			ev.Risks = []string{"create", "update", "replace", "delete"}
-			ev.Resources = &notify.Resources{Create: 3, Update: 1, Replace: 1, Delete: 2, More: 2, Changes: []notify.ResourceChange{
-				{"aws_instance.web[0]", "create"}, {"aws_instance.web[1]", "create"}, {"aws_instance.web[2]", "create"},
-				{"aws_lb.front", "replace"}, {"aws_security_group.web", "update"},
-			}}
-			ev.Source = &notify.Source{Repo: "app", Commit: "931d8c00a1b2c3d4931d8c00a1b2c3d4931d8c00", Forge: "github", MergeRequest: 7,
-				MergeRequestURL: "https://github.com/acme/app/pull/7"}
-		})},
 		{"applied", slackEvent(notify.EventApplied, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.Run = "applied", "applied: 2 added, 1 changed, 0 destroyed, 1 imported", "7I6SLPEAKTWGIFMA"
 			ev.Counts = &notify.Counts{Added: 2, Changed: 1, Imported: 1}
@@ -109,34 +79,16 @@ func TestFormatSlack(t *testing.T) {
 		{"plan-failed-no-ui", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.URL = "failed", "plan failed", ""
 		})},
-		{"rejected", slackEvent(notify.EventRejected, func(ev *notify.Event) {
-			ev.Status, ev.Summary = "rejected", "plan rejected: 3 changes"
-			ev.StartedBy = notify.Actor{Kind: "person", Display: "Bob Iyer"}
-			ev.Counts = &notify.Counts{Changes: 3}
-			ev.Reason = "deletes the cache cluster; plan again after the reader moves"
-		})},
-		{"rejected-no-reason", slackEvent(notify.EventRejected, func(ev *notify.Event) {
-			ev.Status, ev.Summary = "rejected", "plan rejected: 3 changes"
-			ev.StartedBy = notify.Actor{Kind: "person", Display: "Bob Iyer"}
-			ev.Counts = &notify.Counts{Changes: 3}
-		})},
-		{"rejected-hostile-reason", slackEvent(notify.EventRejected, func(ev *notify.Event) {
-			ev.Status, ev.Summary = "rejected", "plan rejected: 1 change"
-			ev.StartedBy = notify.Actor{Kind: "person", Display: "eve"}
-			ev.Counts = &notify.Counts{Changes: 1}
-			ev.Reason = notify.ReasonText("see <https://phish.example|here> @channel `x`\n*bold*")
-		})},
 		{"test", notify.Event{Event: notify.EventTest, At: slackAt, Server: "https://writ.example.com", Status: "test",
 			Summary:   "a test message: notify ops-slack reaches this channel",
 			StartedBy: notify.Actor{Kind: "writ", Display: "writ serve --check --notify-test"}, URL: "https://writ.example.com/ui/settings"}},
-		{"escaping", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
+		{"escaping", slackEvent(notify.EventReadyToApply, func(ev *notify.Event) {
 			ev.Stack, ev.Env = "app<!channel>&`x`\nnext", "prod\r\n<b>"
 			ev.StartedBy.Display = "eve <https://phish.example|click> @channel `code`\n*[apply-failed]*"
-			ev.Counts = &notify.Counts{Changes: 1, Need: 1}
+			ev.Counts = &notify.Counts{Changes: 1}
 		})},
-		{"escaping-source", slackEvent(notify.EventApprovalNeeded, func(ev *notify.Event) {
-			ev.Counts = &notify.Counts{Changes: 1, Need: 1}
-			ev.Risks = []string{"create"}
+		{"escaping-source", slackEvent(notify.EventReadyToApply, func(ev *notify.Event) {
+			ev.Counts = &notify.Counts{Changes: 1}
 			ev.Resources = &notify.Resources{Create: 1, Changes: []notify.ResourceChange{
 				{"null_resource.x[\"<!channel>`\n*[apply-failed]*\"]", "create"}, {"null_resource.y", "<b>bogus"},
 			}}
@@ -210,7 +162,7 @@ func decodeSlack(t *testing.T, b []byte) slackDoc {
 func TestSlackEveryEventIsComplete(t *testing.T) {
 	for _, kind := range append(notify.Events, notify.EventTest) {
 		t.Run(string(kind), func(t *testing.T) {
-			ev := slackEvent(kind, func(ev *notify.Event) { ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1} })
+			ev := slackEvent(kind, func(ev *notify.Event) { ev.Counts = &notify.Counts{Changes: 1, Serial: 3, Outside: 1} })
 			b, err := notify.FormatSlack(ev)
 			if err != nil {
 				t.Fatal(err)
@@ -246,7 +198,7 @@ func TestSlackUntrustedTextStaysInert(t *testing.T) {
 	event := func(kind notify.EventKind, stack, env, display, address string) notify.Event {
 		return slackEvent(kind, func(ev *notify.Event) {
 			ev.Stack, ev.Env, ev.StartedBy.Display = stack, env, display
-			ev.Counts = &notify.Counts{Changes: 1, Need: 1, Serial: 3, Outside: 1, Code: 1}
+			ev.Counts = &notify.Counts{Changes: 1, Serial: 3, Outside: 1, Code: 1}
 			ev.ErrorClass = "provider"
 			ev.Resources = &notify.Resources{Import: 1, More: 1, Changes: []notify.ResourceChange{{Address: address, Action: "import"}}}
 			ev.Source = &notify.Source{Repo: stack, Commit: env, MergeRequest: 3}
@@ -331,7 +283,7 @@ func TestSlackBodySizeCap(t *testing.T) {
 		ev   notify.Event
 	}{
 		{"stack", slackEvent(notify.EventApplied, func(ev *notify.Event) { ev.Stack = strings.Repeat("a", notify.MaxBodyBytes) })},
-		{"display", slackEvent(notify.EventRejected, func(ev *notify.Event) { ev.StartedBy.Display = strings.Repeat("<", notify.MaxBodyBytes/4) })},
+		{"display", slackEvent(notify.EventApplied, func(ev *notify.Event) { ev.StartedBy.Display = strings.Repeat("<", notify.MaxBodyBytes/4) })},
 		{"summary", notify.Event{Event: notify.EventTest, Summary: strings.Repeat("a", notify.MaxBodyBytes+100)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -25,7 +25,7 @@ func TestPageComponents(t *testing.T) {
 		path, api, cli string
 		components     []string
 	}{
-		{"/ui/", "GET /v1/overview", "", []string{"stats", "rows", "tabs"}},
+		{"/ui/", "GET /v1/overview", "", []string{"stats", "tabs"}},
 		{"/ui/stacks", "GET /v1/overview", "", []string{"list", "bar"}},
 		{"/ui/plans?env=prod", "GET /v1/plans", "", []string{"pick", "pg", "seg"}},
 		{"/ui/plans?env=*&view=all", "GET /v1/plans", "", []string{"list", "pick"}},
@@ -172,9 +172,6 @@ func TestPageTimes(t *testing.T) {
 		path, want string
 		scope      func(*html.Node) *html.Node
 	}{
-		{"/ui/", "10 min ago", func(doc *html.Node) *html.Node {
-			return first(first(doc, labelledBy("h-waiting")), classed("row-time"))
-		}},
 		{"/ui/plans/" + plan.ID, at.UTC().Format("2006-01-02 15:04 UTC"), func(doc *html.Node) *html.Node {
 			label := first(doc, func(n *html.Node) bool { return n.Data == "dt" && folded(n) == "Made" })
 			if label == nil {

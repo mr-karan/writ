@@ -48,24 +48,24 @@ func TestNoChangePlanPage(t *testing.T) {
 		t.Error("the plan's pill is not the quiet no-changes one")
 	}
 	panel := strings.Join(strings.Fields(text(p.doc)), " ")
-	for _, want := range []string{"This plan takes no approval.", "Approve void not needed", "Apply void not needed"} {
+	for _, want := range []string{"Apply void not needed"} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the plan page lacks %q", want)
 		}
 	}
-	for _, deny := range []string{"writ apply --remote", "the apply job", "You made this plan", "No approval rule matches", "Approve this plan"} {
+	for _, deny := range []string{"writ apply --remote", "Apply this plan", "Apply with override"} {
 		if strings.Contains(panel, deny) {
 			t.Errorf("the plan page says %q", deny)
 		}
 	}
 	side := sidebar(t, p.doc)
-	for _, deny := range []string{"approved", "no-changes", "pending"} {
+	for _, deny := range []string{"ready", "no-changes"} {
 		if strings.Contains(side, deny) {
 			t.Errorf("the sidebar counts the plan as %q: %s", deny, side)
 		}
 	}
 	stacks := strings.Join(stackRows(b.get("/ui/stacks").doc), " | ")
-	for _, deny := range []string{"approved", "no-changes", "pending"} {
+	for _, deny := range []string{"ready", "no-changes"} {
 		if strings.Contains(stacks, deny) {
 			t.Errorf("the Stacks page counts the plan as %q: %s", deny, stacks)
 		}
@@ -79,21 +79,15 @@ func TestNoChangePlanPage(t *testing.T) {
 	if l := b.get("/ui/plans?env=prod&status=no-changes"); !strings.Contains(l.body, id) || !strings.Contains(l.body, "status-no-changes") {
 		t.Error("the plans of status no-changes do not list the plan")
 	}
-	if l := b.get("/ui/plans?env=prod&status=approved"); strings.Contains(l.body, id) {
-		t.Error("the approved plans list the plan")
-	}
-	if a := b.get("/ui/approvals?env=prod"); strings.Contains(a.body, id) {
-		t.Error("the approvals list the plan")
+	if l := b.get("/ui/plans?env=prod&status=ready"); strings.Contains(l.body, id) {
+		t.Error("the ready plans list the plan")
 	}
 
 	f.tofu.mu.Lock()
 	f.tofu.doc = nil
 	f.tofu.mu.Unlock()
 	f.plan(nil)
-	if side := sidebar(t, b.get("/ui/plans/"+id).doc); !strings.Contains(side, "Approvals1 waiting") {
-		t.Errorf("the sidebar does not count the plan that waits: %s", side)
-	}
-	if rows := stackRows(b.get("/ui/stacks").doc); !slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "network ") && strings.Contains(r, "1 pending") }) {
+	if rows := stackRows(b.get("/ui/stacks").doc); !slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "network ") && strings.Contains(r, "1 ready") }) {
 		t.Errorf("the Stacks page does not count the plan that waits: %q", rows)
 	}
 }

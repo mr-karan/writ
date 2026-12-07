@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -96,17 +95,11 @@ func (p estatePart) names() []string {
 	return out
 }
 
-// planPart is n plans of stack@env in a stored status. A pending or
-// approved plan expires in 12 hours unless expires says otherwise. One
-// that shows approved carries an approval that counts, and one that shows
-// pending none, so its status of now is the stored one unless shows names
-// another, as a change of config that moved need would leave it. by names
-// the reader who made them.
+// planPart describes a group of stored plans.
 type planPart struct {
 	env, stack string
 	n          int
 	status     string
-	shows      string
 	expires    time.Duration
 	by         string
 	// ref is the ref the plans name as their source, with no merge
@@ -186,8 +179,8 @@ var overviewEstates = []estate{
 			{env: "staging", stack: "web-new", n: 1, status: "approved"},
 			{env: "staging", stack: "app-new", n: 1, status: "applying"},
 			{env: "staging", stack: "app-new", n: 1, status: "planning"},
-			{env: "prod", stack: "web-s", n: 1, status: "approved", shows: "pending", by: "web"},
-			{env: "staging", stack: "web-new", n: 1, status: "pending", shows: "approved"},
+			{env: "prod", stack: "web-s", n: 1, status: "approved", by: "web"},
+			{env: "staging", stack: "web-new", n: 1, status: "pending"},
 		},
 		failed: []estatePart{{"staging", "web-t", 2, ""}},
 	},
@@ -366,7 +359,6 @@ type truth struct {
 	stacks   map[stackKey]*stackTruth
 	failed   map[string]int
 	expiring map[string]int
-	mine     map[string]int
 	// repos counts the repositories, polled those polled at least once,
 	// and pollsFailed those whose last poll failed.
 	repos, polled, pollsFailed int
@@ -375,7 +367,7 @@ type truth struct {
 // envTruth sums the truth of one or more environments.
 type envTruth struct {
 	stacks, checked, drifted, checkFailed int
-	driftAlerts, failed, expiring, mine   int
+	driftAlerts, failed, expiring         int
 	tree                                  int
 	plans                                 map[string]int
 	state                                 map[string]bool
@@ -423,7 +415,6 @@ func (w *truth) sum(envs ...string) envTruth {
 	for _, env := range envs {
 		out.failed += w.failed[env]
 		out.expiring += w.expiring[env]
-		out.mine += w.mine[env]
 	}
 	return out
 }
@@ -459,11 +450,6 @@ func seedEstate(t *testing.T, f *fixture, raw *sqldb.DB, est estate) {
 	t.Helper()
 	ctx := context.Background()
 	applied := f.planMain()
-	approver := f.browser()
-	approver.signIn("/ui/")
-	if p := approver.post("/ui/plans/"+applied+"/approve", url.Values{}, "same-origin"); p.status != 200 {
-		t.Fatalf("approve: %d", p.status)
-	}
 	run := f.apply(applied)
 	var status string
 	if err := raw.QueryRowContext(ctx, "SELECT status FROM plans WHERE id = ?", applied).Scan(&status); err != nil || slices.Contains([]string{"planning", "pending", "approved", "applying"}, status) {
@@ -525,14 +511,6 @@ func seedEstate(t *testing.T, f *fixture, raw *sqldb.DB, est estate) {
 			}
 			return planCopy(col, v, part.env, part.stack, k+i)
 		})
-		if cmp.Or(part.shows, part.status) == "approved" {
-			for i := range part.n {
-				if _, err := raw.ExecContext(ctx, `INSERT INTO approvals (plan_id, person, display, issuer, subject, via, approved_at)
-					SELECT ?, person, display, issuer, subject, via, approved_at FROM approvals WHERE plan_id = ?`, fmt.Sprintf("id-%d", k+i), applied); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
 	}
 	for _, part := range est.failed {
 		k := reserve(part.n)
@@ -680,26 +658,14 @@ func hideUnreadable(t *testing.T, raw *sqldb.DB, reads func(env, stack string) b
 			for chunk := range slices.Chunk(stacks, 200) {
 				in := " IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(chunk)), ", ") + ")"
 				args := append([]any{env}, chunk...)
-				if table == "plans" {
-					hide("approvals", " WHERE plan_id IN (SELECT id FROM plans WHERE env = ? AND stack"+in+")", args)
-				}
 				hide(table, " WHERE env = ? AND stack"+in, args)
 			}
 		}
 	}
 	return func() {
 		for _, s := range slices.Backward(kept) {
-			cols, rows := s.cols, s.rows
-			if s.table == "approvals" {
-				// Postgres makes the id of an approval and refuses one given.
-				i := slices.Index(cols, "id")
-				cols = slices.Delete(slices.Clone(cols), i, i+1)
-				rows = nil
-				for _, r := range s.rows {
-					rows = append(rows, slices.Delete(slices.Clone(r), i, i+1))
-				}
-			}
-			insertRows(t, raw, s.table, cols, rows)
+			insertRows(t, raw, s.table, s.cols, s.rows)
+
 		}
 	}
 }
@@ -711,30 +677,20 @@ const expiringWindow = 2 * time.Hour
 // countTruth counts the rows rd may read, as writ serve should: the stacks
 // with state and their newest drift check, the runs that failed in the
 // last day, the live plans by status, and the repositories.
-// approvalsOf selects the count of a plan's approvals not withdrawn.
-const approvalsOf = `(SELECT count(*) FROM approvals WHERE plan_id = plans.id AND withdrawn_at IS NULL)`
-
-// showsNow is the status a plan of the fixture shows now: a pending or
-// approved plan past its expiry is expired, and one before it is approved
-// when it has an approval, and pending if not. Every plan an estate seeds
-// is a copy of one the fixture's approval rule asked one approval of, and
-// every approval is by a person the fixture defines, so each counts.
-func showsNow(status string, expires any, approvals int64, now time.Time) string {
+func showsNow(status string, expires any, now time.Time) string {
 	if status != "pending" && status != "approved" {
 		return status
 	}
 	if exp, ok := expires.(int64); ok && exp <= now.UnixMilli() {
 		return "expired"
 	}
-	if approvals > 0 {
-		return "approved"
-	}
-	return "pending"
+	return "ready"
+
 }
 
 func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *truth {
 	t.Helper()
-	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}, mine: map[string]int{}}
+	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}}
 	at := func(env, stack string) *stackTruth {
 		k := stackKey{env, stack}
 		if w.stacks[k] == nil {
@@ -786,18 +742,15 @@ func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *
 			w.failed[r[0].(string)]++
 		}
 	}
-	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, `+approvalsOf+` FROM plans WHERE status IN ('planning', 'pending', 'approved', 'applying')`)
+	_, plans := selectRows(t, raw, `SELECT env, stack, status , expires_at FROM plans WHERE status IN ('planning', 'pending', 'approved', 'applying')`)
 	for _, p := range plans {
-		env, stack, status := p[0].(string), p[1].(string), showsNow(p[2].(string), p[3], p[5].(int64), now)
+		env, stack, status := p[0].(string), p[1].(string), showsNow(p[2].(string), p[3], now)
 		exp, _ := p[3].(int64)
-		waits := status == "pending" || status == "approved"
+		waits := status == "ready"
 		if !reads(env, stack) || status == "expired" {
 			continue
 		}
 		at(env, stack).plans[status]++
-		if status == "pending" && p[4] == rd.person() {
-			w.mine[env]++
-		}
 		if waits && exp-now.UnixMilli() <= expiringWindow.Milliseconds() {
 			w.expiring[env]++
 		}
@@ -849,15 +802,15 @@ func checkCounts(t *testing.T, rd overviewReader, doc overviewView, w *truth) {
 			t.Errorf("(b) %s: stacks, checked, drifted, check_failed, failed %v, want %v", e.Name, got, want)
 		}
 
-		counted := [4]int{e.Plans["planning"], e.Plans["pending"], e.Plans["approved"], e.Plans["applying"]}
-		real := [4]int{tr.plans["planning"], tr.plans["pending"], tr.plans["approved"], tr.plans["applying"]}
+		counted := [3]int{e.Plans["planning"], e.Plans["ready"], e.Plans["applying"]}
+		real := [3]int{tr.plans["planning"], tr.plans["ready"], tr.plans["applying"]}
 		cut := slices.ContainsFunc(real[:], func(n int) bool { return n > 200 })
 		switch {
 		case e.PlansMore && !cut:
 			t.Errorf("(c) %s: plans_more with at most 200 readable plans of each status %v", e.Name, tr.plans)
 		case !e.PlansMore && counted != real:
-			t.Errorf("(b) %s: plans planning, pending, approved, applying %v, want %v", e.Name, counted, real)
-		case e.PlansMore && slices.ContainsFunc([]int{0, 1, 2, 3}, func(i int) bool { return counted[i] > real[i] }):
+			t.Errorf("(b) %s: plans planning, ready, applying %v, want %v", e.Name, counted, real)
+		case e.PlansMore && slices.ContainsFunc([]int{0, 1, 2}, func(i int) bool { return counted[i] > real[i] }):
 			t.Errorf("(c) %s: plan floors %v above %v", e.Name, counted, real)
 		}
 

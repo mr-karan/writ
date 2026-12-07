@@ -21,7 +21,7 @@ func (l *lifecycle) refPlan(stack, ref string, at time.Time) control.Plan {
 	if err := l.s.CreatePlan(ctx, p, control.TokenUse{}, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
 	}
-	res := control.PlanResult{ID: fmt.Sprintf("%032x", l.n), Status: control.Approved, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
+	res := control.PlanResult{ID: fmt.Sprintf("%032x", l.n), Status: control.Ready, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
 		Saved: []byte("sealed saved plan"), Tofu: &control.TofuPlan{}}
 	if err := l.s.FinishPlan(ctx, p.Ref, res, l.entry("plan")); err != nil {
 		l.t.Fatal(err)

@@ -147,9 +147,6 @@ func TestTofuS3ApplyClaims(t *testing.T) {
 			}
 			f := tofuS3Fixture(t, runner)
 			first, _ := f.planCommit(tofuS3Files(), "main")
-			if r := f.do("POST", "/v1/plans/"+first.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-				t.Fatalf("bob's approval of the first plan: %d %s", r.status, r.body)
-			}
 			if run := f.tofuRun(f.reviewer(), map[string]any{"plan": first.Plan.ID}); run.Run.Status != "applied" {
 				t.Fatalf("the first run %+v\n%s", run.Run, run.Text)
 			}
@@ -164,11 +161,8 @@ func TestTofuS3ApplyClaims(t *testing.T) {
 			}
 			runner.mu.Unlock()
 			p, _ := f.planCommit(tofuS3Files(), "main")
-			if p.Plan.Status != "pending" {
+			if p.Plan.Status != "ready" {
 				t.Fatalf("plan %s:\n%s", p.Plan.Status, p.Text)
-			}
-			if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-				t.Fatalf("bob's approval: %d %s", r.status, r.body)
 			}
 			run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 			if run.Run.Status != tc.status {
@@ -261,11 +255,8 @@ func tofuS3Applied(t *testing.T, applies int) (f *fixture, plan func(branch stri
 	plan = func(branch string) string {
 		t.Helper()
 		p, _ := f.planCommit(tofuS3Files(), "main")
-		if p.Plan.Status != "pending" {
+		if p.Plan.Status != "ready" {
 			t.Fatalf("plan %s:\n%s", p.Plan.Status, p.Text)
-		}
-		if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
 		}
 		return p.Plan.ID
 	}
@@ -392,9 +383,6 @@ func TestTofuS3PlanMasksPastSecrets(t *testing.T) {
 	}
 	applied := func(id string) server.RemoteRun {
 		t.Helper()
-		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
-		}
 		run := f.tofuRun(f.reviewer(), map[string]any{"plan": id})
 		if body, _ := json.Marshal(run); run.Run.Status != "applied" || strings.Contains(string(body), tofuCanary) {
 			t.Fatalf("run %+v\n%s", run.Run, body)
@@ -414,14 +402,14 @@ func TestTofuS3PlanMasksPastSecrets(t *testing.T) {
 	}
 	runner.mu.Unlock()
 	p := planned("rotate")
-	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) {
+	if got := keyedChanges(t, p.Document); p.Plan.Status != "ready" || !slices.Equal(got, want) {
 		t.Fatalf("the plan of serial 1 after the variable changed: %s, changes %q\n%s", p.Plan.Status, got, p.Text)
 	}
 	run := applied(p.Plan.ID)
 	if ev := run.Document; !strings.Contains(string(ev), `terraform_data.keyed[\"(sensitive)\"]`) {
 		t.Fatalf("the apply's events: %s", ev)
 	}
-	if p := planned("after"); p.Plan.Status != "pending" || !slices.Equal(keyedChanges(t, p.Document), want) {
+	if p := planned("after"); p.Plan.Status != "ready" || !slices.Equal(keyedChanges(t, p.Document), want) {
 		t.Fatalf("the plan of serial 2, which the apply wrote: %s\n%s", p.Plan.Status, p.Text)
 	}
 
@@ -490,11 +478,8 @@ func TestTofuS3RefusedPlanMasksEverySet(t *testing.T) {
 			applied := func(branch string) {
 				t.Helper()
 				p, _ := f.planCommit(tofuS3Files(), "main")
-				if p.Plan.Status != "pending" {
+				if p.Plan.Status != "ready" {
 					t.Fatalf("the plan at %s: %s\n%s", branch, p.Plan.Status, p.Text)
-				}
-				if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-					t.Fatalf("bob's approval: %d %s", r.status, r.body)
 				}
 				if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 					t.Fatalf("the run of %s: %+v\n%s", branch, run.Run, run.Text)
@@ -604,11 +589,8 @@ func TestTofuS3PartialApplyCarriesSecretSet(t *testing.T) {
 	planned := func(branch string) server.RemotePlan {
 		t.Helper()
 		p, _ := f.planCommit(tofuS3Files(), "main")
-		if p.Plan.Status != "pending" {
+		if p.Plan.Status != "ready" {
 			t.Fatalf("the plan at %s: %s\n%s", branch, p.Plan.Status, p.Text)
-		}
-		if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", r.status, r.body)
 		}
 		return p
 	}
@@ -745,7 +727,7 @@ func TestTofuMasksServedCredentials(t *testing.T) {
 		}
 		f := tofuS3Fixture(t, r)
 		p, _ := f.planCommit(tofuS3Files(), "main")
-		if p.Plan.Status != "pending" || !strings.Contains(p.Text, "retrying with") {
+		if p.Plan.Status != "ready" || !strings.Contains(p.Text, "retrying with") {
 			t.Fatalf("plan %s:\n%s", p.Plan.Status, p.Text)
 		}
 		leaks(t, "the plan", p.Text, string(p.Document))
@@ -761,9 +743,6 @@ func TestTofuMasksServedCredentials(t *testing.T) {
 		}
 		f := tofuS3Fixture(t, r)
 		p, _ := f.planCommit(tofuS3Files(), "main")
-		if res := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); res.status != http.StatusOK {
-			t.Fatalf("bob's approval: %d %s", res.status, res.body)
-		}
 		run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 		if run.Run.Status != "failed" || !strings.Contains(string(run.Document), "provider rejected") || !strings.Contains(string(run.Document), "apply_errored") {
 			t.Fatalf("run %+v\n%s\n%s", run.Run, run.Text, run.Document)

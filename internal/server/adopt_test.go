@@ -240,11 +240,8 @@ func TestAdoptState(t *testing.T) {
 
 	want := []string{`terraform_data.keyed["(sensitive)"] delete`, `terraform_data.loose["` + adoptUnmarked + `"] delete`}
 	p, _ = f.planCommit(tofuFiles(), "main")
-	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) {
+	if got := keyedChanges(t, p.Document); p.Plan.Status != "ready" || !slices.Equal(got, want) {
 		t.Fatalf("a plan after the adoption: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, p.Text)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
 	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply after the adoption: %+v\n%s", run.Run, run.Text)
@@ -311,11 +308,8 @@ func TestAdoptStateS3(t *testing.T) {
 
 	want := []string{`terraform_data.keyed["(sensitive)"] delete`, `terraform_data.loose["` + adoptUnmarked + `"] delete`}
 	p, _ = f.planCommit(tofuS3Files(), "main")
-	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) {
+	if got := keyedChanges(t, p.Document); p.Plan.Status != "ready" || !slices.Equal(got, want) {
 		t.Fatalf("a plan after the adoption: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, p.Text)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-		t.Fatalf("bob's approval: %d %s", r.status, r.body)
 	}
 	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); run.Run.Status != "applied" {
 		t.Fatalf("the apply after the adoption: %+v\n%s", run.Run, run.Text)
@@ -369,7 +363,7 @@ func TestAdoptDuringApply(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, adoptPeople(t))
 	appliedApp(t, f, "first")
-	id := approvedTofuPlan(t, f, "next")
+	id := readyTofuPlan(t, f, "next")
 	if _, err := controltest.Raw(t, f.loc).ExecContext(context.Background(), "UPDATE tfstate_versions SET index_secrets = NULL"); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +400,7 @@ func TestAdoptRacesApply(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, adoptPeople(t))
 	appliedApp(t, f, "first")
-	id := approvedTofuPlan(t, f, "next")
+	id := readyTofuPlan(t, f, "next")
 	db := controltest.Raw(t, f.loc)
 	for _, q := range []string{
 		"UPDATE tfstate_versions SET index_secrets = NULL",

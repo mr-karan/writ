@@ -129,8 +129,7 @@ func (s *Server) driftLink(env, stack string) string {
 	return s.link("/ui/stack?" + url.Values{"env": {env}, "stack": {stack}, "view": {"drift"}}.Encode())
 }
 
-// notifyPlan emits plan-failed for a plan that failed or was refused, and
-// approval-needed for one that waits on approvals.
+// notifyPlan emits plan-failed for a default-branch plan that failed or was refused.
 func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal, onDefault bool) {
 	if s.notifier == nil {
 		return
@@ -161,32 +160,6 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 				ev.ApplyBlocked = check.Text()
 			}
 		}
-	case res.Status == control.Pending && res.Need > 0:
-		ev.Event = notify.EventApprovalNeeded
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if plan, err := s.store.Plan(ctx, key, s.now()); err != nil {
-			s.log.Warn("read a plan for its notification", "plan", key, "err", err)
-		} else {
-			if plan.Status != control.Pending {
-				return
-			}
-			s.planContext(ctx, &ev, plan)
-			approvals, err := s.store.Approvals(ctx, []string{plan.ID})
-			if err != nil {
-				s.log.Warn("read approvals for a plan notification", "plan", key, "err", err)
-			} else if check, err := s.applyGate(ctx, plan, nil, approvals[plan.ID], applyOptions{}); err != nil {
-				s.log.Warn("check a plan for its notification", "plan", key, "err", err)
-			} else {
-				ev.ApplyBlocked = check.Text()
-			}
-		}
-		ev.Summary = fmt.Sprintf("plan needs %s: %s", approvalWords(res.Need), changeWords(res.Changes))
-		if len(res.Risks) > 0 {
-			ev.Summary += ", risks " + strings.Join(notify.RiskWords(res.Risks, ev.Resources), ", ")
-			ev.Risks = res.Risks
-		}
-		ev.Counts = &notify.Counts{Changes: res.Changes, Need: res.Need}
 	default:
 		return
 	}
@@ -213,12 +186,7 @@ func (s *Server) notifyReadyPlan(id string) {
 		s.log.Warn("read a ready plan for its notification", "plan", id, "err", err)
 		return
 	}
-	approvals, err := s.store.Approvals(ctx, []string{p.ID})
-	if err != nil {
-		s.log.Warn("read approvals for a ready notification", "plan", id, "err", err)
-		return
-	}
-	check, err := s.applyGate(ctx, p, nil, approvals[p.ID], applyOptions{})
+	check, err := s.applyGate(ctx, p, nil, applyOptions{})
 	if err != nil {
 		s.log.Warn("check a plan for a ready notification", "plan", id, "err", err)
 		return
@@ -241,17 +209,6 @@ func (s *Server) notifyReadyPlan(id string) {
 		StartedBy: notify.Actor{Kind: control.StartedByOf(author.Kind), Display: p.Author.Display, Person: p.Author.Person},
 		Counts:    &notify.Counts{Changes: p.Changes}, Summary: "default branch plan ready to apply: " + changeWords(p.Changes)}
 	s.notificationMerger(&ev, p.Merge)
-	s.planContext(ctx, &ev, p)
-	s.emit(ev)
-}
-
-// notifyRejected emits rejected for a plan p rejected, with the person's
-// reason on one line and cut short. The summary leaves the reason out.
-func (s *Server) notifyRejected(p control.Plan, pr *principal, reason string) {
-	ev := notify.Event{Event: notify.EventRejected, Stack: p.Stack, Env: p.Env, Status: string(p.Status), StartedBy: actorOf(pr), Plan: p.ID, URL: s.planLink(p.ID),
-		Summary: "plan rejected: " + changeWords(p.Changes), Counts: &notify.Counts{Changes: p.Changes}, Reason: notify.ReasonText(reason)}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	s.planContext(ctx, &ev, p)
 	s.emit(ev)
 }
@@ -362,7 +319,7 @@ func (s *Server) planContext(ctx context.Context, ev *notify.Event, plan control
 	}
 	src := &notify.Source{Repo: plan.Source.Repo, Commit: plan.Source.Commit, MergeRequest: mergeRequestOf(plan.Origin)}
 	ev.Source = src
-	if ev.Event == notify.EventReadyToApply || ev.Event == notify.EventApprovalNeeded && plan.Merge.Number > 0 {
+	if ev.Event == notify.EventReadyToApply {
 		src.MergeRequest = plan.Merge.Number
 		src.MergeRequestTitle = clip(plan.Merge.Title, 200)
 		src.MergeRequestURL = plan.Merge.URL

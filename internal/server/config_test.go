@@ -29,14 +29,11 @@ func TestParseConfigSample(t *testing.T) {
 	if cfg.URL != "https://writ.example.com" || cfg.TLS == nil || cfg.PlanTTL != 24*time.Hour || cfg.Retention.Audit != 400*24*time.Hour {
 		t.Fatalf("got %+v", cfg)
 	}
-	if len(cfg.Policy.Teams) != 3 || cfg.Policy.Teams[0].Name != "infra_mr" || len(cfg.Policy.Grants) != 3 || len(cfg.Policy.Approvals) != 2 {
+	if len(cfg.Policy.Teams) != 2 || cfg.Policy.Teams[0].Name != "infra_mr" || len(cfg.Policy.Grants) != 2 {
 		t.Fatalf("policy %+v", cfg.Policy)
 	}
-	if g := cfg.Policy.Grants; !slices.Equal(g[0].Teams, []string{"infra_mr"}) || !slices.Equal(g[2].Teams, []string{"infra_operators"}) {
+	if g := cfg.Policy.Grants; !slices.Equal(g[0].Teams, []string{"infra_mr"}) || !slices.Equal(g[1].Teams, []string{"infra_operators"}) {
 		t.Fatalf("grants out of order: %+v", g)
-	}
-	if need, rules := cfg.Policy.Need("network", "staging", []string{"delete"}, 1); need != 1 || len(rules) != 1 || rules[0] != 1 {
-		t.Fatalf("need of a staging delete: %d %v", need, rules)
 	}
 	if cfg.Envs["prod"].ApplyRole != "arn:aws:iam::222222222222:role/writ-apply" || cfg.Limits.Applies != 4 {
 		t.Fatalf("apply role %q, applies %d", cfg.Envs["prod"].ApplyRole, cfg.Limits.Applies)
@@ -104,9 +101,6 @@ func edited(t *testing.T, old, new string) string {
 func TestParseConfigErrors(t *testing.T) {
 	const key = `key = "keys/prod.key"`
 	env := func(more string) string { return key + "\n  " + more }
-	approval := func(more string) string {
-		return "approval {\n  stacks = [\"*\"]\n  envs = [\"prod\"]\n  " + more + "\n}"
-	}
 	const people = "kind = \"people\"\n  client_id = \"c\"\n  client_secret_file = \"s\""
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
 	tests := []struct {
@@ -205,14 +199,6 @@ func TestParseConfigErrors(t *testing.T) {
 		{"uids past 2^31", "", `provider_uids = "2147483000-2147483648"`, "provider_uids must be a range"},
 		{"a watch block", key, env("watch {}"), "env prod has no field watch"},
 		{"a notify block with no name", "", `notify { url_file = "/u" }`, "notify takes one label, its name"},
-		{"an approval rule with no need", "", approval(`risks = ["create"]`), "needs need"},
-		{"an approval rule that needs too many", "", approval("risks = [\"create\"]\n  need = 11"), "need must be a whole number from 0 to 10"},
-		{"an approval rule that needs a fraction", "", approval("risks = [\"create\"]\n  need = 1.5"), "need must be a whole number from 0 to 10"},
-		{"an approval rule that needs a bool", "", approval("risks = [\"create\"]\n  need = true"), "need must be a whole number from 0 to 10"},
-		{"an approval rule of an unknown risk", "", approval("risks = [\"destroy\"]\n  need = 1"), "risk class \"destroy\""},
-		{"an approval rule of an unknown env", "", "approval {\n  stacks = [\"*\"]\n  envs = [\"qa\"]\n  risks = [\"create\"]\n  need = 1\n}", "names env qa"},
-		{"an approval rule with a bad glob", "", "approval {\n  stacks = [\"[\"]\n  envs = [\"prod\"]\n  risks = [\"create\"]\n  need = 1\n}", "is not a glob"},
-		{"an approval rule with ** inside a part", "", "approval {\n  stacks = [\"data/pg**\"]\n  envs = [\"prod\"]\n  risks = [\"create\"]\n  need = 1\n}", `approval rule 1: stack pattern "data/pg**" has ** inside the part "pg**"`},
 		{"override to a CI team", `can = ["plan"]`, `can = ["plan", "override"]`, "gives override to team mr"},
 		{"adopt to a CI team", `can = ["plan"]`, `can = ["plan", "adopt"]`, "gives adopt to team mr, whose issuer gitlab is a CI issuer"},
 		{"trusted proxy not a CIDR", "", `trusted_proxies = ["10.0.0.1"]`, "must be a CIDR"},
@@ -231,7 +217,8 @@ func TestParseConfigErrors(t *testing.T) {
 		{"run pids zero", "", `limits { run_pids = 0 }`, "limits.run_pids must be a whole number"},
 		{"run cpus zero", "", `limits { run_cpus = 0 }`, "limits.run_cpus must be a number of CPUs from 0.1 to 1024, such as 2 or 0.5"},
 		{"run cpus a string", "", `limits { run_cpus = "2" }`, "limits.run_cpus must be a number of CPUs"},
-		{"approve to a team of job claims", `can = ["plan"]`, `can = ["plan", "approve"]`, "matches only claims of the job"},
+		{"removed approve grant", `can = ["plan"]`, `can = ["plan", "approve"]`, "approve was removed; delete it from can"},
+		{"removed approval block", "", `approval {}`, "approval was removed: review changes on the Git host; delete it"},
 		{"a repo with no forge", "", "repo {\n  name = \"infra\"\n  forge = \"gitlab\"\n  project = \"acme/infra\"\n}", "the config names no forge"},
 		{"tofu without a binary", "", "tofu {\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}", "tofu needs binary"},
 		{"tofu without provider_uids", "", "tofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}", "tofu needs provider_uids: a stack runs the code of any commit"},
@@ -630,53 +617,13 @@ tofu {
 }
 
 // The dev config declares the team its grant names, so a plan's page and
-// GET /v1/config name the team that may approve and apply.
+// GET /v1/config name the team that may apply.
 func TestDevConfigDeclaresItsTeam(t *testing.T) {
 	cfg := DevConfig(DevOptions{URL: "http://127.0.0.1:1", Data: t.TempDir()})
-	for _, op := range []authz.Op{authz.Approve, authz.Apply} {
+	for _, op := range []authz.Op{authz.Read, authz.Apply} {
 		if got := cfg.Policy.TeamsWith(op, "net/core/vpc", "staging", authz.Risks); !slices.Equal(got, []string{DevTeam}) {
 			t.Errorf("the teams that may %s every risk class: %v, want [%s]", op, got, DevTeam)
 		}
-	}
-}
-
-// writ serve --check warns when issuers of two identities, or a forge
-// named as one of them, have URLs that look like one host, whatever the
-// spelling, and stays quiet when they share an identity.
-func TestParseConfigIdentityHosts(t *testing.T) {
-	people := func(identity, url string) string {
-		return fmt.Sprintf("issuer \"sso\" {\n  kind = \"people\"\n  identity = %q\n  url = %q\n  client_id = \"c\"\n  client_secret_file = \"s\"\n}\n", identity, url)
-	}
-	ci := func(name, url string) string {
-		return fmt.Sprintf("issuer %q {\n  kind = \"gitlab-ci\"\n  identity = %q\n  url = %q\n}\n", name, name, url)
-	}
-	forge := func(url string) string {
-		return fmt.Sprintf("forge \"corp\" {\n  kind = \"gitlab\"\n  url = %q\n  read_token_file = \"t\"\n}\n", url)
-	}
-	tests := []struct {
-		name, issuer, top, want string
-	}{
-		{"case and port", people("corp", "https://GITLAB.com:0443"), "", "issuer gitlab (identity gitlab) and issuer sso (identity corp) look like one host, gitlab.com"},
-		{"trailing dot", people("corp", "https://gitlab.com."), "", "look like one host, gitlab.com"},
-		{"forge of the identity", people("corp", "https://sso.example.com"), forge("https://gitlab.com"),
-			"issuer gitlab (identity gitlab) and forge corp (identity corp) look like one host, gitlab.com"},
-		{"idn", ci("other", "https://bücher.example") + people("corp", "https://sso.example.com"),
-			forge("https://xn--bcher-kva.example"), "issuer other (identity other) and forge corp (identity corp) look like one host, xn--bcher-kva.example"},
-		{"distinct hosts", people("corp", "https://sso.example.com"), forge("https://code.example.com"), ""},
-		{"ipv6", ci("v6", "https://[2001:db8::1]") + ci("w6", "https://[2001:0db8:0000:0000:0000:0000:0000:0001]:443"), "", "look like one host, 2001:db8::1"},
-		{"one identity", people("gitlab", "https://GITLAB.com:443"), "", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, diags := ParseConfig("/etc/writ/serve", []byte(minimal+tt.issuer+tt.top))
-			if diags.HasErrors() {
-				t.Fatal(diags)
-			}
-			text := diagText(diags)
-			if tt.want == "" && strings.Contains(text, "look like one host") || tt.want != "" && !strings.Contains(text, tt.want) {
-				t.Errorf("warnings:\n%s\nwant %q", text, tt.want)
-			}
-		})
 	}
 }
 
@@ -835,51 +782,38 @@ func TestDocsConfigSample(t *testing.T) {
 }
 
 // Each default that a setting overrides, and the settings that turn
-// drift checks, plan retention, and the approval of a plan no rule
-// matches off.
+// drift checks and plan retention off.
 func TestParseConfigDefaults(t *testing.T) {
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
 	const day = 24 * time.Hour
 	noListen := strings.Replace(minimal, "listen = \"127.0.0.1:8080\"\n", "", 1)
 	for _, tc := range []struct {
-		name      string
-		src       string
-		listen    string
-		plans     time.Duration
-		audit     time.Duration
-		drift     time.Duration
-		unmatched int
+		name   string
+		src    string
+		listen string
+		plans  time.Duration
+		audit  time.Duration
+		drift  time.Duration
 	}{
-		{"defaults", noListen, "127.0.0.1:7340", 90 * day, 0, 0, 1},
-		{"listen", minimal, "127.0.0.1:8080", 90 * day, 0, 0, 1},
-		{"retention", minimal + "retention {\n  plans = \"30d\"\n  audit = \"400d\"\n}\n", "127.0.0.1:8080", 30 * day, 400 * day, 0, 1},
-		{"plans kept forever", minimal + "retention {\n  plans = \"forever\"\n  audit = \"forever\"\n}\n", "127.0.0.1:8080", 0, 0, 0, 1},
-		{"drift with tofu", minimal + tofuBlock, "127.0.0.1:8080", 90 * day, 0, day, 1},
-		{"drift with one plan slot", minimal + tofuBlock + "limits { plans = 1 }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
-		{"drift every 6h", minimal + tofuBlock + "drift { every = \"6h\" }\n", "127.0.0.1:8080", 90 * day, 0, 6 * time.Hour, 1},
-		{"drift off", minimal + tofuBlock + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
-		{"drift off without tofu", minimal + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0, 1},
+		{"defaults", noListen, "127.0.0.1:7340", 90 * day, 0, 0},
+		{"listen", minimal, "127.0.0.1:8080", 90 * day, 0, 0},
+		{"retention", minimal + "retention {\n  plans = \"30d\"\n  audit = \"400d\"\n}\n", "127.0.0.1:8080", 30 * day, 400 * day, 0},
+		{"plans kept forever", minimal + "retention {\n  plans = \"forever\"\n  audit = \"forever\"\n}\n", "127.0.0.1:8080", 0, 0, 0},
+		{"drift with tofu", minimal + tofuBlock, "127.0.0.1:8080", 90 * day, 0, day},
+		{"drift with one plan slot", minimal + tofuBlock + "limits { plans = 1 }\n", "127.0.0.1:8080", 90 * day, 0, 0},
+		{"drift every 6h", minimal + tofuBlock + "drift { every = \"6h\" }\n", "127.0.0.1:8080", 90 * day, 0, 6 * time.Hour},
+		{"drift off", minimal + tofuBlock + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0},
+		{"drift off without tofu", minimal + "drift { every = \"off\" }\n", "127.0.0.1:8080", 90 * day, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, diags := ParseConfig("/etc/writ/serve", []byte(tc.src))
 			if diags.HasErrors() {
 				t.Fatal(diags)
 			}
-			if cfg.Listen != tc.listen || cfg.Retention.Plans != tc.plans || cfg.Retention.Audit != tc.audit || cfg.DriftEvery != tc.drift || cfg.Policy.Unmatched != tc.unmatched {
-				t.Fatalf("listen %s, retention %+v, drift %s, unmatched %d", cfg.Listen, cfg.Retention, cfg.DriftEvery, cfg.Policy.Unmatched)
+			if cfg.Listen != tc.listen || cfg.Retention.Plans != tc.plans || cfg.Retention.Audit != tc.audit || cfg.DriftEvery != tc.drift {
+				t.Fatalf("listen %s, retention %+v, drift %s", cfg.Listen, cfg.Retention, cfg.DriftEvery)
 			}
 		})
-	}
-	// A rule of need = 0 parses, and a plan it matches needs none.
-	cfg, diags := ParseConfig("/etc/writ/serve", []byte(minimal+"approval {\n  stacks = [\"**\"]\n  envs = [\"*\"]\n  risks = [\"create\", \"update\", \"replace\", \"delete\", \"data-loss\"]\n  need = 0\n}\n"))
-	if diags.HasErrors() {
-		t.Fatal(diags)
-	}
-	if need, rules := cfg.Policy.Need("network", "prod", []string{"create"}, 1); need != 0 || !slices.Equal(rules, []int{0}) {
-		t.Fatalf("need of a plan a need = 0 rule matches: %d %v", need, rules)
-	}
-	if need, _ := DevConfig(DevOptions{}).Policy.Need("network", "dev", []string{"create"}, 1); need != 0 {
-		t.Fatalf("writ serve --dev: a plan no rule matches needs %d", need)
 	}
 }
 

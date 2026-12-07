@@ -125,7 +125,7 @@ func (f *fetch) listEnv(env string, busy func(server.OverviewEnv) []int, tab fun
 }
 
 // live counts the plans of a live status.
-func live(c server.LiveCounts) int { return c.Planning + c.Pending + c.Approved + c.Applying }
+func live(c server.LiveCounts) int { return c.Planning + c.Ready + c.Applying }
 
 // failed renders the refusal of target's read and reports true, unless
 // target came or answered 404, which the page reads as none.

@@ -17,7 +17,7 @@ Each run gets its own STS session, 15 minutes long by default and renewed while 
 Create two IAM roles per environment, or per group of stacks with [`stack_roles`](#per-stack-roles):
 
 - **`plan_role`:** Read-only infrastructure permissions (enforcing read-only scope in IAM is your responsibility).
-- **`apply_role`:** Write permissions for that environment, assumed only for approved or overridden applies.
+- **`apply_role`:** Write permissions for that environment, assumed only for applies.
 
 Trust `writ serve`'s AWS identity for both `sts:AssumeRole` and `sts:SetSourceIdentity`:
 
@@ -195,7 +195,7 @@ Output of a real run, 2026-12-01.
 
 ### When the config changes between plan and apply
 
-`writ serve` reads its config at start, and an apply uses the roles the running config chooses. If you move a stack to another `stack_roles` block, or change a role's ARN, and restart `writ serve`, a plan made before the restart applies with the new `apply_role`. Writ treats an env's `apply_role` and approval rules the same way. To make sure nothing applies under the old config, apply or reject live plans of the affected stacks before the restart, or plan them again after it.
+`writ serve` reads its config at start, and an apply uses the roles the running config chooses. If you change an environment's `apply_role`, move a stack to another `stack_roles` block, or change a role's ARN and restart `writ serve`, a plan made before the restart applies with the new `apply_role`. Plan again after the restart if you want a plan made under the new config.
 
 ## Session tags for ABAC
 
@@ -300,7 +300,7 @@ This is an outline, not a complete policy. Which actions support `aws:ResourceTa
 
 ### S3 serials and outside writes
 
-Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env`. Any S3 serial not written by a Writ apply is flagged as `outside_write` in the control UI, `GET /v1/drift`, and `GET /v1/index`, logged at `WARN` (`state written outside writ`), and sent to matching `outside-write` [notifiers](../ci/notifications.md) once per serial. Writ refuses to index or approve plans against that serial until you run [`writ state adopt`](../use/adopt-state.md) or apply a newer Writ plan.
+Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env`. Any S3 serial not written by a Writ apply is flagged as `outside_write` in the control UI, `GET /v1/drift`, and `GET /v1/index`, logged at `WARN` (`state written outside writ`), and sent to matching `outside-write` [notifiers](../ci/notifications.md) once per serial. Writ refuses to index the state or plan against it until you run [`writ state adopt`](../use/adopt-state.md).
 
 ## Limits
 

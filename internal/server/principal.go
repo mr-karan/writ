@@ -1,10 +1,10 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
@@ -27,8 +27,7 @@ type principal struct {
 
 // newPrincipal reads a verified token of an issuer of identity, the
 // config's name for whose user ids the token carries. A token whose claims
-// name no user has no person: it approves nothing, and its author is no
-// one an approver could be.
+// name no user has no person.
 func newPrincipal(tok *oidc.Token, identity string, p *authz.Policy) *principal {
 	pr := &principal{tok: tok, teams: p.TeamsOf(tok.Issuer, tok.Claims), matched: map[string][]string{}}
 	c := tok.Claims
@@ -91,29 +90,6 @@ func identityOfPerson(person string) string {
 		return ""
 	}
 	return identity
-}
-
-// knownIdentity reports whether person is IDENTITY/user/ID of an identity
-// an issuer of the config names.
-func (s *Server) knownIdentity(person string) bool {
-	id := identityOfPerson(person)
-	return id != "" && slices.ContainsFunc(s.cfg.Issuers, func(is Issuer) bool { return is.Identity == id })
-}
-
-// rules are the config's approval rules. An approval counts only when its
-// person is of an identity the config defines, so a person whose
-// identity was renamed, and who approved again under the new name, counts
-// once. --dev serves one person and checks no identity.
-func (s *Server) rules() control.Rules {
-	return control.Rules{
-		Counts:      func(person string) bool { return s.cfg.Dev || s.knownIdentity(person) },
-		Speculative: s.cfg.Dev,
-		MergedBy:    s.mergedBy,
-		Need: func(p control.Plan) int {
-			n, _ := s.cfg.Policy.Need(p.Stack, p.Env, p.Risks, p.Changes)
-			return n
-		},
-	}
 }
 
 // key is what limits count by: the person, or the token's subject when it
@@ -222,66 +198,10 @@ func (p *principal) origin(h Hints) json.RawMessage {
 // config name may change.
 func issuerURL(tok *oidc.Token) string { return strings.TrimSuffix(tok.URL, "/") }
 
-// ciRun names the CI run a token proves, or the run a plan came from: the
-// issuer's URL, and the project and pipeline on GitLab, or the repository
-// and run on GitHub. Ids are compared only with the issuer's.
-type ciRun struct{ issuer, project, pipeline string }
-
-// ok reports whether the run is named in full. A run named in part, such
-// as a session's, owns no plan.
-func (r ciRun) ok() bool { return r.issuer != "" && r.project != "" && r.pipeline != "" }
-
-// ciRun is the run the principal's token proves; the zero ciRun for a
-// session, the dev token, or another kind of token.
-func (p *principal) ciRun() ciRun {
+// planTokenUse records the CI token so it can make only one plan.
+func (p *principal) planTokenUse() control.TokenUse {
 	if p.tok == nil {
-		return ciRun{}
+		return control.TokenUse{}
 	}
-	s := func(name string) string { v, _ := p.tok.Claims.String(name); return v }
-	switch p.tok.Kind {
-	case oidc.GitLabCI:
-		return ciRun{issuerURL(p.tok), s("project_id"), s("pipeline_id")}
-	case oidc.GitHubActions:
-		return ciRun{issuerURL(p.tok), s("repository_id"), s("run_id")}
-	}
-	return ciRun{}
-}
-
-// planOrigin is the part of a plan's origin that names its CI run.
-type planOrigin struct {
-	Kind         string `json:"kind"`
-	Issuer       string `json:"issuer"`
-	ProjectID    string `json:"project_id"`
-	Pipeline     string `json:"pipeline"`
-	RepositoryID string `json:"repository_id"`
-	Run          string `json:"run"`
-}
-
-// originRun is the CI run a plan's origin names; the zero ciRun for a plan
-// of a session or the dev token, or one whose origin names no issuer.
-func originRun(doc json.RawMessage) ciRun {
-	var o planOrigin
-	if json.Unmarshal(doc, &o) != nil {
-		return ciRun{}
-	}
-	switch o.Kind {
-	case "gitlab-pipeline", "gitlab-merge-request":
-		return ciRun{o.Issuer, o.ProjectID, o.Pipeline}
-	case "github-run":
-		return ciRun{o.Issuer, o.RepositoryID, o.Run}
-	}
-	return ciRun{}
-}
-
-// ownsPlan reports whether the principal's token is of a CI run that
-// requested plan pl: the run that made it, or one whose plan was the same.
-func (s *Server) ownsPlan(ctx context.Context, p *principal, pl control.Plan) (bool, error) {
-	mine := p.ciRun()
-	if !mine.ok() {
-		return false, nil
-	}
-	if mine == originRun(pl.Origin) {
-		return true, nil
-	}
-	return s.store.PipelineHas(ctx, control.Pipeline{Issuer: mine.issuer, ProjectID: mine.project, Pipeline: mine.pipeline}, pl.ID)
+	return control.TokenUse{Issuer: issuerURL(p.tok), JTI: p.tok.ID, Op: "plan", Expires: p.tok.Expires.Add(time.Minute)}
 }

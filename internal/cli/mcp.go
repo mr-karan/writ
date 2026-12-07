@@ -28,7 +28,7 @@ import (
 // the control plane a remote command finds, with its token, and return
 // the documents it serves. The schema and import tools read a stack under
 // --dir, through an os.Root on --dir, so no tool reads a file outside it.
-// No tool applies or approves.
+// No tool applies.
 //
 // --dir is opened as given, so the kernel walks it, and every path after
 // that is spelled from the directory it found.
@@ -329,7 +329,7 @@ func policyFirst(w io.Writer, doc []byte) ([]byte, error) {
 	p.Text = strings.TrimSuffix(p.Text, server.PolicyText(d))
 	switch {
 	case d.Outcome.Denies():
-		fmt.Fprintln(w, "Policy: denied, so this plan cannot be approved or applied, and an agent cannot override a deny.")
+		fmt.Fprintln(w, "Policy: denied, so this plan cannot be applied, and an agent cannot override a deny.")
 	case d.Overridable():
 		fmt.Fprintln(w, "Policy: overridable denies found. Writ rechecks them at apply.")
 	case d.Outcome == policy.Warn:

@@ -11,11 +11,11 @@ Writ's one rule: **cloud credentials and state encryption keys stay on `writ ser
 | 3 | Dedicated provider UIDs and a metadata firewall | Concurrent runs get distinct UIDs from `provider_uids`, with no supplementary groups, `no_new_privs`, and a non-dumpable server. `nftables` drops `169.254.169.254` and `fd00:ec2::254`, tested by `writ serve --check`. | [Run isolation and egress](../server/run-isolation.md) |
 | 4 | Linux user, mount, PID, and IPC namespaces | A read-only `pivot_root` `tmpfs` with empty capabilities and no `data`, keys, database files, shells, `ssh`, or `hg`. Commits are blob-verified, and symlinks, JSON, and `.terraform` are refused. | [Run isolation and egress](../server/run-isolation.md) |
 | 5 | One secret-masking boundary | One mask writes every run output (plans, diagnostics, logs, state index rows) using sensitive marks, a value sweep, secret-like names, and a key allow-list. Raw state JSON never leaves a run unmasked. | [Secrets and the mask](../server/secrets.md) |
-| 6 | Sealed, immutable saved plans | Approvals sign off on the plan ID. Saved plans and HTTP states are [sealed](glossary.md) (encrypted with the environment's key) per env with AES-256-GCM, and an apply runs only the exact approved binary, refusing stale or expired plans. | [What the plan ID covers](how-writ-works.md#what-the-plan-id-covers) |
-| 7 | Grants, approvals, and Rego owned by the server | Teams, grants, approval rules, and mandatory Rego policies live only in server config. Merge requests, CI YAML, and commits can't weaken them. Rego runs in a bounded child process with a pure built-in allow-list, reads only the masked plan, and fails closed. | [Approval rules](../server/approval-rules.md), [Policy reference](../policies/reference.md) |
-| 8 | No self-approval | Wherever an approval rule applies, the author, identified by a stable `IDENTITY/user/ID` across CI, CLI, and browser, can't approve their own plan. `writ serve --check` rejects CI `approve` grants without a user-claim match, and any CI `override` or `adopt` grant. | [Plan and apply](../use/plan-and-apply.md) |
+| 6 | Sealed, immutable saved plans | A person applies the exact saved plan for the merged code. Writ seals saved plans and HTTP states per environment with AES-256-GCM and refuses stale or expired plans. | [What the plan ID covers](how-writ-works.md#what-the-plan-id-covers) |
+| 7 | Server grants and Rego policies | Server config controls teams, grants, and policy. Rego reads the masked plan in a bounded subprocess with a built-in allow-list. | [Policy reference](../policies/reference.md) |
+| 8 | Apply requires a person and a default-branch plan | Writ checks the apply grant for the stack, environment, and risk classes. The saved plan must match the current default branch sources. | [Plan and apply](../use/plan-and-apply.md) |
 | 9 | Synchronous audit logging | Every API, UI, and state request, except `/healthz`, `/v1/server`, and per-IP `429`s, commits an audit row before it responds (5-second timeout, else `503`). Audit reads hide client IPs and state hashes and withhold refusal reasons. | [Audit log](../use/audit-log.md) |
-| 10 | Drift checks and outside-write detection | Scheduled drift checks find cloud changes and out-of-band S3 state writes, and block approvals until someone with `adopt` runs `writ state adopt`. | [Drift checks](../use/drift.md) |
+| 10 | Drift checks and outside-write detection | Scheduled drift checks find cloud changes and out-of-band S3 state writes, and block applies until someone with `adopt` runs `writ state adopt`. | [Drift checks](../use/drift.md) |
 | 11 | Rate limits and execution deadlines | Per-IP and per-principal rate limits, bounded concurrency, and plan and apply timeouts. | [API](../server/api.md) |
 | 12 | Per-run egress proxy | With a `tofu` block, each run's only exit is Writ's proxy, which refuses metadata, loopback, and link-local addresses. Under `egress_mode = "report"`, the default, it records every other destination. Under `"enforce"`, it allows only `env.egress` and also refuses wildcard-matched private IPs. | [Run isolation and egress](../server/run-isolation.md) |
 | 13 | Per-step cgroup limits and a seccomp filter | `run_memory` (no swap), `run_pids`, `run_cpus`, `run_scratch`, and a seccomp filter against mount, namespace, `ptrace`, keyring, `bpf`, `userfaultfd`, `io_uring`, and kernel module calls. The limits need a delegated cgroup and the filter Linux 4.14+ on amd64 or arm64; `--check` says when either is off. | [Run isolation and egress](../server/run-isolation.md) |
@@ -24,8 +24,14 @@ Other boundaries:
 
 - **Carriers:** browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
 - **Webhooks:** a delivery is verified by the pinned repository's secret in constant time (or a `whsec_` signature with a 5-minute replay window), its body is ignored, and every failure gets the same `401` ([API](../server/api.md)).
-- **Encryption at rest:** HTTP states, saved plans, and secret sets use AES-256-GCM with HKDF-derived keys from each env's 32-byte `key` file. Every apply seals its mask's known secrets with the state; a state without a secret set can't be approved until [adopted](../use/adopt-state.md).
+- **Encryption at rest:** HTTP states, saved plans, and secret sets use AES-256-GCM with HKDF-derived keys from each env's 32-byte `key` file. Every apply seals its mask's known secrets with the state; a state without a secret set can't be used for an apply until [adopted](../use/adopt-state.md).
 - **Notifications** carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and their `url_file` and `secret_file` are checked unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
+
+## Review on the Git host
+
+Writ checks the default branch's sources and leaves review enforcement to your Git host. A direct push or an administrator bypass can produce an applicable plan. Writ allows the same person to author, merge, and apply a change if the Git host permits the merge and the person has the apply grant.
+
+Protect the default branch, block direct pushes and bypasses, and require review before merge. Follow the setup for your Git host. [GitHub branch protection](../ci/github-actions.md#protect-the-default-branch) and [GitLab branch protection](../ci/gitlab-ci.md#protect-the-default-branch).
 
 ## Who holds what
 
@@ -35,7 +41,7 @@ Other boundaries:
 | Browser (Control UI) | None | None | `HttpOnly` `SameSite=Lax` `__Host-` cookie (`browser` carrier) |
 | CI job | None | None | Single-use OIDC JWT (`WRIT_ID_TOKEN`) |
 | `writ serve` (plan) | The stack's `plan_role` (env or `stack_roles`) via STS | Reads sealed state | Host AWS identity + verified OIDC/session |
-| `writ serve` (apply) | The stack's `apply_role` (env or `stack_roles`) via STS | Locks/writes sealed state, opens sealed plan | Approved plan ID + apply grant + policy pass |
+| `writ serve` (apply) | The stack's `apply_role` (env or `stack_roles`) via STS | Locks/writes sealed state, opens sealed plan | Saved plan ID + personal apply grant + policy decision |
 
 ## Rate limits and execution bounds
 

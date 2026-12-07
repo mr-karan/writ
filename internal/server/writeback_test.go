@@ -147,7 +147,7 @@ func TestWriteBack(t *testing.T) {
 			if n := strings.Count(p.Text, "\nWarning: "); n != 1 {
 				t.Fatalf("the plan's text has %d warnings, want 1:\n%s", n, p.Text)
 			}
-			firstBody = f.waitNote(t, 42, "<!-- writ:plans:"+sha+" -->", "#### `app` in `prod`: approved. Merge when ready, then follow the post-merge Writ comment.\n",
+			firstBody = f.waitNote(t, 42, "<!-- writ:plans:"+sha+" -->", "#### `app` in `prod`: Preview only. Merge on the Git host, then follow the post-merge Writ comment.\n",
 				"**Destroys 1 of 1 resources.**\n\n- replace `module.cert.random_id.i` because of `byte_length`\n",
 				"[Plan]("+ui+"plans/"+p.Plan.ID+") of `"+sha[:8]+"`",
 				"1 to add, 0 to change, 1 to replace, 0 to destroy, 0 to import. 1 OpenTofu warning.",
@@ -170,7 +170,7 @@ func TestWriteBack(t *testing.T) {
 			mainSHA = f.commitNote("main", "second push")
 			f.gitlab.Merge(4242, 42, mainSHA, mrSHA)
 			mainID = f.planAt(mainSHA, "main", 0).Plan.ID
-			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: approved. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n")
+			f.waitNote(t, 42, mergedNote, "**Merged.**\n\n- `app` in `prod`: Ready to apply. Open the [merged plan]("+ui+"plans/"+mainID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n")
 		}},
 		{"the apply says who applied it", func(t *testing.T) {
 			run := f.tofuRun(f.reviewer(), map[string]any{"plan": mainID})
@@ -185,7 +185,7 @@ func TestWriteBack(t *testing.T) {
 		}},
 		{"a failed apply says so", func(t *testing.T) {
 			_, head := f.mrPlanOf("add-db", "third", 43)
-			f.waitNote(t, 43, "<!-- writ:plans:"+head+" -->", "#### `app` in `prod`: approved")
+			f.waitNote(t, 43, "<!-- writ:plans:"+head+" -->", "#### `app` in `prod`: Preview only")
 			runner.mu.Lock()
 			runner.plan = importPlan(1)
 			runner.apply = func(context.Context, stateCall) ([]byte, error) {
@@ -195,7 +195,7 @@ func TestWriteBack(t *testing.T) {
 			sha := f.commitNote("main", "third")
 			f.gitlab.Merge(4242, 43, sha, head)
 			p := f.planAt(sha, "main", 0)
-			f.waitNote(t, 43, mergedNote, "approved. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
+			f.waitNote(t, 43, mergedNote, "Ready to apply. Open the [merged plan]("+ui+"plans/"+p.Plan.ID+") and choose **Apply this plan**. Differs: create 0 (was 1), replace 0 (was 1), import 1 (was 0).\n")
 			run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
 			if run.Run.Status != "failed" {
 				t.Fatalf("run %+v", run.Run)
@@ -215,39 +215,6 @@ func TestWriteBack(t *testing.T) {
 	}
 	if n := f.gitlab.Notes(4242, 42); len(n) != 3 {
 		t.Errorf("merge request 42 has %d notes, want 3", len(n))
-	}
-}
-
-func TestWriteBackAfterApproval(t *testing.T) {
-	f := writeBackFixture(t, &fakeTofu{plan: createOnly}, true, `
-approval {
-  stacks = ["app"]
-  envs = ["prod"]
-  risks = ["create"]
-  need = 1
-}
-
-grant {
-  teams = ["reviewers"]
-  stacks = ["app"]
-  envs = ["prod"]
-  can = ["approve"]
-}
-`)
-	_, head := f.mrPlanOf("add-cert", "topic", 42)
-	sha := f.commitNote("main", "merge")
-	f.gitlab.Merge(4242, 42, sha, head)
-	p := f.planAt(sha, "main", 0)
-	link := "[merged plan](" + f.cfg.URL + "/ui/plans/" + p.Plan.ID + ")"
-	const marker = "<!-- writ:merged -->"
-	pending := f.waitNote(t, 42, marker, "Open the plan below and choose **Approve this plan**.")
-	if resp := postAsPerson(f, "/v1/plans/"+p.Plan.ID+"/approvals", nil, "3003"); resp.status != http.StatusOK {
-		t.Fatalf("approve: %d %s", resp.status, resp.body)
-	}
-	f.waitNote(t, 42, marker, "approved. Open the "+link+" and choose **Apply this plan**.")
-	notes := f.gitlab.Notes(4242, 42)
-	if slices.ContainsFunc(notes, func(n forgetest.Note) bool { return n.Body == pending }) {
-		t.Fatal("approval left the pending instructions on the merge request")
 	}
 }
 
@@ -300,7 +267,7 @@ func TestWriteBackFailures(t *testing.T) {
 			f.gitlab.Calls()
 			start := time.Now()
 			p, _ := f.mrPlanOf("broken", "broken forge", 42)
-			if p.Plan.Status != "approved" || time.Since(start) > 5*time.Second {
+			if p.Plan.Status != "ready" || time.Since(start) > 5*time.Second {
 				t.Fatalf("plan is %s after %v", p.Plan.Status, time.Since(start))
 			}
 			var fi server.ForgeInfo
@@ -452,8 +419,20 @@ grant {
 	main := gh.Commit(777001, "main", files)
 	gh.Merge(777001, 42, main, head)
 	m := plan(main, "refs/heads/main", "push")
-	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: approved. Open the [merged plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n"))
+	wait("the merged plan", note("**Merged.**\n\n- `web/network` in `prod`: Ready to apply. Open the [merged plan]("+f.cfg.URL+"/ui/plans/"+m.Plan.ID+") and choose **Apply this plan**. Same resource addresses and actions as the reviewed plan.\n"))
 	if st := gh.Statuses(); len(st) != 0 {
 		t.Errorf("a plan set commit statuses %+v", st)
+	}
+}
+
+// importPlan is a plan of n imports of random_pet.q and nothing else.
+func importPlan(n int) func() (tofu.Plan, error) {
+	var changes []string
+	for i := range n {
+		changes = append(changes, fmt.Sprintf(`{"address":"random_pet.q[%d]","mode":"managed","type":"random_pet","name":"q","index":%d,"provider_name":"registry.opentofu.org/hashicorp/random",
+   "change":{"actions":["no-op"],"before":{"id":"pet-%d","length":2},"after":{"id":"pet-%d","length":2},"after_unknown":{},"before_sensitive":{},"after_sensitive":{},"importing":{"id":"pet-%d"}}}`, i, i, i, i, i))
+	}
+	return func() (tofu.Plan, error) {
+		return tofu.Plan{File: []byte("saved imports"), JSON: []byte(`{"format_version":"1.2","terraform_version":"1.13.9","resource_changes":[` + strings.Join(changes, ",") + `]}`)}, nil
 	}
 }

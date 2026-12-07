@@ -127,17 +127,15 @@ Container max width is `1140px` (`24px` side gutters on desktop, `16px` on phone
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
 | Header | Sticky borderless 64 px bar | Wordmark, Docs, GitHub, search icon, theme switch, Quick start CTA. |
-| Hero | Tabbed control UI window (`Overview`, `Plan`, `Drift`) | Monumental headline ("The self-hosted control plane for OpenTofu"), one-line subhead, primary `Quick start` CTA paired with a copyable install bar, and real UI above the fold. |
-| Film | The 60 s launch video, 960 px, poster from its step one shot | `public/video/writ-launch.mp4` (1280 px H.264, 4.8 MB) loads only on play; captions are burned in. |
-| Workflow (`#how`) | Single open schematic frame (`Pull request -> Plan -> Policy -> Approve -> Apply -> Audit`) | Shows the dashed trust boundary between GitHub Actions or GitLab CI (OIDC only) and `writ serve` on your server, with one link to `/docs/concepts/how-writ-works`. |
-| Showcases (`#policy`) | One visual each, under a centred heading and one link | The plan's approval card (`approve` on desktop at 820 px, the top of native `plan-390` on phones), the policy refusal output from `content/landing.json` in a 760 px terminal, the drift table capture (`drift` on desktop, native `stack-390` on phones), and `claude mcp add` with the tool names of `writ mcp` from `docs/agents/agents.md`. |
-| Also in Writ | Eight short cards in a 4-column grid (2 under 900 px, 1 under 520 px) | A title, one line, and a docs link each, so a reader who skips the video still sees every feature. |
+| Hero | Headline with voxel illustrations | One-line subhead, primary `Quick start` link, and copyable install command. |
+| Workflow (`#how`) | Single schematic frame | Shows preview and merge on the Git host followed by default-branch planning, policy, apply, and audit in Writ. |
+| Showcases (`#policy`) | One visual each, under a centred heading and one link | Policy refusal output, the drift table capture, and `claude mcp add` with the tool names from `docs/agents/agents.md`. |
+| Also in Writ | Eight short cards in a 4-column grid (2 under 900 px, 1 under 520 px) | A title, one line, and a docs link each. |
 | Try it (`#try`) | Elevated CTA band + terminal | The 4-line local `writ serve --dev` setup, Quick start CTA + GitHub Actions guide link, and one ochre-caret scope line linking to `/docs/get-started/limits`. |
 | Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, quick start, security model, limits, comparison, and GitHub. |
 
 ## Components
 
-- **Product Window (`.product-window`):** 12 px radius, `1px solid var(--color-rule-strong)` border, layered elevation shadow, pure-CSS radio tabs in the bar so view switching requires no JavaScript. Uses `<Shot>` for automatic light/dark and 1280/390 responsive captures.
 - **Pipeline Diagram (`.pipe-diagram`):** Dashed CI zone and solid `writ serve` zone with a 2 px ochre top accent, inline vector stage icons, and subtle animated connector flow that stops under `prefers-reduced-motion`. Stacks cleanly on narrow screens.
 - **Terminals (`.term`):** Dark in both themes, build-time Shiki tokenization via `lib/code.tsx`, copy button via `CopyButton`. Every snippet comes from `content/landing.json` cut by `scripts/gen-content.ts`.
 - **Pictures (`<Voxel>`):** Three isometric voxel scenes in indigo, bone, moss, and ochre (`--vx-*`), drawn at build time by `lib/voxel` and served as SVG files that the page draws with `<use>`, so they follow the theme without script. The shore (outposts that hold no ochre, ground that is still a wire-frame plan) stands left of the hero headline and the keep (the only place with ochre, and the only thing that reaches the cloud) stands right of it. Under 1000 px the keep alone sits above the headline. A wider sea with the name closes the page above the footer. They are decoration, hidden from screen readers, and never cover the product captures. Their motion stops under `prefers-reduced-motion`.

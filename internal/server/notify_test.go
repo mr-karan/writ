@@ -81,7 +81,7 @@ grant {
 notify "ops-slack" {
   kind     = "slack"
   url_file = "secrets/slack_url"
-  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed", "rejected", "ready-to-apply"]
+  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "ready-to-apply"]
   envs     = ["prod"]
   stacks   = ["payments/**"]
 }
@@ -117,7 +117,10 @@ notify "pager" {
 		{"secret_file on slack", `kind = "slack"` + "\n" + `secret_file = "s"`, "secret_file goes with kind webhook"},
 		{"no events", "-events", "needs events"},
 		{"empty events", `events = []`, "events needs at least one"},
+		{"removed approval notification", `events = ["approval-needed"]`, `"approval-needed" was removed; delete it`},
+		{"removed rejection notification", `events = ["rejected"]`, `"rejected" was removed; delete it`},
 		{"unknown event", `events = ["bogus"]`, `"bogus" is not one of drift, plan-failed`},
+		{"removed approval mentions", `approval_mentions = ["@reviewer"]`, "approval_mentions was removed; delete it"},
 		{"event twice", `events = ["drift", "drift"]`, "lists drift twice"},
 		{"unknown env", `envs = ["dev"]`, "names env dev, which no env block defines"},
 		{"empty envs", `envs = []`, "envs needs at least one env"},
@@ -125,9 +128,6 @@ notify "pager" {
 		{"empty stacks", `stacks = []`, "stacks needs at least one pattern"},
 		{"drift_mode", `drift_mode = "always"`, "not on-change or every-check"},
 		{"drift_mode without drift", `drift_mode = "every-check"` + "\n" + `events = ["applied"]`, "sets drift_mode, and its events do not list drift"},
-		{"approval_mentions on webhook", `events = ["approval-needed"]` + "\n" + `approval_mentions = ["@alice"]`, "approval_mentions needs kind slack"},
-		{"approval_mentions without approval-needed", `kind = "slack"` + "\n" + `approval_mentions = ["@alice"]`, "approval_mentions needs kind slack and the approval-needed event"},
-		{"approval_mentions broadcast", `kind = "slack"` + "\n" + `events = ["approval-needed"]` + "\n" + `approval_mentions = ["@channel"]`, "approval_mentions entries must be Slack user ids or Mattermost @usernames"},
 		{"unknown attribute", `url = "https://hooks.example.com"`, "url"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,9 +234,7 @@ var slackTitles = map[string]notify.EventKind{
 	"Drift found":                notify.EventDrift,
 	"Drift cleared":              notify.EventDrift,
 	"Drift check failed":         notify.EventDrift,
-	"Plan waiting for approval":  notify.EventApprovalNeeded,
 	"Plan ready to apply":        notify.EventReadyToApply,
-	"Plan rejected":              notify.EventRejected,
 	"Apply succeeded":            notify.EventApplied,
 	"Apply failed":               notify.EventApplyFailed,
 	"Plan failed":                notify.EventPlanFailed,
@@ -376,7 +374,7 @@ notify "ops-webhook" {
   kind        = "webhook"
   url_file    = %q
   secret_file = %q
-  events      = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed"]
+  events      = ["drift", "plan-failed", "apply-failed", "applied", "outside-write"]
   envs        = ["prod"]
   stacks      = ["app"]
 }
@@ -384,8 +382,7 @@ notify "ops-webhook" {
 notify "ops-slack" {
   kind     = "slack"
   url_file = %q
-  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed"]
-  approval_mentions = ["@approver", "U123ABC", "@approver"]
+  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write"]
 }
 
 notify "drift-every" {
@@ -398,66 +395,44 @@ notify "drift-every" {
 notify "other-stacks" {
   kind     = "webhook"
   url_file = %q
-  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write", "approval-needed"]
+  events   = ["drift", "plan-failed", "apply-failed", "applied", "outside-write"]
   envs     = ["*"]
   stacks   = ["other/**"]
 }
 `, urlFile("webhook_url", webhookURL), writeSecretFile(t, "webhook_secret", secret+"\n"), urlFile("slack_url", slack.srv.URL+"/services/SLACK_SECRET_PATH"),
 			urlFile("every_url", every.srv.URL), urlFile("other_url", other.srv.URL)) + peopleUI(t)
 		runner := &fakeTofu{}
-		f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t, withReviewers))
+		f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withMainJobs(t, withReviewers))
 		f.gitlab.Commit(4242, "main", tofuFiles())
 		if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 			t.Fatalf("add repo: %d %s", r.status, r.body)
 		}
-		approvalChats := 0
+
 		both := func(kind notify.EventKind) receivedHook {
 			t.Helper()
-			if kind != notify.EventApprovalNeeded {
-				for {
-					rec := slack.next()
-					if rec.event.Event == notify.EventApprovalNeeded {
-						approvalChats++
-						continue
-					}
-					if rec.event.Event != kind {
-						t.Fatalf("got a %s chat notification, want %s: %s", rec.event.Event, kind, rec.raw)
-					}
-					break
-				}
+			if rec := slack.next(); rec.event.Event != kind {
+				t.Fatalf("got a %s chat notification, want %s: %s", rec.event.Event, kind, rec.raw)
 			}
 			return webhook.waitFor(kind)
 		}
 
 		p1, _ := f.planCommit(tofuFiles(), "main")
-		if p1.Plan.Status != "pending" {
+		if p1.Plan.Status != "ready" {
 			t.Fatalf("plan 1 is %s, want pending", p1.Plan.Status)
-		}
-		got := both(notify.EventApprovalNeeded)
-		ev := got.event
-		if ev.Format != notify.FormatNotification || ev.Stack != "app" || ev.Env != "prod" || ev.Plan != p1.Plan.ID || ev.Status != "pending" ||
-			ev.Summary != "plan needs 1 approval: 2 changes, risks create, replace" || ev.Counts == nil || ev.Counts.Need != 1 || ev.StartedBy.Kind != "ci" || ev.Server != f.cfg.URL || ev.Server == "" {
-			t.Errorf("approval-needed: %s", got.raw)
-		}
-		if ev.URL != f.cfg.URL+"/ui/plans/"+p1.Plan.ID || !slices.Equal(ev.Risks, []string{"create", "replace"}) {
-			t.Errorf("approval-needed URL or risks: %s", got.raw)
-		}
-		ts, err := strconv.ParseInt(got.headers.Get("X-Writ-Timestamp"), 10, 64)
-		if err != nil || !notify.Verify([]byte(secret), ts, got.raw, got.headers.Get("X-Writ-Signature-256")) || got.headers.Get("X-Writ-Event") != "approval-needed" {
-			t.Errorf("approval-needed headers do not verify: %v", got.headers)
-		}
-
-		if r := f.do("POST", "/v1/plans/"+p1.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("approve: %d %s", r.status, r.body)
 		}
 		run1 := f.tofuRun(f.reviewer(), map[string]any{"plan": p1.Plan.ID})
 		if run1.Run.Status != "applied" {
 			t.Fatalf("run 1 is %s, want applied", run1.Run.Status)
 		}
-		got = both(notify.EventApplied)
+		got := both(notify.EventApplied)
 		if ev := got.event; ev.Run != run1.Run.ID || ev.Plan != p1.Plan.ID || ev.Status != "applied" || ev.StartedBy.Kind != "person" || !strings.HasPrefix(ev.Summary, "applied") ||
 			ev.URL != f.cfg.URL+"/ui/runs/"+run1.Run.ID {
 			t.Errorf("applied: %s", got.raw)
+		}
+
+		ts, err := strconv.ParseInt(got.headers.Get("X-Writ-Timestamp"), 10, 64)
+		if err != nil || !notify.Verify([]byte(secret), ts, got.raw, got.headers.Get("X-Writ-Signature-256")) || got.headers.Get("X-Writ-Event") != "applied" {
+			t.Errorf("applied headers do not verify: %v", got.headers)
 		}
 
 		// A plan whose OpenTofu output quotes the provider_env secret.
@@ -495,10 +470,6 @@ notify "other-stacks" {
 		runner.mu.Unlock()
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# a third commit\n"}
 		p3, _ := f.planCommit(files, "main")
-		both(notify.EventApprovalNeeded)
-		if r := f.do("POST", "/v1/plans/"+p3.Plan.ID+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("approve 3: %d %s", r.status, r.body)
-		}
 		run3 := f.tofuRun(f.reviewer(), map[string]any{"plan": p3.Plan.ID})
 		if run3.Run.Status != "failed" {
 			t.Fatalf("run 3 is %s, want failed", run3.Run.Status)
@@ -577,15 +548,6 @@ notify "other-stacks" {
 		}
 		observe(2)
 		webhook.quiet()
-		if approvalChats == 0 {
-			if rec := slack.nextWithin(75 * time.Second); rec.event.Event != notify.EventApprovalNeeded {
-				t.Fatalf("want a chat approval notification, got %s", rec.raw)
-			}
-			approvalChats++
-		}
-		if approvalChats != 1 {
-			t.Errorf("received %d chat approval notifications for the merge request, want 1", approvalChats)
-		}
 		slack.quiet()
 		if n := len(other.all()); n != 0 {
 			t.Errorf("other-stacks heard %d events of app", n)
@@ -620,12 +582,6 @@ notify "other-stacks" {
 				continue
 			}
 			wantMention := ""
-			if doc.Attachments[0].Title == "Plan waiting for approval" {
-				wantMention = "@approver <@U123ABC>"
-				if got, want := doc.Attachments[0].TitleLink, f.cfg.URL+"/ui/plans/"+p3.Plan.ID; got != want {
-					t.Errorf("approval links to %q, want the merge request's latest plan %q", got, want)
-				}
-			}
 			if doc.Text != wantMention {
 				t.Errorf("%s chat mention text = %q, want %q", doc.Attachments[0].Title, doc.Text, wantMention)
 			}
@@ -650,7 +606,7 @@ notify "other-stacks" {
 		var names []string
 		for _, n := range doc.Notifiers {
 			names = append(names, n.Name)
-			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 9 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
+			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 7 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
 				t.Errorf("ops-webhook in GET /v1/config: %+v", n)
 			}
 		}
@@ -669,10 +625,10 @@ func TestNotifyGivesUp(t *testing.T) {
 notify "flaky" {
   kind     = "webhook"
   url_file = %q
-  events   = ["approval-needed"]
+  events   = ["ready-to-apply"]
 }
 `, writeSecretFile(t, "url", sink.srv.URL))
-	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t), func(o *server.Options) {
+	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withMainJobs(t), func(o *server.Options) {
 		o.NotifyBackoff = []time.Duration{time.Millisecond, 2 * time.Millisecond}
 	})
 	f.gitlab.Commit(4242, "main", tofuFiles())
@@ -682,7 +638,7 @@ notify "flaky" {
 	f.planCommit(tofuFiles(), "main")
 	var ids []string
 	for range 3 {
-		ids = append(ids, sink.waitFor(notify.EventApprovalNeeded).headers.Get("X-Writ-Delivery"))
+		ids = append(ids, sink.waitFor(notify.EventReadyToApply).headers.Get("X-Writ-Delivery"))
 	}
 	sink.quiet()
 	if ids[0] == "" || ids[0] != ids[1] || ids[1] != ids[2] {
@@ -697,7 +653,7 @@ notify "flaky" {
 		}
 		n := doc.Notifiers[0]
 		if n.Failed == 1 {
-			if n.Delivered != 0 || n.Error != "http status 502" || n.LastErrorAt == "" || n.LastEvent != "approval-needed" {
+			if n.Delivered != 0 || n.Error != "http status 502" || n.LastErrorAt == "" || n.LastEvent != "ready-to-apply" {
 				t.Errorf("flaky: %+v", n)
 			}
 			break
@@ -724,10 +680,10 @@ func TestNotifyFullQueueDoesNotBlockPlans(t *testing.T) {
 notify "slow" {
   kind     = "webhook"
   url_file = %q
-  events   = ["approval-needed"]
+  events   = ["ready-to-apply"]
 }
 `, writeSecretFile(t, "url", slow.URL))
-	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t), func(o *server.Options) {
+	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withMainJobs(t), func(o *server.Options) {
 		o.NotifyQueueSize = 1
 		o.NotifyTimeout = time.Minute
 	})
@@ -740,7 +696,7 @@ notify "slow" {
 		files["infra/app/extra.tf"] = forgetest.File{Content: "# plan " + strconv.Itoa(i) + "\n"}
 		start := time.Now()
 		p, _ := f.planCommit(files, "main")
-		if p.Plan.Status != "pending" || time.Since(start) > 5*time.Second {
+		if p.Plan.Status != "ready" || time.Since(start) > 5*time.Second {
 			t.Fatalf("plan %d is %s after %v", i, p.Plan.Status, time.Since(start))
 		}
 		if i == 0 {
@@ -753,110 +709,11 @@ notify "slow" {
 	}
 }
 
-// importPlan is a plan of n imports of random_pet.q and nothing else.
-func importPlan(n int) func() (tofu.Plan, error) {
-	var changes []string
-	for i := range n {
-		changes = append(changes, fmt.Sprintf(`{"address":"random_pet.q[%d]","mode":"managed","type":"random_pet","name":"q","index":%d,"provider_name":"registry.opentofu.org/hashicorp/random",
-   "change":{"actions":["no-op"],"before":{"id":"pet-%d","length":2},"after":{"id":"pet-%d","length":2},"after_unknown":{},"before_sensitive":{},"after_sensitive":{},"importing":{"id":"pet-%d"}}}`, i, i, i, i, i))
-	}
-	return func() (tofu.Plan, error) {
-		return tofu.Plan{File: []byte("saved imports"), JSON: []byte(`{"format_version":"1.2","terraform_version":"1.13.9","resource_changes":[` + strings.Join(changes, ",") + `]}`)}, nil
-	}
-}
-
-// TestNotifyPlanContext holds approval-needed and applied to what the plan
-// does, named from its masked plan, and where it came from, and holds an
-// apply that changed nothing to no notification.
-func TestNotifyPlanContext(t *testing.T) {
-	sink := newHookSink(t)
-	notifyHCL := fmt.Sprintf(`
-notify "ops" {
-  kind     = "webhook"
-  url_file = %q
-  events   = ["approval-needed", "applied"]
-}
-`, writeSecretFile(t, "url", sink.srv.URL))
-	runner := &fakeTofu{plan: importPlan(7)}
-	f := tofuFixtureEdit(t, runner, `provider_uids = "61000-61063"`+"\n"+notifyHCL, withApprovals(t, withReviewers))
-	f.gitlab.Commit(4242, "main", tofuFiles())
-	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
-		t.Fatalf("add repo: %d %s", r.status, r.body)
-	}
-	plan := func(branch string, mr int) (server.RemotePlan, string) {
-		t.Helper()
-		files := tofuFiles()
-		files["infra/app/extra.tf"] = forgetest.File{Content: "# " + branch + "\n"}
-		sha := f.gitlab.Commit(4242, "main", files)
-		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/main"})
-		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
-			delete(m, "bundle")
-			m["source"], m["stacks"], m["hints"] = map[string]any{}, []string{"app"}, map[string]any{"merge_request": mr}
-		}))
-		if r.status != http.StatusAccepted {
-			t.Fatalf("plan: %d %s", r.status, r.body)
-		}
-		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)), sha
-	}
-	apply := func(id string) {
-		t.Helper()
-		if r := f.do("POST", "/v1/plans/"+id+"/approvals", bob(f), nil); r.status != http.StatusOK {
-			t.Fatalf("approve: %d %s", r.status, r.body)
-		}
-		if run := f.tofuRun(f.reviewer(), map[string]any{"plan": id}); run.Run.Status != "applied" {
-			t.Fatalf("run is %s, want applied", run.Run.Status)
-		}
-	}
-
-	p1, sha := plan("imports", 42)
-	got := sink.waitFor(notify.EventApprovalNeeded)
-	ev := got.event
-	var imports []notify.ResourceChange
-	for i := range notify.MaxChanges {
-		imports = append(imports, notify.ResourceChange{Address: fmt.Sprintf("random_pet.q[%d]", i), Action: "import"})
-	}
-	wantSource := notify.Source{Repo: "infra", Commit: sha, Forge: "gitlab", MergeRequest: 42, MergeRequestURL: f.gitlab.URL + "/acme/infra/-/merge_requests/42"}
-	if ev.Plan != p1.Plan.ID || ev.Summary != "plan needs 1 approval: 7 changes, risks import" || !slices.Equal(ev.Risks, []string{"create"}) ||
-		!reflect.DeepEqual(ev.Resources, &notify.Resources{Import: 7, Changes: imports, More: 2}) || !reflect.DeepEqual(ev.Source, &wantSource) {
-		t.Errorf("approval-needed of an import-only plan: %s", got.raw)
-	}
-
-	// An apply whose OpenTofu summary adds, changes, destroys, and
-	// imports nothing is not news.
-	runner.mu.Lock()
-	runner.apply = func(context.Context, stateCall) ([]byte, error) {
-		return []byte(`{"type":"change_summary","changes":{"add":0,"change":0,"import":0,"remove":0,"operation":"apply"}}` + "\n"), nil
-	}
-	runner.mu.Unlock()
-	apply(p1.Plan.ID)
-	sink.quiet()
-
-	runner.mu.Lock()
-	runner.apply, runner.plan = nil, nil
-	runner.mu.Unlock()
-	p2, sha2 := plan("mixed", 0)
-	got = sink.waitFor(notify.EventApprovalNeeded)
-	mixed := &notify.Resources{Create: 1, Replace: 1, Changes: []notify.ResourceChange{{Address: "random_pet.p", Action: "create"}, {Address: "module.cert.random_id.i", Action: "replace"}}}
-	if ev := got.event; ev.Summary != "plan needs 1 approval: 2 changes, risks create, replace" || !reflect.DeepEqual(ev.Resources, mixed) ||
-		!reflect.DeepEqual(ev.Source, &notify.Source{Repo: "infra", Commit: sha2, Forge: "gitlab"}) {
-		t.Errorf("approval-needed of a mixed plan: %s", got.raw)
-	}
-	apply(p2.Plan.ID)
-	got = sink.waitFor(notify.EventApplied)
-	if ev := got.event; ev.Plan != p2.Plan.ID || !reflect.DeepEqual(ev.Resources, mixed) || ev.Source == nil || ev.Source.Commit != sha2 ||
-		ev.Counts == nil || ev.Counts.Added != 3 {
-		t.Errorf("applied: %s", got.raw)
-	}
-}
-
 func TestReadyToApplyNotification(t *testing.T) {
 	t.Parallel()
-	for _, requireApproval := range []bool{false, true} {
-		t.Run(fmt.Sprintf("approval=%t", requireApproval), func(t *testing.T) {
-			t.Parallel()
-			webhook, slack, mattermost, plain := newHookSink(t), newHookSink(t), newHookSink(t), newHookSink(t)
-			notifyHCL := func(name, kind string, sink *hookSink, mentions string) string {
-				return fmt.Sprintf(`
+	webhook, slack, mattermost, plain := newHookSink(t), newHookSink(t), newHookSink(t), newHookSink(t)
+	notifyHCL := func(name, kind string, sink *hookSink, mentions string) string {
+		return fmt.Sprintf(`
 notify %q {
   kind = %q
   url_file = %q
@@ -864,63 +721,41 @@ notify %q {
   %s
 }
 `, name, kind, writeSecretFile(t, name+"-url", sink.srv.URL), mentions)
-			}
-			more := defaultPlanConfig + peopleUI(t) +
-				notifyHCL("ready", "webhook", webhook, "") +
-				notifyHCL("slack", "slack", slack, `mentions = {"gitlab/user/2002" = "U123ABC"}`) +
-				notifyHCL("mattermost", "slack", mattermost, `mentions = {"gitlab/user/2002" = "@carol"}`) +
-				notifyHCL("plain", "slack", plain, "")
-			edit := withForge(t, more)
-			if requireApproval {
-				edit = withApprovals(t, func(text string) string { return text + more })
-			}
-			f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), edit)
-			f.addInfra()
-			files := changed("resource \"random_pet\" \"ready\" {}\n")
-			branch := f.gitlab.Commit(4242, "topic", files)
-			f.mrPlan(branch, "topic", "network", "52")
-			webhook.quiet()
-			head := f.gitlab.Commit(4242, "main", files)
-			f.gitlab.Merge(4242, 42, head, branch)
-			status := server.PlanApproved
-			if requireApproval {
-				status = server.PlanPending
-			}
-			p := waitWritPlan(t, f, "", status)
-			approve := "/v1/plans/" + p.ID + "/approvals"
-			if requireApproval {
-				webhook.quiet()
-				if r := postAsPerson(f, approve, nil, "3003"); r.status != http.StatusOK {
-					t.Fatalf("approve: %d %s", r.status, r.body)
-				}
-			}
-			got := webhook.waitFor(notify.EventReadyToApply).event
-			if got.Plan != p.ID || got.Stack != "network" || got.Env != "prod" || got.Status != server.PlanApproved ||
-				got.StartedBy.Kind != server.StartedByWrit || got.MergedBy == nil || got.MergedBy.Person != "gitlab/user/2002" ||
-				got.Source == nil || got.Source.MergeRequest != 42 || got.Source.MergeRequestTitle != "Update network" ||
-				!strings.HasSuffix(got.Source.MergeRequestURL, "/-/merge_requests/42") || !strings.HasSuffix(got.URL, "/ui/plans/"+p.ID) ||
-				got.Resources == nil || got.Resources.Create != 1 || got.Counts.Changes != 1 {
-				t.Fatalf("ready event = %+v", got)
-			}
-			for _, tc := range []struct {
-				sink    *hookSink
-				mention string
-			}{{slack, "<@U123ABC>"}, {mattermost, "@carol"}, {plain, "`Carol`"}} {
-				rec := tc.sink.nextWithin(75 * time.Second)
-				if rec.event.Event != notify.EventReadyToApply ||
-					!strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) ||
-					!strings.Contains(string(rec.raw), `"text":"Adds 1.`) ||
-					strings.Contains(string(rec.raw), "The default branch's plan is ready to apply") {
-					t.Fatalf("want the ready plan's changes and %s in %s", tc.mention, rec.raw)
-				}
-			}
-			if requireApproval {
-				if r := postAsPerson(f, approve, nil, "3003"); r.status != http.StatusOK {
-					t.Fatalf("approve again: %d %s", r.status, r.body)
-				}
-				webhook.quiet()
-			}
-		})
+	}
+	more := defaultPlanConfig + peopleUI(t) +
+		notifyHCL("ready", "webhook", webhook, "") +
+		notifyHCL("slack", "slack", slack, `mentions = {"gitlab/user/2002" = "U123ABC"}`) +
+		notifyHCL("mattermost", "slack", mattermost, `mentions = {"gitlab/user/2002" = "@carol"}`) +
+		notifyHCL("plain", "slack", plain, "")
+	edit := withForge(t, more)
+	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), edit)
+	f.addInfra()
+	files := changed("resource \"random_pet\" \"ready\" {}\n")
+	branch := f.gitlab.Commit(4242, "topic", files)
+	f.mrPlan(branch, "topic", "network", "52")
+	webhook.quiet()
+	head := f.gitlab.Commit(4242, "main", files)
+	f.gitlab.Merge(4242, 42, head, branch)
+	p := waitWritPlan(t, f, "", server.PlanReady)
+	got := webhook.waitFor(notify.EventReadyToApply).event
+	if got.Plan != p.ID || got.Stack != "network" || got.Env != "prod" || got.Status != server.PlanReady ||
+		got.StartedBy.Kind != server.StartedByWrit || got.MergedBy == nil || got.MergedBy.Person != "gitlab/user/2002" ||
+		got.Source == nil || got.Source.MergeRequest != 42 || got.Source.MergeRequestTitle != "Update network" ||
+		!strings.HasSuffix(got.Source.MergeRequestURL, "/-/merge_requests/42") || !strings.HasSuffix(got.URL, "/ui/plans/"+p.ID) ||
+		got.Resources == nil || got.Resources.Create != 1 || got.Counts.Changes != 1 {
+		t.Fatalf("ready event = %+v", got)
+	}
+	for _, tc := range []struct {
+		sink    *hookSink
+		mention string
+	}{{slack, "<@U123ABC>"}, {mattermost, "@carol"}, {plain, "`Carol`"}} {
+		rec := tc.sink.nextWithin(75 * time.Second)
+		if rec.event.Event != notify.EventReadyToApply ||
+			!strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) ||
+			!strings.Contains(string(rec.raw), `"text":"Adds 1.`) ||
+			strings.Contains(string(rec.raw), "The default branch's plan is ready to apply") {
+			t.Fatalf("want the ready plan's changes and %s in %s", tc.mention, rec.raw)
+		}
 	}
 }
 
@@ -1016,7 +851,7 @@ notify "drift" {
 	runner.mu.Unlock()
 	tok = token()
 	replacement := f.waitPlan(tok, submit(tok).Ref)
-	if replacement.Plan.Status != server.PlanApproved || replacement.Plan.ID == initial.Plan.ID {
+	if replacement.Plan.Status != server.PlanReady || replacement.Plan.ID == initial.Plan.ID {
 		t.Fatalf("request did not replace the expired plan: %+v", replacement.Plan)
 	}
 	ready.quiet()

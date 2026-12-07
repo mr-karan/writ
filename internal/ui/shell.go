@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"cmp"
 	"fmt"
 	"net/url"
 	"slices"
@@ -92,31 +91,27 @@ var nones = map[string]string{
 	"calm":      "No drift, no failed run in the last 24 hours, no plan about to expire, and no failed repository poll.",
 	"steady":    "No drift, no failed run in the last 24 hours, and no failed repository poll.",
 	"applying":  "No plan is applying.",
-	"waiting":   "No plan waits for approval.",
 	"stateless": "Writ keeps the state of no OpenTofu stack yet. A stack appears here after its first apply.",
 	"no-stack":  "No stack yet. A stack shows here once Writ keeps its state or a plan names it.",
 	"no-repo":   "No repository yet",
 	"no-poll":   "No repository polled yet",
 
-	"no-others":        "No plan by someone else waits here.",
-	"no-mine":          "No plan of yours waits here.",
-	"no-plan":          "No plan matches.",
-	"no-apply":         "No plan of a default branch waits for an apply here.",
-	"no-run":           "Writ has started no run here.",
-	"no-stack-plan":    "No plan of this stack.",
-	"no-state":         "Writ keeps or reads no state of this stack yet.",
-	"unindexed":        "Writ has a state of this stack but has not indexed it yet, so it lists no resource.",
-	"no-resource":      "The state index holds no resource of this stack.",
-	"unchecked":        "No drift check of this stack has run.",
-	"no-secret":        "No secret set. Writ keeps no detail of a plan of this state and approves none.",
-	"no-found":         "The commit read holds no stack: no directory under the path has a committed .terraform.lock.hcl and .tf or .tofu files.",
-	"no-team":          "None. No team's rule matches your claims, so you may read nothing.",
-	"no-grant":         "No grant names one of your teams.",
-	"no-approval-rule": "No approval rule.",
-	"no-plan-yet":      "No plan yet.",
-	"no-audit":         "No audit entry matches.",
-	"no-policy":        "No policy set yet.",
-	"no-rule-hit":      "No hits yet.",
+	"no-plan":       "No plan matches.",
+	"no-apply":      "No plan of a default branch waits for an apply here.",
+	"no-run":        "Writ has started no run here.",
+	"no-stack-plan": "No plan of this stack.",
+	"no-state":      "Writ keeps or reads no state of this stack yet.",
+	"unindexed":     "Writ has a state of this stack but has not indexed it yet, so it lists no resource.",
+	"no-resource":   "The state index holds no resource of this stack.",
+	"unchecked":     "No drift check of this stack has run.",
+	"no-secret":     "No secret set. Writ keeps no detail of a plan of this state and applies none.",
+	"no-found":      "The commit read holds no stack: no directory under the path has a committed .terraform.lock.hcl and .tf or .tofu files.",
+	"no-team":       "None. No team's rule matches your claims, so you may read nothing.",
+	"no-grant":      "No grant names one of your teams.",
+	"no-plan-yet":   "No plan yet.",
+	"no-audit":      "No audit entry matches.",
+	"no-policy":     "No policy set yet.",
+	"no-rule-hit":   "No hits yet.",
 }
 
 // none is the sentence of nones under key when each figure of on is known
@@ -152,7 +147,7 @@ type count struct {
 }
 
 // part is one piece of a stack's note: a count and what it counts, such
-// as 2+ pending.
+// as 2+ ready.
 type part struct {
 	N    *figure
 	Word string
@@ -176,7 +171,6 @@ func (f *fetch) shell() *shell {
 		return sh
 	}
 	more := plansMore(a, "")
-	sh.Counts["approvals"] = count{figure{len(a.Pending), more}, "waiting"}
 	sh.Counts["runs"] = count{figure{len(a.Applying), more}, server.PlanApplying}
 	// The stacks writ serve did not list, and those only a plan it did
 	// not read names, may need action too.
@@ -201,7 +195,7 @@ func plansMore(a *server.OverviewDoc, env string) bool {
 	return slices.ContainsFunc(a.Envs, func(e server.OverviewEnv) bool { return e.PlansMore && (env == "" || e.Name == env) })
 }
 
-// liveNote counts plans by live status, such as 1 applying · 1 pending, or
+// liveNote counts plans by live status, such as 1 applying · 1 ready, or
 // 1+ applying when more marks the counts as floors. It leaves a status of
 // no plan read out.
 func liveNote(n server.LiveCounts, more bool) []part {
@@ -209,7 +203,7 @@ func liveNote(n server.LiveCounts, more bool) []part {
 	for _, c := range []struct {
 		n    int
 		word string
-	}{{n.Applying, server.PlanApplying}, {n.Planning, server.PlanPlanning}, {n.Pending, server.PlanPending}, {n.Approved, server.PlanApproved}} {
+	}{{n.Applying, server.PlanApplying}, {n.Planning, server.PlanPlanning}, {n.Ready, server.PlanReady}} {
 		if c.n > 0 {
 			parts = append(parts, counted(figure{c.n, more}, c.word))
 		}
@@ -225,18 +219,11 @@ type overviewData struct {
 	// Stacks are the stacks of Env, or of every environment, whose state
 	// writ serve keeps or reads, with their drift. StackCount is how many
 	// have state, and StacksLeft how many of them writ serve did not list.
-	Stacks     []server.DriftStack
-	StackCount figure
-	StacksLeft figure
-	// Waiting are the plans that wait for approval, Mine how many of them
-	// the signed-in person made and Others how many the rest made,
-	// Applying and Planning the plans writ serve works on, and Live every
-	// plan of a live status, approved ones included. PlansMore is set when
-	// writ serve read only some of the plans, so these are floors and the
-	// alerts may miss a plan about to expire.
-	Waiting, Applying, Planning figure
-	Mine, Others, Live          figure
-	PlansMore                   bool
+	Stacks                   []server.DriftStack
+	StackCount               figure
+	StacksLeft               figure
+	Applying, Planning, Live figure
+	PlansMore                bool
 	// Failed counts the runs that failed in the last day, Drifted the
 	// stacks whose last check found drift, of Checked.
 	Failed  figure
@@ -250,7 +237,7 @@ type overviewData struct {
 	AlertCount figure
 	Steady     figure
 	// The overview's lists, one row a plan.
-	ApplyingRows, WaitingRows, PlanningRows []listRow
+	ApplyingRows, PlanningRows []listRow
 }
 
 // listRow is one row of a list on the overview: a dot, the stack@env, the
@@ -315,7 +302,7 @@ func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 	in := func(e string) bool { return env == "" || e == env }
 	more := plansMore(a, env)
 	d := overviewData{Env: env, Envs: f.envsOf(a), PlansMore: more}
-	for _, fig := range []*figure{&d.Waiting, &d.Applying, &d.Planning, &d.Mine, &d.Others, &d.Live} {
+	for _, fig := range []*figure{&d.Applying, &d.Planning, &d.Live} {
 		fig.Floor = more
 	}
 	for _, e := range a.Envs {
@@ -325,7 +312,7 @@ func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 			d.Drifted.N += e.Drifted
 			d.Checked.N += e.Checked
 			d.AlertsMore = d.AlertsMore || e.AlertsMore
-			d.Live.N += e.Plans.Planning + e.Plans.Pending + e.Plans.Approved + e.Plans.Applying
+			d.Live.N += e.Plans.Planning + e.Plans.Ready + e.Plans.Applying
 		}
 	}
 	for _, st := range a.Stacks {
@@ -344,17 +331,6 @@ func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 				row.Record, row.Field = record("run.id", r.ID), "plan.author.display"
 			}
 			d.ApplyingRows = append(d.ApplyingRows, row)
-		}
-	}
-	for _, lp := range a.Pending {
-		if p := lp.Plan; in(p.Env) {
-			d.Waiting.N++
-			if p.Author.Person == f.sess.Person {
-				d.Mine.N++
-			} else {
-				d.Others.N++
-			}
-			d.WaitingRows = append(d.WaitingRows, f.row(p, "wait", "/ui/plans/"+planName(&p), cmp.Or(p.MadeAt, p.RequestedAt), "made"))
 		}
 	}
 	for _, lp := range a.Planning {

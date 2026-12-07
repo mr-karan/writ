@@ -44,11 +44,6 @@ team "infra_mr" {
   match  = { project_id = ["4242"], pipeline_source = ["merge_request_event"] }
 }
 
-team "infra_reviewers" {
-  issuer = "gitlab"
-  match  = { project_id = ["4242"], user_access_level = ["maintainer", "owner"] }
-}
-
 issuer "sso" {
   kind               = "people"
   identity           = "gitlab"
@@ -70,12 +65,6 @@ grant {
   risks  = []
 }
 
-grant {
-  teams  = ["infra_reviewers"]
-  stacks = ["*"]
-  envs   = ["prod"]
-  can    = ["approve"]
-}
 
 grant {
   teams  = ["infra_operators"]
@@ -85,19 +74,7 @@ grant {
   risks  = ["create", "update", "replace", "delete"]
 }
 
-approval {
-  stacks = ["*"]
-  envs   = ["prod"]
-  risks  = ["create", "update", "replace", "delete", "data-loss"]
-  need   = 1
-}
 
-approval {
-  stacks = ["*"]
-  envs   = ["*"]
-  risks  = ["delete", "data-loss"]
-  need   = 1
-}
 
 env "staging" {
   key          = "/var/lib/writ/keys/staging.key"

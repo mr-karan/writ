@@ -279,13 +279,6 @@ func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 		}
 	}
 
-	// Approve and apply to get a run page with an Audit trail link.
-	f.is.SetPerson(oidctest.GitLabPerson())
-	approver := f.browser()
-	approver.signIn("/ui/")
-	if p := approver.post("/ui/plans/"+planID+"/approve", url.Values{}, "same-origin"); p.status != http.StatusOK {
-		t.Fatalf("approve: %d", p.status)
-	}
 	runID := f.apply(planID)
 	runPage := rita.get("/ui/runs/" + runID)
 	if runPage.status != http.StatusOK {
@@ -413,7 +406,7 @@ func TestPlanTimelineFoldsTheBrowserApply(t *testing.T) {
 	})
 	want := []string{
 		"tester (dev) requested plan " + short(plan.Ref),
-		"plan " + short(plan.ID) + " is ready to apply",
+		"plan " + short(plan.ID) + " finished with changes",
 		"tester (dev) applied plan " + short(plan.ID) + " (run " + short(runID) + ")",
 		"run " + short(runID) + " of plan " + short(plan.ID) + " succeeded",
 	}
@@ -565,7 +558,7 @@ func TestAuditPageSentences(t *testing.T) {
 		{"SENDONE0000000000000000002", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Decision, e.Reason = "plan-finished", "plan", plan, control.NoDecision, "pending"
 			e.Summary = "policy passed"
-		}), "plan b0d1a40a needs approval: policy passed"},
+		}), "plan b0d1a40a finished with changes: policy passed"},
 		{"SENFAIL0000000000000000012", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Decision, e.Reason, e.Summary = "plan-finished", "plan", approved, control.NoDecision, "refused", "OpenTofu could not plan"
 		}), "plan 5be0c1d2 was refused: OpenTofu could not plan"},
@@ -685,5 +678,11 @@ func TestAuditPageSentences(t *testing.T) {
 	}
 	if strings.Contains(p.body, "status-allowed") || strings.Contains(p.body, "status-none") {
 		t.Error("an allowed row or a row with no decision carries a pill")
+	}
+	p = rita.get("/ui/audit?plan=" + approved)
+	for _, want := range []string{"Plan timeline", "bob approved plan 5be0c1d2", "bob rejected plan 5be0c1d2"} {
+		if p.status != http.StatusOK || !strings.Contains(text(p.doc), want) {
+			t.Errorf("historical plan timeline: %d, want %q", p.status, want)
+		}
 	}
 }

@@ -335,24 +335,6 @@
               }
             }
           }
-        },
-        "approvals": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "person": {
-                "type": "string"
-              },
-              "display": {
-                "type": "string"
-              },
-              "via": {
-                "type": "string"
-              }
-            }
-          }
         }
       }
     }

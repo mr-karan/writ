@@ -80,7 +80,7 @@ func driftFixture(t *testing.T, runner *fakeTofu, limits ...string) *fixture {
 // driftFixtureOn is driftFixture with its control database on e.
 func driftFixtureOn(t *testing.T, e controltest.Engine, runner *fakeTofu, limits ...string) *fixture {
 	t.Helper()
-	approvals := withApprovals(t, func(text string) string {
+	edit := withMainJobs(t, func(text string) string {
 		return strings.Replace(text, "limits {\n", "limits {\nplans_per_principal = 1\n"+strings.Join(limits, "\n")+"\n", 1) + `grant {
   teams = ["reviewers"]
   stacks = ["app"]
@@ -102,7 +102,7 @@ grant {
 }
 `
 	})
-	f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n", approvals)
+	f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n", edit)
 	if f.cfg.Limits.PlansPerPrincipal != 1 {
 		t.Fatalf("the config allows %d plans for each principal, want 1", f.cfg.Limits.PlansPerPrincipal)
 	}
@@ -290,14 +290,13 @@ func TestDriftChecks(t *testing.T) {
 		t.Fatalf("a second drifted check of app: %+v, want drifted since %s", again, firstStored.MadeAt)
 	}
 
-	// Neither approvals nor applies take a drift plan. A principal that
+	// A drift plan cannot apply. A principal that
 	// may not read the stack learns nothing of it.
 	for _, req := range []struct{ method, path, body string }{
-		{"POST", "/v1/plans/" + first.Plan + "/approvals", ""},
 		{"POST", "/v1/runs", `{"format":"writ.run-request/v1","plan":"` + first.Plan + `"}`},
 	} {
 		r := f.do(req.method, req.path, f.reviewer(), strings.NewReader(req.body))
-		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "is a drift check of app@prod, which writ serve never approves or applies") {
+		if r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "is a drift check of app@prod, which writ serve never applies") {
 			t.Errorf("%s %s with a drift plan: %d %s", req.method, req.path, r.status, r.body)
 		}
 		stranger := f.person("3003")
@@ -612,7 +611,7 @@ func TestTofuPlanMasksPastSecrets(t *testing.T) {
 	want := []string{`terraform_data.keyed["(sensitive)"] create`, `terraform_data.keyed["(sensitive)"] delete`}
 	p, _ := f.planCommit(tofuFiles(), "main")
 	body, _ := json.Marshal(p)
-	if got := keyedChanges(t, p.Document); p.Plan.Status != "pending" || !slices.Equal(got, want) || strings.Contains(string(body), tofuCanary) {
+	if got := keyedChanges(t, p.Document); p.Plan.Status != "ready" || !slices.Equal(got, want) || strings.Contains(string(body), tofuCanary) {
 		t.Fatalf("the plan after the variable changed: %s, changes %q, want %q\n%s", p.Plan.Status, got, want, body)
 	}
 
@@ -651,12 +650,9 @@ func TestTofuPlanWithoutSecretSet(t *testing.T) {
 	runner.mu.Unlock()
 	n := runner.plans()
 	p, _ := f.planCommit(tofuFiles(), "main")
-	why := "no secret set for state version 1 of app@prod, so writ serve keeps no detail of a plan against it and never approves one"
+	why := "no secret set for state version 1 of app@prod, so writ serve keeps no detail of a plan against it and never applies one"
 	if runner.plans() != n+1 || p.Plan.Status != "failed" || p.Plan.ID != "" || p.OK || !strings.Contains(p.Text, why) || len(keyedChanges(t, p.Document)) != 0 {
 		t.Fatalf("a plan against a version with no secret set: ran %d plans, %+v\n%s\n%s", runner.plans()-n, p.Plan, p.Text, p.Document)
-	}
-	if r := f.do("POST", "/v1/plans/"+p.Plan.Ref+"/approvals", bob(f), nil); r.status == http.StatusOK {
-		t.Fatalf("bob approved a plan against a version with no secret set: %s", r.body)
 	}
 
 	f.srv.LookForDrift(time.Hour)
@@ -699,7 +695,7 @@ func TestTofuPlanWhileStateMoves(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeTofu{}
 			f := tofuApplyFixture(t, runner)
-			id := approvedTofuPlan(t, f, "first")
+			id := readyTofuPlan(t, f, "first")
 			runner.mu.Lock()
 			runner.plan = func() (tofu.Plan, error) {
 				if run := f.tofuRun(f.reviewer(), map[string]any{"plan": id}); run.Run.Status != "applied" {

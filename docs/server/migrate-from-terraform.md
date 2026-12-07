@@ -59,7 +59,7 @@ OpenTofu 1.13.9 plans cleanly against state written by Terraform (providers at `
 1. Confirm the stack uses `backend "http" {}` or `backend "s3"`.
 2. Register the repository and run `writ plan --remote`. On S3, this records the current serial and fails because no [secret set](../concepts/glossary.md) exists yet.
 3. Run [`writ state adopt`](../use/adopt-state.md) with that serial or version and a reason.
-4. Run `writ plan --remote` again to confirm `No changes` (or expected diffs) and an approvable plan.
+4. Run `writ plan --remote` again to confirm `No changes` (or expected diffs) and a default-branch plan.
 
 ### 4. Move the state into Writ's `http` backend
 

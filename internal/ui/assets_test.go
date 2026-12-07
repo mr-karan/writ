@@ -167,8 +167,6 @@ func TestContrast(t *testing.T) {
 		{"--muted-foreground", grounds},
 		{"--primary", []string{"--background", "--card", "--faint", "--side"}},
 		{"--primary-foreground", []string{"--primary"}},
-		{"--add-foreground", []string{"--add"}},
-		{"--del-foreground", []string{"--del"}},
 		{"--add", []string{"--background", "--card", "--add-bg"}},
 		{"--del", []string{"--background", "--card", "--err-bg"}},
 		{"--chg", []string{"--background", "--card", "--chg-bg"}},
@@ -331,7 +329,7 @@ func FuzzPlanPage(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		q, _ := json.Marshal(s)
-		info := &server.PlanInfo{ID: "3f9c2a7e5b1d48c09e6a2f71b4d80001", Status: "pending", Env: s, Stacks: []server.PlanStack{{Stack: s}},
+		info := &server.PlanInfo{ID: "3f9c2a7e5b1d48c09e6a2f71b4d80001", Status: "ready", Env: s, Stacks: []server.PlanStack{{Stack: s}},
 			Author: server.Principal{Display: s, Person: s}, Risks: []string{s}, TeamsThatMayApply: []string{s}, Origin: json.RawMessage(`{}`)}
 		v := &planView{Plan: info, Text: s, Page: 1, Older: true, Diagnostics: []docDiag{{Severity: "error", Class: s, File: s, Message: s}}}
 		tofu, err := readTofuPlan(json.RawMessage(`{"format_version":"1.2","resource_changes":[{"address":` + string(q) + `,"module_address":` + string(q) +
@@ -379,54 +377,6 @@ func FuzzPlanPage(f *testing.F) {
 		}
 		walk(root)
 	})
-}
-
-// The approve button of a commit plan by someone else shows only when the
-// page could read the plan's document, and never for a plan an older Writ
-// made, which says so.
-func TestApproveNeedsReadableDocument(t *testing.T) {
-	a, err := loadAssets()
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &UI{assets: a, now: time.Now}
-	if u.tmpl, err = parseTemplates(u); err != nil {
-		t.Fatal(err)
-	}
-	doc := []byte(`{"format_version":"1.2","resource_changes":[{"address":"random_pet.old","change":{"actions":["delete"]}}]}`)
-	for _, tc := range []struct {
-		name    string
-		doc     []byte
-		approve bool
-	}{
-		{"readable", doc, true},
-		{"unreadable", []byte(strings.Replace(string(doc), `"delete"`, `"explode"`, 1)), false},
-		{"older Writ", []byte(`{"format":"writ.plan.json/v2","ok":true,"summary":{"create":1},"changes":[{"addr":"pet","action":"create"}]}`), false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			info := &server.PlanInfo{ID: strings.Repeat("a", 32), Status: "pending", Env: "prod", Stacks: []server.PlanStack{{Stack: "app"}},
-				Author: server.Principal{Person: "gitlab/user/1001"}, Source: server.PlanSourceInfo{Kind: "commit"}}
-			v := &planView{Plan: info, Page: 1}
-			tofu, diags, older, docErr := readPlanDoc(tc.doc)
-			v.Diagnostics, v.Older = diags, older
-			if docErr == nil && tofu != nil {
-				v.Tofu, docErr = newTofuView(tofu, v)
-			}
-			if docErr != nil {
-				v.DocError = docErr.Error()
-			}
-			var b bytes.Buffer
-			if err := u.tmpl.ExecuteTemplate(&b, "plan", &page{Session: &server.Session{Person: "gitlab/user/2002"}, Data: v}); err != nil {
-				t.Fatal(err)
-			}
-			if got := strings.Contains(b.String(), "Approve this plan"); got != tc.approve {
-				t.Fatalf("the page offers an approval: %v, want %v\n%s", got, tc.approve, b.String())
-			}
-			if got := strings.Contains(b.String(), "An older Writ made this plan"); got != (tc.name == "older Writ") {
-				t.Fatalf("the page says an older Writ made the plan: %v\n%s", got, b.String())
-			}
-		})
-	}
 }
 
 // TestLongNamesStayInTheirColumn holds the two rules that keep a long name

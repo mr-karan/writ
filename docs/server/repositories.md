@@ -114,7 +114,7 @@ demo  /home/alice/demo  the root  main    42bf997f  1       2026-11-16T03:29:49Z
 
 Use `writ repo show NAME` to list one repository's stacks.
 
-A repository's `prefix` (ending in `/`) prepends to each stack directory (`prefix = "payments/"` + `network` = `payments/network`). Grants, approvals, and state key off this full name.
+A repository's `prefix` (ending in `/`) prepends to each stack directory (`prefix = "payments/"` + `network` = `payments/network`). Grants and state key off this full name.
 
 ### Rules for adding a repository
 

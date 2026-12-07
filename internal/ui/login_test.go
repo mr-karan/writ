@@ -2,10 +2,8 @@ package ui_test
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,7 +16,6 @@ import (
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
-	"github.com/mr-karan/writ/internal/server"
 )
 
 // cookie finds a Set-Cookie of the response by name.
@@ -227,7 +224,7 @@ func TestNextStaysUnderUI(t *testing.T) {
 		})
 	}
 	b := f.browser()
-	if p := b.get(startSignIn(t, b, "/ui/plans?env=prod&status=pending")); p.header.Get("Location") != "/ui/plans?env=prod&status=pending" {
+	if p := b.get(startSignIn(t, b, "/ui/plans?env=prod&status=ready")); p.header.Get("Location") != "/ui/plans?env=prod&status=ready" {
 		t.Fatalf("a good next became %q", p.header.Get("Location"))
 	}
 }
@@ -305,37 +302,5 @@ func TestCallbackChecksNextAgain(t *testing.T) {
 				t.Fatalf("a cookie next %q landed on %d %q", next, p.status, p.header.Get("Location"))
 			}
 		})
-	}
-}
-
-// GitLab.com's discovery document lists no device_authorization_endpoint.
-// With such a people issuer, writ login is refused, and a person still
-// signs in to the control UI and approves a CI job's plan there.
-func TestApproveWithoutDeviceFlow(t *testing.T) {
-	f := newFixture(t, func(is *oidctest.Issuer) { is.SetNoDevice(true) })
-	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.roots}}}
-	resp, err := c.Post(f.url+"/v1/auth/device", "application/json", strings.NewReader(`{"issuer":""}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), "names no device_authorization_endpoint") {
-		t.Fatalf("writ login with no device flow: %d %s", resp.StatusCode, body)
-	}
-
-	id := f.plan(nil)
-	b := f.browser()
-	b.signIn("/ui/plans/" + id)
-	if p := b.post("/ui/plans/"+id+"/approve", url.Values{}, "same-origin"); p.status != 200 || p.url.Path != "/ui/plans/"+id {
-		t.Fatalf("approve in the control UI: %d %s %s", p.status, p.url, text(p.doc))
-	}
-	b.follow = false
-	var doc server.RemotePlan
-	if j := b.get("/ui/plans/" + id + "?as=json"); j.status != 200 || json.Unmarshal([]byte(j.body), &doc) != nil || doc.Plan == nil {
-		t.Fatalf("the plan: %d %s", j.status, j.body)
-	}
-	if by := doc.Plan.Approvals.ApprovedBy; doc.Plan.Status != "approved" || len(by) != 1 || by[0].Person != "gitlab/user/2002" {
-		t.Fatalf("the plan after bob's approval in the control UI: %s %+v", doc.Plan.Status, by)
 	}
 }

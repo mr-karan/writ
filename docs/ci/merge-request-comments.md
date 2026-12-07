@@ -62,13 +62,12 @@ If the same commit has several plans for a stack and environment, the comment sh
 
 | State | The stack's line ends with |
 | --- | --- |
-| Waiting for approval | Open the plan and choose **Approve this plan**. |
-| Approved | Merge when ready and follow the post-merge Writ comment. |
+| Preview | Review and merge on the Git host. Follow the post-merge Writ comment. |
 | No changes | `no changes: nothing to apply` |
 | Replaced by a newer plan | `superseded: a newer plan replaced this one:` and a link to it |
 | Replaced by a change of state | `superseded: the stack's state changed after this plan: re-run the writ-plan job on BRANCH` |
 | Expired | `expired: plans expire after 24h: re-run the writ-plan job on BRANCH`, with the config's `plan_ttl` |
-| Failed, refused, or rejected | `failed: fix the code and push`, or `refused by policy: fix the code and push` when a policy denied it |
+| Failed or refused | `failed: fix the code and push`, or `refused by policy: fix the code and push` when a policy denied it |
 | Applied | `applied by NAME at TIME` and a link to the run |
 | Apply failed | Open the run for the cause. For a transient failure, choose **Retry** to create a new plan. |
 
@@ -88,7 +87,7 @@ A failed plan:
 
 ### After the merge
 
-The **Merged.** comment links the default branch's plan for each stack. Read that plan, give any approvals it still needs, and choose **Apply this plan**. If the apply window is closed, reload the plan after the window opens. If the plan expires, choose **Plan again** to plan the newest commit of the default branch.
+The **Merged.** comment links the default branch's plan for each stack. Read that plan and choose **Apply this plan**. If the apply window is closed, reload the plan after the window opens. If the plan expires, choose **Plan again** to plan the newest commit of the default branch.
 
 The comment compares resource addresses and actions with the reviewed plan. Open the merged plan for the attribute changes. The comment links to the run once the apply finishes.
 
@@ -129,5 +128,5 @@ The **Settings** page shows each forge with a write token as "posts plans back",
 - A comment shows up to 20 stacks. Writ reads up to 100 plans of the reviewed commit or 20 plans linked to the merge for the post-merge comment.
 - Writ looks for its own comment among the first 2,000 comments of a merge request.
 - Each write token queues up to 256 writes. A full queue drops a write, and Settings counts it as failed. Writes still queued when `writ serve` stops are not sent.
-- Writ posts or updates a comment when a plan or run ends, a plan gets its final approval, an approval is withdrawn, or a plan is rejected. A plan that expires shows as expired on the next update.
+- Writ posts or updates a comment when a plan or run ends. A plan that expires shows as expired on the next update.
 - Comments and statuses are verified against local GitLab and GitHub stand-ins, not live instances.

@@ -27,13 +27,6 @@ function StageIcon({ id }: { id: string }) {
           <path d="m7.3 10.1 1.9 1.9 3.6-3.8" />
         </svg>
       );
-    case 'approve':
-      return (
-        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <circle cx="8" cy="6.5" r="2.75" />
-          <path d="M3 16c.6-2.6 2.5-4 5-4s4.4 1.4 5 4M13.5 9.8l1.6 1.6 3.1-3.3" />
-        </svg>
-      );
     case 'apply':
       return (
         <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -101,7 +94,7 @@ export function Workflow() {
                       <path d="m15 4 5 4-5 4" className="pipe-head" />
                     </svg>
                   )}
-                  <div className={`pipe-station${s.id === 'approve' ? ' pipe-station-gate' : ''}`}>
+                  <div className="pipe-station">
                     <span className="pipe-icon">
                       <StageIcon id={s.id} />
                     </span>

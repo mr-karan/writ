@@ -173,7 +173,7 @@ func TestPlanOfTheExecutorsResult(t *testing.T) {
 		o.WrapExecutor = func(runner.Executor) runner.Executor { return fakeExecutor{plan: raw} }
 	})
 	p, _ := f.planCommit(tofuFiles(), "add-cert")
-	if p.Plan.Status != "pending" || len(p.Document) == 0 {
+	if p.Plan.Status != "ready" || len(p.Document) == 0 {
 		t.Fatalf("plan %s: %s\n%s", p.Plan.Status, p.Document, p.Text)
 	}
 	for _, canary := range []string{tofuCanary, tofuEnvSecret} {

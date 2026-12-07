@@ -32,8 +32,8 @@ func (f *fixture) personPlan(id string) string {
 	if err := f.store.CreatePlan(ctx, p, control.TokenUse{}, e); err != nil {
 		f.t.Fatal(err)
 	}
-	res := control.PlanResult{ID: person, Status: control.Pending, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: src.Risks, Changes: src.Changes,
-		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Need: 1, NeedRules: []int{1}, Tofu: src.Tofu}
+	res := control.PlanResult{ID: person, Status: control.Ready, MadeAt: now, ExpiresAt: now.Add(time.Hour), Risks: src.Risks, Changes: src.Changes,
+		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Tofu: src.Tofu}
 	if err := f.store.FinishPlan(ctx, ref, res, control.Entry{At: now, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 		f.t.Fatal(err)
 	}
@@ -87,8 +87,7 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 		{"/ui/plans?env=prod&view=all", []string{ci, person}},
 		{"/ui/plans?env=prod&started_by=ci", []string{ci}},
 		{"/ui/plans?env=prod&started_by=person", []string{person}},
-		{"/ui/plans?env=prod&started_by=person&status=pending", []string{person}},
-		{"/ui/approvals?env=prod", []string{ci, person}},
+		{"/ui/plans?env=prod&started_by=person&status=ready", []string{person}},
 		{"/ui/stack?stack=network&env=prod&view=plans", []string{ci, person}},
 	} {
 		t.Run(c.path, func(t *testing.T) {
@@ -109,13 +108,13 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 		})
 	}
 
-	p := b.get("/ui/plans?env=prod&started_by=ci&status=pending")
+	p := b.get("/ui/plans?env=prod&started_by=ci&status=ready")
 	for _, want := range []string{
 		`<summary>Started by <b>ci</b></summary>`,
 		`<input type="hidden" name="started_by" value="ci">`,
-		`<a href="/ui/plans?env=prod&amp;started_by=person&amp;status=pending&amp;view=all">person</a>`,
-		`<a href="/ui/plans?env=prod&amp;status=pending&amp;view=all">all</a>`,
-		`<a href="/ui/plans?env=prod&amp;started_by=ci&amp;status=approved&amp;view=all">approved</a>`,
+		`<a href="/ui/plans?env=prod&amp;started_by=person&amp;status=ready&amp;view=all">person</a>`,
+		`<a href="/ui/plans?env=prod&amp;status=ready&amp;view=all">all</a>`,
+		`<a href="/ui/plans?env=prod&amp;started_by=ci&amp;status=applied&amp;view=all">applied</a>`,
 	} {
 		if !strings.Contains(p.body, want) {
 			t.Errorf("the plans filtered by a CI job lack %s", want)

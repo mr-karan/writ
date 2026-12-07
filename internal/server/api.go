@@ -19,9 +19,6 @@ const (
 	FormatRepoRequest = "writ.repo-request/v0"
 	FormatRepo        = "writ.repo/v0"
 	FormatRepos       = "writ.repos/v0"
-	FormatApproveReq  = "writ.approve-request/v0"
-	FormatApprove     = "writ.approve/v0"
-	FormatRejectReq   = "writ.reject-request/v0"
 	FormatRunRequest  = "writ.run-request/v1"
 	FormatRemoteRun   = "writ.remote-run/v0"
 	FormatRemoteRuns  = "writ.remote-runs/v0"
@@ -117,7 +114,6 @@ type Principal struct {
 	Subject string `json:"subject"`
 	Display string `json:"display"`
 	// Person is the stable id of the person behind the token, such as
-	// gitlab/user/1001. Self-approval is judged by it.
 	Person  string `json:"person"`
 	Expires string `json:"expires_at"`
 	// Session is the id of the session a person signed in with, "" for a
@@ -208,7 +204,7 @@ type PlanInfo struct {
 	// Origin identifies a CI run when known. For a plan started by
 	// Writ after a merge, merged_request is the merge request number.
 	Origin json.RawMessage `json:"origin"`
-	// SupersededBy is the id of a newer pending plan of the same stack@env
+	// SupersededBy is the id of a newer saved plan of the same stack@env
 	// from the same merge request, "" when none.
 	SupersededBy string `json:"superseded_by"`
 	// NewerPlan is the id of a newer plan that makes this live plan stale,
@@ -224,58 +220,19 @@ type PlanInfo struct {
 	Source PlanSourceInfo `json:"source"`
 	// SupersededWhy says why the plan was superseded.
 	SupersededWhy string `json:"superseded_why,omitempty"`
-	// Approvals are what the rules ask of the plan and who gave them.
-	Approvals PlanApprovals `json:"approvals"`
 	// History is each change of the plan's status, oldest first. Only GET
 	// /v1/plans/{id} fills it.
 	History []PlanEvent `json:"history,omitempty"`
+	// RecordedApprovals lists approvals from older Writ versions. These
+	// are history and have no effect on apply.
+	RecordedApprovals []RecordedApproval `json:"recorded_approvals,omitempty"`
 	// Run is the run that applied the plan, "" before one began.
 	Run string `json:"run,omitempty"`
 	// Override is the reason recorded on the run that applied this plan.
 	Override string `json:"override,omitempty"`
-	// Rejection is who rejected the plan and why, absent unless its
-	// status is rejected.
-	Rejection *RejectionInfo `json:"rejection,omitempty"`
 	// PolicyOutcome is what the set GET /v1/plans?policy_set= names did
 	// to the plan at the plan point, deny or warn. Only that list fills it.
 	PolicyOutcome string `json:"policy_outcome,omitempty"`
-}
-
-// RejectionInfo is who rejected a plan and why.
-type RejectionInfo struct {
-	Person  string `json:"person"`
-	Display string `json:"display"`
-	Reason  string `json:"reason"`
-}
-
-// RejectRequest is the body of POST /v1/plans/{id}/reject. Format may be
-// left out.
-type RejectRequest struct {
-	Format string `json:"format,omitempty"`
-	// Reason says why, in 10 to 500 characters.
-	Reason string `json:"reason"`
-}
-
-// PlanApprovals are a plan's approval rules and approvals.
-type PlanApprovals struct {
-	// Need is how many approvals the plan needs, and Rules the 1-based
-	// positions of the rules that asked for them.
-	Need  int   `json:"need"`
-	Rules []int `json:"rules"`
-	// ApprovedBy are the approvals that count, oldest first.
-	ApprovedBy []ApprovalInfo `json:"approved_by"`
-	// TeamsThatMayApprove are the teams with approve on the plan's
-	// stack@env.
-	TeamsThatMayApprove []string `json:"teams_that_may_approve"`
-}
-
-// ApprovalInfo is one approval.
-type ApprovalInfo struct {
-	Person  string `json:"person"`
-	Display string `json:"display"`
-	// Via says how the person proved it, such as "gitlab job 9922140".
-	Via string `json:"via"`
-	At  string `json:"at"`
 }
 
 // PlanEvent is one change of a plan's status.
@@ -289,32 +246,11 @@ type PlanEvent struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// ApproveRequest is the body of POST /v1/approvals, and optionally of
-// POST /v1/plans/{id}/approvals.
-type ApproveRequest struct {
-	Format string `json:"format"`
-	// Pipeline approves every live plan of the CI job's own pipeline, all
-	// or none. Only a CI job's token may ask for it.
-	Pipeline bool `json:"pipeline,omitempty"`
-}
-
-// ApproveDoc is writ.approve/v0: the plans an approval or a withdrawal
-// named, as they are after it.
-type ApproveDoc struct {
-	Format      string         `json:"format"`
-	OK          bool           `json:"ok"`
-	Plans       []ApprovedPlan `json:"plans"`
-	Diagnostics []Diagnostic   `json:"diagnostics"`
-}
-
-// ApprovedPlan is one plan of writ.approve/v0.
-type ApprovedPlan struct {
-	ID         string         `json:"id"`
-	Env        string         `json:"env"`
-	Stack      string         `json:"stack"`
-	Status     string         `json:"status"`
-	Need       int            `json:"need"`
-	ApprovedBy []ApprovalInfo `json:"approved_by"`
+// RecordedApproval is the person and time of a past approval.
+type RecordedApproval struct {
+	Person  string `json:"person"`
+	Display string `json:"display"`
+	At      string `json:"at"`
 }
 
 // RunRequest is the body of POST /v1/runs. It names a default-branch plan by ID.
@@ -382,15 +318,13 @@ type ApplyOutcome struct {
 
 // RunInfo is a run's fields.
 type RunInfo struct {
-	ID     string    `json:"id"`
-	Plan   string    `json:"plan"`
-	Status string    `json:"status"`
-	Env    string    `json:"env"`
-	Stack  string    `json:"stack"`
-	Actor  Principal `json:"actor"`
-	// ApprovedBy are the approvals that counted when the run began.
-	ApprovedBy []ApprovalInfo `json:"approved_by"`
-	Override   string         `json:"override"`
+	ID       string    `json:"id"`
+	Plan     string    `json:"plan"`
+	Status   string    `json:"status"`
+	Env      string    `json:"env"`
+	Stack    string    `json:"stack"`
+	Actor    Principal `json:"actor"`
+	Override string    `json:"override"`
 	// NamedBy is plan when the request named the plan's id, and merged
 	// when it named a merged commit, MergedCommit.
 	NamedBy      string `json:"named_by"`

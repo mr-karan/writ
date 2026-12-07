@@ -102,7 +102,7 @@ func yamlString(s string) string {
 }
 
 // writeGitHubCI prints a GitHub Actions workflow that plans each stack in
-// each environment on pull requests, and the server's team, grant, and approval rule.
+// each environment on pull requests, and the server's team and grant.
 //
 // The one action it uses, actions/setup-go, is pinned by its commit. writ
 // serve reads the commit with its own token, so no job checks the
@@ -223,14 +223,13 @@ func writeGitHubCI(ctx context.Context, a *App, r *remote, d server.RepoDoc, o C
 
 	name := strings.ReplaceAll(o.Repo, "-", "_")
 	stacks, envs := quotedList(p.stacks), quotedList(p.envs)
-	fmt.Fprintf(out, "\n# The writ serve config: the team and grant of this repository's workflow runs, by the\n# repository's id, %s, which a renamed or moved repository keeps, and an approval rule.\n", d.Repo.ProjectID)
+	fmt.Fprintf(out, "\n# The writ serve config: the team and grant of this repository's workflow runs, by the\n# repository's id, %s, which a renamed or moved repository keeps.\n", d.Repo.ProjectID)
 	fmt.Fprintln(out, "# The issuer named github is GitHub Actions' token issuer: kind github-actions, at")
 	fmt.Fprintln(out, "# https://token.actions.githubusercontent.com, or https://HOST/_services/token on GitHub")
 	fmt.Fprintln(out, "# Enterprise Server.")
 	fmt.Fprintf(out, "team %s {\n  issuer = \"github\"\n  match  = { repository_id = [%s] }\n}\n", tfcode.Quoted(name+"_ci"), tfcode.Quoted(d.Repo.ProjectID))
 	fmt.Fprintf(out, "grant {\n  teams  = [%s]\n  stacks = [%s]\n  envs   = [%s]\n  can    = [\"read\", \"plan\"]\n}\n", tfcode.Quoted(name+"_ci"), stacks, envs)
-	fmt.Fprintf(out, "approval {\n  stacks = [%s]\n  envs   = [%s]\n  risks  = [\"create\", \"update\", \"replace\", \"delete\", \"data-loss\"]\n  need   = 1\n}\n", stacks, envs)
-	fmt.Fprintln(out, "# Grant approve and apply on these stacks to a team of a people issuer.")
+	fmt.Fprintln(out, "# Grant apply on these stacks to a team of a people issuer.")
 	fmt.Fprintf(out, "\n# Repository settings of %s: protect %s, and require the one check named writ, not\n# the per-stack plan checks.\n", d.Repo.Project, d.Repo.DefaultBranch)
 	if !read {
 		fmt.Fprintln(out, "# max-parallel is 1: an admin who runs writ ci github again gets writ serve's own limit.")

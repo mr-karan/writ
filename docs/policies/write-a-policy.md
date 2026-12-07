@@ -2,7 +2,7 @@
 
 Write a Rego [policy](../concepts/glossary.md), test it locally with `conftest`, and load it into `writ serve`, which evaluates it on each plan's masked document at plan time and again before apply. How verdicts work is in [Policy reference](reference.md#how-policy-decisions-work).
 
-> **Warning:** a mandatory deny can't be approved or overridden, not even with `writ apply --remote --override`. Policies load only from server config directories, never from a stack's repository, so a merge request can't weaken them.
+> **Warning:** a mandatory deny blocks apply, not even with `writ apply --remote --override`. Policies load only from server config directories, never from a stack's repository, so a merge request can't weaken them.
 
 > **Warning:** never put secrets in Rego files. Policy text isn't masked, and anyone who can read any stack can read it through `GET /v1/policy`.
 
@@ -128,14 +128,13 @@ OpenTofu 1.13.9 plan of net@dev
 
 Plan: 3 to add, 0 to change, 0 to destroy.
 
-Policy: denied, so this plan cannot be approved or applied.
   deny: [examples] tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
   warn: [examples] local_file.note: file_permission is 0777; set 0600, so only its owner reads it
 ```
 
-Output of a real run, 2026-11-15.
+Excerpt from a real run, 2026-11-15.
 
-A mandatory deny stores the masked document and decision with `status = "refused"` and discards the saved plan. Neither `writ approve --remote` nor `writ apply --remote --override` can apply it. Once you raise `rsa_bits` to `4096` and plan again, only the warning remains and the plan becomes `pending` (or `approved` if it needs no approval).
+A mandatory deny stores the masked document and decision with `status = "refused"` and discards the saved plan. Raise `rsa_bits` to `4096` and plan again. Only the warning remains and the saved plan has status `ready`.
 
 ## Start from the examples
 
@@ -145,7 +144,7 @@ A mandatory deny stores the masked document and decision with `status = "refused
 - [Data](cookbook.md#data): no public S3, encryption at rest, no delete or replace of stateful resources in prod.
 - [Identity](cookbook.md#identity): no administrator policies, IAM users, or `*` principals in trust policies.
 - [Cost and hygiene](cookbook.md#cost-and-hygiene): instance families, regions, tags, and volume sizes.
-- [Change safety](cookbook.md#change-safety): change windows, deletes in prod, and when to use an approval rule instead.
+- [Change safety](cookbook.md#change-safety): change windows and deletes in prod.
 - [Writ-aware rules](cookbook.md#writ-aware-rules): rules scoped by environment, stack, and team through `input.writ`.
 
 Its files and rules are listed in [Files in `examples/policy`](cookbook.md#files-in-examplespolicy).

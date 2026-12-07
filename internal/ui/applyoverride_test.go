@@ -54,9 +54,6 @@ grant {
 			path := "/ui/plans/" + id
 			b := f.browser()
 			b.signIn(path)
-			if p := b.post(path+"/approve", url.Values{}, "same-origin"); p.status != http.StatusOK {
-				t.Fatalf("approve: %d %s", p.status, p.body)
-			}
 			page := b.get(path)
 			api := b.get(path + "?as=json")
 			var doc server.RemotePlan

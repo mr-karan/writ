@@ -22,8 +22,7 @@ type ReadableEnv struct {
 	Stacks []string
 }
 
-// Scan bounds of a list that drops rows after SQL, such as plans whose
-// status the approval rules tally. Tests lower them.
+// Scan bounds of a list that drops rows after SQL.
 var (
 	// listBatch is the fewest rows one pass of a list reads.
 	listBatch = 100

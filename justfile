@@ -46,9 +46,9 @@ proto:
 # TestTofuPlanByCommit plans OpenTofu stacks of a local Git repository by
 # commit through writ serve --dev, with SQLite on loopback and the policy
 # of examples/policy, checks each masked plan, and requires the policy's
-# refusal of a commit that makes an RSA key of 2048 bits. TestTofuApproveApply runs a team's writ
+# refusal of a commit that makes an RSA key of 2048 bits. TestTofuApplySavedPlan runs a team's writ
 # serve, with Postgres, a test issuer, a stand-in of GitLab, and provider
-# uids: a second person approves a plan, a person applies it, the
+# uids: a person applies the default-branch plan, the
 # same files plan no changes, an edit plans one update, a stale plan is
 # refused, and after a key changes, a drift check and a plan mask the old
 # key, which the state keeps in an address keyed by nonsensitive(). Each
@@ -56,7 +56,7 @@ proto:
 # the stacks take through a sensitive variable, and for both keys.
 # TestTofuGitHub runs a team's writ serve against a GitHub Enterprise
 # Server stand-in: a workflow job asks its Actions endpoint for an ID
-# token and plans by commit, a person approves and applies, and a signed
+# token and plans by commit, a person applies, and a signed
 # push webhook reads the new head.
 # TestTofuMCP drives writ mcp against writ serve --dev. TestTofuEgress
 # runs a team's writ serve under egress_mode enforce: a module from the
@@ -67,14 +67,14 @@ proto:
 # then runs in user, network, mount, and pid namespaces with only
 # loopback. Needs unshare with subordinate uids, and ip.
 e2e:
-	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApproveApply|TestTofuGitHub|TestTofuMCP|TestTofuEgress)$' ./e2e
+	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuMCP|TestTofuEgress)$' ./e2e
 
 # The test of stacks on S3:
 # TestTofuS3 runs a team's writ serve on an OpenTofu stack whose state is
 # in a bucket on a local S3 stand-in, versitygw, with use_lockfile. STS is
 # a stand-in that answers the plan and apply roles with the keys of the
 # stand-in's users: the plan role's may read the state and write nothing.
-# A plan writes nothing to the bucket, an approved apply writes the state
+# A plan writes nothing to the bucket, an apply writes the state
 # and the index, the same files plan no changes, the refresh marks a tofu
 # apply outside Writ as drift on the stack's index record, after an edit
 # applied from Writ's serial. Drift checks, which an apply or a write

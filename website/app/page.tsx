@@ -1,5 +1,4 @@
 import { Features } from '@/components/landing/features';
-import { Film } from '@/components/landing/film';
 import { Footer } from '@/components/landing/footer';
 import { Header } from '@/components/landing/header';
 import { Hero } from '@/components/landing/hero';
@@ -13,7 +12,6 @@ export default function Home() {
       <Header />
       <main id="main-content">
         <Hero />
-        <Film />
         <Workflow />
         <Showcase />
         <Features />

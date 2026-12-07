@@ -35,56 +35,47 @@ Planning starts from `writ plan --remote` in a clean Git working tree, or from a
 If `policy` is configured, Writ evaluates every Rego set in a bounded child process with `input.writ.decision == "plan"` ([Write and test policies](../policies/write-a-policy.md)).
 
 - A mandatory deny sets `refused` and discards the saved plan.
-- A plan that changes nothing becomes [`no-changes`](#a-plan-that-changes-nothing): no saved plan, nothing to approve or apply.
+- A plan that changes nothing becomes [`no-changes`](#a-plan-that-changes-nothing): no saved plan, nothing to apply.
 - Otherwise Writ computes the [plan ID](#what-the-plan-id-covers) and seals the saved plan, bound to the plan ID, stack, and env.
 
 ## Plan statuses
 
-Every transition is recorded in `history` on `GET /v1/plans/{id}`.
+Read lifecycle transitions in `history` on `GET /v1/plans/{id}`.
 
 | Status | Meaning |
 | --- | --- |
 | `planning` | `writ serve` is running `tofu plan`. |
-| `pending` | Saved, waiting for approvals. |
-| `approved` | Has all required approvals, or needs none: its matching [approval rules](../server/approval-rules.md) set `need = 0`, or it's on `writ serve --dev`. A plan with changes that no rule matches needs 1. |
+| `ready` | Saved plan with changes. The apply checks still enforce the source, grants, freshness, and policy. |
 | `applying` | A run is applying the plan. |
 | `applied` | The run succeeded. |
-| `no-changes` | Nothing to change, approve, or apply. |
+| `no-changes` | Nothing to change or apply. |
 | `refused` | Failed validation or policy. Not saved. |
 | `failed` | Plan execution or apply failed. |
 | `expired` | `plan_ttl` elapsed before apply. |
 | `superseded` | State, a newer plan, or the source branch moved (`superseded_why` explains). |
-| `rejected` | A person ended the plan with a reason (`rejection` names who and why). It is never approved or applied. |
+| `rejected` | A plan rejected in an older version. Open the plan timeline to see its history. |
 
 `applied`, `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` are terminal.
 
-For live plans, Writ computes the effective status (`pending` or `approved`) against the current config whenever plans are read, listed, or applied. Config changes take effect at once without rewriting rows. The stored status updates at the next approval, withdrawal, or run.
+Stored live plans from older versions read as `ready` until they expire. The plan timeline shows the original audit entries.
 
 | From | To | When |
 | --- | --- | --- |
-| `planning` | `pending`, `approved`, `no-changes`, `refused`, `failed` | The plan finishes. |
+| `planning` | `ready`, `no-changes`, `refused`, `failed` | The plan finishes. |
 | `planning` | `superseded` | Another apply ran on the same `stack@env` during planning. |
-| `pending` | `approved` | Required approvals met, or a config change restores the count. |
-| `approved` | `pending` | An approval is withdrawn, or a config change makes the count short. |
-| `pending`, `approved` | `applying` | A run starts once its approval requirements are met. |
-| `pending`, `approved` | `expired` | `plan_ttl` elapsed. |
-| `pending`, `approved` | `superseded` | Another run ended, or the apply found the plan stale. |
-| `pending`, `approved` | `rejected` | Its author, or a person with `approve` on its `stack@env`, rejects it ([Reject a plan](../use/plan-and-apply.md#reject-a-plan)). |
+| `ready` | `applying` | A person starts a run after the apply checks pass. |
+| `ready` | `expired` | `plan_ttl` elapsed. |
+| `ready` | `superseded` | Another run ended, or the apply found the plan stale. |
 | `applying` | `applied`, `failed` | The run ends. |
 
 ### A plan that changes nothing
 
-A plan is `no-changes` only when every resource change is a no-op with no move or import, no output changes, and no drift from outside OpenTofu. A plan that changes an output, moves a resource, reads an apply-time data source, or reconciles drift still writes state and stays `pending` or `approved`.
+A plan is `no-changes` only when every resource change is a no-op with no move or import, no output changes, and no drift from outside OpenTofu. A plan that changes an output, moves a resource, reads an apply-time data source, or reconciles drift still writes state and ends `ready`.
 
 A `no-changes` plan:
 
-- never expires and stores no saved plan;
-- refuses a direct `approve` or `apply` by ID with `state`;
-- is skipped by `writ approve --remote --pipeline`, which approves the pipeline's other plans.
-
-### A rejected plan
-
-A rejected plan keeps who rejected it and why. Approving it, withdrawing an approval of it, applying it (with or without `--override`), and rejecting it again are refused with HTTP 409, class `state`. Plan again to go on.
+- never expires and stores no saved plan.
+- refuses apply by ID with `state`.
 
 ## What the plan ID covers
 
@@ -107,13 +98,9 @@ Writ seals the `tofu plan -out` file with AES-256-GCM under a key derived from t
 - `forget` (`removed { lifecycle { destroy = false } }`) counts as `delete`, because the stack gives up control of the object.
 - Deleting a [stateful resource type](../server/config.md#data-loss-resource-types) adds `data-loss`, including when the delete is part of a replacement.
 - An import adds `create`, because it brings an unmanaged object into state.
-- Unknown actions are refused, so a new action type never bypasses approval.
+- Unknown actions are refused, so a new action type never bypasses the apply checks.
 
-## Who approves
-
-Who can approve a plan, including CI jobs, self-approval checks, withdrawing, and overrides, is in [Plan and apply](../use/plan-and-apply.md#who-can-approve-a-plan). Approval rule config is in [Approval rules](../server/approval-rules.md). What renaming an issuer's `identity` does to approvals is in [Sign-in and access](../server/sign-in-and-access.md#who-a-person-is).
-
-## Why an approved plan can still be refused
+## Why a ready plan can still be refused
 
 Before an apply starts, Writ checks that the plan still matches current code and state:
 
@@ -122,18 +109,18 @@ Before an apply starts, Writ checks that the plan still matches current code and
 | Expired | `state` | `plan_ttl` elapsed. The plan becomes `expired`. |
 | State changed | `state` | A run was applying on `stack@env` at or after the plan's request time. The plan becomes `superseded`. Finishing any run also supersedes every other live plan of that `stack@env`. |
 | Default branch sources changed | `state` | Apply the plan of the current default branch. |
-| A newer plan exists | `state` | Only the newest default-branch plan of a `stack@env` can apply, ordered by a per-stack sequence number. A plan superseded by a newer one in the same merge request can't be approved either. |
+| A newer plan exists | `state` | Only the newest default-branch plan of a `stack@env` can apply, ordered by a per-stack sequence number. |
 | State version moved | `state` | On Writ's HTTP backend, the newest state version must match what the plan read. On S3, `tofu apply` itself refuses if the serial or lineage moved. |
 | OpenTofu's own check | run fails | If state changed after planning, OpenTofu refuses the saved plan: `OpenTofu refused plan ID: the state of STACK@ENV changed after the plan was made; plan again`. |
 
-Starting a run is atomic. Writ checks status, expiry, approvals, and active runs before it sets `applying`. At most one run executes per plan. Only one run can be `applying` per stack and environment.
+Starting a run is atomic. Writ checks status, expiry, state, and active runs before it sets `applying`. At most one run executes per plan. Only one run can be `applying` per stack and environment.
 
 ## Apply-point checks and execution
 
 1. **Source match.** Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
 2. **Staleness checks.** Check the plan's expiry, newer default-branch plans, and state changes.
 
-3. **Apply-point policy:** re-evaluate every Rego set with `input.writ.decision == "apply"`, the caller, and the current approvals, binding an approvals digest so approvals can't change before the start. A deny returns `403 policy` and leaves the plan approved. Only a deny from a set with `level = "overridable"` can be passed, by a person with the override grant who gives a written reason ([Plan and apply](../use/plan-and-apply.md)) ([Write and test policies](../policies/write-a-policy.md)).
+3. **Apply-point policy:** Re-evaluate each Rego set with `input.writ.decision == "apply"` and the person applying. A deny returns `403 policy` and leaves the saved plan ready for review. A person with an override grant may give a reason for applying despite an overridable deny.
 4. **Atomic start:** in one transaction, record the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
 5. **Execution:**
    1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.
@@ -162,7 +149,7 @@ Past `limits.apply_timeout`, Writ sends OpenTofu `SIGINT`, so running operations
 - **State index:** run offline `tofu show -json` with no cloud credentials to update the [state index](#the-state-index) through the mask. A refresh error doesn't fail the apply; the background refresh retries within 5 minutes.
 - **Audit:** every state backend read, write (`state-write` with version, serial, lineage, and SHA-256), lock, and unlock, plus `apply-finished`.
 - **Saved plan cleanup:** delete the sealed saved plan as soon as the plan leaves live status.
-- **Secret set required:** a plan against a state version without a sealed secret set fails, so it can't be approved. Run `writ state adopt` with an `adopt` grant and a reason of 10 to 500 characters to create one ([Adopt existing state](../use/adopt-state.md)).
+- **Secret set required:** a plan against a state version without a sealed secret set fails, so it can't be applied. Run `writ state adopt` with an `adopt` grant and a reason of 10 to 500 characters to create one ([Adopt existing state](../use/adopt-state.md)).
 - **Crash recovery:** see [When writ serve stops during an apply](#when-writ-serve-stops-during-an-apply).
 
 ## The state index
@@ -175,7 +162,7 @@ Writ keeps a resource index per `stack@env`, served at `GET /v1/index` and shown
 
 ## What a run records
 
-- **Database:** plan ID, actor, counting approvals, override reason, role session, structured document, and masked output. Read it with `writ show --remote RUN` or `GET /v1/runs/{id}`.
+- **Database:** plan ID, actor, override reason, role session, structured document, and masked output. Read it with `writ show --remote RUN` or `GET /v1/runs/{id}`.
 - **Listing:** `writ runs --remote` lists runs, newest first:
 
   ```
@@ -184,7 +171,7 @@ Writ keeps a resource index per `stack@env`, served at `GET /v1/index` and shown
   TBQ5JOKPJRPUKH36ZGJQ6FYV3O  2026-11-16T03:29:54Z  app    applied  alice (dev)  f4d5e74e89b204ae4f1d53b2aef1441d
   ```
 
-- **Audit and logs:** synchronous audit rows for approvals, run start, and `apply-finished`. JSON logs for `approved`, `apply started`, `apply ended`, and overrides (`WARN`).
+- **Audit and logs:** synchronous audit rows for run start, and `apply-finished`. JSON logs for `apply started`, `apply ended`, and overrides (`WARN`).
 
 ### What the run's document contains
 
@@ -212,12 +199,11 @@ Run only one `writ serve` process per database ([Supported platforms and limits]
 | `limits.apply_timeout` | Default `4h`: then OpenTofu gets `SIGINT`, so running changes finish and no new ones start ([API](../server/api.md)). |
 | Request keys | Live 24 hours, at most 5 minutes ahead of server time. Closed `none` keys are pruned after 25 hours. |
 | `writ apply --remote` | 30-second timeout per request, up to 5 apply attempts and 5 outcome queries (backoff 2s, 4s, 8s, 16s). Follows a run for up to 30 minutes from attach. |
-| Pipeline approval | At most 50 plans. |
 | Override and adoption reasons | 10 to 500 characters. |
 
 ## Next steps
 
 - [Plan and apply](../use/plan-and-apply.md): CLI and CI commands.
-- [Control UI](../use/control-ui.md): review plans and approve in a browser.
+- [Control UI](../use/control-ui.md): review and apply default-branch plans in a browser.
 - [Security model](security-model.md): trust boundaries at every stage.
 - [Glossary](glossary.md): Writ terms and Terraform equivalents.

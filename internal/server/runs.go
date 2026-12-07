@@ -83,13 +83,8 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	e.Env, e.Stacks = plan.Env, []string{plan.Stack}
 	e.Plan, e.Risks = plan.ID, plan.Risks
 	env, _ := s.envOf(plan.Env)
-	approvals, err := s.store.Approvals(r.Context(), []string{plan.ID})
-	if err != nil {
-		s.dbFailed(w, r, FormatRemoteRun, err)
-		return
-	}
 	opts := applyOptions{override: body.Override}
-	check, err := s.applyGate(r.Context(), plan, pr, approvals[plan.ID], opts)
+	check, err := s.applyGate(r.Context(), plan, pr, opts)
 	if err != nil {
 		s.dbFailed(w, r, FormatRemoteRun, err)
 		return
@@ -127,7 +122,6 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	runID := newID()
 	now := s.now()
-	rules := s.rules()
 	e.Run, e.Decision, e.Grants, e.At, e.Status = runID, control.Allowed, grants, req.start, http.StatusAccepted
 	e.Elapsed = now.Sub(req.start)
 	if check.override != "" {
@@ -135,11 +129,11 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	s.pend(runID)
 	run, err := s.store.BeginApply(r.Context(), control.ApplyRequest{
-		RunID: runID, PlanID: plan.ID, Via: pr.via(), Override: check.override, Rules: rules, Now: now,
+		RunID: runID, PlanID: plan.ID, Via: pr.via(), Override: check.override, Now: now,
 		Actor:       control.Principal{Issuer: pr.info.Issuer, Subject: pr.info.Subject, Person: pr.info.Person, Display: pr.info.Display, Detail: pr.detail()},
 		Audit:       *e,
 		RoleSession: s.roleSessionOf(plan.Env, plan.Stack, runID, pr),
-		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, PolicyApprovals: check.policy.Approvals, StaleRef: check.staleRef,
+		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, StaleRef: check.staleRef,
 	})
 	work := func() { s.work(run, plan, env, pr) }
 	switch {
@@ -171,8 +165,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	req.audited = true
 	work()
-	attrs := []any{"request", req.id, "run", runID, "plan", plan.ID, "env", plan.Env, "stack", plan.Stack, "actor", pr.info.Person,
-		"approvals", len(run.Approvals), "need", rules.Tally(plan, nil).Need}
+	attrs := []any{"request", req.id, "run", runID, "plan", plan.ID, "env", plan.Env, "stack", plan.Stack, "actor", pr.info.Person}
 	if check.override != "" {
 		s.log.Warn("apply started with an override", append(attrs, "reason", check.override)...)
 	} else {
@@ -195,27 +188,14 @@ func (s *Server) refuseApply(w http.ResponseWriter, r *http.Request, p control.P
 		s.refuseVerdict(w, r, planStatusVerdict(p))
 	case errors.As(err, &stale):
 		s.refuseVerdict(w, r, conflictVerdict(p, stale.Conflict))
-	case errors.As(err, &na) && na.Status.Live():
-		s.refuseVerdict(w, r, approvalVerdict(na))
 	case errors.As(err, &na):
 		p.Status = na.Status
 		s.refuseVerdict(w, r, planStatusVerdict(p))
 	case errors.Is(err, control.ErrBusy):
 		s.refuseVerdict(w, r, blockApply(ApplyBusy, diag.State, http.StatusConflict, "Another run is applying to "+p.Stack+"@"+p.Env, "Try again when it ends."))
-	case errors.Is(err, control.ErrApprovalsChanged):
-		s.refuseVerdict(w, r, blockApply(ApplyApprovalsChanged, diag.State, http.StatusConflict, "Approvals changed after Writ evaluated the policy", "Apply again."))
-
 	default:
 		s.dbFailed(w, r, FormatRemoteRun, err)
 	}
-}
-
-// approvalWords counts approvals in words: 1 approval, 2 approvals.
-func approvalWords(n int) string {
-	if n == 1 {
-		return "1 approval"
-	}
-	return fmt.Sprintf("%d approvals", n)
 }
 
 // claimApply counts a running apply, within limits.applies.
@@ -360,7 +340,7 @@ func runInfo(run control.Run) *RunInfo {
 	var actor Principal
 	_ = json.Unmarshal(run.Actor.Detail, &actor)
 	return &RunInfo{ID: run.ID, Plan: run.PlanID, Status: string(run.Status), Env: run.Env, Stack: run.Stack, Actor: actor,
-		ApprovedBy: approvalInfos(run.Approvals), Override: run.Override, NamedBy: string(run.NamedBy), MergedCommit: run.MergedCommit,
+		Override: run.Override, NamedBy: string(run.NamedBy), MergedCommit: run.MergedCommit,
 		RoleSession: run.RoleSession, StartedAt: stamp(run.StartedAt), EndedAt: stamp(run.EndedAt)}
 }
 

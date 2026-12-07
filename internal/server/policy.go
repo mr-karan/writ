@@ -106,10 +106,10 @@ func policyError(w policy.Writ, msg string) policy.Decision {
 // point, with its masked document and the mask that made it. It keeps
 // the decision with the plan, adds its lines to the plan's text, and
 // refuses a plan that a policy denies, which then keeps no saved plan.
-// A drift check's plan is never approved or applied, and a deny would
+// A drift check's plan is never applied, and a deny would
 // report its drift as a failed check, so no policy judges it.
 func (s *Server) judgeTofuPlan(ctx context.Context, res *control.PlanResult, doc []byte, m *mask.Mask, env, stack string, p *principal) {
-	if s.policy == nil || res.Status != control.Pending || p == driftPrincipal {
+	if s.policy == nil || res.Status != control.Ready || p == driftPrincipal {
 		return
 	}
 	d := s.judge(ctx, doc, policy.Writ{Decision: policy.PlanPoint, Now: s.now(), Environment: env, Stack: stack, Actor: policyActor(p)}, m)
@@ -120,19 +120,13 @@ func (s *Server) judgeTofuPlan(ctx context.Context, res *control.PlanResult, doc
 	}
 }
 
-func (s *Server) applyPolicy(ctx context.Context, plan control.Plan, p *principal, approvals []control.Approval) (policy.Decision, error) {
-	have := s.rules().Tally(plan, approvals).Approvals
-	var counted []policy.Approval
-	for _, a := range have {
-		counted = append(counted, policy.Approval{Person: a.Person, Display: a.Display, Via: a.Via})
-	}
+func (s *Server) applyPolicy(ctx context.Context, plan control.Plan, p *principal) (policy.Decision, error) {
 	m, err := s.applyPointMask(ctx, plan)
 	if err != nil {
 		return policy.Decision{}, err
 	}
 	d := s.judge(ctx, plan.Document, policy.Writ{Decision: policy.ApplyPoint, Now: s.now(), Environment: plan.Env, Stack: plan.Stack,
-		Actor: policyActor(p), Approvals: counted}, m)
-	d.Approvals = control.ApprovalsDigest(have)
+		Actor: policyActor(p)}, m)
 	return d, nil
 }
 
@@ -195,7 +189,7 @@ func PolicyText(d policy.Decision) string {
 	b.WriteString("\nPolicy: ")
 	switch {
 	case d.Outcome.Denies():
-		b.WriteString("denied, so this plan cannot be approved or applied.\n")
+		b.WriteString("denied, so this plan cannot be applied.\n")
 	case d.Overridable():
 		b.WriteString("overridable denies found. Writ rechecks them at apply.\n")
 	case d.Outcome == policy.Warn:

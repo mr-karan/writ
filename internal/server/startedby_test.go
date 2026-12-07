@@ -19,7 +19,7 @@ import (
 // value.
 func TestPlansStartedBy(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
-		f := tofuFixtureOn(t, e, &fakeTofu{plan: createOnly}, uidLines(t), withApprovals(t))
+		f := tofuFixtureOn(t, e, &fakeTofu{plan: createOnly}, uidLines(t), withMainJobs(t))
 		f.addInfra()
 		sha := f.gitlab.Commit(4242, "mr", changed("resource \"random_pet\" \"pet2\" {}\n"))
 		ci := f.mrPlan(sha, "mr", "network", "1849213")
@@ -43,7 +43,7 @@ func TestPlansStartedBy(t *testing.T) {
 			{"", person.Plan.ID + " " + ci.Plan.ID},
 			{"&started_by=ci", ci.Plan.ID},
 			{"&started_by=person", person.Plan.ID},
-			{"&started_by=person&status=pending", person.Plan.ID},
+			{"&started_by=person&status=ready", person.Plan.ID},
 			{"&commit=" + sha, ci.Plan.ID},
 			{"&commit=" + mine + "&repo=infra", person.Plan.ID},
 			{"&commit=" + mine + "&repo=missing", ""},
