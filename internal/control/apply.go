@@ -377,8 +377,8 @@ const MaxReason = 500
 // and the audit row. Two requests for one plan, or for
 // two plans of one stack@env, cannot both begin: the plan's status and the
 // runs table's unique indexes decide which one does.
-// After it locks the plan it takes the stack@env's turn, as AdoptState
-// does, so it waits for an adoption of the stack@env that holds it.
+// It takes the stack@env's turn before it locks the plan, as AdoptState
+// and MoveState do, so it waits for an adoption or a move that holds it.
 //
 // A plan found stale is moved to expired or superseded, that move is
 // committed, and the error is a *StaleError. The key's row is deleted
