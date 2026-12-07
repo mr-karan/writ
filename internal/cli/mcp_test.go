@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -101,7 +100,7 @@ func tofuStackAt(t *testing.T, dir, lock string) {
 // pins, in the shape tofu providers schema -json gives, from Writ's cache.
 func TestMCPSchema(t *testing.T) {
 	if testing.Short() {
-		t.Skip("integration test: installs the real random, local, and tls providers")
+		t.Skip("integration test: reads the schemas of real providers")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -120,14 +119,8 @@ func TestMCPSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The lock's zh: hashes pin the archives, so a warm cache needs no
-	// registry, as in OpenTofuStack.
-	opts := provider.InstallOptions{Dirs: dirs, Offline: true}
-	if _, cached := provider.Install(ctx, opts, reqs); cached != nil {
-		opts.Offline = false
-		if _, err := provider.Install(ctx, opts, reqs); err != nil {
-			t.Fatal(errors.Join(cached, err))
-		}
+	if _, err := provider.Install(ctx, provider.InstallOptions{Dirs: dirs, Offline: true}, reqs); err != nil {
+		t.Fatalf("%v\nRun just providers online to fill the test provider cache.", err)
 	}
 	cs := serveMCP(t, Options{Dir: root, CacheDir: dirs.Cache, LookupEnv: noEnv})
 	schemaDoc := func(t *testing.T, args map[string]any) (providerSchemaReport, string, bool) {

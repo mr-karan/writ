@@ -34,6 +34,8 @@ jobs:
         run: |
           nix develop --command go vet -tags e2e,e2e_tofu,e2e_import,e2e_awsemu,tofu,uishowcase,uirecord,maskrecord ./...
           nix develop --command go vet -tags failpoint ./...
+      - name: Populate the test provider cache
+        run: nix develop --command just providers
       - name: just check, with Postgres
         run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just check
       - name: Control UI showcase

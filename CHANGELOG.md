@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Fixed
+
+- CI prepares the pinned provider cache before running the offline test suite. Run `just providers` online before `just check` on a fresh development setup.
+
 ## 0.1.32 - 2026-12-07
 
 ### Added

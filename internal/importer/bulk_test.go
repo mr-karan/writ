@@ -35,10 +35,8 @@ var installedCache struct {
 	err  error
 }
 
-// installed puts the providers of internal/tofu's test lock in Writ's
-// cache. As OpenTofuStack does, it takes them from the cache, pinned by the
-// lock's zh: hashes, and asks the registry only when the cache lacks one,
-// so a warm cache needs no network.
+// installed checks the cached providers against the archive hashes in
+// internal/tofu's test lock, as OpenTofuStack does.
 func installed(t *testing.T) provider.Dirs {
 	t.Helper()
 	if testing.Short() {
@@ -66,16 +64,10 @@ func installed(t *testing.T) provider.Dirs {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
-		opts := provider.InstallOptions{Dirs: c.dirs, Offline: true}
-		if _, cached := provider.Install(ctx, opts, reqs); cached != nil {
-			opts.Offline = false
-			if _, err := provider.Install(ctx, opts, reqs); err != nil {
-				c.err = errors.Join(cached, err)
-			}
-		}
+		_, c.err = provider.Install(ctx, provider.InstallOptions{Dirs: c.dirs, Offline: true}, reqs)
 	})
 	if c.err != nil {
-		t.Fatal(c.err)
+		t.Fatalf("%v\nRun just providers online to fill the test provider cache.", c.err)
 	}
 	return c.dirs
 }

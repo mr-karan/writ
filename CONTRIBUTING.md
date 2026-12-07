@@ -25,6 +25,7 @@ bin/writ version
 
 | Command | When to run it |
 | --- | --- |
+| `just providers` | Run online before `just check` on a fresh setup or when the tests change provider versions. It downloads the pinned providers into `WRIT_CACHE_DIR`, which defaults to `$XDG_CACHE_HOME/writ` or `$HOME/.cache/writ`. |
 | `just check` | Before every commit. It runs gofmt, `go vet`, staticcheck, and `go test -race`, and checks that the Nix package's `vendorHash` matches the Go modules. |
 | `just e2e` | For any change to `writ serve`, plans, applies, or the CLI. It runs real OpenTofu 1.13.9 with `hashicorp/random`, `local`, and `tls` through `writ serve --dev` and a team's `writ serve`. |
 | `just verify-mask` | For any change to what a run stores or shows. |
@@ -32,7 +33,7 @@ bin/writ version
 | `just website` | For any change to `docs/`, `README.md`, or `website/`. |
 | `just ci` | Every local gate in order. |
 
-Writ has no hosted CI yet, so `just ci` is the CI. Run `just --list` or read [`justfile`](justfile) for the other gates and what each needs.
+CI runs `just providers` before `just check`. Run `just --list` or read [`justfile`](justfile) for the other gates and what each needs.
 
 ## Rules for code
 

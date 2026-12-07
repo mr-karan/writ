@@ -4,6 +4,10 @@ staticcheck := "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 build:
 	CGO_ENABLED=0 go build -ldflags "-X main.version=$(git describe --always --dirty)" -o bin/writ ./cmd/writ
 
+# Download the pinned providers for just check into Writ's provider cache.
+providers:
+	WRIT_TEST_FILL_PROVIDERS=1 go test -count=1 -run '^TestPopulateProviderCache$' ./internal/provider
+
 # Format, vet, lint, and run the unit tests. Fail, without running Nix,
 # when go.mod, go.sum, or flake.lock changed since vendorHash in
 # deploy/nix/package.nix was last computed. Every test binary runs through

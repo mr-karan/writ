@@ -19,15 +19,39 @@ import (
 	"github.com/mr-karan/writ/internal/value"
 )
 
-// The integration tests install real providers into the shared cache
-// (WRIT_CACHE_DIR, or the user cache directory) and run them. readTestLock
-// pins the archives, so a rerun on a warm cache needs no network for the
-// installs, and a test that asks a registry asks cacheRegistry.
-
 var testReqs = []Requirement{
 	{Name: "random", Source: randomSrc, Version: "3.9.1"},
 	{Name: "tls", Source: tlsSrc, Version: "4.4.2"},
 	{Name: "local", Source: localSrc, Version: "2.9.1"},
+}
+
+func installTestProviders(dirs Dirs, offline bool) (*Lock, error) {
+	pinned, err := readTestLock()
+	if err != nil {
+		return nil, err
+	}
+	reqs := slices.Clone(testReqs)
+	for i, r := range reqs {
+		if e, ok := pinned.Find(r.Source, r.Version); ok {
+			reqs[i].Archives = [][32]byte{e.Archive}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	return Install(ctx, InstallOptions{Dirs: dirs, Offline: offline}, reqs)
+}
+
+func TestPopulateProviderCache(t *testing.T) {
+	if os.Getenv("WRIT_TEST_FILL_PROVIDERS") != "1" {
+		t.Skip("run with just providers")
+	}
+	dirs, err := DefaultDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installTestProviders(dirs, false); err != nil {
+		t.Fatal(err)
+	}
 }
 
 var shared struct {
@@ -40,38 +64,16 @@ var shared struct {
 func installed(t *testing.T) (Dirs, *Lock) {
 	t.Helper()
 	if testing.Short() {
-		t.Skip("integration test: installs and runs real providers")
+		t.Skip("integration test: runs real providers")
 	}
 	shared.once.Do(func() {
 		if shared.dirs, shared.err = DefaultDirs(); shared.err != nil {
 			return
 		}
-		pinned, err := readTestLock()
-		if err != nil {
-			shared.err = err
-			return
-		}
-		reqs := slices.Clone(testReqs)
-		for i, r := range reqs {
-			if e, ok := pinned.Find(r.Source, r.Version); ok {
-				reqs[i].Archives = [][32]byte{e.Archive}
-			}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		opts := InstallOptions{Dirs: shared.dirs, Offline: true}
-		lock, cached := Install(ctx, opts, reqs)
-		if cached != nil {
-			opts.Offline = false
-			if lock, err = Install(ctx, opts, reqs); err != nil {
-				shared.err = errors.Join(cached, err)
-				return
-			}
-		}
-		shared.lock = lock
+		shared.lock, shared.err = installTestProviders(shared.dirs, true)
 	})
 	if shared.err != nil {
-		t.Fatal(shared.err)
+		t.Fatalf("%v\nRun just providers online to fill the test provider cache.", shared.err)
 	}
 	return shared.dirs, shared.lock
 }
