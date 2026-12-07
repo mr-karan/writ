@@ -27,26 +27,48 @@ var defaultPlanPrincipal = &principal{
 // that the apply gate uses to decide whether a saved plan is current.
 func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit) (*control.DefaultPlanChanges, error) {
 	before, old, err := s.readCommit(ctx, r, client, r.Head)
+	changes := control.DefaultPlanChanges{}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		_, invalid := errors.AsType[*repo.SnapshotError](err)
+		if !errors.Is(err, forge.ErrNotFound) && !invalid {
+			return nil, err
+		}
+		changes.Replace = true
 		s.log.Warn("read the previous default branch head", "repo", r.Name, "commit", r.Head, "err", err)
 	}
 	oldDirs := map[string]bool{}
 	for _, st := range stacksOf(old) {
 		oldDirs[st.Dir] = true
 	}
-	changes := control.DefaultPlanChanges{Replace: err != nil}
+	ref := "refs/heads/" + r.DefaultBranch
 	for _, st := range stacksOf(commit) {
 		stack := r.Prefix + st.Dir
 		if err := CheckStackName(stack); err != nil {
 			continue
 		}
 		after, afterErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
+		if retrySourceRead(afterErr) {
+			return nil, afterErr
+		}
+		if changes.Replace && afterErr == nil {
+			digest, err := s.store.DefaultPlanDigest(ctx, r.Name, stack, ref)
+			if err != nil {
+				return nil, err
+			}
+			if digest == after.Digest {
+				changes.Keep = append(changes.Keep, stack)
+				continue
+			}
+		}
 		if oldDirs[st.Dir] {
 			delete(oldDirs, st.Dir)
 			prev, prevErr := repo.TofuSources(ctx, client, r.ProjectID, before, st.Dir, s.store, repo.DefaultLimits)
+			if retrySourceRead(prevErr) {
+				return nil, prevErr
+			}
 			if afterErr == nil && prevErr == nil && prev.Digest == after.Digest {
 				continue
 			}
@@ -68,6 +90,11 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		}
 	}
 	return &changes, nil
+}
+
+func retrySourceRead(err error) bool {
+	_, read := errors.AsType[*repo.SourceReadError](err)
+	return read && !errors.Is(err, forge.ErrNotFound)
 }
 
 func (s *Server) mergeOfCommit(ctx context.Context, r control.Repo, client forge.Client, commit string) control.PlanMerge {

@@ -110,11 +110,20 @@ grant {
 	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
 		t.Fatalf("add: %d %s", r.status, r.body)
 	}
-	appliedApp(t, f, "add-cert")
+	applyDriftApp(t, f)
 	if err := f.srv.FillIndex("prod", "web", 1, []byte(tofuStateJSON)); err != nil {
 		t.Fatal(err)
 	}
 	return f
+}
+
+func applyDriftApp(t *testing.T, f *fixture) {
+	t.Helper()
+	p, _ := f.planCommit(driftFiles(), "main")
+	run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
+	if run.Run.Status != "applied" {
+		t.Fatalf("run %+v\n%s", run.Run, run.Text)
+	}
 }
 
 // drift gets GET /v1/drift with path's query as tok, and returns its
@@ -402,7 +411,7 @@ func TestDriftCheckDuringApply(t *testing.T) {
 	runner.mu.Lock()
 	runner.plan = nil
 	runner.mu.Unlock()
-	appliedApp(t, f, "edit")
+	applyDriftApp(t, f)
 	close(release)
 	f.srv.WaitDrift()
 	runner.mu.Lock()

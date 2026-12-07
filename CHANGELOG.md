@@ -37,7 +37,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ### Fixed
 
-- The default-branch planner skips repositories whose Git host configuration is unavailable. If Writ can't read the previous head, it plans the current stacks.
+- The default-branch planner skips repositories whose Git host configuration is unavailable. If the previous head is gone or its snapshot is invalid, Writ compares the new stack sources with stored planning data and plans the stacks that changed.
 - Writ discards drift checks interrupted by shutdown or a crash and checks their stacks again after startup.
 - Failed drift checks retry after 15 minutes or at their regular interval, whichever comes first. Writ sends one notification per series of failures. The control UI shows a short explanation and keeps the diagnostic on the check's detail page.
 

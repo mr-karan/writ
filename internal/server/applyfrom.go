@@ -16,7 +16,7 @@ import (
 // repository's default branch and that the branch's current head has
 // the stack sources the plan read.
 func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyCheck, error) {
-	const merge = "Merge the change and apply the plan of the merged commit."
+	const merge = "Merge the change, then apply the default-branch plan."
 	refuse := func(sentence, fix string) applyCheck {
 		return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict, sentence, fix)
 	}
@@ -34,12 +34,13 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 		return applyCheck{}, err
 	}
 	ref := "refs/heads/" + rp.DefaultBranch
+	planCommand := fmt.Sprintf("writ plan --remote --default-branch --repo %s --stack %s --env %s", rp.Name, p.Stack, p.Env)
 	if p.Source.Ref != ref || p.Source.RefCheck != control.OnRef {
 		why := fmt.Sprintf("This plan is of %s and repository %s applies only plans of its default branch, %s",
 			refWords(p.Source.Ref), rp.Name, rp.DefaultBranch)
 		fix := merge
 		if p.Source.Ref == "" {
-			fix = "Plan the default branch with writ plan --remote --default-branch."
+			fix = "Run " + planCommand + "."
 		}
 		return refuse(why, fix), nil
 	}
@@ -66,12 +67,14 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 	if err != nil {
 		return applyCheck{}, err
 	}
-	fix := "Choose Plan again in Writ to plan the new head."
+	fix := "Run " + planCommand + "."
 	switch {
 	case status == control.Planning:
-		fix = "Writ is planning the new head. Open plan " + id + " in Writ."
+		fix = "Writ is planning the new head. Run " + planCommand + " to get the plan ID."
+	case status == control.NoChanges:
+		fix = "The new plan changes no resource."
 	case id != "":
-		fix = "Open plan " + id + " in Writ."
+		fix = "Run writ apply --remote " + id + "."
 	}
 	return blockApply(ApplySourceChanged, diag.State, http.StatusConflict, why, fix), nil
 }

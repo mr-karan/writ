@@ -147,7 +147,7 @@ func TestWriteBack(t *testing.T) {
 			if n := strings.Count(p.Text, "\nWarning: "); n != 1 {
 				t.Fatalf("the plan's text has %d warnings, want 1:\n%s", n, p.Text)
 			}
-			firstBody = f.waitNote(t, 42, "<!-- writ:plans:"+sha+" -->", "#### `app` in `prod`: Preview only. Merge on the Git host, then follow the post-merge Writ comment.\n",
+			firstBody = f.waitNote(t, 42, "<!-- writ:plans:"+sha+" -->", "#### `app` in `prod`: Preview only. Merge on the Git host, then apply the default-branch plan.\n",
 				"**Destroys 1 of 1 resources.**\n\n- replace `module.cert.random_id.i` because of `byte_length`\n",
 				"[Plan]("+ui+"plans/"+p.Plan.ID+") of `"+sha[:8]+"`",
 				"1 to add, 0 to change, 1 to replace, 0 to destroy, 0 to import. 1 OpenTofu warning.",

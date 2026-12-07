@@ -381,7 +381,7 @@ func statusWords(st stackView) string {
 	case st.Status == control.Planning:
 		return "planning: this comment updates when the plan ends"
 	case st.Status == control.Ready && (st.Verdict.Allowed() || st.Verdict.Reason == ApplyNotDefaultBranch):
-		return "Preview only. Merge on the Git host, then follow the post-merge Writ comment."
+		return "Preview only. Merge on the Git host, then apply the default-branch plan."
 	default:
 		return blockedWords(st)
 	}
@@ -398,7 +398,7 @@ func mergedWords(st stackView) string {
 	case st.URL != "":
 		return "Ready to apply. Open the " + markdownLink("merged plan", st.URL) + " and choose **Apply this plan**."
 	default:
-		return "Ready to apply. Open the merged plan in Writ and choose **Apply this plan**."
+		return "Ready to apply. Run " + code("writ apply --remote "+st.ID) + "."
 	}
 }
 

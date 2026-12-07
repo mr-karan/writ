@@ -187,7 +187,7 @@ func TestApplyVerdictInMergeRequest(t *testing.T) {
 		got.Sentence != read.Plan.ApplyVerdict.Sentence || got.Text() != read.Plan.ApplyBlocked {
 		t.Fatalf("refusal %d %+v, plan shows %+v", refused.status, got, read.Plan.ApplyVerdict)
 	}
-	note := f.waitNote(t, mr, "<!-- writ:plans:"+sha+" -->", "Preview only. Merge on the Git host, then follow the post-merge Writ comment.")
+	note := f.waitNote(t, mr, "<!-- writ:plans:"+sha+" -->", "Preview only. Merge on the Git host, then apply the default-branch plan.")
 	if strings.Contains(note, "writ apply") {
 		t.Fatalf("merge request note suggests a CLI apply: %s", note)
 	}

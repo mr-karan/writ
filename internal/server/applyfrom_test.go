@@ -72,7 +72,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 		want   string
 	}{
 		{"a branch's plan", "feat/y", pet("a"), nil, http.StatusConflict, "state",
-			"is of branch feat/y and repository infra applies only plans of its default branch, main. Merge the change and apply the plan of the merged commit."},
+			"is of branch feat/y and repository infra applies only plans of its default branch, main. Merge the change, then apply the default-branch plan."},
 		{"the plan of main's head", "main", pet("b"), nil, http.StatusAccepted, "", ""},
 		{"the plan of main after main moved", "main", pet("c"), pet("d"), http.StatusConflict, "state", "and main is now at"},
 		{"the plan of main after a commit that leaves the stack alone", "main", pet("e"), func() map[string]forgetest.File {
@@ -127,7 +127,7 @@ func TestApplySourceChangedGuidance(t *testing.T) {
 			t.Fatalf("apply: %d %s, want guidance %q", r.status, r.body, want)
 		}
 	}
-	check("Choose Plan again")
+	check("Run writ plan --remote --default-branch --repo infra --stack network --env prod.")
 
 	finish := make(chan struct{})
 	defer close(finish)
@@ -141,7 +141,7 @@ func TestApplySourceChangedGuidance(t *testing.T) {
 	if err := json.Unmarshal(r.body, &started); err != nil || r.status != http.StatusAccepted || started.Plan == nil {
 		t.Fatalf("plan the new head: %d %s", r.status, r.body)
 	}
-	check("Writ is planning the new head. Open plan " + started.Plan.Ref)
+	check("Writ is planning the new head. Run writ plan --remote --default-branch --repo infra --stack network --env prod to get the plan ID.")
 }
 
 func TestApplyFromRefusesSpeculative(t *testing.T) {

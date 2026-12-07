@@ -58,8 +58,7 @@ func TestNewerPlansAgree(t *testing.T) {
 		}
 		plans = append(plans, request)
 
-		// Each plan of main counts only newer plans of main, as under
-		// apply_from = "default-branch", and every other plan any.
+		// A ref-scoped lookup counts only newer plans of that ref.
 		refs := map[string]string{}
 		for _, p := range plans {
 			if p.Source.Ref == main {

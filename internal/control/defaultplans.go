@@ -32,13 +32,26 @@ type DefaultPlanTarget struct {
 type DefaultPlanChanges struct {
 	Changed []DefaultPlanTarget
 	Removed []string
-	// Replace drops old targets when the previous head cannot be compared.
+	// Replace drops targets for stacks outside Keep before storing Changed.
 	Replace bool
+	Keep    []string
 }
 
 func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, changes *DefaultPlanChanges, now time.Time) error {
-	if changes == nil || changes.Replace {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ?", repo); err != nil || changes == nil {
+	if changes == nil {
+		_, err := tx.ExecContext(ctx, "DELETE FROM default_plan_targets WHERE repo = ?", repo)
+		return err
+	}
+	if changes.Replace {
+		query := "DELETE FROM default_plan_targets WHERE repo = ?"
+		args := []any{repo}
+		if len(changes.Keep) > 0 {
+			query += " AND stack NOT IN (" + marks(len(changes.Keep)) + ")"
+			for _, stack := range changes.Keep {
+				args = append(args, stack)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 			return err
 		}
 	}
@@ -60,6 +73,19 @@ func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, ch
 		}
 	}
 	return nil
+}
+
+// DefaultPlanDigest prefers a target over a plan because the target can
+// describe a source change Writ has yet to plan.
+func (s *Store) DefaultPlanDigest(ctx context.Context, repo, stack, ref string) (string, error) {
+	var digest string
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(
+		(SELECT NULLIF(source_digest, '') FROM default_plan_targets WHERE repo = ? AND stack = ?),
+		(SELECT source_digest FROM plans WHERE repo = ? AND stack = ? AND source_ref = ?
+			AND source_ref_check = 'on-ref' AND source_digest <> '' AND COALESCE(id, superseded_by) IS NOT NULL
+			ORDER BY requested_at DESC, seq DESC, ref DESC LIMIT 1), '')`,
+		repo, stack, repo, stack, ref).Scan(&digest)
+	return digest, err
 }
 
 // DefaultPlanMerge finds the merge last seen changing these sources. A

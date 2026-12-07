@@ -324,7 +324,7 @@ func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error 
 	if !p.OK || p.Plan == nil || p.Plan.Status == server.PlanRefused || p.Plan.Status == server.PlanFailed {
 		if !asJSON && summaryFirst && p.Plan != nil && len(p.Plan.Stacks) == 1 {
 			plan := p.Plan
-			command := fmt.Sprintf("writ plan --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
+			command := fmt.Sprintf("writ plan --remote --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
 			if plan.Source.Repo != "" && plan.Source.Commit != "" {
 				command += " --default-branch --repo " + plan.Source.Repo
 			}
@@ -348,6 +348,14 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 	switch p.Status {
 	case server.PlanReady:
 		fmt.Fprintf(w, "Plan %s for %s (%s) is %s.\nMade by %s, %s. Expires %s.\n", p.ID, p.Env, strings.Join(stacks, ", "), p.Status, who, from, p.ExpiresAt)
+		if v := p.ApplyVerdict; v != nil {
+			switch {
+			case v.Allowed():
+				fmt.Fprintf(w, "To apply, run writ apply --remote %s\n", p.ID)
+			case v.Reason == server.ApplyNotDefaultBranch && v.Fix != "":
+				fmt.Fprintln(w, escapeHuman(v.Fix, false))
+			}
+		}
 	case "planning":
 		fmt.Fprintf(w, "Plan %s for %s (%s), by %s, is still planning.\n", p.Ref, p.Env, strings.Join(stacks, ", "), who)
 	case "no-changes":

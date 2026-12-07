@@ -42,7 +42,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var body RunRequest
 	if err := s.readBody(r, &body); err != nil {
-		// encoding/json does not expose a type for an unknown field error.
+		// Match the removed fields by encoding/json error text and fall back to the generic 400.
 		if cause := errors.Unwrap(err); cause != nil {
 			field, _ := strings.CutPrefix(cause.Error(), "json: unknown field ")
 			switch field {

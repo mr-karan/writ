@@ -274,11 +274,11 @@ func TestTofuPolicyApplyMasksPastSecrets(t *testing.T) {
 			},
 		}
 		f := tofuS3Fixture(t, runner, policyConfig(t, rule("deny")))
-		approve := func(branch string) string {
+		planMain := func() string {
 			p, _ := f.planCommit(tofuS3Files(), "main")
 			return p.Plan.ID
 		}
-		if run := f.tofuRun(f.reviewer(), map[string]any{"plan": approve("first")}); run.Run.Status != "applied" {
+		if run := f.tofuRun(f.reviewer(), map[string]any{"plan": planMain()}); run.Run.Status != "applied" {
 			t.Fatalf("the first run %+v\n%s", run.Run, run.Text)
 		}
 		runner.mu.Lock()
@@ -286,7 +286,7 @@ func TestTofuPolicyApplyMasksPastSecrets(t *testing.T) {
 			return tofu.Plan{File: savedPlan(t, "L", serial.Load()), JSON: []byte(rotatedPlanJSON)}, nil
 		}
 		runner.mu.Unlock()
-		id := approve("rotate")
+		id := planMain()
 		n := len(runner.applied)
 		r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id}))
 		if strings.Contains(string(r.body), tofuCanary) {

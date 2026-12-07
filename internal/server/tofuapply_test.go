@@ -257,8 +257,7 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 	}
 }
 
-// A plan that a newer, different plan of its merge request superseded
-// takes no approval. Both merge request plans are previews.
+// A newer plan of a merge request supersedes the earlier preview.
 func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)

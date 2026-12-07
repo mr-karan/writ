@@ -63,7 +63,7 @@ func TestRenderCommentHostile(t *testing.T) {
 	want := "### Writ plans\n\n" +
 		"**Merged.**\n\n" +
 		"- ``app` # Owned`` in `prod`: applied by `@alice <img src=x>` at 2026-12-03 10:04 UTC ([run](https://writ.example.com/ui/runs/R1))\n\n" +
-		"#### `<!-- writ:plans -->` in `prod`: Preview only. Merge on the Git host, then follow the post-merge Writ comment.\n\n" +
+		"#### `<!-- writ:plans -->` in `prod`: Preview only. Merge on the Git host, then apply the default-branch plan.\n\n" +
 		"[Plan](https://writ.example.com/ui/plans/p1) of `5d1e9a0c`: 1 to add, 0 to change, 0 to replace, 0 to destroy, 0 to import. Policy passed with warnings. 2 OpenTofu warnings.\n\n" +
 		"- create ```aws_x.y[\"a``b\"] [link](https://evil.example) @bob #1 | </details> ## x```\n" +
 		"- and 6 more\n\n" +
@@ -86,9 +86,9 @@ func TestCommentStates(t *testing.T) {
 		{"planning", stackView{Status: control.Planning, URL: plan},
 			"planning: this comment updates when the plan ends", "planning the merged commit: this comment updates when the plan ends"},
 		{"ready", stackView{Status: control.Ready, URL: plan},
-			"Preview only. Merge on the Git host, then follow the post-merge Writ comment.", "Ready to apply. Open the [merged plan](" + plan + ") and choose **Apply this plan**."},
-		{"ready without UI", stackView{Status: control.Ready},
-			"Preview only. Merge on the Git host, then follow the post-merge Writ comment.", "Ready to apply. Open the merged plan in Writ and choose **Apply this plan**."},
+			"Preview only. Merge on the Git host, then apply the default-branch plan.", "Ready to apply. Open the [merged plan](" + plan + ") and choose **Apply this plan**."},
+		{"ready without UI", stackView{Status: control.Ready, ID: "plan-id"},
+			"Preview only. Merge on the Git host, then apply the default-branch plan.", "Ready to apply. Run `writ apply --remote plan-id`."},
 		{"expired", stackView{Status: control.Expired, URL: plan, Verdict: planStatusVerdict(control.Plan{Status: control.Expired}).ApplyVerdict},
 			"This plan expired. Plan again.", "This plan expired. Plan again."},
 		{"superseded by a newer plan", stackView{Status: control.Superseded, NewerURL: "https://writ.example.com/ui/plans/P2", Verdict: conflictVerdict(control.Plan{}, control.ApplyConflict{Newer: "P2"}).ApplyVerdict},

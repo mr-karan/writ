@@ -24,9 +24,9 @@ import (
 
 // TestTofuPlanByCommit is the plan steps of the end-to-end test: writ serve
 // --dev on loopback with SQLite, and the policy of examples/policy, plans
-// two OpenTofu stacks of a local Git repository by commit, one of which
-// calls a local module, with real tofu and hashicorp/random, local, and
-// tls, and serves the masked plans. A commit the policy refuses is
+// two OpenTofu stacks on the default branch of a local Git repository
+// with real tofu and hashicorp/random, local, and tls. One stack calls
+// a local module. The server returns masked plans. A commit the policy refuses is
 // refused, with the policy's message. Then neither the control database
 // nor the data directory holds the canary that both stacks take through a
 // sensitive variable.
@@ -485,9 +485,25 @@ output "file" {
 		t.Fatalf("writ plan --remote in checksum: want a refusal before tofu runs that says %q\n%s", want, sr)
 	}
 
+	// A person requests the default branch, and only a CI job may name its commit.
+	usage := repo.run(2, "plan", "--remote", "--repo", "infra", "--commit", head, "--stack", "net")
+	served = append(served, usage.stdout, usage.stderr)
+	if !strings.Contains(usage.stderr, "--commit is for CI jobs") || !strings.Contains(usage.stderr, "--default-branch") {
+		t.Fatalf("personal commit plan: %s", usage)
+	}
+
+	const banner = "commit plan of net@dev: the newest commit of the default branch of repository infra"
+	humanPlan := repo.run(0, "plan", "--remote", "--default-branch", "--repo", "infra", "--stack", "net")
+	served = append(served, humanPlan.stdout, humanPlan.stderr)
+	for _, line := range []string{banner, "OpenTofu 1.13.9 plan of net@dev\n", "Plan: 3 to add, 0 to change, 0 to destroy.\n", "of infra at " + head[:8]} {
+		if !strings.Contains(humanPlan.stdout+humanPlan.stderr, line) {
+			t.Errorf("the default-branch plan lacks %q: %s", line, humanPlan)
+		}
+	}
+
 	var defaultPlan tofuPlanDoc
-	r = repo.runJSON(0, &defaultPlan, "plan", "--remote", "--json", "--repo", "infra", "--default-branch", "--stack", "net")
-	served = append(served, r.stdout)
+	r = repo.runJSON(0, &defaultPlan, "plan", "--remote", "--json", "--default-branch", "--repo", "infra", "--stack", "net")
+	served = append(served, r.stdout, r.stderr)
 	if !defaultPlan.OK || defaultPlan.Plan.Source.Ref != "refs/heads/main" || defaultPlan.Plan.Source.Commit != head {
 		t.Fatalf("the explicit default-branch plan: %+v\n%s", defaultPlan.Plan, defaultPlan.Text)
 	}

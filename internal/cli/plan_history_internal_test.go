@@ -20,3 +20,24 @@ func TestShowPastPlanReview(t *testing.T) {
 		}
 	}
 }
+
+func TestShowReadyPlanNextStep(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		verdict server.ApplyVerdict
+		want    string
+	}{
+		{"default branch", server.ApplyVerdict{}, "writ apply --remote plan-id"},
+		{"preview", server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch, Fix: "Merge the change, then apply the default-branch plan."},
+			"Merge the change, then apply the default-branch plan."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			printPlanLine(&out, &server.PlanInfo{ID: "plan-id", Status: server.PlanReady, ApplyVerdict: &tc.verdict})
+			text := out.String()
+			if !strings.Contains(text, tc.want) || tc.verdict.Reason != "" && strings.Contains(text, "writ apply --remote plan-id") {
+				t.Fatalf("plan output: %s", text)
+			}
+		})
+	}
+}

@@ -85,8 +85,8 @@ Common messages:
 
 Common messages:
 
-- `PRINCIPAL may not apply plan ID: REASON`
-- Writ refuses apply requests from CI jobs. Remove the CI apply job. Open the default-branch plan in Writ, or run `writ apply --remote PLAN_ID` from a signed-in session.
+- `You may not apply to STACK@ENV. Ask an administrator to check your apply grants and risk classes.`
+- `A person applies merged plans in Writ. Remove the CI apply job. Open the default-branch plan in Writ, or run writ apply --remote PLAN_ID from a signed-in session.`
 - `the key KEY started a run of another principal`
 
 **Recovery:** Check your apply grants ([Plan and apply](../use/plan-and-apply.md)).
@@ -101,11 +101,11 @@ Update the stack code to satisfy the rule, or give a reason for an [eligible ove
 
 Common messages:
 
-- A newer plan replaced this one. Open the newer plan.
-- `plan ID expired at TIME: plan again`
-- `plan ID changes no resource; there is nothing to apply`
-- Writ could not verify that the plan still matches state. Plan again.
-- `another run is applying to STACK@ENV; try again when it ends`
+- `A newer plan replaced this one. Open the newer plan.`
+- `This plan expired. Plan again.`
+- `This plan changes no resource`
+- `Writ could not verify that plan ID still matches state. Plan again.`
+- `Another run is applying to STACK@ENV. Try again when it ends.`
 - `plan ID is a drift check of STACK@ENV, which writ serve never applies: plan the stack to change it`
 - `the key KEY is closed with no run: no run started; run the command again`
 - `state version N of STACK@ENV is not its newest, version N: adopt the newest`
@@ -117,8 +117,8 @@ Common messages:
 
 Common messages:
 
-- Writ has no saved plan to apply. Plan the default branch again.
-- For a speculative plan, push the commit, merge it, and plan the default branch.
+- `This plan has no saved plan. Plan the commit again.`
+- `This speculative plan is of files a client sent. Push the commit and plan it.`
 
 **Recovery:** Plan the current default branch ([Plan and apply](../use/plan-and-apply.md)).
 
