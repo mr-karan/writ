@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,44 @@ import (
 
 	"github.com/mr-karan/writ/internal/server"
 )
+
+func TestFailedPlanRetryUsesDefaultBranchOnlyForThatRef(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, ref, suffix string
+	}{
+		{"refused branch plan", server.PlanRefused, "refs/heads/topic", ""},
+		{"failed default-branch plan", server.PlanFailed, "refs/heads/trunk", " --default-branch --repo infra"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const id = "5be0c1d27f3a4e968b2d0a71c4f9e352"
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/plans/" + id:
+					_ = json.NewEncoder(w).Encode(server.RemotePlan{Format: server.FormatRemotePlan, Plan: &server.PlanInfo{
+						ID: id, Status: tc.status, Env: "prod", Stacks: []server.PlanStack{{Stack: "network"}},
+						Source: server.PlanSourceInfo{Kind: server.SourceCommit, Repo: "infra", Ref: tc.ref, Commit: id, RefCheck: "on-ref"},
+					}})
+				case "/v1/repos/infra":
+					_ = json.NewEncoder(w).Encode(server.RepoDoc{Format: server.FormatRepo, OK: true,
+						Repo: server.RepoInfo{Name: "infra", DefaultBranch: "trunk"}})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer s.Close()
+			var out, stderr bytes.Buffer
+			a := standInApp(t, s.URL, &out)
+			a.opts.Stderr = &stderr
+			if err := a.Show(t.Context(), ShowOptions{ID: id}); !errors.Is(err, ErrFailed) {
+				t.Fatalf("writ show returned %v, want a failed plan", err)
+			}
+			want := "Try: writ plan --remote --env prod --stack network" + tc.suffix
+			if got := strings.TrimSpace(stderr.String()); got != want {
+				t.Fatalf("retry hint = %q, want %q", got, want)
+			}
+		})
+	}
+}
 
 func plansStandIn(t *testing.T, next string) (*httptest.Server, <-chan string, []byte) {
 	t.Helper()

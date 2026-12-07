@@ -549,21 +549,22 @@ func (s *Server) getRepo(w http.ResponseWriter, r *http.Request) {
 // set, and reads each repository a webhook queued as it is queued, until
 // ctx ends. Close waits for it.
 func (s *Server) poll(ctx context.Context) {
+	sourceFailures := make(map[string]pollSourceFailures)
 	var tick <-chan time.Time
 	if s.cfg.PollEvery > 0 {
 		t := time.NewTicker(s.cfg.PollEvery)
 		defer t.Stop()
 		tick = t.C
-		s.pollOnce(ctx)
+		s.pollOnce(ctx, sourceFailures)
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick:
-			s.pollOnce(ctx)
+			s.pollOnce(ctx, sourceFailures)
 		case <-s.hooks.wake:
-			s.pollHooked(ctx)
+			s.pollHooked(ctx, sourceFailures)
 		}
 	}
 }
@@ -571,7 +572,7 @@ func (s *Server) poll(ctx context.Context) {
 // pollOnce brings the pinned repositories in line with the config, then
 // asks the forge for the head of each repository's default branch that is
 // due, one call each, and reads the commit when the head moved.
-func (s *Server) pollOnce(ctx context.Context) {
+func (s *Server) pollOnce(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
 	if s.cfg.PinRepos {
 		s.syncRepos(ctx)
 	}
@@ -587,7 +588,7 @@ func (s *Server) pollOnce(ctx context.Context) {
 			return
 		}
 		if s.pollDue(r) {
-			s.pollRepo(ctx, r)
+			s.pollRepo(ctx, r, sourceFailures)
 		}
 	}
 }
@@ -604,7 +605,7 @@ func (s *Server) pollDue(r control.Repo) bool {
 }
 
 // pollHooked reads the head of each repository a webhook queued.
-func (s *Server) pollHooked(ctx context.Context) {
+func (s *Server) pollHooked(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
 	for _, name := range s.hooks.take() {
 		if ctx.Err() != nil {
 			return
@@ -616,11 +617,16 @@ func (s *Server) pollHooked(ctx context.Context) {
 			}
 			continue
 		}
-		s.pollRepo(ctx, r)
+		s.pollRepo(ctx, r, sourceFailures)
 	}
 }
 
-func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
+type pollSourceFailures struct {
+	head  string
+	count int
+}
+
+func (s *Server) pollRepo(ctx context.Context, r control.Repo, sourceFailures map[string]pollSourceFailures) {
 	fail := func(err error) {
 		if ctx.Err() != nil {
 			return
@@ -640,6 +646,11 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
 		fail(err)
 		return
 	}
+	retries := sourceFailures[r.Name]
+	if retries.head != head || head == r.Head {
+		delete(sourceFailures, r.Name)
+		retries = pollSourceFailures{head: head}
+	}
 	if head == r.Head {
 		if err := s.store.RecordPoll(ctx, r.Name, s.now(), ""); err != nil && ctx.Err() == nil {
 			s.log.Error("record a poll", "repo", r.Name, "err", err)
@@ -655,8 +666,11 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
 	}
 	var changes *control.DefaultPlanChanges
 	if s.exec != nil {
-		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit)
+		changes, err = s.defaultPlanChanges(rctx, r, c, snap, commit, &retries.count)
 		if err != nil {
+			if retries.count > 0 {
+				sourceFailures[r.Name] = retries
+			}
 			fail(err)
 			return
 		}
@@ -665,6 +679,7 @@ func (s *Server) pollRepo(ctx context.Context, r control.Repo) {
 		fail(err)
 		return
 	}
+	delete(sourceFailures, r.Name)
 	if changes != nil {
 		s.wakeDefaultPlans()
 	}

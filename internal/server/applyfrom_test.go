@@ -144,6 +144,38 @@ func TestApplySourceChangedGuidance(t *testing.T) {
 	check("Writ is planning the new head. Run writ plan --remote --default-branch --repo infra --stack network --env prod to get the plan ID.")
 }
 
+func TestApplySourceChangedGuidanceWithUI(t *testing.T) {
+	f, setPlan := applyFromFixture(t, "", func(o *server.Options) { o.Config.UI = true })
+	p := f.mrPlan(f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"old\" {}\n")), "main", "network", "101").Plan
+	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"new\" {}\n"))
+	person := f.person("2002", "infra_mr")
+	check := func(key string) {
+		t.Helper()
+		r := f.do("POST", "/v1/runs", person, runRequest(map[string]any{"plan": p.ID}))
+		v := decodeApplyVerdict(t, r.body)
+		want := f.cfg.URL + "/ui/plans/" + key
+		if r.status != http.StatusConflict || v.Reason != server.ApplySourceChanged ||
+			v.FixPlan != key || !strings.Contains(v.Fix, want) || strings.Contains(v.Fix, "writ ") {
+			t.Fatalf("apply: %d %s, want a link to %s", r.status, r.body, want)
+		}
+	}
+	check(p.ID)
+
+	finish := make(chan struct{})
+	defer close(finish)
+	setPlan(func() (tofu.Plan, error) {
+		<-finish
+		return createOnly()
+	})
+	token := f.token(map[string]any{"sha": head, "pipeline_id": "102", "ref": "main", "ref_path": "refs/heads/main"})
+	r := f.do("POST", "/v1/plans", token, planRequest(func(m map[string]any) { m["stacks"] = []string{"network"} }))
+	var started server.RemotePlan
+	if err := json.Unmarshal(r.body, &started); err != nil || r.status != http.StatusAccepted || started.Plan == nil {
+		t.Fatalf("plan the new head: %d %s", r.status, r.body)
+	}
+	check(started.Plan.Ref)
+}
+
 func TestApplyFromRefusesSpeculative(t *testing.T) {
 	f, tok := devServer(t, &fakeTofu{plan: createOnly})
 	id := keptSpeculative(t, f)

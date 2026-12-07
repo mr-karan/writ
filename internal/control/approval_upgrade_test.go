@@ -133,6 +133,25 @@ func TestApprovalRemovalUpgradeFrom0032(t *testing.T) {
 		if err := begin(id('c'), "RUNR"); !errors.As(err, &na) {
 			t.Errorf("old rejected plan: %v", err)
 		}
+		repository := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42",
+			DefaultBranch: "trunk", Origin: control.FromAPI, AddedAt: t0}
+		head := control.Commit{Repo: "infra", SHA: "head", ReadAt: t0}
+		entry := control.Entry{Kind: "repo-added", Decision: control.Allowed, At: t0}
+		if err := s.AddRepo(ctx, repository, head, entry, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(ctx, `UPDATE plans SET repo = 'infra', source_ref = 'refs/heads/trunk',
+			source_ref_check = 'on-ref', source_commit = 'head' WHERE ref = 'REFR'`); err != nil {
+			t.Fatal(err)
+		}
+		changes := &control.DefaultPlanChanges{Changed: []control.DefaultPlanTarget{{Stack: "s3", Commit: head.SHA, Digest: "digest"}}}
+		if err := s.RecordHeadWithPlans(ctx, head, t0, nil, changes); err != nil {
+			t.Fatal(err)
+		}
+		due, err := s.DefaultPlansDue(ctx, []string{"infra"}, []string{"prod"}, t0, t0, 10)
+		if err != nil || len(due) != 1 || due[0].Stack != "s3" {
+			t.Fatalf("automatic planning after rejection: %+v, %v", due, err)
+		}
 		if err := begin(id('d'), "RUNS"); !errors.As(err, &na) {
 			t.Errorf("old superseded plan: %v", err)
 		}

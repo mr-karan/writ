@@ -117,7 +117,6 @@ const DefaultPlanPerson = "writ-serve"
 // plan of the stack in the env that a person or CI started succeeded: a
 // served env the stack does not live in is never planned. A plan of
 // unchanged sources can satisfy a target even after the head moves. A
-// rejected plan stays rejected until the sources or state change. A
 // refused plan is not retried at the same head, and a failed one is tried
 // at most 3 times, each at least the retry delay after the last.
 const defaultPlanDue = `
@@ -138,7 +137,7 @@ const defaultPlanDue = `
 			ORDER BY n.seq DESC LIMIT 1)
 		AND p.repo = d.repo AND p.source_ref = q.source_ref AND p.source_ref_check = 'on-ref'
 		AND (q.source_commit IN (r.head, d.source_commit) OR d.source_digest <> '' AND q.source_digest = d.source_digest AND q.requested_at >= d.changed_at)
-		AND (p.status IN ('no-changes', 'rejected') OR p.status IN ('pending', 'approved') AND p.expires_at > ? AND
+		AND (p.status = 'no-changes' OR p.status IN ('pending', 'approved') AND p.expires_at > ? AND
 			(p.superseded_by IS NULL OR p.superseded_by = p.id))
 		AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.ended_at >= p.requested_at))
 	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack

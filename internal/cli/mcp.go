@@ -246,7 +246,7 @@ func (t *mcpTools) Plan(ctx context.Context, in mcp.PlanInput) (mcp.Result, erro
 	if in.JSON {
 		return document("plan", buf, err)
 	}
-	return remotePlanText(app, buf, err)
+	return remotePlanText(ctx, app, buf, err)
 }
 
 func (t *mcpTools) GetPlan(ctx context.Context, in mcp.GetPlanInput) (mcp.Result, error) {
@@ -259,7 +259,7 @@ func (t *mcpTools) GetPlan(ctx context.Context, in mcp.GetPlanInput) (mcp.Result
 		if in.JSON {
 			return document("plan", buf, err)
 		}
-		return remotePlanText(app, buf, err)
+		return remotePlanText(ctx, app, buf, err)
 	}
 	r, _, err := t.remote(ctx, "", false)
 	if err != nil {
@@ -287,7 +287,7 @@ func (t *mcpTools) GetPlan(ctx context.Context, in mcp.GetPlanInput) (mcp.Result
 // into buf with --json: a plan as writ plan --remote prints it, but with
 // its policy decision first, so the cut of a long plan keeps the verdict;
 // a run as writ show --remote prints it; any other document's diagnostics.
-func remotePlanText(app *App, buf *bytes.Buffer, err error) (mcp.Result, error) {
+func remotePlanText(ctx context.Context, app *App, buf *bytes.Buffer, err error) (mcp.Result, error) {
 	if err != nil && !errors.Is(err, ErrFailed) {
 		return mcp.Result{}, err
 	}
@@ -300,7 +300,7 @@ func remotePlanText(app *App, buf *bytes.Buffer, err error) (mcp.Result, error) 
 	switch head.Format {
 	case server.FormatRemotePlan:
 		if doc, err = policyFirst(buf, doc); err == nil {
-			err = app.printRemotePlan(false, doc, false)
+			err = app.printRemotePlan(ctx, nil, false, doc, false)
 		}
 	case server.FormatRemoteRun:
 		err = app.printRemoteRun(false, doc)

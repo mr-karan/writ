@@ -205,6 +205,8 @@ func TestPlanApplyForm(t *testing.T) {
 		{"ready", server.ApplyVerdict{}, "Apply this plan", true},
 		{"preview", server.ApplyVerdict{Reason: server.ApplyNotDefaultBranch}, "Preview only", false},
 		{"policy deny", server.ApplyVerdict{Reason: server.ApplyPolicyDenied, Sentence: "A policy denies this apply"}, "A policy denies this apply", false},
+		{"changed sources", server.ApplyVerdict{Reason: server.ApplySourceChanged, Sentence: "The stack's sources changed",
+			FixPlan: "BBBBBBBBBBBBBBBBBBBBBBBBBB"}, `href="/ui/plans/BBBBBBBBBBBBBBBBBBBBBBBBBB">Open the new plan</a>`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Ref: "ref", Env: "prod", Stacks: []server.PlanStack{{Stack: "app"}}, Status: server.PlanReady, ApplyVerdict: &tc.verdict}

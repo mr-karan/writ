@@ -30,7 +30,15 @@ func planAgainForm(body, stack, env string) bool {
 // longer apply and of a run that failed; a plan that still can apply
 // offers none.
 func TestPlanAgain(t *testing.T) {
-	f := newFixtureOn(t, controltest.Default(), planGrant)
+	f := newFixtureOn(t, controltest.Default(), planGrant+`
+grant {
+  teams = ["platform"]
+  stacks = ["network"]
+  envs = ["prod"]
+  can = ["apply"]
+  risks = ["create", "replace"]
+}
+`)
 	live := f.planMain()
 	b := f.browser()
 	b.signIn("/ui/")
@@ -45,11 +53,16 @@ func TestPlanAgain(t *testing.T) {
 		t.Fatalf("the stack's page offers no Plan again:\n%s", text(stack.doc))
 	}
 	if p := b.get("/ui/plans/" + live); planAgainForm(p.body, "network", "prod") {
-		t.Error("a plan that waits for its approval offers Plan again")
+		t.Error("a plan that can apply offers Plan again")
 	}
 
 	// The default branch moved since writ serve read it.
 	head := f.gitlab.Commit(4242, "main", stackFiles("planned again"))
+	changed := b.get("/ui/plans/" + live)
+	if !planAgainForm(changed.body, "network", "prod") || !strings.Contains(text(changed.doc), "different sources for network") ||
+		strings.Contains(text(changed.doc), "writ plan --remote --default-branch") {
+		t.Fatalf("the plan's sources changed:\n%s", text(changed.doc))
+	}
 	f.clock.Add(time.Minute)
 	p := b.post("/ui/stack/plan", url.Values{"stack": {"network"}, "env": {"prod"}}, "same-origin")
 	if p.status != 200 || !strings.HasPrefix(p.url.Path, "/ui/plans/") {

@@ -86,7 +86,7 @@
 {{else}}
 {{if $o.Apply}}<div class="decide"><form method="post" action="/ui/plans/{{$p.ID}}/apply" data-once><button type="submit" class="primary">{{template "icon" "runs"}}Apply this plan</button></form>
 <span class="muted decide-as">as <span class="ref">{{$.Session.Display}}</span></span></div>{{end}}
-{{if $o.Blocked}}<p class="decide-why"><span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span></p>{{end}}
+{{if $o.Blocked}}<p class="decide-why"><span class="msg" data-record="{{planDoc $p}}" data-field="plan.apply_blocked">{{$o.Blocked}}</span>{{with $o.FixPlan}} <a href="/ui/plans/{{.}}">Open the new plan</a>.{{end}}</p>{{end}}
 {{with $p.ApplyVerdict}}{{if .Diagnostics}}<ul class="decide-why">{{range .Diagnostics}}<li>{{.Message}}</li>{{end}}</ul>{{end}}{{end}}
 {{if $o.ApplyOverride}}<form method="post" action="/ui/plans/{{$p.ID}}/apply" class="reason-form" data-once>
 <label for="override-reason">Override reason</label>

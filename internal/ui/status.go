@@ -78,7 +78,7 @@ const planStale = "stale"
 
 type offer struct {
 	Live, Apply, ApplyOverride, Stale, PlanAgain bool
-	Blocked                                      string
+	Blocked, FixPlan                             string
 }
 
 func offerOf(p *server.PlanInfo) offer {
@@ -87,6 +87,12 @@ func offerOf(p *server.PlanInfo) offer {
 	if p.ApplyVerdict != nil {
 		reason, o.Blocked, o.Apply = p.ApplyVerdict.Reason, p.ApplyVerdict.Text(), p.ApplyVerdict.Allowed()
 		o.ApplyOverride = p.ApplyVerdict.CanOverride
+		if key := p.ApplyVerdict.FixPlan; key != "" {
+			o.Blocked = p.ApplyVerdict.Sentence + "."
+			if key != p.ID && key != p.Ref {
+				o.FixPlan = key
+			}
+		}
 	}
 	if o.Live && p.NewerPlan != "" {
 		o.Live, o.Stale, o.Apply, o.ApplyOverride = false, true, false, false

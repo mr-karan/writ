@@ -15,14 +15,20 @@ import (
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/repo"
+	"github.com/mr-karan/writ/internal/runner"
 )
 
 type defaultPlanGit struct {
 	forge.Client
+	head    string
 	tree    []forge.File
 	blobs   map[string][]byte
 	treeErr error
 	blobErr error
+}
+
+func (g defaultPlanGit) Head(context.Context, string, string) (string, error) {
+	return g.head, nil
 }
 
 func (g defaultPlanGit) Tree(context.Context, string, string, string) ([]forge.File, error) {
@@ -78,7 +84,7 @@ func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 			}
 			retry := tc.oldGit
 			retry.blobErr = &forge.Error{Status: http.StatusServiceUnavailable, What: "read the new stack's main.tf"}
-			if changes, err := s.defaultPlanChanges(ctx, r, retry, head, commit); changes != nil || !errors.Is(err, retry.blobErr) {
+			if changes, err := s.defaultPlanChanges(ctx, r, retry, head, commit, new(int)); changes != nil || !errors.Is(err, retry.blobErr) {
 				t.Fatalf("temporary stack read error: changes %+v, error %v", changes, err)
 			}
 
@@ -113,7 +119,7 @@ func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 			}
 			oldGit := tc.oldGit
 			oldGit.blobs = git.blobs
-			changes, err := s.defaultPlanChanges(ctx, r, oldGit, head, commit)
+			changes, err := s.defaultPlanChanges(ctx, r, oldGit, head, commit, new(int))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -143,7 +149,7 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 	r := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42", DefaultBranch: "main",
 		Head: "old", Origin: control.FromAPI, AddedAt: now}
 	unavailable := &forge.Error{Status: http.StatusServiceUnavailable, What: "read the previous head"}
-	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{treeErr: unavailable}, nil, control.Commit{}); changes != nil || !errors.Is(err, unavailable) {
+	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{treeErr: unavailable}, nil, control.Commit{}, new(int)); changes != nil || !errors.Is(err, unavailable) {
 		t.Fatalf("temporary Git host error: changes %+v, error %v", changes, err)
 	}
 
@@ -155,8 +161,75 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 	if _, err := raw.ExecContext(ctx, "UPDATE repo_commits SET tree = '[' WHERE repo = ? AND sha = ?", r.Name, r.Head); err != nil {
 		t.Fatal(err)
 	}
-	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{}, nil, control.Commit{}); changes != nil ||
+	if changes, err := s.defaultPlanChanges(ctx, r, defaultPlanGit{}, nil, control.Commit{}, new(int)); changes != nil ||
 		err == nil || !strings.Contains(err.Error(), "read a commit's tree from the control database") {
 		t.Fatalf("database read error: changes %+v, error %v", changes, err)
+	}
+}
+
+func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
+	ctx, now := t.Context(), time.Now()
+	store, _ := controltest.Open(t, controltest.Default())
+	r := control.Repo{Name: "infra", Forge: "git", Kind: control.GitLab, ProjectID: "42",
+		DefaultBranch: "trunk", Origin: control.FromAPI, AddedAt: now}
+	git := defaultPlanGit{
+		head: "next", blobs: map[string][]byte{},
+		blobErr: &forge.Error{Status: http.StatusServiceUnavailable, What: "read a stack's sources"},
+	}
+	tree := func(at, unreadable string) []forge.File {
+		var files []forge.File
+		for _, stack := range []string{"healthy", "read-before", "read-after"} {
+			for _, file := range []struct{ name, text string }{
+				{".terraform.lock.hcl", "# provider lock\n"},
+				{"main.tf", "terraform {} # " + at + "-" + stack + "\n"},
+			} {
+				id := forge.BlobID([]byte(file.text))
+				files = append(files, forge.File{Path: stack + "/" + file.name, Blob: id})
+				if stack != unreadable || file.name != "main.tf" {
+					git.blobs[id] = []byte(file.text)
+				}
+			}
+		}
+		return files
+	}
+	git.tree = tree("next", "read-after")
+	s := &Server{ctx: ctx, cfg: &Config{}, store: store, now: time.Now, log: slog.New(slog.DiscardHandler),
+		exec: &runner.Local{}, forges: map[string]forgeClient{"git": {cfg: Forge{Kind: r.Kind}, client: &git}}}
+	before, err := repo.Read(ctx, git, r.ProjectID, "old", "", tree("old", "read-before"), store, repo.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.discover(before, r.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.keepBlobs(r.Name, before)
+	if err := store.AddRepo(ctx, r, old, control.Entry{Kind: "test", Decision: control.Allowed, At: now}, nil); err != nil {
+		t.Fatal(err)
+	}
+	sourceFailures := make(map[string]pollSourceFailures)
+	poll := func(want string) {
+		t.Helper()
+		s.pollOnce(ctx, sourceFailures)
+		got, err := store.Repo(ctx, r.Name)
+		if err != nil || got.Head != want {
+			t.Fatalf("polled %s, stored head = %s, want %s. Poll error: %s. Store error: %v", git.head, got.Head, want, got.Error, err)
+		}
+	}
+	poll("old")
+	poll("old")
+	git.head = "new"
+	poll("old")
+	poll("old")
+	poll("new")
+
+	for _, stack := range []string{"healthy", "read-before", "read-after"} {
+		if _, found, err := store.DefaultPlanMerge(ctx, r.Name, stack, git.head, ""); err != nil || !found {
+			t.Fatalf("%s has no target at %s: %v", stack, git.head, err)
+		}
+		digest, err := store.DefaultPlanDigest(ctx, r.Name, stack, "refs/heads/trunk")
+		if err != nil || (digest != "") != (stack == "healthy") {
+			t.Fatalf("%s target digest = %q, %v", stack, digest, err)
+		}
 	}
 }

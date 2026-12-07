@@ -8,6 +8,9 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 - CI prepares the pinned provider cache before running the offline test suite. Run `just providers` online before `just check` on a fresh development setup.
 - The release version file and the published agent plugin's manifest match Writ v0.1.32. The cgroup mount test runs inside the offline CI suite.
+- After two retries at the same default-branch head, unreadable stack sources no longer block plans for other stacks.
+- A plan rejected in an older version no longer blocks automatic planning for its stack.
+- Retry hints for failed or refused plans suggest `--default-branch` only for plans of that branch. Apply refusals for changed sources link to the plan when the control UI is enabled.
 
 ## 0.1.32 - 2026-12-07
 

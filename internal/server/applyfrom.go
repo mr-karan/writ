@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,11 +39,14 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 	if p.Source.Ref != ref || p.Source.RefCheck != control.OnRef {
 		why := fmt.Sprintf("This plan is of %s and repository %s applies only plans of its default branch, %s",
 			refWords(p.Source.Ref), rp.Name, rp.DefaultBranch)
-		fix := merge
-		if p.Source.Ref == "" {
-			fix = "Run " + planCommand + "."
+		if p.Source.Ref != "" {
+			return refuse(why, merge), nil
 		}
-		return refuse(why, fix), nil
+		check := refuse(why, "Run "+planCommand+".")
+		if link := s.planLink(p.ID); link != "" {
+			check.Fix, check.FixPlan = "Open "+link+" and choose Plan again.", p.ID
+		}
+		return check, nil
 	}
 	c, err := s.clientOf(rp)
 	if err != nil {
@@ -67,16 +71,26 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 	if err != nil {
 		return applyCheck{}, err
 	}
+	key := cmp.Or(id, p.ID)
+	link := s.planLink(key)
 	fix := "Run " + planCommand + "."
+	uiFix := "Open " + link + " and choose Plan again."
 	switch {
 	case status == control.Planning:
 		fix = "Writ is planning the new head. Run " + planCommand + " to get the plan ID."
+		uiFix = "Writ is planning the new head. Follow the plan at " + link + "."
 	case status == control.NoChanges:
 		fix = "The new plan changes no resource."
+		uiFix = fix + " Open " + link + "."
 	case id != "":
 		fix = "Run writ apply --remote " + id + "."
+		uiFix = "Open " + link + " and choose Apply this plan."
 	}
-	return blockApply(ApplySourceChanged, diag.State, http.StatusConflict, why, fix), nil
+	check := blockApply(ApplySourceChanged, diag.State, http.StatusConflict, why, fix)
+	if link != "" {
+		check.Fix, check.FixPlan = uiFix, key
+	}
+	return check, nil
 }
 
 // refWords names a plan's ref for a person: branch feat/y, or the ref.

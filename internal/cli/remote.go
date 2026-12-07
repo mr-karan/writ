@@ -136,11 +136,11 @@ type RemotePlanOptions struct {
 // commit of a clean work tree of a repository the control plane reads.
 func (a *App) RemotePlan(ctx context.Context, o RemotePlanOptions) (err error) {
 	defer escapeError(&err, o.JSON)
-	_, doc, err := a.sendRemotePlan(ctx, o)
+	r, doc, err := a.sendRemotePlan(ctx, o)
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(o.JSON, doc, true)
+	return a.printRemotePlan(ctx, r, o.JSON, doc, true)
 }
 
 // sendRemotePlan sends a plan to writ serve and waits for it to end. A
@@ -296,7 +296,7 @@ func (a *App) waitPlan(ctx context.Context, r *remote, ref string) ([]byte, erro
 
 // printRemotePlan prints a writ.remote-plan/v0 document: as is with --json,
 // else the plan's text and a line that names the plan.
-func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error {
+func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc []byte, summaryFirst bool) error {
 	var p server.RemotePlan
 	if err := json.Unmarshal(doc, &p); err != nil {
 		return fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
@@ -325,7 +325,7 @@ func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error 
 		if !asJSON && summaryFirst && p.Plan != nil && len(p.Plan.Stacks) == 1 {
 			plan := p.Plan
 			command := fmt.Sprintf("writ plan --remote --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
-			if plan.Source.Repo != "" && plan.Source.Commit != "" {
+			if r.onDefaultBranch(ctx, plan.Source) {
 				command += " --default-branch --repo " + plan.Source.Repo
 			}
 			a.try(command)
@@ -333,6 +333,20 @@ func (a *App) printRemotePlan(asJSON bool, doc []byte, summaryFirst bool) error 
 		return ErrFailed
 	}
 	return nil
+}
+
+func (r *remote) onDefaultBranch(ctx context.Context, source server.PlanSourceInfo) bool {
+	branch, ok := strings.CutPrefix(source.Ref, "refs/heads/")
+	if !ok || branch == "" || source.Repo == "" || source.Commit == "" {
+		return false
+	}
+	body, err := r.get(ctx, "/v1/repos/"+url.PathEscape(source.Repo), remoteTimeout)
+	if err != nil {
+		return false
+	}
+	var doc server.RepoDoc
+	return json.Unmarshal(body, &doc) == nil && doc.OK && doc.Format == server.FormatRepo &&
+		doc.Repo.Name == source.Repo && doc.Repo.DefaultBranch == branch
 }
 
 func printPlanLine(w io.Writer, p *server.PlanInfo) {
@@ -421,7 +435,7 @@ func (a *App) Show(ctx context.Context, o ShowOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(o.JSON, doc, true)
+	return a.printRemotePlan(ctx, r, o.JSON, doc, true)
 }
 
 // RemoteRuns is `writ runs --remote`: the runs writ serve started in

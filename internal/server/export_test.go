@@ -68,7 +68,7 @@ func (s *Server) Running() (plans, applies int) {
 
 // Poll reads the head of each repository's default branch, as the poll
 // does.
-func (s *Server) Poll() { s.pollOnce(context.Background()) }
+func (s *Server) Poll() { s.pollOnce(context.Background(), make(map[string]pollSourceFailures)) }
 
 // Shed counts the requests refused over the address limit.
 func (s *Server) Shed() int64 { return s.shed.count() }
