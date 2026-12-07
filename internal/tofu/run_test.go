@@ -447,6 +447,11 @@ func fakeTofu(t *testing.T, behaviour string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return fakeTofuLink(t, self, behaviour)
+}
+
+func fakeTofuLink(t *testing.T, self, behaviour string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), fakePrefix+behaviour)
 	if err := os.Symlink(self, path); err != nil {
 		t.Fatal(err)

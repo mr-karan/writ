@@ -238,7 +238,12 @@ func runLimits(t *testing.T) {
 
 func fakeRunnerLimits(t *testing.T, behaviour string, l Limits) *Runner {
 	t.Helper()
-	return newRunnerOpts(t, Options{Binary: fakeTofu(t, behaviour), PluginCache: t.TempDir(), ScratchRoot: t.TempDir(),
+	return runnerLimits(t, fakeTofu(t, behaviour), l)
+}
+
+func runnerLimits(t *testing.T, bin string, l Limits) *Runner {
+	t.Helper()
+	return newRunnerOpts(t, Options{Binary: bin, PluginCache: t.TempDir(), ScratchRoot: t.TempDir(),
 		Timeout: time.Minute, ApplyTimeout: time.Minute, MaxOutput: 1 << 20, Limits: l})
 }
 
@@ -358,7 +363,9 @@ func limitsWithoutCgroupFS(t *testing.T) {
 	if mounts, err := cgroup2Mounts(); err != nil || len(mounts) > 0 {
 		t.Fatalf("the cgroup filesystem is mounted already: %v %v", mounts, err)
 	}
-	r := fakeRunnerLimits(t, "alloc", testLimits)
+	// /proc/self/exe can report a path from the old mount tree after
+	// pivot_root. Use the path we bound into the new root.
+	r := runnerLimits(t, fakeTofuLink(t, self, "alloc"), testLimits)
 	e := r.Enforcement()
 	if e.Cgroup == "" {
 		t.Fatalf("limits are off: %s", e.CgroupOff)

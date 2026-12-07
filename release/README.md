@@ -63,7 +63,7 @@ The release workflow writes the secret `WRIT_MINISIGN_KEY` to a file readable on
 
 ## Publish a release
 
-Update the root `version` file to the release tag, including the `v` prefix, and commit it. Tag that commit and push the tag:
+Add the release heading to `CHANGELOG.md`. Set the same version in `plugin/.claude-plugin/plugin.json` and set the tag with its `v` prefix in the root `version` file. Commit the three changes together. Tag that commit and push the tag.
 
 ```
 git tag -s v0.1.0

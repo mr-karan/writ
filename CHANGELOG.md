@@ -7,6 +7,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 ### Fixed
 
 - CI prepares the pinned provider cache before running the offline test suite. Run `just providers` online before `just check` on a fresh development setup.
+- The release version file and the published agent plugin's manifest match Writ v0.1.32. The cgroup mount test runs inside the offline CI suite.
 
 ## 0.1.32 - 2026-12-07
 
