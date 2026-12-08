@@ -1,6 +1,6 @@
 {
   "name": "writ",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "Change, plan, and review OpenTofu infrastructure through Writ: the writ skill, and the writ mcp server's plan, drift, and schema tools",
   "author": {
     "name": "Karan Sharma",
