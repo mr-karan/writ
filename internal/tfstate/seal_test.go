@@ -2,6 +2,7 @@ package tfstate
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -82,5 +83,116 @@ func TestIndexSecretsSeal(t *testing.T) {
 		if got, err := open(); err == nil {
 			t.Errorf("%s opened: %q", name, got)
 		}
+	}
+}
+
+func TestKeyringOpenOrder(t *testing.T) {
+	newKey := func(b byte) *Key {
+		key, err := NewKey(bytes.Repeat([]byte{b}, KeySize))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	current, first, second := newKey(1), newKey(2), newKey(3)
+	ring := NewKeyring(current, first, second)
+	var tried []*Key
+	got, usedCurrent, err := openWithKeys(ring, func(k *Key) ([]byte, error) {
+		tried = append(tried, k)
+		return []byte("opened"), nil
+	})
+	if err != nil || string(got) != "opened" || !usedCurrent || !slices.Equal(tried, []*Key{current}) {
+		t.Fatalf("opened with %v, current %v, err %v, tried %v", got, usedCurrent, err, tried)
+	}
+	tried = nil
+	refused := errors.New("key refused")
+	_, usedCurrent, err = openWithKeys(ring, func(k *Key) ([]byte, error) {
+		tried = append(tried, k)
+		if k == second {
+			return []byte("opened"), nil
+		}
+		return nil, refused
+	})
+	if err != nil || usedCurrent || !slices.Equal(tried, []*Key{current, first, second}) {
+		t.Fatalf("current %v, err %v, tried %v", usedCurrent, err, tried)
+	}
+}
+
+func TestKeyringSealsWithCurrentKey(t *testing.T) {
+	current, err := NewKey(bytes.Repeat([]byte{1}, KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous, err := NewKey(bytes.Repeat([]byte{2}, KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ring := NewKeyring(current, previous)
+	const env, stack, id, version = "prod", "app", "plan", 4
+	plain := []byte("data")
+	secrets := []string{"secret"}
+	for _, tc := range []struct {
+		name     string
+		seal     func(*Key) []byte
+		ringSeal func() []byte
+		open     func(*Key, []byte) error
+		ringOpen func([]byte, string) error
+	}{
+		{
+			name:     "state",
+			seal:     func(k *Key) []byte { return k.SealState(plain, env, stack, version) },
+			ringSeal: func() []byte { return ring.SealState(plain, env, stack, version) },
+			open: func(k *Key, ciphertext []byte) error {
+				_, err := k.OpenState(ciphertext, env, stack, version)
+				return err
+			},
+			ringOpen: func(ciphertext []byte, env string) error {
+				_, err := ring.OpenState(ciphertext, env, stack, version)
+				return err
+			},
+		},
+		{
+			name:     "plan",
+			seal:     func(k *Key) []byte { return k.SealPlan(plain, id, env, stack) },
+			ringSeal: func() []byte { return ring.SealPlan(plain, id, env, stack) },
+			open: func(k *Key, ciphertext []byte) error {
+				_, err := k.OpenPlan(ciphertext, id, env, stack)
+				return err
+			},
+			ringOpen: func(ciphertext []byte, env string) error {
+				_, err := ring.OpenPlan(ciphertext, id, env, stack)
+				return err
+			},
+		},
+		{
+			name:     "secret set",
+			seal:     func(k *Key) []byte { return k.SealIndexSecrets(secrets, env, stack, version) },
+			ringSeal: func() []byte { return ring.SealIndexSecrets(secrets, env, stack, version) },
+			open: func(k *Key, ciphertext []byte) error {
+				_, err := k.OpenIndexSecrets(ciphertext, env, stack, version)
+				return err
+			},
+			ringOpen: func(ciphertext []byte, env string) error {
+				_, err := ring.OpenIndexSecrets(ciphertext, env, stack, version)
+				return err
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sealed := tc.ringSeal()
+			if err := tc.open(current, sealed); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.open(previous, sealed); err == nil {
+				t.Fatal("previous key opened new ciphertext")
+			}
+			old := tc.seal(previous)
+			if err := tc.ringOpen(old, env); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.ringOpen(old, "staging"); err == nil {
+				t.Fatal("keyring opened ciphertext for another environment")
+			}
+		})
 	}
 }

@@ -471,3 +471,33 @@ func TestPeekBeforeTheMigration(t *testing.T) {
 		t.Fatalf("peek after the migration: %v, %v", got, err)
 	}
 }
+
+func TestOpenForRekeyRequiresMatchingMigrations(t *testing.T) {
+	controltest.Each(t, func(t *testing.T, engine controltest.Engine) {
+		for _, tc := range []struct {
+			name, query, want string
+		}{
+			{"missing", "DELETE FROM schema_migrations WHERE version = 33", "lacks migration 0033_state_moves.sql"},
+			{"extra", "INSERT INTO schema_migrations (version, name, applied_at) VALUES (10000, '10000_newer.sql', 0)", "recorded migration 10000_newer.sql"},
+			{"renamed", "UPDATE schema_migrations SET name = '0033_other.sql' WHERE version = 33", "recorded migration 33 as 0033_other.sql"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				_, loc := controltest.Open(t, engine)
+				raw := controltest.Raw(t, loc)
+				if _, err := raw.ExecContext(t.Context(), tc.query); err != nil {
+					t.Fatal(err)
+				}
+				for _, dryRun := range []bool{true, false} {
+					store, err := control.OpenForRekey(t.Context(), loc, dryRun)
+					if err == nil {
+						store.Close()
+						t.Fatalf("rekey accepted a mismatched schema with dryRun=%t", dryRun)
+					}
+					if !strings.Contains(err.Error(), tc.want) {
+						t.Fatalf("rekey failed with %v, want %q", err, tc.want)
+					}
+				}
+			})
+		}
+	})
+}

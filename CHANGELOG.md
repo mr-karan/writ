@@ -4,6 +4,10 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Added
+
+- Set a server-wide `state_key` to share a key across environments. An environment's `key` takes precedence. Set `previous_state_keys` during a rotation and run `writ serve rekey` to reseal retained HTTP state, saved plans, and secret sets while Writ runs. See [Rotate or merge state keys](docs/server/rotate-state-keys.md).
+
 ### Fixed
 
 - CI prepares the pinned provider cache before running the offline test suite. Run `just providers` online before `just check` on a fresh development setup.

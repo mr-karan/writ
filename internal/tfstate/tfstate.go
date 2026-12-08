@@ -40,8 +40,8 @@ const (
 // Options configures New.
 type Options struct {
 	Store *control.Store
-	// Key returns the key that seals the states of an environment.
-	Key func(env string) (*Key, error)
+	// Key returns the keyring for the states of an environment.
+	Key func(env string) (*Keyring, error)
 	// Keep is how many versions of each stack's state to keep. Zero means
 	// DefaultKeep.
 	Keep int

@@ -829,3 +829,38 @@ func TestRemovedPlanningConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestStateKeyConfig(t *testing.T) {
+	const envKey = `  key = "keys/prod.key"`
+	const shared = `state_key = "keys/shared.key"` + "\n" +
+		`previous_state_keys = ["keys/old-prod.key", "/keys/old-staging.key"]` + "\n"
+	for _, tc := range []struct {
+		name, input, path string
+	}{
+		{"env key", minimal, "/etc/writ/keys/prod.key"},
+		{"env key takes precedence", shared + minimal, "/etc/writ/keys/prod.key"},
+		{"shared key", shared + strings.Replace(minimal, envKey, "", 1), "/etc/writ/keys/shared.key"},
+		{"missing key", strings.Replace(minimal, envKey, "", 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, diags := ParseConfig("/etc/writ/serve.hcl", []byte(tc.input))
+			if tc.path == "" {
+				if !diags.HasErrors() || !strings.Contains(fmt.Sprint(diags), "set key in the env or state_key in the config") {
+					t.Fatalf("expected a missing state key error, got %v", diags)
+				}
+				return
+			}
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			if got := cfg.StateKeyPath(cfg.Envs["prod"]); got != tc.path {
+				t.Fatalf("key path %q, want %q", got, tc.path)
+			}
+			if strings.HasPrefix(tc.input, shared) {
+				if want := []string{"/etc/writ/keys/old-prod.key", "/keys/old-staging.key"}; !slices.Equal(cfg.PreviousStateKeys, want) {
+					t.Fatalf("previous_state_keys = %q, want %q", cfg.PreviousStateKeys, want)
+				}
+			}
+		})
+	}
+}

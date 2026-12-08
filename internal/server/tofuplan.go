@@ -32,11 +32,28 @@ import (
 // refused plan keeps.
 const maxTofuDiagnostics = 40
 
-// initState makes the http state backend whose routes writ serve mounts
-// under /v1/tfstate/, with each environment's state key from its key
-// file, which the backend makes when it does not exist yet.
-func (s *Server) initState() error {
-	s.stateKeys = map[string]*tfstate.Key{}
+// initState builds the HTTP state backend with the configured keyrings.
+func (s *Server) initState(ctx context.Context) error {
+	var devPaths []string
+	if s.cfg.Dev && s.cfg.StateKey == "" && !s.cfg.canCreateStateKeys() {
+		envs, err := s.store.SealedEnvironments(ctx)
+		if err != nil {
+			return err
+		}
+		for _, name := range envs {
+			env, ok := s.envOf(name)
+			if !ok {
+				return fmt.Errorf("env %q is not served", name)
+			}
+			devPaths = append(devPaths, s.cfg.StateKeyPath(env))
+		}
+	}
+	rings, previous, err := s.cfg.loadStateKeys(devPaths)
+	if err != nil {
+		return err
+	}
+	s.previousStateKeys = previous
+	s.stateKeys = rings
 	b, err := tfstate.New(tfstate.Options{Store: s.store, Now: s.now, Log: s.log.With("component", "tfstate"), Key: s.stateKey})
 	if err != nil {
 		return err
@@ -45,23 +62,29 @@ func (s *Server) initState() error {
 	return nil
 }
 
-// stateKey is the key that seals the states and the saved plans of an
-// OpenTofu stack in env.
-func (s *Server) stateKey(env string) (*tfstate.Key, error) {
+func (s *Server) stateKey(env string) (*tfstate.Keyring, error) {
 	e, ok := s.envOf(env)
 	if !ok {
 		return nil, fmt.Errorf("env %s is not served", env)
 	}
 	s.keyMu.Lock()
 	defer s.keyMu.Unlock()
-	if k, ok := s.stateKeys[e.Name]; ok {
+	path := s.cfg.StateKeyPath(e)
+	if k, ok := s.stateKeys[path]; ok {
 		return k, nil
 	}
-	k, err := tfstate.OpenKey(e.Key)
+	readKey := tfstate.ReadKey
+	if s.cfg.canCreateStateKeys() {
+		// Preserve on-demand key creation for dev and per-environment configs
+		// outside a rotation.
+		readKey = tfstate.OpenKey
+	}
+	key, err := readKey(path)
 	if err != nil {
 		return nil, err
 	}
-	s.stateKeys[e.Name] = k
+	k := tfstate.NewKeyring(key, s.previousStateKeys...)
+	s.stateKeys[path] = k
 	return k, nil
 }
 
@@ -218,7 +241,7 @@ func (e *noSecretSet) Error() string {
 // applies against: version v.Serial on the http backend, or the serial v
 // on S3. A stack with no state has none. A state with no set is a
 // *noSecretSet.
-func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Key, env, stack string, onS3 bool, v tofu.Serial) ([]string, error) {
+func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Keyring, env, stack string, onS3 bool, v tofu.Serial) ([]string, error) {
 	if v.Serial == 0 {
 		return nil, nil
 	}
@@ -243,7 +266,7 @@ func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Key, env, stack 
 // The sets carry most secrets on from one to the next, and it stops once
 // the distinct secrets pass what a mask sweeps, so a stack with many sets
 // costs no more than that.
-func (s *Server) knownSecrets(ctx context.Context, key *tfstate.Key, env, stack string) ([]string, error) {
+func (s *Server) knownSecrets(ctx context.Context, key *tfstate.Keyring, env, stack string) ([]string, error) {
 	seen := map[string]struct{}{}
 	var out []string
 	total := 0
@@ -272,7 +295,7 @@ func (s *Server) knownSecrets(ctx context.Context, key *tfstate.Key, env, stack 
 
 // planRead is what planMask needs to find the state a plan read.
 type planRead struct {
-	key        *tfstate.Key
+	key        *tfstate.Keyring
 	env, stack string
 	run        *tofuRun
 	// s3 is the stack's S3 backend, nil on the http backend.

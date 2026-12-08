@@ -75,6 +75,7 @@ Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake. Add this m
     settings = {
       url = "https://writ.example.com";
       trusted_proxies = [ "127.0.0.1/32" ];
+      state_key = "/var/lib/writ/state.key";
 
       issuer.ci = {
         kind = "gitlab-ci";
@@ -85,7 +86,7 @@ Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake. Add this m
         issuer = "ci";
         match.project_id = [ "4242" ];
       };
-      env.prod.key = "/var/lib/writ/prod.key";
+      env.prod = { };
       grant = [{
         teams = [ "planners" ];
         stacks = [ "*" ];
@@ -99,7 +100,7 @@ Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake. Add this m
 
 Configure your reverse proxy to terminate TLS for `settings.url` and forward to `http://127.0.0.1:7340`. Set `trusted_proxies` to the CIDRs of the proxies that connect to Writ.
 
-Provision the environment key as 32 random bytes. Keep it offline in your backups. Put the key and any other secrets in runtime files readable only by the `writ` user. Use quoted absolute file names in Nix so the key material stays outside the store. See [Server config](config.md#env) and [Run isolation and egress](run-isolation.md#set-up-run-isolation).
+Provision the state key as 32 random bytes. Keep it offline in your backups. Put the key and any other secrets in runtime files readable only by the `writ` user. Use quoted absolute file names in Nix so the key material stays outside the store. See [Server config](config.md#env) and [Run isolation and egress](run-isolation.md#set-up-run-isolation).
 
 Activate your system configuration and check the service.
 
@@ -174,7 +175,7 @@ Check your access in a second terminal:
 
 ## Back up Writ
 
-Back up **both** Postgres and every environment's state key file.
+Back up **both** Postgres and the state key files.
 
 ### 1. Back up the control database
 
@@ -184,9 +185,9 @@ pg_dump --format=custom --file=writ-$(date -u +%Y%m%dT%H%M%SZ).dump "postgres://
 
 Under `writ serve --dev`, back up the entire data directory (`~/.local/share/writ/dev`, containing `control.db` and `keys/`).
 
-### 2. Back up every environment's state key offline
+### 2. Back up the state keys offline
 
-Each `env.*.key` (32 random bytes) [seals](../concepts/glossary.md) (encrypts with the environment's key) HTTP-backend states, saved plans, and secret sets. Store encrypted offline copies separately from Postgres backups. Losing a key permanently prevents reading that environment's sealed states, secret sets, and saved plans.
+The shared `state_key` and any environment `key` files [seal](../concepts/glossary.md) (encrypt) HTTP state, saved plans, and secret sets. Store encrypted offline copies of those keys and any `previous_state_keys` separately from Postgres backups. Each database backup needs the keys that could open its data when you took it. See [Rotate or merge state keys](rotate-state-keys.md).
 
 ### 3. Configure retention (optional)
 

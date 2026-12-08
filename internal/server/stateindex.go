@@ -134,7 +134,7 @@ func (s *Server) indexApplied(ctx context.Context, run control.Run, plan control
 // wrote, for a refresh that indexes one of them: a state can hold a
 // value only the plan marks, and a refresh has no plan. It fails no
 // apply. Without them a refresh does not index the version.
-func (s *Server) keepIndexSecrets(ctx context.Context, run control.Run, plan control.Plan, key *tfstate.Key, m *mask.Mask) {
+func (s *Server) keepIndexSecrets(ctx context.Context, run control.Run, plan control.Plan, key *tfstate.Keyring, m *mask.Mask) {
 	secrets := m.Secrets()
 	n, err := s.store.PutIndexSecrets(ctx, plan.Env, plan.Stack, run.ID, func(version int64) []byte {
 		return key.SealIndexSecrets(secrets, plan.Env, plan.Stack, version)

@@ -190,6 +190,14 @@ func (k *Key) SealIndexSecrets(secrets []string, env, stack string, version int6
 // OpenIndexSecrets decrypts what SealIndexSecrets sealed for the same
 // version of the same stack@env.
 func (k *Key) OpenIndexSecrets(sealed []byte, env, stack string, version int64) ([]string, error) {
+	plain, err := k.openIndexSecrets(sealed, env, stack, version)
+	if err != nil {
+		return nil, err
+	}
+	return decodeIndexSecrets(plain, env, stack, version)
+}
+
+func (k *Key) openIndexSecrets(sealed []byte, env, stack string, version int64) ([]byte, error) {
 	n := k.secrets.NonceSize()
 	if len(sealed) < n {
 		return nil, errors.New("sealed index secrets are too short")
@@ -198,6 +206,10 @@ func (k *Key) OpenIndexSecrets(sealed []byte, env, stack string, version int64) 
 	if err != nil {
 		return nil, fmt.Errorf("cannot unseal the index secrets of version %d of the state of %s@%s: the key, the stack, or the version is not the one they were sealed for", version, stack, env)
 	}
+	return plain, nil
+}
+
+func decodeIndexSecrets(plain []byte, env, stack string, version int64) ([]string, error) {
 	var out []string
 	for len(plain) > 0 {
 		size, w := binary.Uvarint(plain)

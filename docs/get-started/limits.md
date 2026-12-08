@@ -46,7 +46,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - Built-in STS role brokers for clouds other than AWS.
 - Multi-stack atomic plans and `--changed` stack detection on the server.
 - `writ login --print-token` and `writ serve --init`.
-- Full server config blocks under `writ serve --dev` (`--dev --config` accepts only `forge`, `repo`, `tofu`, `policy`, `poll_every`, and `poll_every_with_hook`).
+- Full server config under `writ serve --dev`. See [Dev server config](../server/config.md#writ-serve---dev-defaults).
 - Console-to-code automatic MR generation, cloud cost estimation, editor plugins, or a `test` wrapper command.
 
 ### Applies and UI

@@ -69,10 +69,10 @@ func newKey(t *testing.T) *tfstate.Key {
 }
 
 // keys looks an environment's key up in m.
-func keys(m map[string]*tfstate.Key) func(string) (*tfstate.Key, error) {
-	return func(env string) (*tfstate.Key, error) {
+func keys(m map[string]*tfstate.Key) func(string) (*tfstate.Keyring, error) {
+	return func(env string) (*tfstate.Keyring, error) {
 		if k, ok := m[env]; ok {
-			return k, nil
+			return tfstate.NewKeyring(k), nil
 		}
 		return nil, fmt.Errorf("no key for env %s", env)
 	}

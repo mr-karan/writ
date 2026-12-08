@@ -62,12 +62,7 @@ func Dialect(text string, pg bool) string {
 // newer writ, or one whose recorded migration has another name than the
 // file of the same number, is refused.
 func (d *DB) Migrate(ctx context.Context, m Migrations) error {
-	names, err := fs.Glob(m.Files, path.Join(m.Dir, "*.sql"))
-	if err != nil {
-		return err
-	}
-	slices.Sort(names)
-	files, err := engineFiles(names, d.pg)
+	files, err := d.migrationFiles(m)
 	if err != nil {
 		return err
 	}
@@ -86,31 +81,17 @@ func (d *DB) Migrate(ctx context.Context, m Migrations) error {
 				return fmt.Errorf("migrate the %s: %w", m.What, err)
 			}
 		}
-		applied := map[int]string{}
-		rows, err := tx.QueryContext(ctx, "SELECT version, name FROM schema_migrations")
+		rows, err := tx.QueryContext(ctx, migrationHistory)
 		if err != nil {
 			return fmt.Errorf("migrate the %s: %w", m.What, err)
 		}
-		for rows.Next() {
-			var v int
-			var name string
-			if err := rows.Scan(&v, &name); err != nil {
-				rows.Close()
-				return err
-			}
-			applied[v] = name
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		applied, err := readMigrationHistory(rows)
+		if err != nil {
 			return err
 		}
-		versions := make([]int, len(files))
-		for i, f := range files {
-			base := f.name
-			v, err := strconv.Atoi(strings.SplitN(base, "_", 2)[0])
-			if err != nil || len(base) < 6 || base[4] != '_' || v < 1 || i > 0 && v <= versions[i-1] {
-				return fmt.Errorf("migration %s is out of sequence", base)
-			}
-			versions[i] = v
+		var versions []int
+		for _, file := range files {
+			versions = append(versions, file.version)
 		}
 		newest := 0
 		if len(versions) > 0 {
@@ -128,8 +109,8 @@ func (d *DB) Migrate(ctx context.Context, m Migrations) error {
 		if len(applied) > 0 {
 			highest = slices.Max(mapKeys(applied))
 		}
-		for i, f := range files {
-			version, base, file := versions[i], f.name, f.path
+		for _, f := range files {
+			version, base, file := f.version, f.name, f.path
 			if have, ok := applied[version]; ok {
 				if have != base {
 					return fmt.Errorf("the %s recorded migration %d as %s, and this writ's is %s: it was made by another build of writ; make a new database", m.What, version, have, base)
@@ -156,9 +137,79 @@ func (d *DB) Migrate(ctx context.Context, m Migrations) error {
 	})
 }
 
+const migrationHistory = "SELECT version, name FROM schema_migrations"
+
+// CheckMigrations requires the database to record exactly the migrations
+// this binary knows. It reads the history without applying migrations.
+func (d *DB) CheckMigrations(ctx context.Context, m Migrations) error {
+	files, err := d.migrationFiles(m)
+	if err != nil {
+		return err
+	}
+	rows, err := d.QueryContext(ctx, migrationHistory)
+	if err != nil {
+		return fmt.Errorf("read the %s's migration history: %w", m.What, err)
+	}
+	applied, err := readMigrationHistory(rows)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if name, ok := applied[file.version]; !ok {
+			return fmt.Errorf("the %s lacks migration %s", m.What, file.name)
+		} else if name != file.name {
+			return fmt.Errorf("the %s recorded migration %d as %s, and this writ's is %s: use the matching writ binary", m.What, file.version, name, file.name)
+		}
+		delete(applied, file.version)
+	}
+	if len(applied) > 0 {
+		version := slices.Max(mapKeys(applied))
+		return fmt.Errorf("the %s recorded migration %s, which this writ does not have: use the matching writ binary", m.What, applied[version])
+	}
+	return nil
+}
+
+func readMigrationHistory(rows *Rows) (map[int]string, error) {
+	applied := map[int]string{}
+	for rows.Next() {
+		var v int
+		var name string
+		if err := rows.Scan(&v, &name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		applied[v] = name
+	}
+	return applied, errors.Join(rows.Err(), rows.Close())
+}
+
+func (d *DB) migrationFiles(m Migrations) ([]migrationFile, error) {
+	names, err := fs.Glob(m.Files, path.Join(m.Dir, "*.sql"))
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	files, err := engineFiles(names, d.pg)
+	if err != nil {
+		return nil, err
+	}
+	for i, f := range files {
+		base := f.name
+		v, err := strconv.Atoi(strings.SplitN(base, "_", 2)[0])
+		if err != nil || len(base) < 6 || base[4] != '_' || v < 1 || i > 0 && v <= files[i-1].version {
+			return nil, fmt.Errorf("migration %s is out of sequence", base)
+		}
+		files[i].version = v
+	}
+	return files, nil
+}
+
 // migrationFile is a migration this engine runs: the file at path, which
 // it records as name.
-type migrationFile struct{ path, name string }
+type migrationFile struct {
+	path, name string
+	version    int
+}
 
 // engineFiles are the migrations of names that the engine runs, in order:
 // every file of the shared subset, and of each pair of engine files the

@@ -85,7 +85,8 @@ func ParseDevConfig(file string, src []byte) (*Config, diag.List) {
 	}
 	d := &decoder{dir: filepath.Dir(file), src: src, diags: diags}
 	cfg := &Config{PollEvery: DefaultPollEvery}
-	top, many := d.body(b, "the dev config", shape{attrs: []string{"poll_every", "poll_every_with_hook"}, removed: removedPlanningKeys, blocks: []string{"tofu", "policy"}, lists: []string{"repo"}, named: []string{"forge"}})
+	top, many := d.body(b, "the dev config", shape{attrs: []string{"poll_every", "poll_every_with_hook", "state_key", "previous_state_keys"}, removed: removedPlanningKeys, blocks: []string{"tofu", "policy"}, lists: []string{"repo"}, named: []string{"forge"}})
+	d.stateKeys(top, cfg)
 	d.repoParts(top, many, cfg, true)
 	if f, ok := top["tofu"]; ok {
 		cfg.Tofu = d.tofu(f.block())

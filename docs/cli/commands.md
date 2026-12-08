@@ -11,7 +11,8 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | Command | Purpose |
 | --- | --- |
 | `writ serve --config FILE` | Run a team control plane. `--check` validates config, policies, isolation, and notifiers without serving; `--check --notify-test` sends a test event to each notifier ([Deploy a server](../server/deploy.md)). |
-| `writ serve --dev` | Run a single-user loopback control plane backed by SQLite (`$XDG_DATA_HOME/writ/dev`). `--data`, `--listen`, and `--database` override storage/address; `--config FILE` accepts `forge`, `repo`, `poll_every`, `poll_every_with_hook`, `tofu`, and `policy` ([Deploy a server](../server/deploy.md)). |
+| `writ serve --dev` | Run a single-user loopback control plane backed by SQLite (`$XDG_DATA_HOME/writ/dev`). `--data`, `--listen`, and `--database` override storage and listen address. See [Dev server config](../server/config.md#writ-serve---dev-defaults). |
+| `writ serve rekey --config FILE [--dry-run] [--env ENV]` | Reseal retained HTTP state, saved plans, and secret sets. Use `--dry-run` to count rewrites or `--env` to select one environment. See [Rotate or merge state keys](../server/rotate-state-keys.md). |
 | `writ plan` | In a stack directory, plan the current commit of a clean working tree. Infer the environment when exactly one holds readable state for the stack. |
 | `writ plan --remote --stack NAME --commit SHA` | Plan a commit without a local checkout (CI mode; `--repo NAME` optional in GitLab CI). |
 | `writ plan --default-branch` | Plan the newest commit of the repository's default branch, which `writ serve` reads from the Git host itself. In a stack directory, Writ infers the repo and stack. From elsewhere, pass `--stack NAME` and, if needed, `--repo NAME`. Use a personal session. |
@@ -51,7 +52,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--json` | all except `serve`, `mcp`, `ci`, `help` | Emit one JSON document on stdout (`--help`/`-h` still prints plain usage) ([JSON output](json-output.md)). |
 | `--config FILE`, `--check` | `serve` | Load HCL config at `FILE`. `--check` validates config, policies, isolation, and notifiers without serving. |
 | `--notify-test` | `serve` | With `--check`, send a test event to each `notify` destination and fail if any fails. |
-| `--dev`, `--data DIR`, `--listen ADDR`, `--database DSN` | `serve` | Run single-user dev mode on loopback (`127.0.0.1:7340` default), storing files under `--data` (`$XDG_DATA_HOME/writ/dev`) and SQLite or Postgres at `--database`. Use `--config FILE` for `policy`, `tofu`, `forge`, `repo`, `poll_every`, and `poll_every_with_hook`. |
+| `--dev`, `--data DIR`, `--listen ADDR`, `--database DSN` | `serve` | Run single-user dev mode on loopback (`127.0.0.1:7340` default) with SQLite under `--data` (`$XDG_DATA_HOME/writ/dev` by default). Set `--database` to a Postgres URL to use Postgres. |
 | `--out FILE` | `import bulk` | Output `.tf` path (default `imported.tf`). |
 | `--imports FILE` | `import accept PLAN` | Manifest written by `writ import bulk` (for example `imported.imports.json`). |
 | `--type TYPE`, `--id ID` | `import bulk` | Select objects inline without a selection file (repeat `--id`). |

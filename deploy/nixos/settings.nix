@@ -93,7 +93,7 @@ let
     issuer = named { client_secret_file = optional runtimeFile; };
     team = named { };
     env = named {
-      key = mkOption { type = runtimeFile; };
+      key = optional runtimeFile;
       provider_env = optional (types.attrsOf runtimeFile);
       stack_roles = mkOption {
         type = types.listOf (body { });
@@ -134,6 +134,8 @@ in
           && builtins.match ".*[?&]password=.*" value == null
         )
       );
+      state_key = optional runtimeFile;
+      previous_state_keys = optional (types.listOf runtimeFile);
     }
     // single
     // labelled

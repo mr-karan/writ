@@ -32,6 +32,9 @@ type Config struct {
 	// holds the state of every stack@env writ serve plans. Under --dev it
 	// may be the path of a SQLite file.
 	Database string
+	// StateKey is the default key file for environments without their own key.
+	StateKey          string
+	PreviousStateKeys []string
 	// Data is a directory for work files that only writ reads.
 	Data    string
 	PlanTTL time.Duration
@@ -284,7 +287,7 @@ func (c *Config) identity(name string) string {
 // Env is one environment writ serve plans in.
 type Env struct {
 	Name string
-	// Key is the environment's state key file. It never leaves the host.
+	// Key overrides the server's state key file for this environment.
 	Key string
 	// PlanRole is the role a plan's providers get credentials for. ""
 	// gives them none.

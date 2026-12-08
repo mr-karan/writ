@@ -24,7 +24,7 @@ Other boundaries:
 
 - **Carriers:** browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
 - **Webhooks:** a delivery is verified by the pinned repository's secret in constant time (or a `whsec_` signature with a 5-minute replay window), its body is ignored, and every failure gets the same `401` ([API](../server/api.md)).
-- **Encryption at rest:** HTTP states, saved plans, and secret sets use AES-256-GCM with HKDF-derived keys from each env's 32-byte `key` file. Every apply seals its mask's known secrets with the state; a state without a secret set can't be used for an apply until [adopted](../use/adopt-state.md).
+- **Encryption at rest:** HTTP state, saved plans, and secret sets use AES-256-GCM with keys derived from the shared `state_key` or an environment's own `key`. The associated data binds each blob to its environment and stack. Every apply seals its mask's known secrets with the state. Adopt a state without a secret set before applying. See [Adopt existing state](../use/adopt-state.md).
 - **Notifications** carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and their `url_file` and `secret_file` are checked unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
 
 ## Review on the Git host
@@ -49,7 +49,7 @@ Per-IP, per-principal, webhook, concurrency, and timeout defaults live in [API](
 
 ## Known limits and assumptions
 
-- **Host root and the server operator are trusted.** Root, or access to `env.*.key` and Postgres, can decrypt states and assume the configured AWS roles.
+- **Host root and the server operator are trusted.** Access to the control database and a state key can decrypt data sealed with that key. Host root can also assume the configured AWS roles.
 - **`plan_role` scope is your job.** Keep `plan_role` strictly read-only in AWS IAM. Writ chooses which role a run assumes; IAM decides what that role can do.
 - **S3 state isolation is IAM's job.** IAM policies, not Writ grants, isolate S3 keys across stacks within one env.
 - **Egress defaults to `report`, which records but doesn't restrict.** Under `off`, runs and the provider install share the host's network, apart from the metadata rule for provider UIDs, so code a commit chose can reach anything the host reaches. Under `enforce`, an allowed host can still carry data out: `*.amazonaws.com` allows any S3 bucket, and the proxy decides by host and port, not URL or content ([Run isolation and egress](../server/run-isolation.md)).

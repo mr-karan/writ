@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/mr-karan/writ/internal/sqldb"
@@ -57,6 +56,41 @@ type Options struct {
 // it has not applied yet: a postgres:// URL, or the path of a SQLite file.
 // A database migrated by a newer writ is refused.
 func Open(ctx context.Context, opts Options) (*Store, error) {
+	s, err := openStore(opts, "writ serve", false)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.Migrate(ctx, controlMigrations()); err != nil {
+		s.db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// OpenForRekey opens an existing control database without applying schema
+// migrations. The server that owns the database applies migrations on startup.
+func OpenForRekey(ctx context.Context, location string, dryRun bool) (*Store, error) {
+	if !sqldb.IsPostgres(location) {
+		if _, err := os.Stat(location); err != nil {
+			return nil, fmt.Errorf("open control database: %w", err)
+		}
+	}
+	s, err := openStore(Options{Location: location}, "writ serve rekey", dryRun)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.CheckMigrations(ctx, controlMigrations()); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func controlMigrations() sqldb.Migrations {
+	return sqldb.Migrations{Files: migrations, Dir: "migrations", Schema: Schema, Lock: migrationLock, What: what, Now: time.Now}
+}
+
+func openStore(opts Options, appName string, readOnly bool) (*Store, error) {
 	location := opts.Location
 	s := &Store{}
 	var err error
@@ -64,23 +98,19 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 		if err := CheckURL(location); err != nil {
 			return nil, err
 		}
-		s.db, err = sqldb.OpenPostgres(location, sqldb.PostgresOptions{SearchPath: Schema, AppName: "writ serve", MaxConns: 16, What: what, ConnectTimeout: opts.ConnectTimeout})
+		s.db, err = sqldb.OpenPostgres(location, sqldb.PostgresOptions{SearchPath: Schema, AppName: appName, MaxConns: 16, What: what, ConnectTimeout: opts.ConnectTimeout, ReadOnly: readOnly})
 		if errors.Is(err, sqldb.ErrBadURL) {
 			return nil, errors.New("invalid control database URL")
 		}
 	} else {
-		dir := filepath.Dir(location)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, fmt.Errorf("open control database: %w", err)
+		mode := sqldb.Durable
+		if readOnly {
+			mode = sqldb.ReadOnly
 		}
-		s.db, err = sqldb.OpenSQLite(location, sqldb.Durable, what)
+		s.db, err = sqldb.OpenSQLite(location, mode, what)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open control database: %w", err)
-	}
-	if err := s.db.Migrate(ctx, sqldb.Migrations{Files: migrations, Dir: "migrations", Schema: Schema, Lock: migrationLock, What: what, Now: time.Now}); err != nil {
-		s.db.Close()
-		return nil, err
 	}
 	return s, nil
 }

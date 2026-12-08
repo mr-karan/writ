@@ -220,7 +220,7 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 // planSecrets opens the secret set sealed with the state that plan read:
 // its state version on the http backend, or on S3 the serial its opened
 // saved plan holds.
-func (s *Server) planSecrets(ctx context.Context, key *tfstate.Key, plan control.Plan, onS3 bool, saved []byte) ([]string, error) {
+func (s *Server) planSecrets(ctx context.Context, key *tfstate.Keyring, plan control.Plan, onS3 bool, saved []byte) ([]string, error) {
 	read := tofu.Serial{Serial: plan.Tofu.StateVersion}
 	if onS3 {
 		var err error

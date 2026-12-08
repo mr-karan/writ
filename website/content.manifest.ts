@@ -134,6 +134,7 @@ const sections: Section[] = [
       page('docs/server/aws-credentials.md', 'AWS credentials', 'Set up plan and apply roles, S3 state, and provider_env.'),
       page('docs/server/run-isolation.md', 'Run isolation', 'Isolate each OpenTofu step and limit the hosts it reaches.'),
       page('docs/server/secrets.md', 'Secrets and the mask', 'How the mask keeps secrets out of plans and run output, and its limits.'),
+      page('docs/server/rotate-state-keys.md', 'Rotate or merge state keys', 'Reseal state, saved plans, and secret sets while Writ runs.'),
       page('docs/server/migrate-from-terraform.md', 'Migrate from Terraform', 'Move a Terraform stack and its state to Writ and OpenTofu.'),
       page('docs/server/config.md', 'Server config', 'Every setting and block of the writ serve config.'),
       page('docs/server/api.md', 'API', 'Every route of writ serve, its token checks, and its limits.'),

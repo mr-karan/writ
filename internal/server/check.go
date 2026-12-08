@@ -125,23 +125,7 @@ func CheckIsolation(ctx context.Context, cfg *Config, exe string) ([]Check, erro
 		return nil, nil
 	}
 	user := runas.User{UID: r.First, GID: r.First}
-	secret := map[string]string{cfg.Data: "data"}
-	if cfg.TLS != nil {
-		secret[cfg.TLS.Key] = "tls.key"
-	}
-	for _, name := range slices.Sorted(maps.Keys(cfg.Envs)) {
-		e := cfg.Envs[name]
-		secret[e.Key] = "the state key of env " + name
-		for v, p := range e.ProviderEnv {
-			secret[p] = "provider_env " + v + " of env " + name
-		}
-	}
-	for _, n := range cfg.Notifiers {
-		secret[n.URLFile] = "url_file of notify " + n.Name
-		if n.SecretFile != "" {
-			secret[n.SecretFile] = "secret_file of notify " + n.Name
-		}
-	}
+	secret := isolationFiles(cfg)
 	req := probeRequest{Read: slices.Sorted(maps.Keys(secret)), Reach: metadataAddrs}
 	b, _ := json.Marshal(req)
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -187,4 +171,35 @@ func CheckIsolation(ctx context.Context, cfg *Config, exe string) ([]Check, erro
 		checks = append(checks, c)
 	}
 	return checks, nil
+}
+
+func isolationFiles(cfg *Config) map[string]string {
+	secret := map[string]string{cfg.Data: "data"}
+	if cfg.TLS != nil {
+		secret[cfg.TLS.Key] = "tls.key"
+	}
+	if cfg.StateKey != "" {
+		secret[cfg.StateKey] = "state_key"
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Envs)) {
+		e := cfg.Envs[name]
+		if e.Key != "" {
+			secret[e.Key] = "the state key of env " + name
+		}
+		for v, p := range e.ProviderEnv {
+			secret[p] = "provider_env " + v + " of env " + name
+		}
+	}
+	for _, path := range cfg.PreviousStateKeys {
+		if _, ok := secret[path]; !ok {
+			secret[path] = "previous_state_keys"
+		}
+	}
+	for _, n := range cfg.Notifiers {
+		secret[n.URLFile] = "url_file of notify " + n.Name
+		if n.SecretFile != "" {
+			secret[n.SecretFile] = "secret_file of notify " + n.Name
+		}
+	}
+	return secret
 }

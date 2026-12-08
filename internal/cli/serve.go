@@ -63,6 +63,9 @@ func (a *App) Serve(ctx context.Context, o ServeOptions) error {
 		return usagef("--notify-test goes with --check")
 	case o.Check:
 		printDiags(a.humanOutput(), diags)
+		if err := cfg.CheckStateKeys(); err != nil {
+			return err
+		}
 		if err := printServeCheck(a.humanOutput(), o.Config, cfg); err != nil {
 			return err
 		}
@@ -136,6 +139,17 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		fmt.Fprintf(w, "control UI: %s/ui/, sign-in redirects to %s/ui/callback, sessions last %s\n", cfg.URL, cfg.URL, cfg.SessionTTL)
 	}
 	fmt.Fprintf(w, "envs: %s, state in %s\n", strings.Join(sortedKeys(cfg.Envs), ", "), redactURL(cfg.Database))
+	for _, name := range sortedKeys(cfg.Envs) {
+		env := cfg.Envs[name]
+		field := "key"
+		if env.Key == "" {
+			field = "state_key"
+		}
+		fmt.Fprintf(w, "env %s seals with %s %q\n", name, field, cfg.StateKeyPath(env))
+	}
+	if n := len(cfg.PreviousStateKeys); n > 0 {
+		fmt.Fprintf(w, "previous_state_keys is set (%d)\n", n)
+	}
 	if len(cfg.TrustedProxies) > 0 {
 		ps := make([]string, len(cfg.TrustedProxies))
 		for i, p := range cfg.TrustedProxies {

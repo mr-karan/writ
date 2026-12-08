@@ -304,7 +304,7 @@ func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
 // it with a mask that knows the environment's secrets. The run has no
 // role: tofu gets none of the environment's secrets, and the mask learns
 // them, as a refresh of the index does.
-func (s *Server) adoptShow(ctx context.Context, a adoption, key *tfstate.Key, spec runSpec) (tofu.State, *mask.Mask, error) {
+func (s *Server) adoptShow(ctx context.Context, a adoption, key *tfstate.Keyring, spec runSpec) (tofu.State, *mask.Mask, error) {
 	v, err := s.store.LatestState(ctx, a.env, a.stack)
 	if err != nil {
 		return tofu.State{}, nil, fmt.Errorf("read the state version of %s@%s: %w", a.stack, a.env, err)

@@ -54,7 +54,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		Envs: map[string]Env{},
 	}
 	s := shape{
-		attrs:  []string{"url", "listen", "database", "data", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "trusted_proxies", "egress_mode", "provider_registries"},
+		attrs:  []string{"url", "listen", "database", "data", "state_key", "previous_state_keys", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "trusted_proxies", "egress_mode", "provider_registries"},
 		blocks: []string{"tls", "limits", "retention", "ui", "aws", "tofu", "drift", "policy"},
 		lists:  []string{"grant", "repo"},
 		named:  []string{"issuer", "team", "env", "forge", "notify"},
@@ -181,7 +181,11 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		d.errorf(b, "the config needs a team \"NAME\" { ... } block")
 	}
 	d.teams(many["team"], cfg)
-	d.envs(b, many["env"], cfg)
+	d.stateKeys(top, cfg)
+	d.envs(many["env"], cfg)
+	if len(cfg.Envs) == 0 {
+		d.errorf(b, "the config names no env, so nothing can be planned: add an env \"NAME\" { ... } block")
+	}
 	if len(many["grant"]) == 0 {
 		d.errorf(b, "the config needs a grant { ... } block")
 	}
@@ -298,7 +302,18 @@ func (d *decoder) ui(top map[string]field, cfg *Config) {
 	}
 }
 
-func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) {
+func (d *decoder) stateKeys(top map[string]field, cfg *Config) {
+	if f, ok := top["state_key"]; ok {
+		cfg.StateKey = d.path(f.value, "state_key")
+	}
+	if f, ok := top["previous_state_keys"]; ok {
+		for _, item := range d.list(f.value, "previous_state_keys") {
+			cfg.PreviousStateKeys = append(cfg.PreviousStateKeys, d.path(item, "previous_state_keys element"))
+		}
+	}
+}
+
+func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 	for _, blk := range bs {
 		name, key := blk.Labels[0], blk.LabelRanges[0]
 		if !nameRE.MatchString(name) {
@@ -315,8 +330,8 @@ func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) 
 		env := Env{Name: name}
 		if k, ok := r["key"]; ok {
 			env.Key = d.path(k.value, "key")
-		} else {
-			d.errorf(blk, "env %s needs key, the state key file", name)
+		} else if cfg.StateKey == "" {
+			d.errorf(blk, "env %s needs a state key: set key in the env or state_key in the config", name)
 		}
 		role := func(key string) string {
 			x, ok := r[key]
@@ -358,9 +373,6 @@ func (d *decoder) envs(top *hclsyntax.Body, bs []*hclsyntax.Block, cfg *Config) 
 			}
 		}
 		cfg.Envs[name] = env
-	}
-	if len(cfg.Envs) == 0 {
-		d.errorf(top, "the config names no env, so nothing can be planned: add an env \"NAME\" { ... } block")
 	}
 }
 

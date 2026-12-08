@@ -124,14 +124,11 @@ type Server struct {
 	forges          map[string]forgeClient
 	defaultPlanWake chan struct{}
 	// hooks is what the webhook route keeps between deliveries.
-	hooks *hookState
-	// tfstate is the http state backend of the OpenTofu stacks, which
-	// keyMu guards the keys of.
-	tfstate *tfstate.Backend
-	// stateKeys are the keys of each environment's states and saved
-	// plans, under keyMu.
-	stateKeys map[string]*tfstate.Key
-	keyMu     sync.Mutex
+	hooks             *hookState
+	tfstate           *tfstate.Backend
+	previousStateKeys []*tfstate.Key
+	keyMu             sync.Mutex
+	stateKeys         map[string]*tfstate.Keyring // keyed by current key path, guarded by keyMu
 
 	// plans run under ctx; Close cancels it and waits on wg.
 	ctx    context.Context
@@ -218,7 +215,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	if err := s.initForges(); err != nil {
 		return nil, err
 	}
-	if err := s.initState(); err != nil {
+	if err := s.initState(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.initProviders(opts); err != nil {

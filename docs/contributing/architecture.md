@@ -108,7 +108,7 @@ commit ─ repo.TofuSources ─▶ stack files, lock file, backend block
 
 1. **One masking package:** `internal/mask` produces every stored/displayed run output; `internal/archtest` prevents raw state access elsewhere.
 2. **Content-addressed plan IDs:** `tofuPlanID` hashes length-prefixed masked plan, saved plan SHA-256, commit, stack, and env.
-3. **Per-environment sealing:** One key file per env seals HTTP state, saved plans, and secret sets (via separate HKDF labels). No API route returns a saved plan or a secret set.
+3. **Environment-bound sealing:** An environment's current key can come from a shared file or an override. Separate HKDF labels cover HTTP state, saved plans, and secret sets. Associated data binds each blob to its environment, stack, and state version, serial, or plan ID. Previous keys only open existing data. No API route returns a saved plan or a secret set.
 4. **Single-run state tokens:** `tfstate` issues read-only plan tokens and read/write/lock apply tokens stored only as SHA-256 hashes and revoked on run end.
 5. **Trusted plugin cache fills:** `tofu.Runner.Fill` populates `tofu.plugin_cache` from a synthetic config as `writ` (behind a public-only install proxy under `egress_mode` `report`/`enforce`); run UIDs mount the cache read-only.
 6. **Single lifecycle table:** `internal/control/lifecycle.go` owns all valid plan status transitions.

@@ -193,6 +193,7 @@ func (inv *invocation) run(args []string) int {
 		fmt.Fprintln(stdout, "writ "+version)
 		return cli.ExitOK
 	}
+	name, rest = serveSubcommand(name, rest)
 
 	fs := flag.NewFlagSet("writ "+name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -244,6 +245,7 @@ func (inv *invocation) run(args []string) int {
 }
 
 func (inv *invocation) help(g *globals, name string, pos []string) int {
+	name, pos = serveSubcommand(name, pos)
 	fs := flag.NewFlagSet("writ "+name, flag.ContinueOnError)
 	g.register(fs)
 	switch name {
@@ -257,6 +259,13 @@ func (inv *invocation) help(g *globals, name string, pos []string) int {
 	}
 	printHelp(inv.stdout, name, pos, fs)
 	return cli.ExitOK
+}
+
+func serveSubcommand(name string, args []string) (string, []string) {
+	if name == "serve" && len(args) > 0 && args[0] == "rekey" {
+		return "serve rekey", args[1:]
+	}
+	return name, args
 }
 
 // handleSignals stops a command in two steps. The first interrupt closes
@@ -613,6 +622,17 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 				return &cli.UsageError{Msg: "--data, --listen, and --database go with --dev; a team's writ serve takes them from its config"}
 			}
 			return app.Serve(ctx, cli.ServeOptions{Config: *cfg, Check: *check, NotifyTest: *notifyTest, Version: version})
+		}, nil
+	case "serve rekey":
+		cfg := fs.String("config", "", "the config `file`, in HCL")
+		dryRun := fs.Bool("dry-run", false, "count blobs that need resealing without rewriting them")
+		env := fs.Lookup("env")
+		env.Usage = "limit rekey to one `environment`"
+		return func(ctx context.Context, app *cli.App, pos []string) error {
+			if err := noArgs(name, pos); err != nil {
+				return err
+			}
+			return app.Rekey(ctx, cli.RekeyOptions{Config: *cfg, Env: env.Value.String(), DryRun: *dryRun})
 		}, nil
 	case "repo":
 		j := asJSON()

@@ -70,6 +70,7 @@ func DevConfig(o DevOptions) *Config {
 	cfg.Tofu = &Tofu{Binary: "tofu", PluginCache: filepath.Join(o.Data, "tofu", "plugins"), ScratchDir: filepath.Join(o.Data, "tofu", "runs")}
 	if x := o.Extra; x != nil {
 		cfg.Forges, cfg.Repos, cfg.PinRepos, cfg.PollEvery, cfg.PollEveryWithHook = x.Forges, x.Repos, x.PinRepos, x.PollEvery, x.PollEveryWithHook
+		cfg.StateKey, cfg.PreviousStateKeys = x.StateKey, x.PreviousStateKeys
 		if x.Tofu != nil {
 			cfg.Tofu = x.Tofu
 		}
@@ -97,7 +98,11 @@ func (s *Server) envOf(name string) (Env, bool) {
 	if !nameRE.MatchString(name) {
 		return Env{}, false
 	}
-	return Env{Name: name, Key: DevKeyPath(s.cfg.Data, name)}, true
+	e := Env{Name: name}
+	if s.cfg.StateKey == "" {
+		e.Key = DevKeyPath(s.cfg.Data, name)
+	}
+	return e, true
 }
 
 // devPrincipal is the one user of writ serve --dev, when raw is its

@@ -163,7 +163,7 @@ func (s *Server) observeSerial(ctx context.Context, env, stack string, be *repo.
 // tofu apply lets go of the lock before writ serve pulls the state, and
 // OpenTofu 1.13.9 reports no serial it wrote, so a write from elsewhere
 // in that window would be claimed as the apply's.
-func (s *Server) appliedS3(ctx context.Context, run control.Run, plan control.Plan, key *tfstate.Key, m *mask.Mask, masked bool, saved []byte, res tofu.Applied, ok bool) int64 {
+func (s *Server) appliedS3(ctx context.Context, run control.Run, plan control.Plan, key *tfstate.Keyring, m *mask.Mask, masked bool, saved []byte, res tofu.Applied, ok bool) int64 {
 	log := s.log.With("run", run.ID, "stack", plan.Stack, "env", plan.Env)
 	if res.ShowErr != nil {
 		log.Error("read the state the apply left; the next refresh of the index reads it", "err", res.ShowErr)

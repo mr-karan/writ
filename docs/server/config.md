@@ -122,6 +122,8 @@ For a GitLab CI team setup (`kind = "gitlab-ci"` and `kind = "gitlab"`), see [Se
 | `tls` | Optional block: `cert` and `key` PEM file paths. |
 | `database` | Postgres DSN. Passwords forbidden in URL; use peer auth, `?passfile=`, or `PGPASSFILE` ([Deploy and operate writ serve](deploy.md#1-configure-postgres)). Required. |
 | `data` | Working directory for server files. Default `"/var/lib/writ"`. |
+| `state_key` | Path to an existing raw 32-byte state key file. Environments without their own `key` use it to seal HTTP state, saved plans, and secret sets. |
+| `previous_state_keys` | Ordered list of paths to previous state key files. Writ tries them only to open data after the current key fails. Default `[]`. While the list contains any keys, Writ never creates a missing key file. |
 | `provider_uids` | Unused UID range `"FIRST-LAST"` (`1000 <= first <= last < 2^31`, at most `65,536` UIDs, at least `limits.plans` UIDs). Required when any `env` sets a role or `tofu` is configured ([Run isolation and egress](run-isolation.md)). |
 | `aws` | Block: `region`, optional `sts_endpoint`, optional `session` (`15m` to `12h`, default `15m`), optional `session_tags` (`true` or `false`, default `false`; `true` tags each role session with `writ:stack`, `writ:env`, `writ:run-kind`, and `writ:plan`, and needs `sts:TagSession` in each role's trust policy). Required when any `env` sets an AWS role ([AWS roles, credentials, and S3 state](aws-credentials.md)). |
 | `plan_ttl` | Positive duration a plan stays live before expiring. Default `"24h"`. |
@@ -208,11 +210,11 @@ Stack patterns split on `/`. Within a segment, `*`, `?`, and `[...]` match chara
 
 ## env
 
-See [AWS roles, credentials, and S3 state](aws-credentials.md) and [Run isolation and egress](run-isolation.md#configure-egress-filtering).
+See [AWS roles, credentials, and S3 state](aws-credentials.md), [Run isolation and egress](run-isolation.md#configure-egress-filtering), and [Rotate or merge state keys](rotate-state-keys.md).
 
 | Key | Purpose |
 | --- | --- |
-| `key` | Path to a 32-byte key file (raw 32 bytes or 64 hex chars) that [seals](../concepts/glossary.md) (encrypts with the environment's key) HTTP state, saved plans, and secret sets. Required. |
+| `key` | Path to a raw 32-byte key file. Takes precedence over `state_key`. Required when `state_key` is omitted. |
 | `plan_role` | Optional AWS IAM role ARN assumed for plans, drift checks, S3 index refreshes, and adoptions. |
 | `apply_role` | Optional AWS IAM role ARN assumed for applies. |
 | `stack_roles` | Optional repeated block: `stacks` (list of [stack patterns](#stack-patterns), required), `plan_role`, and `apply_role`. A stack takes the roles of the first block, in config order, that matches it, and the env's roles when none does. A block must set each role the env sets ([Per-stack roles](aws-credentials.md#per-stack-roles)). |
@@ -287,19 +289,25 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 | Store | SQLite `control.db` under `$XDG_DATA_HOME/writ/dev` (or `~/.local/share/writ/dev`). `--data DIR` moves it; `--database postgres://...` uses Postgres instead. |
 | Listen | `127.0.0.1:7340` by default. `--listen` accepts loopback addresses only; `:0` picks an ephemeral port. |
 | Identity | 32-byte random token created at startup, written with URL to `client.json` (`0600` in a `0700` dir). Full permissions: team `dev`, principal `dev/USER`. |
-| Environments | Any valid name (`[a-z][a-z0-9_-]{0,62}`) works on demand and gets `keys/ENV.key`. `--env` defaults to `dev`. |
+| Environments | Any valid name (`[a-z][a-z0-9_-]{0,62}`) works on demand and gets `keys/ENV.key` by default. Set `state_key` in the dev config to use a shared key. While `previous_state_keys` contains any keys, Writ never creates a missing key file. In that case, a new on-demand environment without a shared key fails until you provision its key file. `--env` defaults to `dev`. |
 | Credentials | No AWS role assumption. Runs get `PATH=/usr/local/bin:/usr/bin:/bin` (prefixed with `tofu.git`'s dir if set), `AWS_EC2_METADATA_DISABLED=true`, the starting shell's `TF_VAR_*`, and a per-run `HOME`. |
 | Isolation | No `provider_uids`: OpenTofu runs as your user. On Linux, runs use the read-only filesystem view (no access to your other files) but share your network; elsewhere, OpenTofu has your user's filesystem access, and `--data` must keep `TMPDIR` short enough for macOS's 103-byte Unix socket paths. |
 | Single instance | Refuses to start if another dev server answers for the same data directory. Clean shutdown removes `client.json`. |
 | Control UI | `/ui/`, with a one-time 10-minute sign-in link printed at startup and by `writ ui`. |
-| Repositories | `writ repo add .` registers a local Git repository. With `--config FILE`, dev mode also accepts `forge`, `repo`, `poll_every`, `poll_every_with_hook`, `tofu`, and `policy` ([Add a repository](repositories.md)). |
+| Repositories | `writ repo add .` registers a local Git repository. See [Add a repository](repositories.md). |
+| Config | `--config FILE` accepts `forge`, `repo`, `poll_every`, `poll_every_with_hook`, `tofu`, `policy`, `state_key`, and `previous_state_keys`. |
 
 ## What writ serve --check refuses and warns on
+
+`--check` prints the current key path for each environment and indicates when there are previous keys.
+
+When `state_key` is set or `previous_state_keys` contains any keys, startup and `--check` require readable, valid current and previous key files.
 
 `--check` fails with source file and line on:
 
 - Unknown or mistyped settings or blocks, duplicate names, or removed legacy keys (`provider`, `providers_dir`, `limits.files`, `env.secret_env`, `env.state`, `apply_from`, `plan_default_branch`).
 - Undefined issuer, team, operation, risk class, or environment references; issuer missing `identity`.
+- An environment with neither `key` nor `state_key`.
 - Malformed `trusted_proxies` CIDRs or host bits set past prefix length.
 - Invalid `drift` (`every < 1m`, or an interval with missing `tofu` or `limits.plans < 2`), empty `retention` values, `tofu` without `provider_uids`, or out-of-range `limits.run_*`.
 - Invalid `egress_mode`, `report`/`enforce` without `tofu`, `report` (the default with `tofu`) or `enforce` with loopback `http://` `s3_endpoints`, invalid `egress` entries (single-label wildcards, loopback/link-local/metadata/multicast/unspecified/NAT64 IPs), or invalid `provider_registries` hostnames.

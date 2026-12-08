@@ -5,7 +5,7 @@ Each Writ term has one meaning across the docs, CLI, and UI. Where Terraform or 
 | Term | Meaning | In Terraform |
 | --- | --- | --- |
 | stack | A repository directory with `.tf` or `.tofu` files and a committed `.terraform.lock.hcl`. Its name is its path under the repo's `path`, with the repo's `prefix` prepended. See [Repositories](../server/repositories.md). | Root module |
-| environment | A target defined by `env "NAME" { ... }` with its own state sealing key, roles, `provider_env`, and `egress` list. Plans run against `stack@env`, and each `stack@env` has its own state. | Workspace |
+| environment | A target defined by `env "NAME" { ... }` with its own roles, `provider_env`, and `egress` list. It uses the server's shared state key or sets its own. Plans run against `stack@env`, and each `stack@env` has its own state. | Workspace |
 | resource | A managed infrastructure declaration: `resource "TYPE" "NAME" { ... }`. | Resource |
 | object | The real infrastructure item a provider manages, such as a file or security group. | |
 | provider | A Terraform provider binary run by OpenTofu or by `writ import bulk`'s plugin protocol client. | Provider |
