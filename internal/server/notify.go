@@ -6,23 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
-	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/notify"
 )
-
-// A notification's summary is built from Writ's own words, names, counts,
-// and diagnostic classes. For an OpenTofu error it can name a recognized
-// diagnostic heading. It never quotes free-form diagnostic or policy text:
-// it may hold a value the mask doesn't know, and the channel may reach
-// people with no grant on the stack.
 
 // initNotifications starts the dispatcher of the config's notifiers, none
 // when it has none. It reads each url_file and secret_file once.
@@ -130,7 +122,7 @@ func (s *Server) driftLink(env, stack string) string {
 }
 
 // notifyPlan emits plan-failed for a default-branch plan that failed or was refused.
-func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal, onDefault bool) {
+func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *principal, onDefault bool, planErr error) {
 	if s.notifier == nil {
 		return
 	}
@@ -151,15 +143,22 @@ func (s *Server) notifyPlan(ref, env, stack string, res control.PlanResult, p *p
 			}
 		}
 		ev.Event = notify.EventPlanFailed
-		ev.ErrorClass, ev.TofuSummary = notificationError(res.Document)
-		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
+		notifyFailure(&ev, res.Document, planErr)
 		s.notificationMerger(&ev, res.Merge)
 		if res.Status == control.RefusedPlan {
 			check := planStatusVerdict(control.Plan{Status: res.Status, Policy: res.Policy})
 			if check.Reason == ApplyPolicyDenied || check.Reason == ApplyPolicyError {
 				ev.ApplyBlocked = check.Text()
+				ev.ErrorClass, ev.Reason, ev.Fix = string(check.class), alertLine(check.Sentence), check.Fix
+				for _, d := range check.Diagnostics {
+					if d.Severity == "error" {
+						ev.Reason = alertLine(d.Message)
+						break
+					}
+				}
 			}
 		}
+		ev.Summary = "plan " + string(res.Status) + classWords(ev.ErrorClass)
 	default:
 		return
 	}
@@ -216,7 +215,7 @@ func (s *Server) notifyReadyPlan(id string) {
 // notifyRun emits applied or apply-failed for a run that ended. An apply
 // that added, changed, destroyed, imported, and forgot nothing, such as
 // one that only wrote outputs, emits nothing unless it used an override.
-func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunResult, p *principal) {
+func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunResult, p *principal, runErr error) {
 	ev := notify.Event{At: res.EndedAt, Stack: plan.Stack, Env: plan.Env, Status: string(res.Status), StartedBy: actorOf(p), Plan: plan.ID, Run: run.ID, URL: s.runLink(run.ID), Override: run.Override}
 	switch res.Status {
 	case control.RunApplied:
@@ -238,7 +237,7 @@ func (s *Server) notifyRun(run control.Run, plan control.Plan, res control.RunRe
 		}
 	case control.RunFailed:
 		ev.Event = notify.EventApplyFailed
-		ev.ErrorClass, ev.TofuSummary = notificationError(res.Document)
+		notifyFailure(&ev, res.Document, runErr)
 		ev.Summary = "apply failed" + classWords(ev.ErrorClass)
 		s.notificationMerger(&ev, plan.Merge)
 	default:
@@ -258,14 +257,13 @@ func (s *Server) notificationMerger(ev *notify.Event, merge control.PlanMerge) {
 }
 
 // notifyDrift emits drift findings, recoveries, and the first failure in
-// a series. prev is the previous completed status for failures and the
-// previous successful status for findings and recoveries.
-func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
+// a series with the same reason.
+func (s *Server) notifyDrift(c control.DriftCheck, prev control.PreviousDrift, backend string) {
 	if !s.wantsNotification(c.Env, c.Stack, notify.EventDrift) {
 		return
 	}
 	ev := notify.Event{Event: notify.EventDrift, At: c.MadeAt, Stack: c.Stack, Env: c.Env, Status: string(c.Status), StartedBy: driftActor,
-		Plan: c.PlanID, URL: s.driftLink(c.Env, c.Stack), DriftStateChanged: prev != c.Status}
+		Plan: c.PlanID, URL: s.driftLink(c.Env, c.Stack), DriftStateChanged: prev.Status != c.Status}
 	switch c.Status {
 	case control.DriftDrifted:
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -279,7 +277,7 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
 			}
 			ev.CodeDriftCovered = covered
 		}
-		if prev == control.DriftDrifted {
+		if prev.Status == control.DriftDrifted {
 			covered, err := s.store.PreviousDriftCovered(ctx, c)
 			if err != nil {
 				s.log.Warn("check whether a ready notification covered previous code drift", "check", c.Ref, "err", err)
@@ -289,17 +287,20 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.DriftStatus) {
 		ev.Summary = fmt.Sprintf("drifted: %s outside Writ, %s in code", changeWords(c.Outside), changeWords(c.Code))
 		ev.Counts = &notify.Counts{Outside: c.Outside, Code: c.Code}
 	case control.DriftClean:
-		if prev != control.DriftDrifted {
+		if prev.Status != control.DriftDrifted {
 			// Clean after clean, or a first check that finds nothing, is
 			// not news under either drift_mode.
 			return
 		}
 		ev.Summary = "drift cleared: the state matches the code"
 	case control.DriftFailed:
-		if prev == control.DriftFailed {
+		ev.Reason = c.Reason
+		if prev.Status == control.DriftFailed && driftFailureKey(ev.Reason) == driftFailureKey(DriftFailureMessage(prev.Reason)) {
 			return
 		}
-		ev.Summary = DriftFailureMessage(c.Error)
+		ev.DriftStateChanged = true
+		ev.Summary = ev.Reason
+		ev.Fix = s.driftFailureFix(c.Reason, c.Stack, c.Env, backend)
 		ev.URL = s.link("/ui/drift/" + c.Ref)
 	default:
 		return
@@ -421,58 +422,6 @@ func (s *Server) notifyOutsideWrite(env, stack string, serial int64) {
 	s.emit(notify.Event{Event: notify.EventOutsideWrite, Stack: stack, Env: env, Status: "outside-write",
 		Summary: fmt.Sprintf("state serial %d was written outside Writ", serial), StartedBy: outsideActor,
 		Counts: &notify.Counts{Serial: serial}, URL: s.driftLink(env, stack)})
-}
-
-// classRE is the shape of a diagnostic class: a word of Writ's own, never
-// free text.
-var classRE = regexp.MustCompile(`^[a-z][a-z-]{0,23}$`)
-
-// classWords names an error class in a summary, as " (provider)", or ""
-// when there is none.
-func classWords(class string) string {
-	if class == "" {
-		return ""
-	}
-	return " (" + class + ")"
-}
-
-func notificationError(doc []byte) (class, heading string) {
-	var d struct {
-		Diagnostics []Diagnostic `json:"diagnostics"`
-	}
-	if json.Unmarshal(doc, &d) != nil {
-		return "", ""
-	}
-	for i, dg := range d.Diagnostics {
-		if dg.Severity == "error" && classRE.MatchString(dg.Class) {
-			if dg.Class == string(diag.TofuError) && i+1 < len(d.Diagnostics) {
-				next := d.Diagnostics[i+1]
-				if next.Class == dg.Class {
-					heading = tofuHeading(next.Message)
-				}
-			}
-			return dg.Class, heading
-		}
-	}
-	return "", ""
-}
-
-// Only static headings can go to a channel. A masked OpenTofu message
-// can still include values from an unadopted state or the plan's inputs.
-func tofuHeading(message string) string {
-	if _, heading, ok := strings.Cut(message, ": "); ok {
-		message = heading
-	}
-	switch message {
-	case "Cycle", "Duplicate resource configuration", "Error acquiring the state lock", "Error in function call",
-		"Failed to query available provider packages", "Inconsistent dependency lock file",
-		"Invalid count argument", "Invalid expression", "Invalid for_each argument", "Invalid function argument",
-		"Invalid reference", "Invalid value for input variable", "Missing required argument",
-		"Reference to undeclared input variable", "Reference to undeclared resource", "Unsupported argument", "Unsupported attribute":
-		return message
-	default:
-		return ""
-	}
 }
 
 // changeWords counts changes in words: 1 change, 2 changes.

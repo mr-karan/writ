@@ -25,6 +25,7 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/diag"
+	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/notify"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
@@ -436,10 +437,11 @@ notify "other-stacks" {
 		}
 
 		// A plan whose OpenTofu output quotes the provider_env secret.
+		const rawStderr = "synthetic-raw-stderr"
 		runner.mu.Lock()
 		runner.plan = func() (tofu.Plan, error) {
 			line := `{"type":"diagnostic","diagnostic":{"severity":"error","summary":"provider error with secret ` + tofuEnvSecret + ` and ` + tofuCanary + `"}}`
-			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(line + "\n")}
+			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(line + "\n"), Stderr: []byte(rawStderr)}
 		}
 		runner.mu.Unlock()
 		files := tofuFiles()
@@ -455,7 +457,7 @@ notify "other-stacks" {
 		if key == "" {
 			key = p2.Plan.Ref
 		}
-		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (tofu-error)" || ev.ErrorClass != "tofu-error" ||
+		if ev := got.event; ev.Plan != key || ev.Status != p2.Plan.Status || ev.Summary != "plan "+p2.Plan.Status+" (tofu-error)" || ev.ErrorClass != "tofu-error" || !strings.Contains(ev.Reason, "provider error with secret (sensitive)") ||
 			ev.URL != f.cfg.URL+"/ui/plans/"+url.PathEscape(key) {
 			t.Errorf("plan-failed for a %s plan: %s", p2.Plan.Status, got.raw)
 		}
@@ -475,12 +477,12 @@ notify "other-stacks" {
 			t.Fatalf("run 3 is %s, want failed", run3.Run.Status)
 		}
 		got = both(notify.EventApplyFailed)
-		if ev := got.event; ev.Run != run3.Run.ID || ev.Status != "failed" || !strings.HasPrefix(ev.Summary, "apply failed") || ev.URL != f.cfg.URL+"/ui/runs/"+run3.Run.ID {
+		if ev := got.event; ev.Run != run3.Run.ID || ev.Status != "failed" || !strings.HasPrefix(ev.Summary, "apply failed") || ev.Reason != "apply error quoting (sensitive)" || ev.URL != f.cfg.URL+"/ui/runs/"+run3.Run.ID {
 			t.Errorf("apply-failed: %s", got.raw)
 		}
 
 		// on-change hears each drift transition. every-check also hears
-		// repeated findings. Both hear only the first failure.
+		// repeated findings. Both hear the first failure and any change in reason.
 		runner.mu.Lock()
 		runner.apply = nil
 		runner.plan = driftPlan(true)
@@ -500,22 +502,48 @@ notify "other-stacks" {
 		look()
 		every.waitFor(notify.EventDrift)
 		webhook.quiet()
-		runner.mu.Lock()
-		runner.plan = func() (tofu.Plan, error) {
-			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1}
+		setFailure := func(request string) {
+			runner.mu.Lock()
+			defer runner.mu.Unlock()
+			runner.plan = func() (tofu.Plan, error) {
+				events := fmt.Sprintf(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"provider refused the operation, RequestID: %s"}}
+{"type":"diagnostic","diagnostic":{"severity":"error","summary":"configuration failed validation near %s"}}
+`, request, tofuEnvSecret)
+				return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(events)}
+			}
 		}
-		runner.mu.Unlock()
+		setFailure("request-first")
 		look()
 		got = both(notify.EventDrift)
-		if ev := got.event; ev.Status != "failed" || ev.Summary != "OpenTofu could not plan this stack" ||
+		if ev := got.event; ev.Status != "failed" || ev.Reason != "provider refused the operation" ||
 			!strings.HasPrefix(ev.URL, f.cfg.URL+"/ui/drift/") {
 			t.Errorf("drift failure: %s", got.raw)
 		}
 		every.waitFor(notify.EventDrift)
+		setFailure("request-second")
 		look()
+		check := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+		driftResponse := f.do("GET", "/v1/drift/"+check.Ref, f.token(nil), nil)
+		var detail server.DriftCheckDoc
+		if driftResponse.status != http.StatusOK || json.Unmarshal(driftResponse.body, &detail) != nil || detail.Check == nil ||
+			detail.Check.Reason != "provider refused the operation" ||
+			(!strings.Contains(detail.Check.Error, "RequestID: request-second\nerror: configuration failed validation near (sensitive)") ||
+				strings.Contains(detail.Check.Error, tofuEnvSecret)) {
+			t.Fatalf("expected the full diagnostic and a separate reason: %d %s", driftResponse.status, driftResponse.body)
+		}
 		every.quiet()
 		webhook.quiet()
 		slack.quiet()
+		runner.mu.Lock()
+		runner.plan = func() (tofu.Plan, error) {
+			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 2}
+		}
+		runner.mu.Unlock()
+		look()
+		if ev := both(notify.EventDrift).event; ev.Status != "failed" || ev.Reason != "tofu plan exited with code 2" {
+			t.Errorf("drift failure changed: %+v", ev)
+		}
+		every.waitFor(notify.EventDrift)
 		runner.mu.Lock()
 		runner.plan = driftPlan(false)
 		runner.mu.Unlock()
@@ -528,6 +556,17 @@ notify "other-stacks" {
 		look()
 		every.quiet()
 		webhook.quiet()
+
+		runner.mu.Lock()
+		runner.plan = func() (tofu.Plan, error) {
+			return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 2}
+		}
+		runner.mu.Unlock()
+		look()
+		if ev := both(notify.EventDrift).event; ev.Status != "failed" || ev.Reason != "tofu plan exited with code 2" {
+			t.Errorf("drift failed after recovery: %+v", ev)
+		}
+		every.waitFor(notify.EventDrift)
 
 		// A serial no apply of writ serve wrote is judged once. The reads
 		// start after the last apply ended, or the store judges nothing.
@@ -553,7 +592,7 @@ notify "other-stacks" {
 			t.Errorf("other-stacks heard %d events of app", n)
 		}
 
-		canaries := []string{tofuCanary, tofuEnvSecret, tofuOutside, secret, "WEBHOOK_SECRET_PATH", "SLACK_SECRET_PATH", gitlabToken}
+		canaries := []string{tofuCanary, tofuEnvSecret, tofuOutside, rawStderr, secret, "WEBHOOK_SECRET_PATH", "SLACK_SECRET_PATH", gitlabToken}
 		for _, rec := range slices.Concat(webhook.all(), slack.all(), every.all()) {
 			if rec.event.Plan == branch.Plan.Ref {
 				t.Errorf("failed merge request plan sent a notification: %s", rec.raw)
@@ -606,7 +645,7 @@ notify "other-stacks" {
 		var names []string
 		for _, n := range doc.Notifiers {
 			names = append(names, n.Name)
-			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 7 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
+			if n.Name == "ops-webhook" && (n.Kind != "webhook" || n.Delivered != 9 || n.Failed != 0 || n.LastOKAt == "" || n.Error != "" || n.DriftMode != "on-change") {
 				t.Errorf("ops-webhook in GET /v1/config: %+v", n)
 			}
 		}
@@ -890,7 +929,7 @@ grant {
 	}
 	f.mrPlan(merge(42, "broken-plan"), "main", "network", "104")
 	got := chat.waitFor(notify.EventPlanFailed)
-	if raw := string(got.raw); !strings.Contains(raw, `"text":"OpenTofu could not plan this commit.\nUnsupported argument"`) ||
+	if raw := string(got.raw); !strings.Contains(raw, `"text":"main.tf:3:5: Unsupported argument"`) ||
 		!strings.Contains(raw, `"title":"Merged by","value":"@merger"`) ||
 		strings.Contains(raw, tofuCanary) || strings.Contains(raw, "Details are on") {
 		t.Fatalf("plan failure: %s", raw)
@@ -913,9 +952,277 @@ grant {
 		t.Fatalf("run: %+v", run.Run)
 	}
 	got = chat.waitFor(notify.EventApplyFailed)
-	if raw := string(got.raw); !strings.Contains(raw, `"text":"OpenTofu could not apply this commit."`) ||
-		!strings.Contains(raw, `"title":"Merged by","value":"@merger"`) || strings.Contains(raw, tofuCanary) ||
-		strings.Contains(raw, "unknown value") {
+	if raw := string(got.raw); !strings.Contains(raw, `"text":"provider returned an unknown value (sensitive)"`) ||
+		!strings.Contains(raw, `"title":"Merged by","value":"@merger"`) || strings.Contains(raw, tofuCanary) {
 		t.Fatalf("apply failure: %s", raw)
+	}
+}
+
+func TestFailureAlertSamples(t *testing.T) {
+	t.Run("adoption", func(t *testing.T) {
+		chat := newHookSink(t)
+		runner := &fakeTofu{plan: func() (tofu.Plan, error) {
+			return tofu.Plan{File: savedPlan(t, "demo", 24), JSON: []byte(adoptPlanJSON)}, nil
+		}}
+		f := tofuS3Fixture(t, runner, func(cfg string) string {
+			return cfg + peopleUI(t) + failureChat(t, chat, notify.EventPlanFailed)
+		})
+		now := time.Now()
+		if _, err := f.srv.ObserveS3("prod", "app", tofu.Serial{Lineage: "demo", Serial: 24}, now, func() time.Time { return now }); err != nil {
+			t.Fatal(err)
+		}
+		files := tofuS3Files()
+		branch := f.gitlab.Commit(4242, "topic", files)
+		head := f.gitlab.Commit(4242, "main", files)
+		f.gitlab.Merge(4242, 42, head, branch)
+		f.srv.Poll()
+
+		body := chat.waitFor(notify.EventPlanFailed).raw
+		plans, _, err := f.store.Plans(context.Background(), control.PlanFilter{StartedBy: control.StartedByWrit, Limit: 1}, time.Now())
+		if err != nil || len(plans) != 1 || plans[0].Status != control.Failed {
+			t.Fatalf("expected an automatic failed plan: %+v, %v", plans, err)
+		}
+		ref := plans[0].Ref
+		checkFailureChat(t, body,
+			"no secret set for state version 24 of app@prod\n`writ state adopt app --env prod --serial 24 --reason \"record existing state\"`",
+			f.cfg.URL+"/ui/plans/"+ref)
+	})
+
+	t.Run("not at head", func(t *testing.T) {
+		chat := newHookSink(t)
+		runner := &fakeTofu{plan: driftPlan(false)}
+		f := tofuFixtureEdit(t, runner, uidLines(t), withForge(t, peopleUI(t)+failureChat(t, chat, notify.EventDrift)))
+		files := tofuFiles()
+		missing := tofuStack("infra/other")
+		old := f.gitlab.Commit(4242, "main", missing)
+		if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+			t.Fatalf("add repo: %d %s", r.status, r.body)
+		}
+		if err := f.srv.FillIndex("prod", "app", 1, []byte(tofuStateJSON)); err != nil {
+			t.Fatal(err)
+		}
+
+		f.srv.LookForDrift(time.Hour)
+		failed := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+		checkFailureChat(t, chat.waitFor(notify.EventDrift).raw,
+			"no repository of this control plane holds app as an OpenTofu stack at the head of its default branch\nAdd the stack back to the default branch. Writ retries after 15m.",
+			f.cfg.URL+"/ui/drift/"+failed.Ref)
+
+		// A merge adds the stack while the stored head still points to
+		// the older commit. Drift can check it before the poll runs.
+		head := f.gitlab.Commit(4242, "main", files)
+		if rp, err := f.store.Repo(context.Background(), "infra"); err != nil || rp.Head != old {
+			t.Fatalf("expected cached head %s, got %s, %v", old, rp.Head, err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		f.srv.LookForDrift(time.Millisecond)
+		c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+		if c.Status != server.DriftClean || c.Commit != head {
+			t.Fatalf("drift check of live head %s: %+v", head, c)
+		}
+		chat.quiet()
+
+		f.srv.Poll()
+		file := files["infra/app/main.tf"]
+		file.Content += "\n# Updated stack\n"
+		files["infra/app/main.tf"] = file
+		next := f.gitlab.Commit(4242, "main", files)
+		if rp, err := f.store.Repo(context.Background(), "infra"); err != nil || rp.Head != head {
+			t.Fatalf("expected cached head %s, got %s, %v", head, rp.Head, err)
+		}
+		time.Sleep(5 * time.Millisecond)
+		f.srv.LookForDrift(time.Millisecond)
+		c = checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+		if c.Status != server.DriftClean || c.Commit != next {
+			t.Fatalf("drift check of updated stack at %s: %+v", next, c)
+		}
+		f.srv.LookForDrift(time.Hour)
+		if latest := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); latest.Ref != c.Ref {
+			t.Fatalf("an older indexed head made the stack due again: %+v", latest)
+		}
+		chat.quiet()
+	})
+}
+
+func failureChat(t *testing.T, chat *hookSink, event notify.EventKind) string {
+	t.Helper()
+	return fmt.Sprintf(`
+notify "failure-chat" {
+  kind = "slack"
+  url_file = %q
+  events = [%q]
+}
+`, writeSecretFile(t, "failure-chat-url", chat.srv.URL), event)
+}
+
+func checkFailureChat(t *testing.T, body []byte, text, link string) {
+	t.Helper()
+	var msg struct {
+		Attachments []struct {
+			Title, Text string
+			TitleLink   string `json:"title_link"`
+			Fields      []struct{ Title, Value string }
+		}
+	}
+	if err := json.Unmarshal(body, &msg); err != nil || len(msg.Attachments) != 1 {
+		t.Fatalf("decode Slack payload: %v, %s", err, body)
+	}
+	a := msg.Attachments[0]
+	if a.Text != text || a.TitleLink != link {
+		t.Fatalf("want text %q and link %q, got %s", text, link, body)
+	}
+	if a.Title == "Plan failed" {
+		ref := link[strings.LastIndexByte(link, '/')+1:]
+		field := "<" + link + "|" + ref[:min(8, len(ref))] + ">"
+		if !slices.ContainsFunc(a.Fields, func(f struct{ Title, Value string }) bool { return f.Title == "Plan" && f.Value == field }) {
+			t.Fatalf("plan field should link to %s: %s", link, body)
+		}
+	}
+	var lines []string
+	for _, f := range a.Fields {
+		lines = append(lines, f.Title+": "+f.Value)
+	}
+	t.Logf("%s\n%s\n%s\nLink: %s", a.Title, a.Text, strings.Join(lines, "\n"), a.TitleLink)
+}
+
+func TestApplyFailureNotifications(t *testing.T) {
+	for _, kind := range []string{"STS denial", "provider install", "state changed", "missing secret set"} {
+		t.Run(kind, func(t *testing.T) {
+			chat := newHookSink(t)
+			runner := &fakeTofu{}
+			edit := func(cfg string) string {
+				return cfg + peopleUI(t) + failureChat(t, chat, notify.EventApplyFailed)
+			}
+			var f *fixture
+			var denyRole func()
+			if kind == "STS denial" {
+				fixture, sts := tofuS3FixtureSTS(t, runner, edit)
+				f = fixture
+				denyRole = func() { sts.Deny(f.cfg.Envs["prod"].ApplyRole) }
+			} else {
+				f = tofuApplyFixtureEdit(t, runner, edit)
+			}
+			if kind == "missing secret set" {
+				first := readyTofuPlan(t, f, "initial")
+				if run := f.tofuRun(f.reviewer(), map[string]any{"plan": first}); run.Run.Status != server.RunApplied {
+					t.Fatalf("initial apply: %+v", run.Run)
+				}
+			}
+			files := tofuFiles()
+			files["infra/app/updated.tf"] = forgetest.File{Content: "# Updated stack\n"}
+			p, _ := f.planCommit(files, "main")
+			if p.Plan.Status != server.PlanReady {
+				t.Fatalf("ready plan: %+v", p.Plan)
+			}
+			var reason, fix, apiDetail string
+			switch kind {
+			case "STS denial":
+				denyRole()
+				reason = "STS refused the environment's role: AccessDenied"
+				fix = "Check the environment role's trust policy and Writ's permission to assume it."
+				apiDetail = f.cfg.Envs["prod"].ApplyRole
+			case "provider install":
+				runner.mu.Lock()
+				runner.fill = func(*tofu.Net) error {
+					return &tofu.StepError{Step: "init", Code: 1, Stderr: []byte("synthetic install stderr: " + tofuEnvSecret)}
+				}
+				runner.mu.Unlock()
+				reason = "install the providers of " + tofu.LockFile + " into the plugin cache: tofu init exited with code 1"
+				fix = "Check the provider installation error and try again."
+				apiDetail = "synthetic install stderr: (sensitive)"
+			case "state changed":
+				runner.mu.Lock()
+				runner.apply = func(context.Context, stateCall) ([]byte, error) { return nil, tofu.ErrStale }
+				runner.mu.Unlock()
+				reason = "OpenTofu refused plan " + p.Plan.ID + ": the state of app@prod changed after the plan was made; plan again"
+				fix = "Plan the default branch again."
+			case "missing secret set":
+				if _, err := controltest.Raw(t, f.loc).ExecContext(t.Context(), "UPDATE tfstate_versions SET index_secrets = NULL"); err != nil {
+					t.Fatal(err)
+				}
+				reason = "no secret set for state version 1 of app@prod"
+				fix = "`writ state adopt app --env prod --version 1 --reason \"record existing state\"`"
+			}
+			run := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
+			if run.Run.Status != string(control.RunFailed) || apiDetail != "" && !strings.Contains(run.Text, apiDetail) {
+				t.Fatalf("apply did not fail as expected: %+v\n%s", run.Run, run.Text)
+			}
+			checkFailureChat(t, chat.waitFor(notify.EventApplyFailed).raw, reason+"\n"+fix, f.cfg.URL+"/ui/runs/"+run.Run.ID)
+		})
+	}
+}
+
+func TestDriftAdoptionNotifications(t *testing.T) {
+	for _, backend := range []string{control.BackendHTTP, control.BackendS3} {
+		t.Run(backend, func(t *testing.T) {
+			chat := newHookSink(t)
+			runner := &fakeTofu{}
+			edit := func(cfg string) string {
+				return cfg + peopleUI(t) + failureChat(t, chat, notify.EventDrift)
+			}
+			var f *fixture
+			version, flag := 1, "version"
+			if backend == control.BackendS3 {
+				version, flag = 24, "serial"
+				runner.plan = func() (tofu.Plan, error) {
+					return tofu.Plan{File: savedPlan(t, "demo", 24), JSON: []byte(adoptPlanJSON)}, nil
+				}
+				f = tofuS3Fixture(t, runner, edit)
+				f.gitlab.Commit(4242, "main", tofuS3Files())
+				now := time.Now()
+				if _, err := f.srv.ObserveS3("prod", "app", tofu.Serial{Lineage: "demo", Serial: 24}, now, func() time.Time { return now }); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f = tofuApplyFixtureEdit(t, runner, edit)
+				id := readyTofuPlan(t, f, "initial")
+				if run := f.tofuRun(f.reviewer(), map[string]any{"plan": id}); run.Run.Status != server.RunApplied {
+					t.Fatalf("initial apply: %+v", run.Run)
+				}
+				if _, err := controltest.Raw(t, f.loc).ExecContext(t.Context(), "UPDATE tfstate_versions SET index_secrets = NULL"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			f.srv.LookForDrift(time.Hour)
+			c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+			reason := fmt.Sprintf("drift unknown: no secret set for state version %d of app@prod", version)
+			fix := fmt.Sprintf(`writ state adopt app --env prod --%s %d --reason "record existing state"`, flag, version)
+			checkFailureChat(t, chat.waitFor(notify.EventDrift).raw, reason+"\n`"+fix+"`", f.cfg.URL+"/ui/drift/"+c.Ref)
+		})
+	}
+}
+
+func TestDriftUsesIndexedHeadWhenRefreshFails(t *testing.T) {
+	for _, failure := range []string{"head", "snapshot"} {
+		t.Run(failure, func(t *testing.T) {
+			chat := newHookSink(t)
+			runner := &fakeTofu{plan: driftPlan(false)}
+			f := tofuApplyFixtureEdit(t, runner, func(cfg string) string {
+				return cfg + peopleUI(t) + failureChat(t, chat, notify.EventDrift)
+			})
+			rp, err := f.store.Repo(t.Context(), "infra")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := f.srv.FillIndex("prod", "app", 1, []byte(tofuStateJSON)); err != nil {
+				t.Fatal(err)
+			}
+			if failure == "head" {
+				f.gitlab.DeleteBranch(4242, "main")
+			} else {
+				files := tofuFiles()
+				lock := tofuLockFile + "\n# Updated lock file\n"
+				files["infra/app/"+tofu.LockFile] = forgetest.File{Content: lock}
+				f.gitlab.Commit(4242, "main", files)
+				f.gitlab.Tamper(forge.BlobID([]byte(lock)), "# Bad blob\n")
+			}
+			f.srv.LookForDrift(time.Hour)
+			c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+			if c.Status != server.DriftClean || c.Commit != rp.Head {
+				t.Fatalf("expected a check of the indexed head %s, got %+v", rp.Head, c)
+			}
+			chat.quiet()
+		})
 	}
 }

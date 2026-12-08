@@ -14,7 +14,8 @@ import (
 // keepDriftChecks is how many drift checks each stack@env keeps.
 const keepDriftChecks = 20
 
-const driftRetryBackoff = 15 * time.Minute
+// DriftRetryBackoff is how long a failed check waits for an early retry.
+const DriftRetryBackoff = 15 * time.Minute
 
 // DriftStatus is where a drift check is, or what it found.
 type DriftStatus string
@@ -75,6 +76,8 @@ type DriftCheck struct {
 	Changes       []DriftChange
 	// Error says why a failed check made no plan, swept by the mask.
 	Error string
+	// Reason is the failure summary used for notifications. Older checks have none.
+	Reason string
 	// DriftedSince is when the first check of an unbroken run of drifted
 	// checks ended, zero for a check that is not drifted.
 	DriftedSince time.Time
@@ -95,6 +98,8 @@ const driftTargets = `SELECT env, stack FROM state_index_stacks UNION SELECT env
 // the last check stale. A stack@env with a check planning or an apply
 // running is skipped.
 func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration, envs []string, limit int) ([]StackEnv, error) {
+	// A check can read a live head ahead of the index. Only a later
+	// successful poll can make the check due on a different head.
 	q := `SELECT t.env, t.stack FROM (` + driftTargets + `) t
 		LEFT JOIN drift_checks d ON d.ref = (SELECT e.ref FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack
 			ORDER BY e.started_at DESC, e.ref DESC LIMIT 1)
@@ -106,8 +111,9 @@ func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration
 			OR d.started_at < (SELECT max(r.ended_at) FROM runs r WHERE r.env = t.env AND r.stack = t.stack)
 			OR d.started_at < (SELECT i.outside_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
 			OR d.started_at < (SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
-			OR EXISTS (SELECT 1 FROM repos r WHERE r.name = d.repo AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
-	args := []any{now.Add(-every).UnixMilli(), now.Add(-driftRetryBackoff).UnixMilli()}
+			OR EXISTS (SELECT 1 FROM repos r WHERE r.name = d.repo AND r.polled_at > d.started_at AND r.error = ''
+			  AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
+	args := []any{now.Add(-every).UnixMilli(), now.Add(-DriftRetryBackoff).UnixMilli()}
 	if envs != nil {
 		if len(envs) == 0 {
 			return nil, nil
@@ -148,25 +154,32 @@ func (s *Store) BeginDrift(ctx context.Context, ref, env, stack string, at time.
 	})
 }
 
+// PreviousDrift is the prior successful check for a finding or recovery,
+// or the prior completed check and its reason for a failure.
+type PreviousDrift struct {
+	Status DriftStatus
+	Reason string
+}
+
 // FinishDrift records how a drift check ended, and keeps the newest
 // checks of its stack@env. It ends the check's state tokens. A check
 // during which an apply of the stack@env ran may have read a state that
 // apply was changing, so it is deleted instead, and FinishDrift reports
 // false: DriftDue finds the stack@env due again. For notification
-// deduplication it returns the previous completed status for failures
-// and the previous clean or drifted status for other results.
-func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatus, error) {
+// deduplication it returns the previous completed check for failures and the
+// previous successful check for other results.
+func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, PreviousDrift, error) {
 	switch c.Status {
 	case DriftClean, DriftDrifted, DriftFailed:
 	default:
-		return false, "", fmt.Errorf("a drift check cannot end %s", c.Status)
+		return false, PreviousDrift{}, fmt.Errorf("a drift check cannot end %s", c.Status)
 	}
 	changes, err := json.Marshal(orNone(c.Changes))
 	if err != nil {
-		return false, "", err
+		return false, PreviousDrift{}, err
 	}
 	stored := false
-	var prevStatus DriftStatus
+	var prev PreviousDrift
 	err = s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		var env, stack string
 		var started int64
@@ -191,16 +204,16 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatu
 		}
 		var last DriftStatus
 		var lastSince int64
-		err = tx.QueryRowContext(ctx, `SELECT status, drifted_since FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning'
-			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&last, &lastSince)
+		err = tx.QueryRowContext(ctx, `SELECT status, drifted_since, COALESCE(NULLIF(reason, ''), error) FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning'
+			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&last, &lastSince, &prev.Reason)
 		if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 			return err
 		}
-		prevStatus = last
+		prev.Status = last
 		if c.Status != DriftFailed && last == DriftFailed {
-			prevStatus = ""
+			prev = PreviousDrift{}
 			err = tx.QueryRowContext(ctx, `SELECT status FROM drift_checks WHERE env = ? AND stack = ? AND status IN ('clean', 'drifted')
-				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&prevStatus)
+				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&prev.Status)
 			if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 				return err
 			}
@@ -213,8 +226,8 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatu
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE drift_checks SET status = ?, made_at = ?, plan_id = ?, repo = ?, source_commit = ?, outside = ?, code = ?,
-				changes = ?, error = ?, drifted_since = ? WHERE ref = ?`,
-			string(c.Status), c.MadeAt.UnixMilli(), c.PlanID, c.Repo, c.Commit, c.Outside, c.Code, string(changes), c.Error, since, c.Ref)
+				changes = ?, error = ?, reason = ?, drifted_since = ? WHERE ref = ?`,
+			string(c.Status), c.MadeAt.UnixMilli(), c.PlanID, c.Repo, c.Commit, c.Outside, c.Code, string(changes), c.Error, c.Reason, since, c.Ref)
 		if err != nil {
 			return err
 		}
@@ -224,7 +237,7 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, DriftStatu
 		stored = err == nil
 		return err
 	})
-	return stored, prevStatus, err
+	return stored, prev, err
 }
 
 func orNone(cs []DriftChange) []DriftChange {
@@ -264,17 +277,17 @@ func (s *Store) DiscardPlanningDriftChecks(ctx context.Context) (int64, error) {
 	return n, err
 }
 
-const driftColumns = `ref, env, stack, status, started_at, made_at, plan_id, repo, source_commit, outside, code, changes, error, drifted_since`
+const driftColumns = `ref, env, stack, status, started_at, made_at, plan_id, repo, source_commit, outside, code, changes, error, reason, drifted_since`
 
 // driftRow is a drift check's columns as the store keeps them.
 type driftRow struct {
-	ref, env, stack, status, plan, repo, commit, changes, errText string
-	started, made, outside, code, since                           int64
+	ref, env, stack, status, plan, repo, commit, changes, errText, reason string
+	started, made, outside, code, since                                   int64
 }
 
 func (r driftRow) check() (DriftCheck, error) {
 	c := DriftCheck{Ref: r.ref, Env: r.env, Stack: r.stack, Status: DriftStatus(r.status), StartedAt: fromMS(r.started), PlanID: r.plan,
-		Repo: r.repo, Commit: r.commit, Outside: int(r.outside), Code: int(r.code), Error: r.errText}
+		Repo: r.repo, Commit: r.commit, Outside: int(r.outside), Code: int(r.code), Error: r.errText, Reason: r.reason}
 	if r.made > 0 {
 		c.MadeAt = fromMS(r.made)
 	}
@@ -289,7 +302,7 @@ func (r driftRow) check() (DriftCheck, error) {
 
 func scanDrift(sc scanner) (DriftCheck, error) {
 	var r driftRow
-	if err := sc.Scan(&r.ref, &r.env, &r.stack, &r.status, &r.started, &r.made, &r.plan, &r.repo, &r.commit, &r.outside, &r.code, &r.changes, &r.errText, &r.since); err != nil {
+	if err := sc.Scan(&r.ref, &r.env, &r.stack, &r.status, &r.started, &r.made, &r.plan, &r.repo, &r.commit, &r.outside, &r.code, &r.changes, &r.errText, &r.reason, &r.since); err != nil {
 		return DriftCheck{}, err
 	}
 	return r.check()
@@ -470,16 +483,16 @@ func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit 
 // nullDrift holds the columns of a drift check that a LEFT JOIN may leave
 // NULL.
 type nullDrift struct {
-	ref, env, stack, status, plan, repo, commit, changes, errText sqldb.NullString
-	started, made, outside, code, since                           sqldb.NullInt64
+	ref, env, stack, status, plan, repo, commit, changes, errText, reason sqldb.NullString
+	started, made, outside, code, since                                   sqldb.NullInt64
 }
 
 func (n *nullDrift) dest() []any {
-	return []any{&n.ref, &n.env, &n.stack, &n.status, &n.started, &n.made, &n.plan, &n.repo, &n.commit, &n.outside, &n.code, &n.changes, &n.errText, &n.since}
+	return []any{&n.ref, &n.env, &n.stack, &n.status, &n.started, &n.made, &n.plan, &n.repo, &n.commit, &n.outside, &n.code, &n.changes, &n.errText, &n.reason, &n.since}
 }
 
 func (n *nullDrift) row() driftRow {
 	return driftRow{ref: n.ref.String, env: n.env.String, stack: n.stack.String, status: n.status.String, plan: n.plan.String, repo: n.repo.String,
-		commit: n.commit.String, changes: n.changes.String, errText: n.errText.String, started: n.started.Int64, made: n.made.Int64,
+		commit: n.commit.String, changes: n.changes.String, errText: n.errText.String, reason: n.reason.String, started: n.started.Int64, made: n.made.Int64,
 		outside: n.outside.Int64, code: n.code.Int64, since: n.since.Int64}
 }

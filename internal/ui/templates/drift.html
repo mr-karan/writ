@@ -28,9 +28,10 @@
 <h1>Drift check <code class="id">{{short $c.Ref}}</code> {{template "status" $c.Status}}</h1>
 </div>
 <p class="meta"><a href="{{link "/ui/stack" "stack" .Stack "env" .Env "view" "drift"}}">{{.Stack}}</a> in {{.Env}}{{if $c.Commit}} · commit <code>{{short $c.Commit}}</code> of {{$c.Repo}}{{end}}</p>
-{{with .Adopt}}{{template "adopt-hint" .}}{{end}}
-{{with .Failure}}<div class="note note-error" role="alert">{{template "icon" "fail"}}<div>{{.}}
-{{with $c.Error}}<details><summary>Error details</summary><div class="msg" data-record="{{record "format" "writ.drift-check/v0" "check.ref" $c.Ref}}" data-field="check.error">{{.}}</div></details>{{end}}
+{{with $c.Reason}}<div class="note note-error" role="alert">{{template "icon" "fail"}}<div data-record="{{record "format" "writ.drift-check/v0" "check.ref" $c.Ref}}">
+<span class="msg" data-field="check.reason">{{.}}</span>
+{{with $c.Fix}}<p>{{if $.Data.FixCommand}}<code class="cmd">{{.}}</code>{{else}}<span class="msg" data-field="check.fix">{{.}}</span>{{end}}</p>{{end}}
+{{if ne . $c.Error}}{{with $c.Error}}<details><summary>Error details</summary><div class="msg" data-field="check.error">{{.}}</div></details>{{end}}{{end}}
 </div></div>{{end}}
 <section class="card" aria-labelledby="h-check">
 <div class="card-head"><h2 id="h-check" class="by">{{template "icon" "timer"}}<span>Drift check{{with .Every.Text}}, every <time datetime="{{$.Data.Every.ISO}}">{{.}}</time>{{end}}</span></h2></div>

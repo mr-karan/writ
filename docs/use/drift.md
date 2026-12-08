@@ -74,7 +74,7 @@ A clean check clears the drifted flag. Writ keeps the newest 20 checks per `stac
 
 ### Open one drift check
 
-`/ui/drift/REF` shows a single check's timing, `stack@env`, default-branch commit, and outside and code changes. For a failed check, open **Error details** to see the diagnostic. The page also shows a `writ state adopt` command when the state needs adoption. `/ui/plans/PLAN` for a drift check redirects here. Both `/ui/drift/REF` and `GET /v1/drift/REF` (`writ.drift-check/v0`) require `read` on the stack.
+`/ui/drift/REF` shows a single check's timing, `stack@env`, default-branch commit, and outside and code changes. A failed check shows the diagnostic and any known fix. If the diagnostic spans more than one line, open **Error details** for the rest. `/ui/plans/PLAN` for a drift check redirects here. Both `/ui/drift/REF` and `GET /v1/drift/REF` (`writ.drift-check/v0`) require `read` on the stack.
 
 ## When drift checks run
 
@@ -85,14 +85,14 @@ While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP 
 - Each check refreshes every resource with `plan_role`, never takes the last free plan slot, and skips stacks with an active apply.
 - If an apply starts mid-check, Writ discards the check result and queues it again.
 - If Writ stops mid-check, it discards the interrupted check and retries it after startup.
-- A failed check is due again 15 minutes after it ends, or sooner if its regular interval comes due. A `drift` notifier alerts on the first failure in a series of failed checks.
+- A failed check is due again 15 minutes after it ends, or sooner if its regular interval comes due. A `drift` notifier alerts on the first failure. It alerts again when the reason changes or a successful check breaks the series.
 - Writ keeps the newest 20 checks per `stack@env`.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| `drift unknown: no secret set for state version N of stack@env` | The state was written outside Writ. Run [`writ state adopt`](adopt-state.md). |
+| The check reports a state version with no secret set | Run the [`writ state adopt`](adopt-state.md) command from the check. |
 | `local_file` or `local_sensitive_file` always shows as deleted outside OpenTofu | Each run uses a fresh temporary directory, so files from earlier applies aren't on disk. |
 | `409 state` when applying a drift check plan | Drift checks keep no saved plan. Run `writ plan --remote` for a default-branch plan. |
 | No check starts during an apply | Writ skips stacks with active applies. If an apply starts mid-check, Writ discards the result and queues it again. |
@@ -102,7 +102,7 @@ While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP 
 
 - Built-in alert channels are Slack and signed HTTP webhooks ([Notifications](../ci/notifications.md)); email isn't built. Drift findings also appear in the control UI, `GET /v1/drift`, and server JSON logs (`drift found` at `WARN`).
 - [Policies](../policies/write-a-policy.md) don't evaluate drift checks.
-- Drift checks use the default branch head as last read by polling or webhooks.
+- Drift checks read the Git host's current default-branch head, even before the next repository poll. If that read fails, Writ checks the last indexed head when it has the stack.
 - Drift checks don't record per-run egress network lists.
 
 ## Next steps

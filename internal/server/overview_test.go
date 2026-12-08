@@ -28,7 +28,7 @@ func TestOverviewByGrant(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
-		failing, _ := f.planCommit(tofuFiles(), "main")
+		failing, _ := f.planCommit(driftFiles(), "main")
 		runner.mu.Lock()
 		runner.apply = func(context.Context, stateCall) ([]byte, error) {
 			return nil, &tofu.StepError{Step: "apply", Code: 1}

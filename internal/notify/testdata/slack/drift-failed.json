@@ -1,0 +1,29 @@
+{
+  "attachments": [
+    {
+      "fallback": "Drift check failed: payments/api@prod",
+      "color": "#d1242f",
+      "title": "Drift check failed",
+      "title_link": "https://writ.example.com/ui/drift/EXAMPLE",
+      "text": "no repository of this control plane holds payments/api as an OpenTofu stack at the head of its default branch\nAdd the stack back to the default branch. Writ retries after 15m.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

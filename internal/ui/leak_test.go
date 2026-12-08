@@ -810,9 +810,9 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 		t.Fatalf("stored drift check: %+v %v", driftStacks, err)
 	}
 	driftRef := driftStacks[0].Last.Ref
-	adopt := "writ state adopt app --env staging --version 1 --reason REASON"
+	adopt := "writ state adopt app --env staging --version 1 --reason \"record existing state\""
 	for _, path := range []string{"/ui/plans/" + unsealed.Plan.Ref, "/ui/stack?stack=app&env=staging"} {
-		if body, _ := x.page(path); !strings.Contains(body, adopt) {
+		if _, page := x.page(path); !strings.Contains(words(page), adopt) {
 			t.Errorf("%s lacks %q", path, adopt)
 		}
 	}

@@ -176,7 +176,7 @@ func (r *fakeTofu) plans() int {
 func TestDriftChecks(t *testing.T) {
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
-	main, err := f.store.Repo(context.Background(), "infra")
+	applied, err := f.store.LastApplied(t.Context(), "prod", "app", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,8 +208,8 @@ func TestDriftChecks(t *testing.T) {
 	if listed.Every != "1h" || app.StartedBy != server.StartedByDrift {
 		t.Fatalf("GET /v1/drift says checks run every %q, and its check of app was started by %q; want 1h and drift", listed.Every, app.StartedBy)
 	}
-	if app.Status != "clean" || app.Plan == "" || app.Commit != main.Head || app.Repo != "infra" || app.Outside+app.Code != 0 || app.DriftedSince != "" || app.Error != "" {
-		t.Fatalf("the check of app: %+v, want clean at %s", app, main.Head)
+	if app.Status != "clean" || app.Plan == "" || app.Commit != applied.Source.Commit || app.Repo != "infra" || app.Outside+app.Code != 0 || app.DriftedSince != "" || app.Error != "" {
+		t.Fatalf("the check of app: %+v, want clean at %s", app, applied.Source.Commit)
 	}
 
 	n = runner.plans()

@@ -59,7 +59,6 @@ func FormatSlack(ev Event) ([]byte, error) { return formatSlack(ev, Target{}) }
 
 func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 	ev.Stack, ev.Env, ev.Summary, ev.StartedBy.Display = oneLine(ev.Stack), oneLine(ev.Env), oneLine(ev.Summary), oneLine(ev.StartedBy.Display)
-	ev.ErrorClass = oneLine(ev.ErrorClass)
 	var c Counts
 	if ev.Counts != nil {
 		c = *ev.Counts
@@ -102,7 +101,7 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 			a.Text = "The state matches the code again."
 		case DriftFailed:
 			a.Color, a.Title = colorRed, "Drift check failed"
-			a.Text = escapeSlack(ev.Summary)
+			a.Text = failedText(ev)
 		default:
 			a.Color, a.Title = colorAmber, "Drift found"
 			var s []string
@@ -142,25 +141,22 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 		sourceFields(&f, ev.Source)
 	case EventApplyFailed:
 		a.Color, a.Title = colorRed, "Apply failed"
-		a.Text = failedText("apply", ev)
+		a.Text = failedText(ev)
 		stackFields()
 		startedBy()
 		mergedBy()
 		f.add("Plan", code(shortID(ev.Plan)))
-		f.add("Run", code(shortID(ev.Run)))
+		f.add("Run", failureLink(ev.URL, ev.Run))
 	case EventPlanFailed:
 		a.Color, a.Title = colorRed, "Plan failed"
 		if ev.Status == "refused" {
 			a.Title = "Plan refused"
 		}
-		a.Text = failedText("plan", ev)
-		if ev.ApplyBlocked != "" {
-			a.Text = escapeSlack(ev.ApplyBlocked)
-		}
+		a.Text = failedText(ev)
 		stackFields()
 		startedBy()
 		mergedBy()
-		f.add("Plan", code(shortID(ev.Plan)))
+		f.add("Plan", failureLink(ev.URL, ev.Plan))
 	case EventTest:
 		a.Color, a.Title = colorGrey, "Test message"
 		a.Text = escapeSlack(capitalize(ev.Summary))
@@ -296,36 +292,26 @@ func (l *fieldList) add(title, value string) {
 	}
 }
 
-// classReasons says in words what a failure of each error class means, and
-// whose it is to fix.
-var classReasons = map[string]string{
-	"syntax":     "The code does not parse.",
-	"provider":   "A provider, the cloud API, the lock file, or the Git host returned an error.",
-	"state":      "The plan is stale or expired, or the stack is busy.",
-	"saved-plan": "The plan no longer matches the branch's code.",
-	"state-io":   "Writ could not read or write its database. Try again.",
-	"usage":      "Writ could not start this operation.",
-	"auth":       "The token is missing or invalid.",
-	"denied":     "A grant is missing.",
-	"policy":     "A mandatory policy refused it.",
-	"internal":   "Writ hit a bug; the code is not at fault. Tell the Writ maintainers.",
+func failedText(ev Event) string {
+	text := escapeSlack(oneLine(ev.Reason))
+	if ev.Fix != "" {
+		fix := escapeSlack(oneLine(ev.Fix))
+		if strings.HasPrefix(ev.Fix, "writ ") {
+			fix = code(oneLine(ev.Fix))
+		}
+		text += "\n" + fix
+	}
+	return text
 }
 
-func failedText(operation string, ev Event) string {
-	if ev.ErrorClass == "tofu-error" {
-		text := "OpenTofu could not " + operation + " this commit."
-		if ev.TofuSummary != "" {
-			text += "\n" + escapeSlack(oneLine(ev.TofuSummary))
-		}
-		return text
+func failureLink(rawURL, id string) string {
+	if id == "" {
+		return ""
 	}
-	if reason, ok := classReasons[ev.ErrorClass]; ok {
-		return reason
+	if u := linkURL(rawURL); u != "" {
+		return "<" + escapeSlack(u) + "|" + escapeSlack(shortID(id)) + ">"
 	}
-	if ev.ErrorClass != "" {
-		return "Error class " + code(ev.ErrorClass) + "."
-	}
-	return ""
+	return code(shortID(id))
 }
 
 // target is stack@env, or whichever of the two is set.

@@ -4,6 +4,7 @@
       "fallback": "Plan failed: payments/api@prod",
       "color": "#d1242f",
       "title": "Plan failed",
+      "text": "The stack's environment is no longer configured",
       "fields": [
         {
           "title": "Stack",

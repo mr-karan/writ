@@ -136,8 +136,8 @@ func TestNoScriptWalk(t *testing.T) {
 		{"/ui/stack?stack=network&env=prod&group=module", 200, "tls_private_key.ca_key"},
 		{"/ui/stack?stack=network&env=prod&group=flat&q=CA-KEY", 200, "1 of 1 resources match"},
 		{"/ui/stack?stack=network&env=prod&q=nothing-matches", 200, "0 of 1 resources match"},
-		{"/ui/stack?stack=network&env=staging", 200, "writ state adopt network --env staging --version 1 --reason REASON"},
-		{"/ui/plans/" + unsealed.Ref, 200, "writ state adopt network --env prod --version 1 --reason REASON"},
+		{"/ui/stack?stack=network&env=staging", 200, "writ state adopt network --env staging --version 1 --reason \"record existing state\""},
+		{"/ui/plans/" + unsealed.Ref, 200, "writ state adopt network --env prod --version 1 --reason \"record existing state\""},
 		{"/ui/login/dev", http.StatusUnauthorized, "this sign-in link was used already"},
 		{"/ui/no-such-page", http.StatusNotFound, "the control UI has no page /ui/no-such-page"},
 	} {

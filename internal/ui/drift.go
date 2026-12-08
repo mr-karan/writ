@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/server"
@@ -14,8 +15,7 @@ type driftData struct {
 	Every      span
 	Check      *server.DriftCheckInfo
 	Took       span
-	Adopt      string
-	Failure    string
+	FixCommand bool
 }
 
 // driftCheck shows one drift check of GET /v1/drift/{id}: what started
@@ -32,16 +32,13 @@ func (u *UI) driftCheck(w http.ResponseWriter, r *http.Request, s *server.Sessio
 	}
 	c := doc.Check
 	d := driftData{Env: doc.Env, Stack: doc.Stack, Check: c}
-	if c.Status == server.DriftFailed {
-		d.Failure = server.DriftFailureMessage(c.Error)
-	}
 	if every, err := time.ParseDuration(doc.Every); err == nil && every > 0 {
 		d.Every = span{doc.Every, fmt.Sprintf("PT%dS", int(every.Seconds()))}
 	}
 	if c.CheckedAt != "" {
 		d.Took.Text, d.Took.ISO = took(c.StartedAt, c.CheckedAt)
 	}
-	d.Adopt, _ = server.AdoptCommand(c.Error, doc.Stack, doc.Env, doc.Backend)
+	d.FixCommand = strings.HasPrefix(c.Fix, "writ ")
 	p := &page{Title: "Drift check " + short(c.Ref), Section: "overview", Data: d}
 	p.Here.Env, p.Here.Stack = doc.Env, doc.Stack
 	p.Crumbs = []crumb{

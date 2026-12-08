@@ -227,6 +227,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 type noSecretSet struct {
 	env, stack string
 	version    int64
+	onS3       bool
 }
 
 func (e *noSecretSet) Error() string {
@@ -253,7 +254,7 @@ func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Keyring, env, st
 		sealed, err = s.store.IndexSecrets(ctx, env, stack, v.Serial)
 	}
 	if errors.Is(err, control.ErrNotFound) {
-		return nil, &classedError{diag.State, &noSecretSet{env: env, stack: stack, version: v.Serial}}
+		return nil, &classedError{diag.State, &noSecretSet{env: env, stack: stack, version: v.Serial, onS3: onS3}}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the secret set of state version %d of %s@%s: %w", v.Serial, stack, env, err)

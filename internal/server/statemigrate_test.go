@@ -243,6 +243,12 @@ func TestMigrateStateS3(t *testing.T) {
 		!strings.Contains(string(r.body), "the state of app@prod is at version 1, and the plan read version 0") {
 		t.Fatalf("an apply of a plan on S3 after the migration: %d %s", r.status, r.body)
 	}
+	// Drift refuses the default branch's code while it still uses S3.
+	f.srv.LookForDrift(time.Hour)
+	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != "failed" || !strings.Contains(c.Error, moved) {
+		t.Fatalf("the drift check of code on S3 after the migration: %+v", c)
+	}
+
 	runner.mu.Lock()
 	runner.plan = tofuPlanJSONOf("["+petNoOp+"]", outputSame, "[]")
 	runner.mu.Unlock()
@@ -255,13 +261,7 @@ func TestMigrateStateS3(t *testing.T) {
 	if during != http.StatusOK {
 		t.Fatalf("the plan on the http backend read the state with %d, want 200", during)
 	}
-	// The drift check plans the default branch's head: refused while it
-	// keeps the state on S3, and against version 1 once it switches.
-	f.srv.LookForDrift(time.Hour)
-	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != "failed" || !strings.Contains(c.Error, moved) {
-		t.Fatalf("the drift check of code on S3 after the migration: %+v", c)
-	}
-	f.gitlab.Commit(4242, "main", tofuFiles())
+
 	f.srv.Poll()
 	time.Sleep(5 * time.Millisecond)
 	f.srv.LookForDrift(0)

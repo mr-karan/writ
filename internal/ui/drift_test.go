@@ -93,7 +93,7 @@ func TestDriftCheckDetailPage(t *testing.T) {
 	for _, want := range []string{
 		"Drift check " + fc.Ref[:8] + " failed",
 		"drift unknown: no secret set for state version 1 of app@staging",
-		"writ state adopt app --env staging --version 1 --reason REASON",
+		"writ state adopt app --env staging --version 1 --reason \"record existing state\"",
 	} {
 		if !strings.Contains(ftext, want) {
 			t.Errorf("failed drift check page lacks %q:\n%s", want, ftext)
@@ -180,8 +180,9 @@ func TestDriftFailureMessages(t *testing.T) {
 	for _, tc := range []struct {
 		name, raw, summary string
 	}{
-		{"timeout", "the drift check ran past limits.plan_timeout, 30m", "Ran past the plan time limit"},
-		{"OpenTofu", "tofu plan exited with code 1\nerror: invalid configuration", "OpenTofu could not plan this stack"},
+		{"timeout", "the drift check ran past limits.plan_timeout, 30m", "the drift check ran past limits.plan_timeout, 30m"},
+		{"OpenTofu", "tofu plan exited with code 1\nerror: invalid configuration", "invalid configuration"},
+		{"not at head", "no repository of this control plane holds app as an OpenTofu stack at the head of its default branch", "Add the stack back to the default branch."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := newTofuUI(t, func(cfg *server.Config) { cfg.DriftEvery = 0 })
@@ -202,8 +203,8 @@ func TestDriftFailureMessages(t *testing.T) {
 			}
 			home, _ := x.page("/ui/")
 			firstLine, _, _ := strings.Cut(tc.raw, "\n")
-			if !strings.Contains(home, tc.summary) || strings.Contains(home, firstLine) {
-				t.Errorf("home needs %q without %q", tc.summary, firstLine)
+			if want := server.DriftFailureMessage(tc.raw); !strings.Contains(home, want) {
+				t.Errorf("home needs %q", want)
 			}
 			_, page := x.page("/ui/drift/" + ref)
 			if got := words(page); !strings.Contains(got, tc.summary) || !strings.Contains(got, firstLine) {
@@ -261,7 +262,7 @@ func TestStackOutsideWriteAdoption(t *testing.T) {
 				t.Errorf("got %d warnings, want %d: %v", len(notes), tt.notes, notes)
 			}
 			note := words(byID(t, stack, "adopt"))
-			if want := fmt.Sprintf("writ state adopt app --env %s --serial %d --reason REASON", env, tt.serial); !strings.HasSuffix(note, want) {
+			if want := fmt.Sprintf("writ state adopt app --env %s --serial %d --reason \"record existing state\"", env, tt.serial); !strings.HasSuffix(note, want) {
 				t.Errorf("adoption note lacks %q: %s", want, note)
 			}
 			if tt.notes == 1 && (!strings.Contains(note, "State serial 5 was written outside Writ") || !strings.Contains(note, "You can't apply plans for this stack until someone adopts the state.")) {

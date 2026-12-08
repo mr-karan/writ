@@ -243,13 +243,13 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		if err := s.store.FinishPlan(failCtx, ref, failed, e); err != nil {
 			s.log.Error("record the failure of a plan", "plan", ref, "err", err)
 		} else {
-			s.notifyPlan(ref, env, stack, failed, p, onDefault)
+			s.notifyPlan(ref, env, stack, failed, p, onDefault, nil)
 			s.postPlan(ref)
 		}
 		return
 	}
 	s.log.Info("plan saved", "plan", ref, "id", res.ID, "status", res.Status, "env", env, "stack", stack, "author", p.info.Person, "changes", res.Changes, "risks", res.Risks)
-	s.notifyPlan(ref, env, stack, res, p, onDefault)
+	s.notifyPlan(ref, env, stack, res, p, onDefault, err)
 	if onDefault && res.Status == control.Ready && s.wantReadyNotification(env, stack) {
 		s.notifyReadyPlan(res.ID)
 	}

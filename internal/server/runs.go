@@ -278,14 +278,14 @@ func (s *Server) runApply(run control.Run, plan control.Plan, env Env, p *princi
 		Plan: plan.ID, Run: run.ID, Risks: plan.Risks, Decision: control.NoDecision, Reason: string(res.Status), ConfigID: s.configID}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	voided, err := s.store.FinishRun(ctx, run.ID, res, e)
-	if err != nil {
-		s.log.Error("record the end of a run", "run", run.ID, "err", err)
+	voided, ferr := s.store.FinishRun(ctx, run.ID, res, e)
+	if ferr != nil {
+		s.log.Error("record the end of a run", "run", run.ID, "err", ferr)
 		return
 	}
 	s.log.Info("apply ended", "run", run.ID, "plan", plan.ID, "status", res.Status, "elapsed", res.EndedAt.Sub(run.StartedAt).String(), "superseded", voided)
 	s.wakeDefaultPlans()
-	s.notifyRun(run, plan, res, p)
+	s.notifyRun(run, plan, res, p, err)
 	s.postRun(run, plan, res)
 }
 

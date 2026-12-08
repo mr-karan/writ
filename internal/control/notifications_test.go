@@ -96,20 +96,25 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 		defer s.Close()
 
 		t0 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+		const legacyError = "tofu plan exited with code 1"
+		const reason = "provider denied access"
+		const detailedError = reason + ", RequestID: request-first"
 		steps := []struct {
-			ref      string
-			status   control.DriftStatus
-			wantPrev control.DriftStatus
+			ref            string
+			status         control.DriftStatus
+			detail, reason string
+			prev           control.PreviousDrift
 		}{
-			{"DRIFT1", control.DriftFailed, ""},
-			{"DRIFT2", control.DriftClean, ""},
-			{"DRIFT3", control.DriftDrifted, control.DriftClean},
-			{"DRIFT4", control.DriftFailed, control.DriftDrifted},
-			{"DRIFT5", control.DriftFailed, control.DriftFailed},
-			{"DRIFT6", control.DriftDrifted, control.DriftDrifted},
-			{"DRIFT7", control.DriftClean, control.DriftDrifted},
-			{"DRIFT8", control.DriftFailed, control.DriftClean},
-			{"DRIFT9", control.DriftClean, control.DriftClean},
+			{ref: "DRIFT1", status: control.DriftFailed, detail: legacyError},
+			{ref: "DRIFT2", status: control.DriftFailed, prev: control.PreviousDrift{Status: control.DriftFailed, Reason: legacyError}},
+			{ref: "DRIFT3", status: control.DriftClean},
+			{ref: "DRIFT4", status: control.DriftDrifted, prev: control.PreviousDrift{Status: control.DriftClean}},
+			{ref: "DRIFT5", status: control.DriftFailed, detail: detailedError, reason: reason, prev: control.PreviousDrift{Status: control.DriftDrifted}},
+			{ref: "DRIFT6", status: control.DriftFailed, prev: control.PreviousDrift{Status: control.DriftFailed, Reason: reason}},
+			{ref: "DRIFT7", status: control.DriftDrifted, prev: control.PreviousDrift{Status: control.DriftDrifted}},
+			{ref: "DRIFT8", status: control.DriftClean, prev: control.PreviousDrift{Status: control.DriftDrifted}},
+			{ref: "DRIFT9", status: control.DriftFailed, prev: control.PreviousDrift{Status: control.DriftClean}},
+			{ref: "DRIFT10", status: control.DriftClean, prev: control.PreviousDrift{Status: control.DriftClean}},
 		}
 		for i, st := range steps {
 			at := t0.Add(time.Duration(i) * time.Minute)
@@ -122,6 +127,8 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 				Stack:  "network",
 				Status: st.status,
 				MadeAt: at.Add(10 * time.Second),
+				Error:  st.detail,
+				Reason: st.reason,
 			})
 			if err != nil {
 				t.Fatalf("FinishDrift %s: %v", st.ref, err)
@@ -129,8 +136,12 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 			if !stored {
 				t.Fatalf("step %s not stored", st.ref)
 			}
-			if prev != st.wantPrev {
-				t.Errorf("step %s (%s): prev = %q, want %q", st.ref, st.status, prev, st.wantPrev)
+			if prev != st.prev {
+				t.Errorf("step %s (%s): prev = %+v, want %+v", st.ref, st.status, prev, st.prev)
+			}
+			c, err := s.DriftCheck(ctx, st.ref)
+			if err != nil || c.Error != st.detail || c.Reason != st.reason {
+				t.Errorf("step %s stored error %q, reason %q, err %v", st.ref, c.Error, c.Reason, err)
 			}
 		}
 	})

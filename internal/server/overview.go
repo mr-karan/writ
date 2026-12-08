@@ -247,7 +247,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 					doc.Alerts = append(doc.Alerts, a)
 				case DriftFailed:
 					a := alert
-					a.Kind, a.Drift, a.At, a.Message = AlertDriftCheckFailed, c.Ref, c.CheckedAt, DriftFailureMessage(c.Error)
+					a.Kind, a.Drift, a.At, a.Message = AlertDriftCheckFailed, c.Ref, c.CheckedAt, c.Reason
 					if version, ok := UnadoptedStateVersion(c.Error); ok {
 						v := strconv.FormatInt(version, 10)
 						switch {

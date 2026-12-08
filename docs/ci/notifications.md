@@ -2,7 +2,7 @@
 
 Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
 
-Notifications use Writ's wording, stack and environment names, counts, error classes, and links. They can list resource addresses from the [masked plan](../concepts/glossary.md) and identify the commit and merge request. OpenTofu failures can include a recognized diagnostic heading. Full diagnostics stay on the plan or run page.
+Failure notifications include one line of the masked diagnostic and the fix when Writ knows one. Set the server's `url` and enable the control UI to link to the plan, run, or drift check. Notifications can also list resource addresses from the [masked plan](../concepts/glossary.md) and identify the commit and merge request.
 
 ## Before you begin
 
@@ -56,7 +56,15 @@ Message title and body received in `TestChatGroupsPlansByMergeRequestOrCommit`.
 
 The grouped title links to the merge request or pull request when Writ knows its URL. Each row links to its plan when the control UI is available. For single events, the title links to the plan, run, or stack page. The attachment's fallback text supplies the push and desktop notification.
 
-An OpenTofu plan failure says "OpenTofu could not plan this commit." Writ shows the first diagnostic heading when it matches fixed OpenTofu wording. Other failures describe the error class. The plan or run page has the full masked diagnostic.
+Failure messages show up to 300 characters of the diagnostic and display recovery commands as code. For plan and apply failures, select the linked plan or run ID to see the full diagnostic. For a failed drift check, select the message title.
+
+```text
+Plan failed
+no secret set for state version 24 of app@prod
+`writ state adopt app --env prod --serial 24 --reason "record existing state"`
+```
+
+Title and body received by `TestFailureAlertSamples/adoption`, 2026-12-08.
 
 A single-plan message can list up to five resource addresses and their actions. An import adds the `create` [risk class](../concepts/how-writ-works.md). The chat message shows `import` when the plan imports without creating or replacing objects. Apply grants use `create`.
 
@@ -123,9 +131,9 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 
 | Event | Trigger |
 | --- | --- |
-| `drift` | A stack becomes drifted, drift clears, or a drift check fails. A series of consecutive failures sends one alert under either `drift_mode`. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. When a ready-to-apply notification already covers the same commit, code-only drift sends no alert. Changes outside OpenTofu still alert. |
-| `plan-failed` | A default branch plan ends `failed` or `refused`. The summary includes the first error class. Check the merge request pipeline for branch plan failures. |
-| `apply-failed` | Apply ends `failed` (summary includes the first error class). |
+| `drift` | A stack becomes drifted, drift clears, or a drift check fails. A failure alerts again under either `drift_mode` once its reason changes or a successful check breaks the series. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. When a ready-to-apply notification already covers the same commit, code-only drift sends no alert. Changes outside OpenTofu still alert. |
+| `plan-failed` | A default branch plan ends `failed` or `refused`. Includes the failure reason, a fix when known, and a plan link when the control UI is available. Check the merge request pipeline for branch plan failures. |
+| `apply-failed` | An apply ends `failed`. Includes the failure reason, a fix when known, and a run link when the control UI is available. |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
 | `ready-to-apply` | Writ saved a current default-branch plan with changes that passes its source and state checks. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default branch plan. |

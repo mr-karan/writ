@@ -8,8 +8,14 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 - Set a server-wide `state_key` to share a key across environments. An environment's `key` takes precedence. Set `previous_state_keys` during a rotation and run `writ serve rekey` to reseal retained HTTP state, saved plans, and secret sets while Writ runs. See [Rotate or merge state keys](docs/server/rotate-state-keys.md).
 
+### Changed
+
+- Failure notifications quote one line of the failure's masked diagnostic, so a chat channel that reaches people without grants on the stack sees that line. Webhook payloads carry it in the new `reason` field, with the suggested fix in the new `fix` field.
+
 ### Fixed
 
+- Plan, apply, and drift failure notifications show a specific masked reason, a fix when Writ knows one, and a direct link when the control UI is enabled. State adoption failures include the adoption command with the affected state version or S3 serial.
+- Drift checks read the live default-branch head, including stacks merged since the last repository poll. When that read fails, they use the indexed head if it contains the stack. Repeated failures alert again when the reason changes or a successful check breaks the series.
 - CI prepares the pinned provider cache before running the offline test suite. Run `just providers` online before `just check` on a fresh development setup.
 - The release version file and the published agent plugin's manifest match Writ v0.1.32. The cgroup mount test runs inside the offline CI suite.
 - Unreadable stack sources stop blocking other default-branch plans after two failed polls at the same head and at least five minutes since the first failure. Writ keeps the new source digest when it can read the new head's stack sources.

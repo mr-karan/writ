@@ -171,9 +171,10 @@ type Event struct {
 	// ErrorClass is the class of a failed plan's or apply's first error,
 	// such as provider or usage: a word of Writ's own, never free text.
 	ErrorClass string `json:"error_class,omitempty"`
-	// TofuSummary holds only a recognized OpenTofu diagnostic heading.
-	TofuSummary string `json:"-"`
-	URL         string `json:"url,omitempty"`
+	// Reason and Fix contain only alert-safe diagnostic text and advice.
+	Reason string `json:"reason,omitempty"`
+	Fix    string `json:"fix,omitempty"`
+	URL    string `json:"url,omitempty"`
 	// Resources is what the plan does to its resources, counted from its
 	// masked plan, on ready-to-apply and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.

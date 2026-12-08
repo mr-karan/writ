@@ -5,7 +5,7 @@
       "color": "#d1242f",
       "title": "Plan failed",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "Writ could not start this operation.",
+      "text": "no secret set for state version 24 of payments/api@prod\n`writ state adopt payments/api --env prod --serial 24 --reason \"record existing state\"`",
       "fields": [
         {
           "title": "Stack",
@@ -24,7 +24,7 @@
         },
         {
           "title": "Plan",
-          "value": "`931d8c00`",
+          "value": "<https://writ.example.com/ui/plans/931d8c00a1b2c3d4|931d8c00>",
           "short": true
         }
       ],

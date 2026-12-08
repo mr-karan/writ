@@ -206,6 +206,8 @@ func NewSTS(ctx context.Context, o STSOptions) (*STS, error) {
 // DeniedError is STS refusing to assume a role.
 type DeniedError struct {
 	Role string
+	// Code is STS's error code, such as AccessDenied, when STS answered.
+	Code string
 	Err  error
 }
 
@@ -235,10 +237,12 @@ func (c *STS) Assume(ctx context.Context, s Session) (Credentials, error) {
 	out, err := c.client.AssumeRole(ctx, in)
 	if err != nil {
 		var api smithy.APIError
+		code := ""
 		if errors.As(err, &api) {
-			err = fmt.Errorf("%s: %s", api.ErrorCode(), api.ErrorMessage())
+			code = api.ErrorCode()
+			err = fmt.Errorf("%s: %s", code, api.ErrorMessage())
 		}
-		return Credentials{}, &DeniedError{Role: s.Role, Err: err}
+		return Credentials{}, &DeniedError{Role: s.Role, Code: code, Err: err}
 	}
 	cr := out.Credentials
 	if cr == nil || cr.AccessKeyId == nil || cr.SecretAccessKey == nil || cr.SessionToken == nil || cr.Expiration == nil {

@@ -412,5 +412,5 @@ func AdoptCommand(msg, stack, env, backend string) (string, bool) {
 	if backend == control.BackendS3 {
 		flag = "--serial"
 	}
-	return fmt.Sprintf("writ state adopt %s --env %s %s %d --reason REASON", stack, env, flag, n), true
+	return fmt.Sprintf(`writ state adopt %s --env %s %s %d --reason "record existing state"`, stack, env, flag, n), true
 }

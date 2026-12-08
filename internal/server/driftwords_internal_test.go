@@ -21,3 +21,17 @@ func TestDriftWords(t *testing.T) {
 		})
 	}
 }
+
+func TestDriftFailureMessageRemovesAttemptDetails(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{"AccessDenied, RequestID: request-1, HostID: host-1=", "AccessDenied"},
+		{"AccessDenied, RequestID: request-2, HostID: host-2=", "AccessDenied"},
+		{"rate limited until 2026-12-08T10:11:12Z", "rate limited until …"},
+		{"rate limited until 2026-12-08T11:12:13.456+01:00", "rate limited until …"},
+		{"provider refused operation 08a78ae5-9579-4a23-bddd-21ca47e09032", "provider refused operation …"},
+	} {
+		if got := driftFailureKey(DriftFailureMessage(tc.message)); got != tc.want {
+			t.Errorf("driftFailureKey(%q) = %q, want %q", tc.message, got, tc.want)
+		}
+	}
+}

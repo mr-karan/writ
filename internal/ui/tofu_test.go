@@ -785,7 +785,7 @@ func TestTofuStackWithoutIndex(t *testing.T) {
 func TestTofuAdoptHint(t *testing.T) {
 	x := newTofuUI(t)
 	x.noSecretSet(server.DevEnv)
-	want := "writ state adopt app --env " + server.DevEnv + " --version 1 --reason REASON"
+	want := "writ state adopt app --env " + server.DevEnv + " --version 1 --reason \"record existing state\""
 	p := x.planEnded(second, server.DevEnv)
 	if p.Plan.Status != "failed" {
 		t.Fatalf("the plan of a state with no secret set: %+v\n%s", p.Plan, p.Text)

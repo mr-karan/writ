@@ -47,6 +47,12 @@ func TestFormatSlack(t *testing.T) {
 			ev.Counts = &notify.Counts{Outside: 1, Code: 2}
 			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
 		})},
+		{"drift-failed", slackEvent(notify.EventDrift, func(ev *notify.Event) {
+			ev.Status = notify.DriftFailed
+			ev.Reason = "no repository of this control plane holds payments/api as an OpenTofu stack at the head of its default branch"
+			ev.Fix = "Add the stack back to the default branch. Writ retries after 15m."
+			ev.URL = "https://writ.example.com/ui/drift/EXAMPLE"
+		})},
 		{"drift-cleared", slackEvent(notify.EventDrift, func(ev *notify.Event) {
 			ev.Status, ev.Summary = "clean", "drift cleared: the state matches the code"
 			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
@@ -69,15 +75,22 @@ func TestFormatSlack(t *testing.T) {
 		{"apply-failed", slackEvent(notify.EventApplyFailed, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.Run, ev.ErrorClass = "failed", "apply failed (provider)", "7I6SLPEAKTWGIFMA", "provider"
 			ev.URL = "https://writ.example.com/ui/runs/7I6SLPEAKTWGIFMA"
+			ev.Reason = "OpenTofu refused the saved plan because the state changed"
+			ev.Fix = "Plan the default branch again."
 		})},
 		{"plan-failed", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.ErrorClass = "failed", "plan failed (usage)", "usage"
+			ev.Reason = "no secret set for state version 24 of payments/api@prod"
+			ev.Fix = "writ state adopt payments/api --env prod --serial 24 --reason \"record existing state\""
 		})},
 		{"plan-refused", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.ErrorClass = "refused", "plan refused (policy)", "policy"
+			ev.Reason = "deny: storage must have encryption enabled"
+			ev.Fix = "Review the policy results and update the change."
 		})},
 		{"plan-failed-no-ui", slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
 			ev.Status, ev.Summary, ev.URL = "failed", "plan failed", ""
+			ev.Reason = "The stack's environment is no longer configured"
 		})},
 		{"test", notify.Event{Event: notify.EventTest, At: slackAt, Server: "https://writ.example.com", Status: "test",
 			Summary:   "a test message: notify ops-slack reaches this channel",
@@ -221,7 +234,10 @@ func TestSlackUntrustedTextStaysInert(t *testing.T) {
 			a := decodeSlack(t, b).Attachments[0]
 			texts := []string{a.Fallback, a.Title, a.Text}
 			for _, f := range a.Fields {
-				texts = append(texts, f.Title, f.Value)
+				texts = append(texts, f.Title)
+				if kind != notify.EventPlanFailed || f.Title != "Plan" || f.Value != "<"+ev.URL+"|931d8c00>" {
+					texts = append(texts, f.Value)
+				}
 			}
 			for _, s := range texts {
 				if strings.ContainsAny(s, "<>\u2028") {
@@ -309,6 +325,29 @@ func TestChatMention(t *testing.T) {
 		t.Run(tc.handle, func(t *testing.T) {
 			if got := notify.ChatMention(tc.handle); got != tc.want {
 				t.Errorf("ChatMention(%q) = %q, want %q", tc.handle, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFailureAlertText(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason, fix, body string
+	}{
+		{"OpenTofu", "main.tf:2:1: Unsupported argument\n<!channel>", "writ plan --remote --default-branch", "main.tf:2:1: Unsupported argument &lt;!channel&gt;\n`writ plan --remote --default-branch`"},
+		{"denied", "The plan grant does not cover app@prod", "Check the grants for this stack and environment.", "The plan grant does not cover app@prod\nCheck the grants for this stack and environment."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := slackEvent(notify.EventPlanFailed, func(ev *notify.Event) {
+				ev.Reason, ev.Fix = tc.reason, tc.fix
+			})
+			b, err := notify.FormatSlack(ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := decodeSlack(t, b).Attachments[0]
+			if a.Text != tc.body || a.TitleLink != ev.URL {
+				t.Fatalf("text %q, link %q; want %q, %q", a.Text, a.TitleLink, tc.body, ev.URL)
 			}
 		})
 	}

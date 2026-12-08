@@ -5,7 +5,7 @@
       "color": "#d1242f",
       "title": "Plan refused",
       "title_link": "https://writ.example.com/ui/plans/931d8c00a1b2c3d4",
-      "text": "A mandatory policy refused it.",
+      "text": "deny: storage must have encryption enabled\nReview the policy results and update the change.",
       "fields": [
         {
           "title": "Stack",
@@ -24,7 +24,7 @@
         },
         {
           "title": "Plan",
-          "value": "`931d8c00`",
+          "value": "<https://writ.example.com/ui/plans/931d8c00a1b2c3d4|931d8c00>",
           "short": true
         }
       ],

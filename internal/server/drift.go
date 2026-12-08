@@ -121,12 +121,19 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		}
 		return
 	}
+	var backend string
 	if ns, ok := errors.AsType[*noSecretSet](err); ok {
 		// The plan's output may hold a past secret that no set names, so
 		// the check keeps none of it.
+		if ns.onS3 {
+			backend = control.BackendS3
+		}
 		c.Status, c.Error = control.DriftFailed, fmt.Sprintf("drift unknown: no secret set for state version %d of %s@%s", ns.version, ns.stack, ns.env)
 	} else if err != nil {
 		c.Status, c.Error = control.DriftFailed, err.Error()
+	}
+	if c.Status == control.DriftFailed {
+		c.Reason = DriftFailureMessage(alertErrorText(c.Error, err))
 	}
 	stored, prev, ferr := s.store.FinishDrift(rctx, c)
 	switch {
@@ -136,33 +143,50 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		log.Info("an apply ran while the drift check planned, so it keeps nothing; the next look checks again")
 	case c.Status == control.DriftDrifted:
 		log.Warn("drift found", "plan", c.PlanID, "commit", c.Commit, "outside", c.Outside, "code", c.Code)
-		s.notifyDrift(c, prev)
+		s.notifyDrift(c, prev, backend)
 	case c.Status == control.DriftFailed:
 		log.Warn("drift check failed", "err", c.Error)
-		s.notifyDrift(c, prev)
+		s.notifyDrift(c, prev, backend)
 	default:
 		log.Info("drift check found no drift", "plan", c.PlanID, "commit", c.Commit)
-		s.notifyDrift(c, prev)
+		s.notifyDrift(c, prev, backend)
 	}
 }
 
 const adoptedAfterDrift = "The state was adopted after this check started."
 
-// DriftFailureMessage summarizes a stored drift error for display.
+var driftRequestIDs = regexp.MustCompile(`(?i)(?:[,;][ \t]*)?\b(?:request[ _-]?id|host[ _-]?id)[ \t]*[:=][ \t]*[^,; \t)]+`)
+var driftVolatileValues = regexp.MustCompile(`(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})`)
+
+// DriftFailureMessage gives a check's reason: the first line of its error,
+// or the first OpenTofu error summary, without AWS request and host IDs.
 func DriftFailureMessage(message string) string {
-	switch {
-	case strings.HasPrefix(message, "the drift check ran past limits.plan_timeout, "):
-		return "Ran past the plan time limit"
-	case strings.HasPrefix(message, "tofu ") || strings.HasPrefix(message, "tofu:") ||
-		strings.HasPrefix(message, "install the providers of "):
-		return "OpenTofu could not plan this stack"
-	case strings.HasPrefix(message, "drift unknown: no secret set for state version "):
-		return "The state needs adoption"
-	case message == adoptedAfterDrift:
-		return adoptedAfterDrift
-	default:
-		return "Writ could not check this stack"
+	first, rest, _ := strings.Cut(message, "\n")
+	if strings.HasPrefix(first, "tofu ") {
+		for line := range strings.SplitSeq(rest, "\n") {
+			if summary, ok := strings.CutPrefix(line, "error: "); ok {
+				first = summary
+				break
+			}
+		}
 	}
+	return alertLine(driftRequestIDs.ReplaceAllString(first, ""))
+}
+
+// driftFailureKey is a reason without the UUIDs and timestamps that change
+// between attempts, so repeated checks that fail the same way compare equal.
+func driftFailureKey(reason string) string {
+	return driftVolatileValues.ReplaceAllString(reason, "…")
+}
+
+func (s *Server) driftFailureFix(message, stack, env, backend string) string {
+	if fix, ok := AdoptCommand(message, stack, env, backend); ok {
+		return fix
+	}
+	if notAtHead(message) && s.cfg.DriftEvery > 0 {
+		return notAtHeadFix + " Writ retries after " + shortDuration(min(s.cfg.DriftEvery, control.DriftRetryBackoff)) + "."
+	}
+	return failureAdvice(message, "")
 }
 
 // driftPlan plans c's stack@env at the head of the default branch of the
@@ -170,7 +194,7 @@ func DriftFailureMessage(message string) string {
 // role, and fills c with what the masked plan changes. The saved plan is
 // dropped: no API names it, and nothing applies it.
 func (s *Server) driftPlan(ctx context.Context, c *control.DriftCheck) error {
-	rp, dir, err := s.driftRepo(ctx, c.Env, c.Stack)
+	rp, dir, err := s.currentDriftRepo(ctx, c.Env, c.Stack)
 	if err != nil {
 		return err
 	}
@@ -190,7 +214,7 @@ func (s *Server) driftPlan(ctx context.Context, c *control.DriftCheck) error {
 		return err
 	}
 	if res.Status == control.RefusedPlan {
-		return errors.New(strings.TrimSpace(strings.TrimPrefix(res.Text, "writ: ")))
+		return errors.New(cmp.Or(strings.TrimSpace(strings.TrimPrefix(res.Text, "writ: ")), "OpenTofu returned an errored plan without a diagnostic"))
 	}
 	var doc mask.Plan
 	if err := json.Unmarshal(res.Document, &doc); err != nil {
@@ -231,9 +255,15 @@ func (s *Server) driftRepo(ctx context.Context, env, stack string) (control.Repo
 			found = append(found, rp)
 		}
 	}
+	return s.pickDriftRepo(ctx, env, stack, found)
+}
+
+var errDriftNotAtHead = errors.New("stack missing from default branch")
+
+func (s *Server) pickDriftRepo(ctx context.Context, env, stack string, found []control.Repo) (control.Repo, string, error) {
 	switch len(found) {
 	case 0:
-		return control.Repo{}, "", fmt.Errorf("no repository of this control plane holds %s as an OpenTofu stack at the head of its default branch", stack)
+		return control.Repo{}, "", &driftNotAtHead{stack}
 	case 1:
 		dir, _ := stackDir(found[0], stack)
 		return found[0], dir, nil
@@ -251,6 +281,76 @@ func (s *Server) driftRepo(ctx context.Context, env, stack string) (control.Repo
 		names[i] = rp.Name
 	}
 	return control.Repo{}, "", fmt.Errorf("repositories %s each hold an OpenTofu stack %s, and no apply of writ serve to %s@%s names one of them", strings.Join(names, ", "), stack, stack, env)
+}
+
+type driftNotAtHead struct{ stack string }
+
+func (e *driftNotAtHead) Error() string { return notAtHeadPrefix + e.stack + notAtHeadSuffix }
+func (e *driftNotAtHead) Unwrap() error { return errDriftNotAtHead }
+
+// A check can beat the repository poll after a merge. Resolve the live
+// head without publishing it as the indexed head or queuing default
+// branch plans, which the poll owns.
+func (s *Server) currentDriftRepo(ctx context.Context, env, stack string) (control.Repo, string, error) {
+	indexed, dir, err := s.driftRepo(ctx, env, stack)
+	switch {
+	case err == nil:
+		fresh, err := s.driftRepoHead(ctx, indexed, dir)
+		if err != nil {
+			s.log.Warn("check drift at the indexed head", "repo", indexed.Name, "commit", indexed.Head, "err", err)
+			return indexed, dir, nil
+		}
+		if fresh.Name != "" {
+			return fresh, dir, nil
+		}
+	case !errors.Is(err, errDriftNotAtHead):
+		return control.Repo{}, "", err
+	}
+
+	repos, err := s.store.Repos(ctx)
+	if err != nil {
+		return control.Repo{}, "", err
+	}
+	var found []control.Repo
+	for _, rp := range repos {
+		dir, ok := stackDir(rp, stack)
+		if !ok || rp.Name == indexed.Name {
+			continue
+		}
+		fresh, err := s.driftRepoHead(ctx, rp, dir)
+		if err != nil {
+			return control.Repo{}, "", err
+		}
+		if fresh.Name != "" {
+			found = append(found, fresh)
+		}
+	}
+	return s.pickDriftRepo(ctx, env, stack, found)
+}
+
+func (s *Server) driftRepoHead(ctx context.Context, rp control.Repo, dir string) (control.Repo, error) {
+	client, err := s.clientOf(rp)
+	if err != nil {
+		return control.Repo{}, err
+	}
+	head, err := client.Head(ctx, rp.ProjectID, rp.DefaultBranch)
+	if err != nil {
+		return control.Repo{}, fmt.Errorf("read the default branch head of %s: %w", rp.Name, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, commitReadTimeout)
+	defer cancel()
+	commit, err := s.store.Commit(ctx, rp.Name, head)
+	if errors.Is(err, control.ErrNotFound) || (err == nil && head != rp.Head) {
+		_, commit, err = s.readCommit(ctx, rp, client, head)
+	}
+	if err != nil {
+		return control.Repo{}, fmt.Errorf("read commit %s of %s: %w", forge.Short(head), rp.Name, err)
+	}
+	if !slices.ContainsFunc(stacksOf(commit), func(d discovered) bool { return d.Dir == dir && d.Tofu }) {
+		return control.Repo{}, nil
+	}
+	rp.Head = head
+	return rp, nil
 }
 
 // driftChanges lists what a masked plan changes: each resource OpenTofu
@@ -417,6 +517,8 @@ type DriftCheckInfo struct {
 	DriftedSince string                `json:"drifted_since"`
 	Changes      []control.DriftChange `json:"changes"`
 	Error        string                `json:"error"`
+	Reason       string                `json:"reason,omitempty"`
+	Fix          string                `json:"fix,omitempty"`
 }
 
 // DriftCheckDoc is GET /v1/drift/{id}: one drift check of a stack@env.
@@ -461,6 +563,9 @@ func (s *Server) getDrift(w http.ResponseWriter, r *http.Request) {
 	doc := DriftCheckDoc{Format: FormatDriftCheck, OK: c.Status != control.DriftFailed, Env: c.Env, Stack: c.Stack, Check: driftCheckInfo(c), Diagnostics: []Diagnostic{}}
 	if len(stacks) == 1 {
 		doc.Backend = stacks[0].Backend
+	}
+	if c.Status == control.DriftFailed {
+		doc.Check.Fix = s.driftFailureFix(doc.Check.Reason, c.Stack, c.Env, doc.Backend)
 	}
 	if s.cfg.DriftEvery > 0 {
 		doc.Every = shortDuration(s.cfg.DriftEvery)
@@ -530,6 +635,9 @@ func (s *Server) listDrift(w http.ResponseWriter, r *http.Request) {
 func driftCheckInfo(c control.DriftCheck) *DriftCheckInfo {
 	info := &DriftCheckInfo{Ref: c.Ref, StartedBy: StartedByDrift, Plan: c.PlanID, Status: string(c.Status), StartedAt: stamp(c.StartedAt), CheckedAt: stamp(c.MadeAt), Repo: c.Repo,
 		Commit: c.Commit, Outside: c.Outside, Code: c.Code, DriftedSince: stamp(c.DriftedSince), Changes: c.Changes, Error: c.Error}
+	if c.Status == control.DriftFailed {
+		info.Reason = cmp.Or(c.Reason, DriftFailureMessage(c.Error))
+	}
 	if info.Changes == nil {
 		info.Changes = []control.DriftChange{}
 	}
@@ -546,7 +654,7 @@ func driftRow(st control.DriftStack) *DriftStack {
 		row.Check = driftCheckInfo(*c)
 		if st.AdoptedAt.After(c.StartedAt) {
 			if version, ok := UnadoptedStateVersion(c.Error); ok && version == st.Version {
-				row.Check.Error = adoptedAfterDrift
+				row.Check.Error, row.Check.Reason = adoptedAfterDrift, adoptedAfterDrift
 			}
 		}
 	}
