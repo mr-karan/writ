@@ -216,11 +216,20 @@ func (s *Server) defaultPlanLook(ctx context.Context, skipped map[string]string)
 		return err
 	}
 	p := defaultPlanPrincipal
+	live := map[string]bool{}
 	for _, w := range due {
 		target := byName[w.Repo]
 		r := target.repo
 		dir, ok := stackDir(r, w.Stack)
 		if !ok {
+			continue
+		}
+		atHead, read := live[r.Name]
+		if !read {
+			atHead = s.headIsLive(ctx, r, target.client, skipped)
+			live[r.Name] = atHead
+		}
+		if !atHead {
 			continue
 		}
 		if ctx.Err() != nil || !s.claimSpare(p.key(), min(1, s.cfg.Limits.Plans-1)) {
@@ -243,4 +252,30 @@ func (s *Server) defaultPlanLook(ctx context.Context, skipped map[string]string)
 		s.startPlan(plan, planInput{repo: r, client: target.client, source: source, dir: dir, merge: w.Merge}, p)
 	}
 	return nil
+}
+
+// headIsLive reports whether the head Writ read of r's default branch is
+// the branch's head at the forge now. A merge moves the branch before the
+// poll reads it, and a plan of the old head would replace a person's plan
+// of the new one. When the poll is behind, headIsLive asks it to read r,
+// whose new head the planner then plans.
+func (s *Server) headIsLive(ctx context.Context, r control.Repo, client forge.Client, skipped map[string]string) bool {
+	key := "head " + r.Name
+	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
+	head, err := client.Head(cctx, r.ProjectID, r.DefaultBranch)
+	cancel()
+	if err != nil {
+		if reason := err.Error(); skipped[key] != reason && ctx.Err() == nil {
+			s.log.Warn("read the default branch head to plan it", "repo", r.Name, "err", err)
+			skipped[key] = reason
+		}
+		return false
+	}
+	delete(skipped, key)
+	if head == r.Head {
+		return true
+	}
+	s.log.Info("wait for the poll to read the default branch head", "repo", r.Name, "read", r.Head, "head", head)
+	s.hooks.queue(r.Name)
+	return false
 }

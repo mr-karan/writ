@@ -2,6 +2,13 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Fixed
+
+- A plan of an older commit of a branch no longer makes a plan of a newer commit stale. Before, a plan of the default branch's previous head, requested after a merge, made the plan of the merge unappliable. Writ orders commits by when it first read them.
+- Writ's automatic default-branch plan plans the branch's head at the Git host. When the last poll read an older head, Writ waits for the poll to read the new head, and asks for that poll right away.
+
 ## 0.1.34 - 2026-12-09
 
 ### Changed

@@ -14,10 +14,16 @@ import (
 // ref of repository infra, as tofuPlan makes one of main, and returns it.
 func (l *lifecycle) refPlan(stack, ref string, at time.Time) control.Plan {
 	l.t.Helper()
+	return l.commitPlan(stack, ref, strings.Repeat("c", 40), at)
+}
+
+// commitPlan is refPlan of commit.
+func (l *lifecycle) commitPlan(stack, ref, commit string, at time.Time) control.Plan {
+	l.t.Helper()
 	ctx := context.Background()
 	l.n++
 	p := newPlan(fmt.Sprintf("REF%022d", l.n), l.cfg, "prod", stack, at)
-	p.Source = control.PlanSource{Repo: "infra", Ref: ref, Commit: strings.Repeat("c", 40)}
+	p.Source = control.PlanSource{Repo: "infra", Ref: ref, Commit: commit}
 	if err := l.s.CreatePlan(ctx, p, control.TokenUse{}, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
 	}
@@ -96,6 +102,69 @@ func TestNewerPlansAgree(t *testing.T) {
 		}
 		if none, err := s.NewerPlans(ctx, nil, nil); err != nil || len(none) != 0 {
 			t.Errorf("NewerPlans of no plan: %v, %v", none, err)
+		}
+	})
+}
+
+// A plan of main's newer commit stays applicable when a plan of an older
+// commit of main is requested after it, as the default branch planner did
+// from a head the poll had yet to move past a merge: Writ read the older
+// commit first. A later plan of the same commit, or of a commit Writ read
+// later, still replaces it.
+func TestNewerPlanOfOlderCommit(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, _ string) {
+		ctx := context.Background()
+		l := newLifecycle(t, s)
+		const main = "refs/heads/main"
+		before, merge, after := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("d", 40)
+		infra := control.Repo{Name: "infra", Forge: "gitlab", Kind: control.GitLab, ForgeURL: "https://gitlab.example.com", Project: "acme/infra",
+			ProjectID: "4242", DefaultBranch: "main", WebURL: "https://gitlab.example.com/acme/infra", Origin: control.FromAPI, AddedBy: "admin", AddedAt: t0}
+		if err := s.AddRepo(ctx, infra, control.Commit{SHA: before, ReadAt: t0}, l.entry("admin"), nil); err != nil {
+			t.Fatal(err)
+		}
+		for i, sha := range []string{merge, after} {
+			if err := s.PutCommit(ctx, control.Commit{Repo: "infra", SHA: sha, ReadAt: t0.Add(time.Duration(i+1) * time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		at := t0.Add(3 * time.Minute)
+		var plans []control.Plan
+		for i, c := range []struct{ stack, commit string }{
+			{"network", merge}, {"network", before},
+			{"dns", merge}, {"dns", before}, {"dns", after},
+			{"app", merge}, {"app", merge},
+		} {
+			plans = append(plans, l.commitPlan(c.stack, main, c.commit, at.Add(time.Duration(i)*time.Second)))
+		}
+		refs := map[string]string{}
+		for _, p := range plans {
+			refs[p.Ref] = main
+		}
+		got, err := s.NewerPlans(ctx, plans, refs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := func(i int) string { return plans[i].ID }
+		for older, newer := range map[int]string{0: "", 1: "", 2: id(4), 3: id(4), 4: "", 5: id(6), 6: ""} {
+			one, err := s.NewerPlan(ctx, plans[older], main)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if one != newer || got[plans[older].Ref] != newer {
+				t.Errorf("the plan newer than plan %d of %s at %s is %q (NewerPlans %q), want %q",
+					older, plans[older].Stack, plans[older].Source.Commit[:7], one, got[plans[older].Ref], newer)
+			}
+		}
+		// Without a ref, any later plan of the stack@env counts.
+		if newer, err := s.NewerPlan(ctx, plans[0], ""); err != nil || newer != id(1) {
+			t.Errorf("the plan newer than plan 0 from any source is %q, %v; want %q", newer, err, id(1))
+		}
+
+		run, err := s.BeginApply(ctx, control.ApplyRequest{RunID: "RUN1", PlanID: id(0), Actor: applier, Via: "control UI",
+			Now: at.Add(time.Minute), Audit: l.entry("apply"), StaleRef: main})
+		if err != nil || run.Stack != "network" {
+			t.Fatalf("apply the plan of %s after a plan of %s: %+v, %v", merge[:7], before[:7], run, err)
 		}
 	})
 }

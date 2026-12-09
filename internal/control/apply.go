@@ -487,17 +487,28 @@ func (s *Store) NewerPlan(ctx context.Context, p Plan, ref string) (string, erro
 // of seq, which has no ties, made after p; "" when none. A ref other than
 // "" counts only the plans a request made from that ref of p's
 // repository, so a branch's plan never makes a plan of the default branch
-// stale.
+// stale, and leaves out plans of an older commit of the ref, as
+// newerCommit says.
 func newerPlanID(ctx context.Context, q rowQuerier, p Plan, ref string) (string, error) {
 	var newer string
-	err := q.QueryRowContext(ctx, `SELECT id FROM plans WHERE env = ? AND stack = ? AND ref <> ? AND id IS NOT NULL
-		AND seq > (SELECT seq FROM plans WHERE ref = ?) AND (? = '' OR repo = ? AND source_ref = ?) ORDER BY seq DESC LIMIT 1`,
-		p.Env, p.Stack, p.Ref, p.Ref, ref, p.Source.Repo, ref).Scan(&newer)
+	err := q.QueryRowContext(ctx, `SELECT n.id FROM plans p JOIN plans n ON n.env = p.env AND n.stack = p.stack AND n.ref <> p.ref
+		AND n.id IS NOT NULL AND n.seq > p.seq WHERE p.ref = ? AND (? = '' OR n.repo = p.repo AND n.source_ref = ? AND `+newerCommit+`)
+		ORDER BY n.seq DESC LIMIT 1`, p.Ref, ref, ref).Scan(&newer)
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return "", nil
 	}
 	return newer, err
 }
+
+// newerCommit holds when plan n, requested after plan p from the same
+// ref, is not of a commit Writ read before p's commit. A branch only moves
+// forward, so a commit read first is one the branch had first: a later
+// plan of it read a stale head, as the default branch planner can between
+// a merge and the poll that reads it, and leaves p applicable. Writ has no
+// commit graph, and the first read is the order it has. When the order is
+// wrong, the apply still checks p's sources against the branch's live head.
+const newerCommit = `NOT EXISTS (SELECT 1 FROM repo_commits nc JOIN repo_commits pc ON pc.repo = p.repo AND pc.sha = p.source_commit
+	WHERE nc.repo = n.repo AND nc.sha = n.source_commit AND nc.sha <> pc.sha AND nc.read_at < pc.read_at)`
 
 // ApplyConflict describes a change since the plan was made. BeginApply
 // reads the same facts with the plan locked and the stack's turn held.

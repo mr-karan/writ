@@ -32,7 +32,7 @@ func (s *Store) NewerPlans(ctx context.Context, plans []Plan, refs map[string]st
 // refs, counting only the plans made from ref when ref is not "".
 func (s *Store) newerPlans(ctx context.Context, ref string, plans []any, out map[string]string) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT p.ref, (SELECT n.id FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.ref <> p.ref
-		AND n.id IS NOT NULL AND n.seq > p.seq AND (? = '' OR n.repo = p.repo AND n.source_ref = ?) ORDER BY n.seq DESC LIMIT 1)
+		AND n.id IS NOT NULL AND n.seq > p.seq AND (? = '' OR n.repo = p.repo AND n.source_ref = ? AND `+newerCommit+`) ORDER BY n.seq DESC LIMIT 1)
 		FROM plans p WHERE p.ref IN (`+marks(len(plans))+`)`, append([]any{ref, ref}, plans...)...)
 	if err != nil {
 		return err

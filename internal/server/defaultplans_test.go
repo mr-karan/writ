@@ -106,6 +106,38 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 	waitWritPlan(t, f, ci.Plan.ID, server.PlanNoChanges)
 }
 
+// The planner plans the branch's head at the Git host, never an older
+// head the poll read before a merge. Here the poll, once a minute, read
+// commit before while main is at merged: the planner asks the poll to read
+// main and plans merged, with no plan of before.
+func TestAutomaticDefaultBranchPlanWaitsForPoll(t *testing.T) {
+	f, _ := applyFromFixture(t, "")
+	ctx := t.Context()
+	branch := f.gitlab.Commit(4242, "topic", changed("resource \"random_pet\" \"extra\" {}\n"))
+	f.mrPlan(branch, "topic", "network", "101")
+
+	before := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"before\" {}\n"))
+	merged := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"merged\" {}\n"))
+	now := time.Now()
+	changes := &control.DefaultPlanChanges{Changed: []control.DefaultPlanTarget{{Stack: "network", Commit: before, Digest: "before"}}}
+	if err := f.store.RecordHeadWithPlans(ctx, control.Commit{Repo: "infra", SHA: before, ReadAt: now}, now, nil, changes); err != nil {
+		t.Fatal(err)
+	}
+
+	if p := waitWritPlan(t, f, "", server.PlanReady); p.Source.Commit != merged {
+		t.Fatalf("Writ planned %s, want main's head %s", p.Source.Commit, merged)
+	}
+	list, _, err := f.store.Plans(ctx, control.PlanFilter{StartedBy: control.StartedByWrit, Limit: 10}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range list {
+		if p.Source.Commit == before {
+			t.Errorf("Writ planned the stale head %s: plan %s", before, p.Ref)
+		}
+	}
+}
+
 func TestAutomaticDefaultBranchPlanSkipsMissingForge(t *testing.T) {
 	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), func(text string) string {
 		return strings.Replace(withForge(t, defaultPlanConfig)(text), "limits {\n", "limits {\n  plans_per_principal = 1\n", 1)
