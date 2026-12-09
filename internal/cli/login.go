@@ -388,6 +388,12 @@ func (a *App) deviceLogin(ctx context.Context, r *remote, o LoginOptions, prompt
 	if !expires.IsZero() {
 		fmt.Fprintf(prompt, "The code expires in %s.\n", minutes(expires.Sub(a.opts.Now())))
 	}
+	for _, s := range []string{dev.VerificationURIComplete, dev.VerificationURI} {
+		if u, err := url.Parse(s); err == nil && u.Scheme == "https" && u.Host != "" {
+			a.openBrowser(o.JSON, u.String())
+			break
+		}
+	}
 	return a.pollLogin(ctx, r, dev, expires, o.JSON)
 }
 

@@ -51,8 +51,9 @@ Both flows issue a `cli` session saved in `$XDG_CONFIG_HOME/writ/sessions.json` 
 What a device sign-in prints is in [Use the CLI](../cli/using-the-cli.md#sign-in-and-check-your-identity).
 
 1. `writ login` checks `GET /v1/server`, then calls `POST /v1/auth/device`. `writ serve` starts device auth with the IdP and returns `writ.device/v0` (user code, verification URL, poll interval, expiry, and a 32-byte random handle). The device code stays on the server.
-2. `writ login` polls `POST /v1/auth/device/token`. One background goroutine per pending login polls the IdP, honoring `slow_down`.
-3. `writ serve` verifies the ID token (issuer, signature, expiry, audience), fetches `groups` from userinfo if `groups = "userinfo"`, resolves teams, stores the `cli` session (SHA-256 of a 32-byte token), and returns `writ.session/v0` once.
+2. The CLI prints the code and the verification URL and, on a TTY, opens the URL with `xdg-open`, `open`, or `rundll32`, preferring the IdP's `verification_uri_complete`, which carries the code. Non-`https://` URLs aren't opened.
+3. `writ login` polls `POST /v1/auth/device/token`. One background goroutine per pending login polls the IdP, honoring `slow_down`.
+4. `writ serve` verifies the ID token (issuer, signature, expiry, audience), fetches `groups` from userinfo if `groups = "userinfo"`, resolves teams, stores the `cli` session (SHA-256 of a 32-byte token), and returns `writ.session/v0` once.
 
 #### Browser flow
 

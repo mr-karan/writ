@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- `writ login` opens the verification page in your browser in the device flow too, as it already did in the browser flow. It prefers the IdP's link that carries the code, so you only confirm.
+
 ## 0.1.33 - 2026-12-08
 
 ### Added
