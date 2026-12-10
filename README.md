@@ -47,8 +47,8 @@ Open the control UI URL printed by `writ serve --dev` to inspect plans and runs 
 
 ## Supported platforms and limits
 
-- **OpenTofu only.** Writ runs OpenTofu 1.13.9 exclusively and doesn't run Terraform. Each stack has one state, with no `tofu workspace`.
-- **GitHub and GitLab.** GitHub (github.com or GitHub Enterprise Server) and GitLab are the remote Git hosts Writ reads with a read-only token; there is no GitHub App yet. `writ ci github` and `writ ci gitlab` generate the CI config (`writ serve --dev` also reads local Git directories).
+- **OpenTofu only.** Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state, with no `tofu workspace`.
+- **GitHub and GitLab.** GitHub (github.com or GitHub Enterprise Server) and GitLab are the remote Git hosts Writ reads with a read-only token; there's no GitHub App yet. `writ ci github` and `writ ci gitlab` generate the CI config (`writ serve --dev` also reads local Git directories).
 - **AWS roles only.** Built-in role assumption supports AWS IAM roles via STS. Other providers get credentials from `provider_env` secret files on the server.
 - **One node, on Linux.** A team `writ serve` runs as a single process on Linux with namespace isolation. Running a second process against the same database fails the first process's in-flight work.
 - **Stand-in test suite.** End-to-end tests run real OpenTofu 1.13.9 and real providers in isolated namespaces, and no test contacts a live cloud account.

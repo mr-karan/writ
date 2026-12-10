@@ -1,6 +1,6 @@
 # Architecture
 
-Read this before changing Writ's code: it maps every package, data flow, and boundary enforced by `internal/archtest`.
+Writ's package map, execution data flow, and the boundaries enforced by `internal/archtest`.
 
 ## How a plan runs
 
@@ -56,7 +56,7 @@ Four constraints shape the codebase:
 | `egress` | Per-run egress allow-list matching, CONNECT/HTTP proxy, connection bounds, destination recording (stdlib only) | none |
 | `awsrole` | AWS STS `AssumeRole`, loopback container credential endpoint, session refresh `Keeper` | none |
 | `notify` | Outbound Slack and HMAC-signed webhook notifications, bounded queues, retries, TLS/DNS classification | none |
-| `runner` | Data-only `Job`/`Executor` interface and `Local` executor (UID pool, scratch dir, egress proxy, install proxy, loopback relay); holds no keys, DB, forge, or mask | `egress`, `runas`, `tofu` |
+| `runner` | Data-only `Job`/`Executor` interface and `Local` executor (UID pool, scratch dir, egress proxy, install proxy, loopback relay); has no keys, DB, `forge`, or `mask` | `egress`, `runas`, `tofu` |
 | `control` | Control database store on SQLite/Postgres (configs, teams, grants, repos, blobs, plans, runs, sessions, audit, state index, HTTP state backend) | `authz`, `sqldb` |
 | `mask` | Single masking boundary for plan JSON, plan/apply text, events, diagnostics, state index, and egress hostnames | `value` |
 | `tfstate` | OpenTofu `http` backend (`/v1/tfstate/`), per-run hashed tokens, sealed state storage | `control` |
@@ -76,14 +76,14 @@ Four constraints shape the codebase:
 - Only `provider` imports `tfplugin5`, `tfplugin6`, gRPC, or protobuf, and only `importer` and `cli` import `provider`.
 - Only `provider`, `tfcode`, and `mask` import go-cty.
 - Only `sqldb` imports `database/sql`, pgx, or the SQLite driver; only `awsrole` imports the AWS SDK; only `mcp` imports the MCP SDK; only `oidc` imports go-oidc, go-jose, or `x/oauth2`.
-- Only `policy` imports OPA, nothing imports `lestrrat-go/jwx`, and `policy` imports no package of Writ.
+- Only `policy` imports OPA, nothing imports `lestrrat-go/jwx`, and `policy` imports no Writ package.
 - The pure packages `addr`, `diag`, `schema`, `types`, and `value` import none of `os`, `os/exec`, `os/signal`, `net`, `net/http`, `io/fs`, `path/filepath`, `syscall`, `time`, `math/rand`, or `crypto/rand`.
 - `ui` imports neither `control` nor pgx.
-- `tofu` imports only `runas` of Writ, and `runas` and `egress` import only the standard library.
+- `tofu` imports only `runas` within Writ, and `runas` and `egress` import only the standard library.
 - `runner` imports none of `control`, `tfstate`, `mask`, `oidc`, `authz`, `sqldb`, `policy`, `forge`, or `awsrole`.
-- `cmd/writ` imports only `cli` of Writ's internal packages.
-- Outside `tofu`, a state's raw `tofu show -json` is read only as the input of `mask.Index`.
-- An exported function of `oidc` never returns an `error`, every field of `oidc.Refusal` is an integer, and `server`, `ui`, `cli`, and `cmd/writ` never turn an `oidc.Refusal` into an interface value.
+- `cmd/writ` imports only `cli` among Writ's internal packages.
+- Outside `tofu`, a state's raw `tofu show -json` is read only as input to `mask.Index`.
+- Exported `oidc` functions never return an `error`, every field of `oidc.Refusal` is an integer, and `server`, `ui`, `cli`, and `cmd/writ` never turn an `oidc.Refusal` into an interface value.
 - A command that may run as another user starts only through `runas.Start` or `runas.StartMapped`.
 
 ## Data flow

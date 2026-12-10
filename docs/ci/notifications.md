@@ -1,6 +1,6 @@
 # Configure notifications
 
-Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a default branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
+Send Slack or Mattermost messages, or signed JSON webhooks, when a stack drifts, a plan or apply fails, an apply succeeds, a state is written outside Writ, or a default-branch plan is ready to apply. Add one `notify` block per destination to `/etc/writ/serve`.
 
 Failure notifications include one line of the masked diagnostic and the fix when Writ knows one. Set the server's `url` and enable the control UI to link to the plan, run, or drift check. Notifications can also list resource addresses from the [masked plan](../concepts/glossary.md) and identify the commit and merge request.
 
@@ -34,7 +34,7 @@ A `slack` notifier works with Slack and Mattermost incoming webhooks. In Matterm
 
 ### Mention the person who merged
 
-Map the merger's [person ID](../concepts/glossary.md) in the notifier's `mentions` object. Writ uses it when a default branch plan is ready to apply, fails to plan, or fails to apply. Use a Slack user ID or a Mattermost `@username`. Writ shows the person's name when there is no matching entry.
+Map the merger's [person ID](../concepts/glossary.md) in the notifier's `mentions` object. Writ uses it when a default-branch plan is ready to apply, fails to plan, or fails to apply. Use a Slack user ID or a Mattermost `@username`. Writ shows the person's name when there's no match.
 
 ```hcl
 notify "ready" {
@@ -49,10 +49,7 @@ notify "ready" {
 
 Slack and Mattermost use the same message format. Writ groups `ready-to-apply` messages for the same repository and merge request. For direct commits, it groups by repository and commit. Writ waits 60 seconds after the latest update in the group before sending the message. Each destination applies its event, stack, and environment filters before grouping.
 
-A group has one line per stack and environment, with change counts . If a stack has several updates in the group, the latest one appears. A plan that only imports existing objects shows the import count. A group with one plan keeps the single-plan message.
-
-
-Message title and body received in `TestChatGroupsPlansByMergeRequestOrCommit`.
+A group has one line per stack and environment, with change counts. If a stack has several updates in the group, the latest one appears. A plan that only imports existing objects shows the import count. A group with one plan keeps the single-plan message.
 
 The grouped title links to the merge request or pull request when Writ knows its URL. Each row links to its plan when the control UI is available. For single events, the title links to the plan, run, or stack page. The attachment's fallback text supplies the push and desktop notification.
 
@@ -132,11 +129,11 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | Event | Trigger |
 | --- | --- |
 | `drift` | A stack becomes drifted, drift clears, or a drift check fails. A failure alerts again under either `drift_mode` once its reason changes or a successful check breaks the series. Set `drift_mode = "every-check"` to alert on every drifted check. With `on-change`, Writ compares successful checks across applies and failed checks. A notifier gets "Drift cleared" only after it was sent "Drift found" for the same stack and environment. After a restart, Writ treats the last successful check's drift finding as sent to each matching notifier. When a ready-to-apply notification already covers the same commit, code-only drift sends no alert. Changes outside OpenTofu still alert. |
-| `plan-failed` | A default branch plan ends `failed` or `refused`. Includes the failure reason, a fix when known, and a plan link when the control UI is available. Check the merge request pipeline for branch plan failures. |
+| `plan-failed` | A default-branch plan ends `failed` or `refused`. Includes the failure reason, a fix when known, and a plan link when the control UI is available. Check the merge request pipeline for branch plan failures. |
 | `apply-failed` | An apply ends `failed`. Includes the failure reason, a fix when known, and a run link when the control UI is available. |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
 | `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
-| `ready-to-apply` | Writ saved a current default-branch plan with changes that passes its source and state checks. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default branch plan. |
+| `ready-to-apply` | Writ saved a current default-branch plan with changes that passes its source and state checks. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default-branch plan. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.
 
@@ -144,12 +141,12 @@ Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack p
 
 Each notifier has its own 128-event in-memory queue and background sender, so slow receivers never block plans or applies:
 
-- **Retries:** Timeouts, connection errors, temporary DNS failures, `429`, and `5xx` retry at 1s, 4s, 16s, 1m, and 3m. A `Retry-After` header on `429` extends the delay up to 5 minutes (and paces the next queued event if retries exhaust). Other 4xx statuses fail immediately.
-- **Immediate operator errors:** Untrusted, expired, or mismatched TLS certificates, plaintext HTTP on an HTTPS URL, and nonexistent hostnames fail immediately with explicit `tls:` or `dns:` errors.
-- **Bounds:** 10-second per-attempt timeout, 16 KiB max request body, 4 KiB max response read (discarded). A large chat group shows how many rows did not fit.
-- **Target rules:** URLs must be `https://` (or loopback `http://` for tests) with no embedded credentials. Redirects (`3xx`) fail.
-- **Queue overflow:** When all 128 slots are full, new events drop with a log warning and count as failed on the next flush.
-- **Restarts:** `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts. After a restart, Writ seeds "Drift found" from each stack and environment's most recent check that could send a drift notification.
+- Timeouts, connection errors, temporary DNS failures, `429`, and `5xx` retry at 1s, 4s, 16s, 1m, and 3m. A `Retry-After` header on `429` extends the delay up to 5 minutes (and paces the next queued event if retries exhaust). Other 4xx statuses fail immediately.
+- Untrusted, expired, or mismatched TLS certificates, plaintext HTTP on an HTTPS URL, and nonexistent hostnames fail immediately with explicit `tls:` or `dns:` errors.
+- Each attempt has a 10-second timeout, a 16 KiB max request body, and a 4 KiB max response read (discarded). A large chat group shows how many rows didn't fit.
+- Target URLs must be `https://` (or loopback `http://` for tests) with no embedded credentials. Redirects (`3xx`) fail.
+- When all 128 slots are full, new events drop with a log warning and count as failed on the next flush.
+- `url_file` and `secret_file` are read once at startup; restart `writ serve` after changing them. Unsent queued events don't persist across restarts. After a restart, Writ seeds "Drift found" from each stack and environment's most recent check that could send a drift notification.
 
 `writ serve --check` verifies that `provider_uids` can't read `url_file` or `secret_file`. Notifications come from `writ serve` itself (not OpenTofu runs), so environment `egress` lists don't apply and `HTTPS_PROXY` is honored.
 
@@ -164,13 +161,13 @@ notify: ops: test message sent
 
 Real run, 2026-11-20. If `--check` can't read delivery counts (unreachable database, missing permissions, or unmigrated schema), it prints a notice and doesn't fail.
 
-In the control UI, **Settings > Notifications** (and `GET /v1/config` under `notifiers`) shows each notifier's kind, events, delivered/failed counts, last delivery, and last error, never URLs, secrets, or file paths.
+In the control UI, **Settings > Notifications** (and `GET /v1/config` under `notifiers`) shows each notifier's kind, events, delivered/failed counts, last delivery, and last error, and never exposes URLs, secrets, or file paths.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| Delivery fails with `tls:` or `dns:` | Check the certificate, HTTPS listener, or hostname. TLS errors and `dns: no such host` fail immediately without retries; DNS timeouts and temporary lookup failures are retried. |
+| Delivery fails with `tls:` or `dns:` | Check the certificate, HTTPS listener, or hostname. TLS errors and `dns: no such host` fail immediately without retries; DNS timeouts and temporary lookup failures retry. |
 | Delivery fails on a redirect | Redirects (`3xx`) fail. Point `url_file` at the final URL. |
 | Editing `url_file` or `secret_file` has no effect | Both are read once at startup. Restart `writ serve`. |
 | Events go missing under load | A full 128-event queue drops new events, counted as failed. Check **Settings > Notifications**. |

@@ -13,7 +13,7 @@ Run `writ serve --config FILE` for a team server backed by Postgres (or `writ se
 
 ### 1. Configure Postgres
 
-A team's `writ serve` stores all control plane records and HTTP-backend state (retaining the newest 20 versions per `stack@env`) in Postgres schema `writ_control`. S3-backend stacks store their state in S3.
+A team's `writ serve` stores all control plane rows and HTTP-backend state (retaining the newest 20 versions per `stack@env`) in Postgres schema `writ_control`. S3-backend stacks store their state in S3.
 
 Set `database = "postgres://..."` using Unix-socket peer authentication, `?passfile=/path/to/pgpass`, or `PGPASSFILE`. Never put a Postgres password in the `database` URL.
 
@@ -29,7 +29,7 @@ writ serve --config /etc/writ/serve --check
 writ serve --config /etc/writ/serve
 ```
 
-`--check` validates the config, prints team grants, verifies `tofu version`, probes `provider_uids` isolation (including EC2 metadata blocking), and reads notifier delivery counts from Postgres (ignoring an unreachable or unmigrated database). It contacts no Git host or OIDC issuer, and sends test notifications only with `--notify-test` ([Configure notifications](../ci/notifications.md#check-the-setup)). When run as an unprivileged user, UID switching prints a warning:
+`--check` validates the config, prints team grants, verifies `tofu version`, probes `provider_uids` isolation (including EC2 metadata blocking), and reads notifier delivery counts from Postgres (ignoring an unreachable or unmigrated database). It doesn't contact any Git host or OIDC issuer, and sends test notifications only with `--notify-test` ([Configure notifications](../ci/notifications.md#check-the-setup)). When run as an unprivileged user, UID switching prints a warning:
 
 ```
 config /var/tmp/writ-s17/tmp.eSdEbz0YlP/serve: ok
@@ -46,7 +46,7 @@ At startup, `writ serve` runs schema migrations in a single transaction, fetches
 
 ### Run in a container
 
-The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.1.22`) has `writ` and OpenTofu 1.13.9, and no shell or `git`. Team servers fetch GitHub and GitLab repositories over HTTPS and need no `git` unless stacks clone `git::https://` modules.
+The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.1.22`) has `writ` and OpenTofu 1.13.9, and no shell or `git`. Team servers fetch GitHub and GitLab repositories over HTTPS and don't need `git` unless stacks clone `git::https://` modules.
 
 Because it runs as non-root UID 65532, set `listen` above port 1024 (such as `"0.0.0.0:7340"`) and terminate TLS at a reverse proxy:
 
@@ -64,7 +64,7 @@ Validate a config with `serve --config /etc/writ/serve --check`.
 
 ### Run on NixOS
 
-Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake. Add this module to your host's `modules` list, where `writ` is the flake input. Use your CI issuer's HTTPS URL and your project's ID.
+Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake, then add this module to your host's `modules` list (with `writ` as the flake input). Use your CI issuer's HTTPS URL and your project's ID.
 
 ```nix
 {
@@ -161,11 +161,6 @@ OpenTofu runs get PATH=/usr/local/bin:/usr/bin:/bin and this shell's TF_VAR_ var
 control UI: http://127.0.0.1:7340/ui/login/dev?code=57CK-7N7L (works once, for 10 minutes; writ ui prints another)
 ready in 400 ms
 ```
-
-Check your access in a second terminal:
-
-
-
 
 - Remote CLI commands discover a running `writ serve --dev` automatically ([Using the CLI](../cli/using-the-cli.md)). No command starts one implicitly.
 - In dev mode, use the saved plan ID with `writ apply --remote ID`.

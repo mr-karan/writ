@@ -63,7 +63,7 @@ OpenTofu 1.13.9 plans cleanly against state written by Terraform (providers at `
 
 ### 4. Move the state into Writ's `http` backend
 
-Keep each stack's state in Writ's `http` backend when you can: Writ [seals](../concepts/glossary.md) it in the control database, keeps its versions, and every write is an apply that Writ audited. A stack on S3 keeps working, but anyone with access to the bucket can write its state outside Writ.
+Keep each stack's state in Writ's `http` backend when you can: Writ [seals](../concepts/glossary.md) (encrypts with the environment's key) it in the control database, keeps its versions, and records every write as an audited apply. A stack on S3 keeps working, but anyone with access to the bucket can write its state outside Writ.
 
 Don't switch the code to `backend "http" {}` first. Writ would see no state there and plan to create every resource again, so it refuses that plan. Instead:
 

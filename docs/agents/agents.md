@@ -1,6 +1,6 @@
 # Use Writ with a coding agent
 
-Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspect masked output without cloud credentials, or state access. For exact tool inputs, outputs, and refusal actions, see [MCP tool reference](mcp-reference.md).
+Let a coding agent edit OpenTofu code, commit, request a remote plan, and inspect masked output without cloud credentials or state access. For exact tool inputs, outputs, and refusal actions, see [MCP tool reference](mcp-reference.md).
 
 ## Before you begin
 
@@ -15,7 +15,7 @@ For Claude Code on your own machine, install the `writ` plugin from this reposit
 /plugin install writ --marketplace mr-karan/writ
 ```
 
-On older Claude Code, add the marketplace first: `/plugin marketplace add mr-karan/writ`, then `/plugin install writ@writ`. The plugin holds the same skill that `writ agent init` writes, and starts `writ mcp --dir` on the project's directory, so the `writ` binary must be on `PATH`. Its version is the Writ release it came with; keep `writ` at the same version. Other agents that read skill directories can use [`skills/writ/`](../../skills/writ/SKILL.md) from this repository.
+On older Claude Code, add the marketplace first: `/plugin marketplace add mr-karan/writ`, then `/plugin install writ@writ`. The plugin contains the same skill that `writ agent init` writes, and starts `writ mcp --dir` on the project's directory, so the `writ` binary must be on `PATH`. Its version is the Writ release it came with; keep `writ` at the same version. Other agents that read skill directories can use [`skills/writ/`](../../skills/writ/SKILL.md) from this repository.
 
 To set the skill up inside a repository for everyone who clones it, use `writ agent init` instead.
 
@@ -89,13 +89,11 @@ The skill directs agents to plan remotely. Review takes place on the Git host. A
 
 ## Guarantees and bounds
 
-Key guarantees:
-
-- **Minimal mutation:** `plan` creates a remote plan; `import_bulk` creates two new files without overwriting. All other tools are read-only. No tool applies or writes state.
-- **One concurrent plan:** `writ mcp` allows only one in-flight `plan` call per process so an agent can't exhaust shared server slots.
-- **Masked output only:** Every plan, run, drift check, and state index comes from Writ's masked server documents.
-- **Policy visibility:** `plan` and `get_plan` move the stored policy verdict and results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first) to the top of text output so truncation never hides a deny.
-- **Import safety:** `import_accept` checks remote plans (refusing in-place updates; those require `writ import accept` on a saved plan) and omits raw import IDs from refusals.
+- `plan` creates a remote plan, and `import_bulk` creates two new files without overwriting. Every other tool is read-only, and no tool applies or writes state.
+- `writ mcp` allows one in-flight `plan` call per process so an agent can't exhaust shared server slots.
+- Every plan, run, drift check, and state index comes from Writ's masked server documents.
+- `plan` and `get_plan` put the stored policy verdict and results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first) at the top of text output so truncation never hides a deny.
+- `import_accept` checks remote plans, refuses in-place updates (those require `writ import accept` on a saved plan), and omits raw import IDs from refusals.
 
 Response and per-call bounds:
 
@@ -124,9 +122,9 @@ Calling `plan` with `dir` plans the checked-out commit (Linux only, regular `.gi
 
 ### How Writ runs Git
 
-`writ mcp` runs only `git config`, `git rev-parse`, `git ls-files`, `git status`, `git symbolic-ref`, and `git branch --contains`, with `core.fsmonitor=false`, `core.hooksPath=/dev/null`, optional locks disabled, clean/smudge/process filters neutralized (Writ lists the filter drivers and runs `git status` as two commands, so a config that changes between them isn't covered), no system or global config, no inherited `GIT_*` variables, `GIT_ALLOW_PROTOCOL=""`, `GIT_NO_LAZY_FETCH=1`, and `GIT_NO_REPLACE_OBJECTS=1`. `writ serve --dev` uses the same isolation when reading local commits.
+`writ mcp` runs only `git config`, `git rev-parse`, `git ls-files`, `git status`, `git symbolic-ref`, and `git branch --contains`. It sets `core.fsmonitor=false`, `core.hooksPath=/dev/null`, `GIT_ALLOW_PROTOCOL=""`, `GIT_NO_LAZY_FETCH=1`, and `GIT_NO_REPLACE_OBJECTS=1`, disables optional locks, strips system and global config along with inherited `GIT_*` variables, and neutralizes clean, smudge, and process filters (Writ lists the filter drivers and runs `git status` as two commands, so a config that changes between them isn't covered). `writ serve --dev` uses the same isolation when reading local commits.
 
-**Limits:** `.git/info/grafts`, `.git/shallow`, and symlinks or `include.path` inside `.git/` aren't confined to `--dir`.
+Limits: `.git/info/grafts`, `.git/shallow`, and symlinks or `include.path` inside `.git/` aren't confined to `--dir`.
 
 ## Troubleshooting
 
@@ -142,4 +140,4 @@ Calling `plan` with `dir` plans the checked-out commit (Linux only, regular `.gi
 
 - [MCP tool reference](mcp-reference.md): exact tool inputs, outputs, and refusal recovery.
 - [Write and test a policy](../policies/write-a-policy.md): enforce rules agents can't override.
-- [Plan and apply](../use/plan-and-apply.md): review a preview and apply after merge.
+- [Plan and apply](../use/plan-and-apply.md): review a plan and apply after merge.

@@ -14,17 +14,19 @@ See [How Writ works](../concepts/how-writ-works.md) for plan statuses, and [Plan
 
 ## Print the workflow and server config
 
-Run `writ ci github --repo NAME` to generate the workflow YAML and the `writ serve` team and grant for that repository's numeric ID. The command checks that the repository is registered, uses a GitHub forge, and has at least one served stack, and refuses more than the 256 jobs a matrix allows.
+Run `writ ci github --repo NAME` to generate the workflow YAML and the `writ serve` team and grant for that repository's numeric ID. The command checks that the repository is registered, uses a `github` forge, and has at least one served stack. It refuses more than the 256 jobs a matrix allows.
 
 | Flag | Meaning |
 | --- | --- |
-| `--writ-version V` | Release tag `vX.Y.Z` at or after `v0.1.9` (the first release with GitHub Actions token fetch and `--slot-wait`). Defaults to the CLI's own version when it is such a release; commit-hash builds (such as Nix builds) must set this flag. |
+| `--writ-version V` | Release tag `vX.Y.Z` at or after `v0.1.9` (the first release with GitHub Actions token fetch and `--slot-wait`). Defaults to the CLI's own version when it's such a release; commit-hash builds (such as Nix builds) must set this flag. |
 | `--runs-on LABEL` | Runner label. Defaults to `ubuntu-24.04` on github.com; required for GitHub Enterprise Server. |
 | `--envs a,b` | Limit the matrix to specific environments. |
 
 `strategy.max-parallel` is set to the lesser of `limits.plans` and `limits.plans_per_principal`, because every job in a run shares one principal (its actor). `writ ci github` reads those limits from `GET /v1/config`, which exposes them only to an `admin`; for other callers it writes `1` with a comment to rerun as an admin.
 
-Each plan step passes `--slot-wait 15m` with a 45-minute job timeout. When `writ serve` refuses a plan before accepting it because plan slots are full or GitHub rate-limits the forge, it returns `429` or `503` with `X-Writ-Retry`. `writ plan --remote` retries with exponential backoff and jitter (5 seconds to 1 minute) for up to 15 minutes, honoring `Retry-After` (seconds or HTTP-date) and fetching a fresh ID token on each try. A `429` or `503` without `X-Writ-Retry` isn't retried because a proxy might have returned it after `writ serve` accepted the plan. The wait clock starts before the first token fetch, no try starts after the deadline, and refused plans don't spend a token. While polling a running plan, `writ` reuses the ID token and fetches a new one if `writ serve` returns `401`.
+Each plan step passes `--slot-wait 15m` with a 45-minute job timeout. When `writ serve` refuses a plan before accepting it because plan slots are full or GitHub rate-limits requests, it returns `429` or `503` with `X-Writ-Retry`. `writ plan --remote` retries with exponential backoff and jitter (5 seconds to 1 minute) for up to 15 minutes, honoring `Retry-After` (seconds or HTTP-date) and fetching a fresh ID token on each try.
+
+A `429` or `503` without `X-Writ-Retry` isn't retried because a proxy might have returned it after `writ serve` accepted the plan. The wait clock starts before the first token fetch, no try starts after the deadline, and refused plans don't spend a token. While polling a running plan, `writ` reuses the ID token and fetches a new one if `writ serve` returns `401`.
 
 1. Save the printed YAML as `.github/workflows/writ-plan.yml`.
 2. Add the printed HCL blocks to `/etc/writ/serve`, grant `apply` to a team on your `people` issuer, and restart `writ serve`.
@@ -63,7 +65,7 @@ Writ plans changed stacks on the default branch. Open the default-branch plan in
 
 ## See plans on the pull request
 
-The plan job prints each plan in its log. To also see them on the pull request, give the `github` forge a `write_token_file` with **Commit statuses: write** and **Pull requests: write**: Writ posts one comment per reviewed commit on the pull request. After merge, a new comment lists the default branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. A plan of a `pull_request` run belongs to the pull request its `refs/pull/N/merge` ref names. See [Merge request comments](merge-request-comments.md).
+The plan job prints each plan in its log. To also see them on the pull request, give the `github` forge a `write_token_file` with **Commit statuses: write** and **Pull requests: write**: Writ posts one comment per reviewed commit on the pull request. After merge, a new comment lists the default-branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. A plan of a `pull_request` run belongs to the pull request its `refs/pull/N/merge` ref points to. See [Merge request comments](merge-request-comments.md).
 
 ## Troubleshooting
 
@@ -84,4 +86,4 @@ The plan job prints each plan in its log. To also see them on the pull request, 
 - [Plan and apply](../use/plan-and-apply.md): apply, recover lost responses, and override policy.
 - [Set up webhooks](webhooks.md): receive GitHub push events within seconds.
 - [Sign in and access](../server/sign-in-and-access.md): configure browser and CLI sign-in, teams, and grants.
-- [Set up GitLab CI](gitlab-ci.md): GitLab CI preview jobs.
+- [Set up GitLab CI](gitlab-ci.md): GitLab CI plan jobs.

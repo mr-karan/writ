@@ -51,7 +51,7 @@ Output of real runs, 2026-11-16.
 | [`internal`](#internal) | Local I/O error or bug | `1` | `500` |
 | [`syntax`](#syntax) | Server config HCL failed to parse | `1` | none |
 
-See [API](../server/api.md) for HTTP error details. Below, capitalized words are placeholders.
+Capitalized words in the messages below are placeholders. See [API](../server/api.md) for HTTP error details.
 
 ## `usage`
 
@@ -139,7 +139,7 @@ Common messages:
 Common messages:
 
 - `WHAT: the forge answered STATUS`
-- `WHAT: the forge limits the rate of calls until TIME, so writ serve sends it none before then` (GitHub's rate limit: `writ serve` sends that forge no call before `TIME`, at most an hour away)
+- `WHAT: the forge limits the rate of calls until TIME, so writ serve sends it none before then` (GitHub's rate limit: `writ serve` won't call that Git host before `TIME`, at most an hour away)
 - `the lock file is over N bytes, so a plan of the stack is refused`
 - `provider SOURCE finds no TYPE with that import id`
 - `N objects could not be imported, so nothing was written`

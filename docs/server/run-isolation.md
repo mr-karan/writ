@@ -1,6 +1,6 @@
 # Run isolation and egress
 
-Isolate every `tofu` step on a team's `writ serve` from its OS user, keys, database, and host identity, bound each step's memory, PIDs, CPU, and scratch usage, and optionally restrict outbound network traffic through Writ's egress proxy.
+Isolate every `tofu` step on a team's `writ serve` from its OS user, keys, database, and host identity. You can also bound each step's memory, PIDs, CPU, and scratch usage, and restrict outbound network traffic through Writ's egress proxy.
 
 ## Before you begin
 
@@ -37,7 +37,7 @@ Lock down host files so no provider UID can read them:
 | Path | Mode |
 | --- | --- |
 | `data` (`/var/lib/writ`) | `0700`, owned by `writ` |
-| State keys (`keys/*.key`), TLS private key, OIDC client secrets, forge read tokens, webhook secrets, notifier secrets, `provider_env` files | `0600` or `0400`, owned by `writ` |
+| State keys (`keys/*.key`), TLS private key, OIDC client secrets, Git host read tokens, webhook secrets, notifier secrets, `provider_env` files | `0600` or `0400`, owned by `writ` |
 | Postgres | Unix-socket peer auth or a `0600` passfile |
 
 With `provider_uids` set, `writ serve` marks itself non-dumpable at startup so no same-UID process can trace it or read its memory, and crashes write no core dump (only the Go traceback on stderr).
@@ -183,7 +183,7 @@ At startup, `writ serve` moves itself into child cgroup `serve`, enables `memory
 | `run_cpus` | `2` | Step is throttled, not failed. |
 | `run_scratch` | `8GiB` | Writ stops the step once measured directory usage plus unlinked open/mapped files exceed the limit (minimum 4KiB per file or directory). |
 
-Diagnostics identify the hit limit (if a host-level OOM kills a step first, the diagnostic says so instead of naming `run_memory`):
+Diagnostics identify the hit limit (if a host-level OOM kills a step first, the diagnostic says so instead of citing `run_memory`):
 
 ```
 tofu init stopped at a limit: the run used all of limits.run_memory, 64MiB, and the kernel killed it
@@ -205,9 +205,9 @@ Always active regardless of `egress_mode`:
 - **No cloud credentials in `init`:** only `plan`, `apply`, and S3 backend init receive role credentials.
 - **Trusted plugin cache fills:** `writ serve` installs lock-file providers from a synthetic config so stack code never gets write access to `tofu.plugin_cache` (the lock file still chooses each provider's registry, and the registry chooses download hosts).
 
-Under `egress_mode = "off"`, runs share the host's network (including host loopback services such as Postgres) while holding role credentials and `provider_env`, and provider installs run on the host's network under `writ`'s own UID (outside the metadata firewall), so a lock file's registry can reach host destinations and return error text in diagnostics.
+Under `egress_mode = "off"`, runs share the host's network (including host loopback services such as Postgres) with access to role credentials and `provider_env`, and provider installs run on the host's network under `writ`'s own UID (outside the metadata firewall), so a lock file's registry can reach host destinations and return error text in diagnostics.
 
-Under `egress_mode = "report"` or `"enforce"`, each step runs in a loopback-only network namespace with no external route or DNS, with `NO_PROXY=127.0.0.1,localhost,::1`, reaching services only through three loopback ports (each capped at 256 connections and a 10s header timeout):
+Under `egress_mode = "report"` or `"enforce"`, each step runs in a loopback-only network namespace with no external route or DNS and `NO_PROXY=127.0.0.1,localhost,::1`. It reaches services only through three loopback ports, each capped at 256 connections and a 10s header timeout:
 
 | Run loopback port | Service | Environment variable |
 | --- | --- | --- |
@@ -230,10 +230,10 @@ Under `egress_mode = "report"` or `"enforce"`, each step runs in a loopback-only
 
 **Resource limits:**
 
-- **Scratch is polled, not kernel-enforced.** It bounds a runaway run, not a hostile one: a step can exceed `run_scratch` between 500ms walks or hide usage via an in-flight Unix-socket FD, a one-page mapping of a large removed file, a hard link outside its directory, or `inotify` timing. For a hard bound, place `tofu.scratch_dir` on its own filesystem with ext4/XFS project quotas or per-user quotas for `provider_uids` (`writ serve` sets no quotas itself).
+- **Scratch is polled, not kernel-enforced.** It stops a runaway run, though a hostile step can exceed `run_scratch` between 500ms walks or hide usage via an in-flight Unix-socket FD, a one-page mapping of a large removed file, a hard link outside its directory, or `inotify` timing. For a hard bound, place `tofu.scratch_dir` on its own filesystem with ext4/XFS project quotas or per-user quotas for `provider_uids` (`writ serve` sets no quotas itself).
 - **No disk I/O bandwidth cap.** `io` cgroup limits require stable device numbers that device-mapper and btrfs don't reliably provide.
 - **Limits are per step and add up.** `init` and `plan` each get `run_memory`, and concurrent runs sum.
-- **Steps share the `runs` cgroup limits.** A step can be refused a process or killed before hitting its own limit, naming `TasksMax` or `MemoryMax` in its first diagnostic. Before Linux 6.15 (and from 6.15 with `pids_localevents`), the kernel counts shared-limit refusals as the step's own, so a step names `run_pids` only when it actually reached that count.
+- **Steps share the `runs` cgroup limits.** A step can be refused a process or killed before hitting its own limit, reporting `TasksMax` or `MemoryMax` in its first diagnostic. Before Linux 6.15 (and from 6.15 with `pids_localevents`), the kernel counts shared-limit refusals as the step's own, so a step reports `run_pids` only when it reached that count.
 - **No limits in `writ serve --dev`.**
 
 **Egress proxy:**

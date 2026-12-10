@@ -22,7 +22,7 @@ policy {
 }
 ```
 
-Each key, its default, and its limits are in [Server config: policy](../server/config.md#policy). A set's `level` can be `"mandatory"`, `"advisory"`, or `"overridable"`. The default is `"mandatory"`. An `overridable` set must deny at the apply point too: a rule that checks `input.writ.decision == "plan"` does not refuse the plan, so it never needs an override.
+Each key, its default, and its limits are in [Server config: policy](../server/config.md#policy). A set's `level` can be `"mandatory"`, `"advisory"`, or `"overridable"`. The default is `"mandatory"`. An `overridable` set must deny at the apply point too: a rule that checks `input.writ.decision == "plan"` doesn't refuse the plan, so it never needs an override.
 
 `writ serve` and `writ serve --check` compile every set against Writ's input schema at startup and fail with exact locations on type or built-in errors:
 
@@ -46,8 +46,8 @@ An [override](../use/plan-and-apply.md#apply-with-an-override) can cover policy 
 
 Writ skips policy evaluation on [drift checks](../use/drift.md).
 
-- **Reading active policies:** `GET /v1/policy` (and the `policy` tool in [`writ mcp`](../agents/agents.md)) returns the active sets as [`writ.policy/v0`](../cli/json-output.md) to any principal with `read` or `admin` on any `stack@env`. **Warning:** never put secrets in Rego files. Policy text isn't masked, and anyone who can read any stack can read it.
-- **Secrets in messages:** policies receive only the masked plan document, and their messages pass through the mask before storage or display. **Limit:** a secret hardcoded in a rule's own message text isn't scrubbed unless it's in the run's mask. Outcomes are decided before masking, so a secret that spells `deny` can't change the verdict.
+- `GET /v1/policy` (and the `policy` tool in [`writ mcp`](../agents/agents.md)) returns the active sets as [`writ.policy/v0`](../cli/json-output.md) to any principal with `read` or `admin` on any `stack@env`. Never put secrets in Rego files: policy text isn't masked, and anyone who can read any stack can read it.
+- Policies receive only the masked plan document, and their messages pass through the mask before storage or display. A secret hardcoded in a rule's own message text isn't scrubbed unless it's in the run's mask. Outcomes are decided before masking, so a secret that spells `deny` can't change the verdict.
 
 ## Rules a policy set must follow
 

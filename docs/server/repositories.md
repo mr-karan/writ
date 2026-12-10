@@ -13,7 +13,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 ### GitHub
 
-1. Create a fine-grained personal access token with access to the target repositories and repository permissions **Contents: read** and **Metadata: read**. A GitHub App isn't built yet (`app_id` and `key_file` are reserved and refused).
+1. Create a fine-grained personal access token with access to the target repositories and repository permissions **Contents: read** and **Metadata: read**. GitHub Apps aren't supported (`app_id` and `key_file` are reserved and refused).
 2. Add a `forge` block of kind `github` to `/etc/writ/serve` (`url` defaults to `https://github.com`; set `https://HOST` for GitHub Enterprise Server):
 
    ```hcl
@@ -23,7 +23,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
    }
    ```
 
-   Writ calls `https://api.github.com` for github.com and `HOST/api/v3` for GitHub Enterprise Server, sending the token as `Authorization: Bearer`. On a rate-limit response (`403` or `429` with `Retry-After`, `X-RateLimit-Remaining: 0` with `X-RateLimit-Reset`, or a `403` naming a secondary rate limit, held for 1 minute), Writ pauses all calls to that forge until the limit resets (at most 1 hour).
+   Writ calls `https://api.github.com` for github.com and `HOST/api/v3` for GitHub Enterprise Server, sending the token as `Authorization: Bearer`. On a rate-limit response (`403` or `429` with `Retry-After`, `X-RateLimit-Remaining: 0` with `X-RateLimit-Reset`, or a `403` reporting a secondary rate limit, held for 1 minute), Writ pauses all calls to that Git host until the limit resets (at most 1 hour).
 
 ### GitLab
 
@@ -60,7 +60,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 ### Pin in server config (recommended)
 
-Most teams pin repositories with `repo` blocks in `/etc/writ/serve` so config review governs them. When any `repo` block is present, `POST /v1/repos` is disabled and the poller reconciles the database to match the config. Pinned repositories can also receive [webhooks](../ci/webhooks.md):
+Pin repositories with `repo` blocks in `/etc/writ/serve` so config review governs them. When any `repo` block is present, `POST /v1/repos` is disabled and the poller reconciles the database to match the config. Pinned repositories can also receive [webhooks](../ci/webhooks.md):
 
 ```hcl
 repo {
@@ -125,7 +125,7 @@ Writ checks these rules inside the database transaction that stores the reposito
 | Global `admin` scope | Only grants with `envs = ["*"]` count, and their `stacks` patterns must match every depth up to 64 parts (the max for a 128-character name). A pattern of `*` parts matches one exact depth; `stacks = ["**"]` alone covers every depth. On `writ serve --dev`, the `dev` team can add any repository. |
 | Unique names and targets | No two repositories share a `name`, or the same `project` and `path`. |
 | Unique stack names | Stack names are global per control plane because state is stored by stack name. On a collision, pass `--prefix TEAM/` (or `prefix = "TEAM/"`). |
-| Disjoint prefixes | No prefix can start with another's (`payments/` and `payments/eu/` are refused together). Two repositories can share the exact same prefix, or one can have none. Pinned `repo` blocks follow the same rule; offending entries are skipped and logged. |
+| Disjoint prefixes | No prefix can start with another's (`payments/` and `payments/eu/` are refused together). Two repositories can share the exact same prefix, or one can have none. Pinned `repo` blocks follow the same rule; offending blocks are skipped and logged. |
 | No stack under another's prefix | An unprefixed stack `a/x` is refused next to a repository with prefix `a/`, and the reverse. Polling enforces this on new commits: Writ refuses the commit, keeps the previous head, and records the error until fixed. |
 
 ### What a stack can't contain
@@ -150,7 +150,7 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 | `writ repo add .` fails with a Git ownership error | `writ serve --dev` ignores global `safe.directory`. The repository must be owned by the user running it. |
 | Commit refused for symlinks or a missing lock file | Remove symlinks under `path` and commit `.terraform.lock.hcl` in every stack directory. |
 | `404` adding a GitHub repository | The repository doesn't exist, or the fine-grained token lacks access to it (GitHub returns `404` for both). |
-| `the forge limits the rate of calls until ...` | GitHub rate-limited the forge (primary or secondary). `writ serve` waits until the time shown and resumes at the next poll. |
+| `the forge limits the rate of calls until ...` | GitHub rate-limited this Git host (primary or secondary). `writ serve` waits until the time shown and resumes at the next poll. |
 | `404` adding a GitLab project | The project doesn't exist or the read token lacks Reporter + `read_api` access. Check `FORGE/PROJECT` and token permissions. |
 
 ## Next steps
@@ -162,7 +162,7 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 
 ## Default branch planning
 
-After a poll or webhook sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it holds the stack's state or where a plan succeeded.
+After a poll or webhook sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it has the stack's state or where a plan succeeded.
 
 Writ retries a stack source read error at the same head. If the read still fails after two failed polls and at least five minutes since the first failure, Writ treats the stack as changed and advances the repository's head. The plan reads the new head's stack sources and shows any error on the plan page.
 

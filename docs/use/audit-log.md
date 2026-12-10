@@ -1,6 +1,6 @@
 # Audit log
 
-Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace any change from plan through apply, and state writes without querying Postgres directly.
+Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace any change from plan through apply and state writes without querying Postgres directly.
 
 ## Before you begin
 
@@ -17,7 +17,7 @@ Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or 
 writ audit --remote
 ```
 
-Prints the newest 50 rows your token can read.
+This prints the newest 50 rows your token can read.
 
 ## 2. Narrow the log with filters
 
@@ -63,7 +63,7 @@ Open **Plan timeline** on a plan to see its rows oldest first, including the pla
 
 Use **More filters** to choose a stack, person, plan, run, or time range. The person filter displays the name from a matching row beside the stable person ID. The filter URLs are shareable.
 
-Expand a row to see its request and links. A browser plan action and its API request appear as one row. Refusal sentences use a summary Writ writes. If you made the request or have `admin` on every stack in the row, expand it to see the full reason.
+Expand a row to see its request and links. A browser plan action and its API request appear as one row. Refusals show a short summary written by Writ. If you made the request or have `admin` on every stack in the row, expand it to see the full reason.
 
 ## 5. Query JSON or the HTTP API
 
@@ -112,7 +112,7 @@ Output under `writ serve --dev` in a loopback-only user namespace, 2026-11-19.
 
 To avoid echoing untrusted input or leaking state:
 
-- Refused rows (`refused`, `denied`, `auth-failed`, `error`) include a `summary`. The API returns it in `reason` and sets `reason_withheld` when it replaces the full reason. The row's principal and admins of every named stack can read the full reason.
+- Refused rows (`refused`, `denied`, `auth-failed`, `error`) include a `summary`. The API returns it in `reason` and sets `reason_withheld` when it replaces the full reason. The row's principal and admins of every stack in the row can read the full reason.
 - A request made by the control UI includes the browser request ID in `parent_request`.
 - Non-standard HTTP methods are reported as `OTHER`.
 - `state-write` rows omit the state SHA-256 hash from API responses.
@@ -134,7 +134,7 @@ To avoid echoing untrusted input or leaking state:
 
 - `/ui/audit` displays 50 rows per page; `writ audit --remote` supports up to `--limit 200`.
 - Client IPs and state SHA-256 hashes are available in the control database. HTTP state backend operations (`state-read`, `state-lock`, `state-unlock`, `state-write`) generate roughly 2 rows per plan and 7 per apply.
-- Audit rows are kept indefinitely unless `retention.audit` is configured ([Server config](../server/config.md)).
+- Writ keeps audit rows indefinitely unless you configure `retention.audit` ([Server config](../server/config.md)).
 
 ## Next steps
 

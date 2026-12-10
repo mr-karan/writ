@@ -1,6 +1,6 @@
 # Set up GitLab CI
 
-Preview merge requests without giving jobs a Git checkout, cloud credentials, or state keys. Each job authenticates with its GitLab OIDC token.
+Plan merge requests without giving jobs a Git checkout, cloud credentials, or state keys. Each job authenticates with its GitLab OIDC token.
 
 See [How Writ works](../concepts/how-writ-works.md) for plan statuses, and [Plan and apply](../use/plan-and-apply.md) for the apply flow.
 
@@ -13,7 +13,7 @@ The [GitLab component notes](../../ci/gitlab/README.md) list the OIDC claims the
 
 ## The CI jobs
 
-The `writ-plan` component adds one preview job per stack and environment. It requests an OIDC token and uses `GIT_STRATEGY: none`.
+The `writ-plan` component adds one plan job per stack and environment. It requests an OIDC token and uses `GIT_STRATEGY: none`.
 
 ## Print the CI config
 
@@ -53,7 +53,7 @@ Use `writ plan --remote --json` for machine-readable output (`writ.remote-plan/v
 
 ## See plans on the merge request
 
-The plan job prints each plan in its log. To also see them on the merge request, give the `gitlab` forge a `write_token_file`: Writ posts one comment per reviewed commit on the merge request. After merge, a new comment lists the default branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. The `writ-plan` job's `--hint-merge-request "$CI_MERGE_REQUEST_IID"` tells Writ which merge request a plan belongs to. See [Merge request comments](merge-request-comments.md).
+The plan job prints each plan in its log. To also see them on the merge request, give the `gitlab` forge a `write_token_file`: Writ posts one comment per reviewed commit on the merge request. After merge, a new comment lists the default-branch plans, and each apply sets a `writ/apply: STACK@ENV` commit status. The `writ-plan` job's `--hint-merge-request "$CI_MERGE_REQUEST_IID"` tells Writ which merge request a plan belongs to. See [Merge request comments](merge-request-comments.md).
 
 ## Troubleshooting
 

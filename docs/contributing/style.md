@@ -27,7 +27,7 @@ Write like an engineer on the team explaining Writ to another engineer who knows
 - **Use possessives and compounds** instead of "of" chains ("a commit's plan", "its own uid", not "the plan of a commit", "a uid of its own").
 - **State positives directly** unless negation is the point ("This plan changes nothing", not "This plan changes no resource").
 - **Leave out build history.** No stage numbers, internal review names, or pre-release history in user docs.
-- **Explain, then state limits.** Say what a feature does before stating what it cannot do.
+- **Explain, then state limits.** Say what a feature does before stating what it can't do.
 - **Gloss or link Writ terms** the first time a page uses them (for example, `[sealed](../concepts/glossary.md)`).
 
 ### Cut these patterns
@@ -59,7 +59,7 @@ Keep Writ's nouns. Use ordinary verbs.
 
 ### Headings
 
-Use sentence case with no trailing period. Task headings start with a verb ("Add a repository"). Concept headings are plain noun phrases or reader questions ("Who can apply a plan?"). Avoid vague labels like "Overview" or "The model". Keep existing heading anchors stable so links do not break.
+Use sentence case with no trailing period. Task headings start with a verb ("Add a repository"). Concept headings are plain noun phrases or reader questions ("Who can apply a plan?"). Avoid vague labels like "Overview" or "The model". Keep existing heading anchors stable so links don't break.
 
 ## Terms
 
@@ -110,8 +110,8 @@ Write "Terraform and OpenTofu" when true of both; name one tool when true of onl
 
 ## By surface
 
-- **Landing page:** Headline is a verifiable claim. One or two sentences below it. Concrete nouns and numbers over adjectives. Every claim states its limit nearby and links to docs. Keep Writ jargon (`sealed`, `masked plan`, `grants`, `risk classes`) in the docs where simpler phrasing works on the landing page.
-- **Concept docs:** State the mechanism in two or three sentences, give one concrete example, state limits, and explain how it is tested.
+- **Landing page:** Headline is a verifiable claim. One or two sentences below it. Concrete nouns and numbers over adjectives. Link claims to docs, and keep scope limits on [Supported platforms and limits](../get-started/limits.md) and each feature's doc page. Keep Writ jargon (`sealed`, `masked plan`, `grants`, `risk classes`) in the docs where simpler phrasing works on the landing page.
+- **Concept docs:** State the mechanism in two or three sentences, give one concrete example, state limits, and explain how it's tested.
 - **Guides:** Imperative title, short prerequisites list, numbered steps starting with verbs, expected output, inline failure recovery ("If you see X, do Y"), and a brief troubleshooting list.
 - **Reference docs:** Terse and complete. Fragments are fine. State purpose, type/values, default, and limit in that order.
 - **UI microcopy:** State, reason, and next action in at most two short sentences. Buttons use verb + object ("Apply plan"). Errors state what happened, why, and what to do without blaming the user. Refer to `writ serve` only when the user must act on the server; otherwise say Writ.

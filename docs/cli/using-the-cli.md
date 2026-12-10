@@ -20,9 +20,9 @@ Session ends 2026-11-11T22:36:29Z.
 
 Excerpt of a real run against a local test issuer, 2026-11-11.
 
-`writ login` uses the OAuth device flow when the identity provider publishes a device endpoint, and otherwise opens a browser on your machine with a loopback callback. Pass `--device`, `--browser`, or `--issuer` to override ([Commands](commands.md#flags)). How sessions last, where they're saved, and how to revoke one are in [Sign-in and access](../server/sign-in-and-access.md#sessions-and-revoking-access).
+`writ login` uses the OAuth device flow when the identity provider publishes a device endpoint, and otherwise opens a browser on your machine with a loopback callback. Pass `--device`, `--browser`, or `--issuer` to override ([Commands](commands.md#flags)). Session lifetimes, storage, and revocation are covered in [Sign-in and access](../server/sign-in-and-access.md#sessions-and-revoking-access).
 
-Check who you are, which control plane you are using, and what your grants allow. Sign out when finished.
+Check who you are, which control plane you're using, and what your grants allow. Sign out when finished.
 
 ```sh
 writ whoami
@@ -94,10 +94,9 @@ Prints the control UI URL (and a one-time 10-minute sign-in link under `writ ser
 
 ## Output for people and scripts
 
-In human output, `writ plan` and `writ apply` print the control plane's masked results. Writ uses color on a terminal. It prints plain text in a pipe or when `NO_COLOR` is set.
+In human output, `writ plan` and `writ apply` print the control plane's masked results. Writ uses color on a terminal, and plain text in a pipe or when `NO_COLOR` is set.
 
-- **Plans:** one line per changed resource (`+` create, `~` update, `-` delete, `-/+` replace with replace paths, `<-` import), summary counts, changed outputs, policy decision, and warnings.
-- **Applies:** per-resource outcomes and summary on completion, re-printable with `writ show RUN`.
+Plan output prints one line per changed resource (`+` create, `~` update, `-` delete, `-/+` replace with replace paths, `<-` import), followed by summary counts, changed outputs, the policy decision, and warnings. Apply output prints per-resource outcomes and a completion summary, which you can reprint with `writ show RUN`.
 
 Pass `--json` on any command except `serve`, `mcp`, `ci`, `status`, and `help` to get one JSON document on stdout on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
 
@@ -161,7 +160,7 @@ Every `writ serve` response includes `X-Writ-Version`. If the server is a newer 
 writ: warning: writ serve is v0.1.7 and this writ is v0.1.5: a newer writ serve can answer in ways an older writ cannot read; install writ v0.1.7, the version of writ serve
 ```
 
-`dev` builds and older servers never trigger this warning. If a newer server returns an unrecognized status or shape, `writ` exits 1 naming both versions. Pin CI workflows and images to the server release ([Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
+`dev` builds and older servers never trigger this warning. If a newer server returns an unrecognized status or shape, `writ` exits 1 and prints both versions. Pin CI workflows and images to the server release ([Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
 
 ## Next steps
 

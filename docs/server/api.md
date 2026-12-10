@@ -40,7 +40,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/overview` | any token | `writ.overview/v0`: authorized counts, stacks, plans in progress, alerts, and repo poll status |
 | `POST /v1/runs` | Signed-in person with `apply` for the risk classes | `202` and `writ.remote-run/v0` (`applying`) |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
-| `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying holds until a new line arrives or the run ends |
+| `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying waits until a new line arrives or the run ends |
 | `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first, across every environment the token can read when `env` is omitted |
 | `POST /v1/apply-requests/{key}/outcome` | token (`started`: caller or `admin`) | `writ.apply-outcome/v0`: `started` with run, or `none` (closes unused key) |
 | `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` ([Read the audit log](../use/audit-log.md)) |
@@ -59,11 +59,11 @@ A plan receives its hash `id` after OpenTofu finishes. The `202` response identi
 
 Use `status=ready` to find saved plans with changes. Both `pending` and `approved` return `400 usage` as filters.
 
-`GET /v1/plans/{id}` includes past approval and rejection transitions in `plan.history`. When present, `plan.recorded_approvals` lists the plan's past approvals that had not been withdrawn.
+`GET /v1/plans/{id}` includes past approval and rejection transitions in `plan.history`. When present, `plan.recorded_approvals` lists the plan's past approvals that hadn't been withdrawn.
 
 The former plan approval, withdrawal, and rejection routes return `410 usage`. Review changes on the Git host.
 
-`POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A person can send `"source": {"default_branch": true}` in place of a ref and a commit: writ serve reads the default branch's newest commit from the Git host at that moment and plans it. It finds the repository by the stack, or takes `repo` when several repositories hold a stack of that name. A CI job always plans its own commit. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
+`POST /v1/plans` takes `writ.plan-request/v1` (`env`, single-element `stacks`, `hints`, `source`); unknown fields are refused. A person can send `"source": {"default_branch": true}` in place of a ref and a commit: writ serve reads the default branch's newest commit from the Git host at that moment and plans it. It finds the repository by the stack, or takes `repo` when several repositories contain a stack with that name. A CI job always plans its own commit. A completed plan adds its `id`, final `status`, each stack's `changes` and `source_digest`, and the masked `document`.
 
 A request for a default branch commit reuses an in-progress or live plan of the same stack, environment, commit, and source digest. The `Location` header and `plan.ref` identify the existing plan. The caller needs the `read` grant to receive its details.
 
@@ -77,7 +77,7 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
 
-A ready plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It names the newer plan of that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
+A ready plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It points to the newer plan for that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
 
 Example CI token refusals (replayed token, wrong audience, missing grant):
 
@@ -115,7 +115,7 @@ Output of a real run, 2026-11-10.
 {"format": "writ.run-request/v1", "plan": "d3f700d860a97483a7ad509c31fe9e28"}
 ```
 
-Apply of a `no-changes` plan returns `409 state`.
+Applying a `no-changes` plan returns `409 state`.
 
 ## Apply request keys
 
@@ -190,7 +190,7 @@ Messages printed by `writ apply --remote` (real runs against a local stand-in, 2
 {"format": "writ.repo-request/v0", "name": "infra", "forge": "github", "project": "acme/infra", "path": "infra", "prefix": ""}
 ```
 
-Unknown fields (such as tokens) are refused; forge tokens never appear in responses, logs, audit rows, or UI pages.
+Unknown fields (such as tokens) are refused; Git host tokens never appear in responses, logs, audit rows, or UI pages.
 
 ## Webhook route
 
@@ -198,7 +198,7 @@ Unknown fields (such as tokens) are refused; forge tokens never appear in respon
 
 | Delivery | Response |
 | --- | --- |
-| Verified `X-GitHub-Event: push` (GitHub) or `Push Hook` (GitLab) | `202`, `writ.hook/v0`, `queued: true`. Queues an immediate default-branch read via the Git host API. Body capped at `1 MiB` and never stored or logged. For GitHub, `writ serve` parses `ref` and `after` only to confirm it is a push and believes nothing else in the body; GitLab bodies are never parsed. |
+| Verified `X-GitHub-Event: push` (GitHub) or `Push Hook` (GitLab) | `202`, `writ.hook/v0`, `queued: true`. Queues an immediate default-branch read via the Git host API. Body capped at `1 MiB` and never stored or logged. For GitHub, `writ serve` parses `ref` and `after` only to confirm it's a push and ignores the rest of the body; GitLab bodies are never parsed. |
 | Duplicate GitHub signed body SHA-256, or duplicate GitLab `webhook-id` (`Idempotency-Key` before GitLab 19.0) | `200`, `duplicate: true` |
 | Verified non-push (such as GitHub `ping`), or GitHub `push` missing `ref` or `after` | `200`, `queued: false` |
 | Any verification failure (unknown repo or webhook, missing or wrong secret, bad signature or timestamp, body over `1 MiB`) | `401`, `auth`: `the delivery failed verification` |
@@ -230,7 +230,7 @@ GitLab and GitHub treat any `4xx` response as a failure. Normal project traffic 
 - Secrets and failed candidate tokens never appear in logs, audit rows, API responses, or the control UI.
 - Per-IP rate limiting runs before reading the body; bodies cap at `1 MiB` and are never stored or logged.
 - The newest 4,096 delivery IDs (for GitHub, signed body SHA-256 digests) are deduplicated in memory; after a restart, a resent delivery triggers at most one extra head read.
-- Deliveries never start plans or applies and never choose what to fetch; `writ serve` always reads the stored project ID and default branch with the forge's read token.
+- Deliveries never start plans or applies and never choose what to fetch; `writ serve` always reads the stored project ID and default branch with the Git host's read token.
 
 ## Token checks
 

@@ -10,10 +10,10 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 
 | Command | Purpose |
 | --- | --- |
-| `writ serve --config FILE` | Run a team control plane. `--check` validates config, policies, isolation, and notifiers without serving; `--check --notify-test` sends a test event to each notifier ([Deploy a server](../server/deploy.md)). |
+| `writ serve --config FILE` | Run a team control plane. `--check` checks config, policies, isolation, and notifiers without serving; `--check --notify-test` sends a test event to each notifier ([Deploy a server](../server/deploy.md)). |
 | `writ serve --dev` | Run a single-user loopback control plane backed by SQLite (`$XDG_DATA_HOME/writ/dev`). `--data`, `--listen`, and `--database` override storage and listen address. See [Dev server config](../server/config.md#writ-serve---dev-defaults). |
 | `writ serve rekey --config FILE [--dry-run] [--env ENV]` | Reseal retained HTTP state, saved plans, and secret sets. Use `--dry-run` to count rewrites or `--env` to select one environment. See [Rotate or merge state keys](../server/rotate-state-keys.md). |
-| `writ plan` | In a stack directory, plan the current commit of a clean working tree. Infer the environment when exactly one holds readable state for the stack. |
+| `writ plan` | In a stack directory, plan the current commit of a clean working tree. Infer the environment when exactly one has readable state for the stack. |
 | `writ plan --remote --stack NAME --commit SHA` | Plan a commit without a local checkout (CI mode; `--repo NAME` optional in GitLab CI). |
 | `writ plan --default-branch` | Plan the newest commit of the repository's default branch, which `writ serve` reads from the Git host itself. In a stack directory, Writ infers the repo and stack. From elsewhere, pass `--stack NAME` and, if needed, `--repo NAME`. Use a personal session. |
 | `writ apply --remote ID` | Apply a saved default-branch plan and follow the run. Use `--override REASON` for an overridable policy deny if you have the override grant. First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
@@ -24,9 +24,9 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | `writ runs --remote` | List apply runs in `--env` newest first (`--stack`, `--limit`). |
 | `writ audit --remote` | Query audit rows newest first (`--plan`, `--run`, `--env` + `--stack`, `--person`, `--op`, `--changes`, `--since`, `--until`, `--limit`, `--cursor`) ([Audit log](../use/audit-log.md)). |
 | `writ state adopt STACK --env ENV --version N\|--serial N --reason TEXT` | Seal a secret set for the newest HTTP version or S3 serial lacking one (requires human session + `adopt`) ([Adopt existing state](../use/adopt-state.md)). |
-| `writ state migrate STACK --env ENV --reason TEXT` | Copy a stack's newest S3 state into Writ's `http` backend as state version 1; afterwards plans of `backend "s3"` code are refused (requires human session + `adopt`) ([Move a stack's state from S3 to Writ](../use/migrate-state.md)). |
+| `writ state migrate STACK --env ENV --reason TEXT` | Copy a stack's newest S3 state into Writ's `http` backend as state version 1; afterward, Writ refuses plans of `backend "s3"` code (requires human session + `adopt`) ([Move a stack's state from S3 to Writ](../use/migrate-state.md)). |
 | `writ state move FROM TO --env ENV --reason TEXT` | Move every retained HTTP state version to another stack name in the same environment. Requires a person with `adopt` and `admin` on both names. To undo, swap `FROM` and `TO`. Writ then refuses plans and applies under the name you moved state back from. See [Move a stack to another repository](../use/migrate-state.md#move-a-stack-to-another-repository). |
-| `writ state pull STACK --env ENV --reason TEXT [--out FILE]` | Print, or write to a new `0600` file, the newest `http` backend state unsealed, with every secret it holds (requires human session + `admin`; audited) ([Get the state back out](../use/migrate-state.md#get-the-state-back-out)). |
+| `writ state pull STACK --env ENV --reason TEXT [--out FILE]` | Print, or write to a new `0600` file, the newest `http` backend state unsealed, with every secret it contains (requires human session + `admin`; audited) ([Get the state back out](../use/migrate-state.md#get-the-state-back-out)). |
 | `writ repo add NAME FORGE/PROJECT` | Register a GitHub or GitLab repository (`--path`, `--prefix`; requires global `admin`) ([Repositories](../server/repositories.md)). |
 | `writ repo add [NAME] DIR` | Under `writ serve --dev`, register a local Git repository (such as `.`). |
 | `writ repo list`, `writ repo show NAME` | List registered repositories or inspect one repository's discovered stacks. |
@@ -50,7 +50,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | Flag | Commands | Meaning |
 | --- | --- | --- |
 | `--json` | all except `serve`, `mcp`, `ci`, `help` | Emit one JSON document on stdout (`--help`/`-h` still prints plain usage) ([JSON output](json-output.md)). |
-| `--config FILE`, `--check` | `serve` | Load HCL config at `FILE`. `--check` validates config, policies, isolation, and notifiers without serving. |
+| `--config FILE`, `--check` | `serve` | Load HCL config at `FILE`. `--check` checks config, policies, isolation, and notifiers without serving. |
 | `--notify-test` | `serve` | With `--check`, send a test event to each `notify` destination and fail if any fails. |
 | `--dev`, `--data DIR`, `--listen ADDR`, `--database DSN` | `serve` | Run single-user dev mode on loopback (`127.0.0.1:7340` default) with SQLite under `--data` (`$XDG_DATA_HOME/writ/dev` by default). Set `--database` to a Postgres URL to use Postgres. |
 | `--out FILE` | `import bulk` | Output `.tf` path (default `imported.tf`). |
@@ -58,18 +58,18 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--type TYPE`, `--id ID` | `import bulk` | Select objects inline without a selection file (repeat `--id`). |
 | `--provider ADDR` | `import bulk` | Provider configuration alias (`NAME.ALIAS`). |
 | `--max-objects N`, `--max-bytes N` | `import bulk` | Cap read objects (default `500`) and formatted output size (default `1 MiB`). |
-| `--print`, `--force` | `agent init` | Preview files without writing (`--print`) or overwrite modified skill files (`--force`). |
+| `--print`, `--force` | `agent init` | Print generated files without writing (`--print`) or overwrite modified skill files (`--force`). |
 | `--allow-providers` | `mcp` | Enable `import_bulk` and allow `schema` to download uncached providers. |
 | `--override REASON` | `apply --remote` | Apply despite an overridable policy deny. Requires an `override` grant and a reason of 10 to 500 characters. |
 | `--request KEY` | `show --remote` | Query or close an apply request idempotency key. |
 | `--version N`, `--serial N`, `--reason TEXT` | `state adopt` | Target HTTP state version or S3 serial and 10 to 500 character adoption reason. |
 | `--reason TEXT` | `state migrate`, `state pull` | Why, 10 to 500 characters (required), recorded in the audit row. |
-| `--out FILE` | `state pull` | Write the state to this new file with mode `0600` instead of stdout; an existing file is never replaced. |
+| `--out FILE` | `state pull` | Write the state to this new file with mode `0600` instead of stdout; never overwrites an existing file. |
 | `--device`, `--browser`, `--issuer NAME` | `login` | Force device or PKCE browser flow, or choose among multiple `people` issuers. |
 | `--path DIR`, `--prefix PREFIX` | `repo add` | Subdirectory for stack discovery and prefix prepended to stack names. |
 | `--repo NAME`, `--envs a,b`, `--writ-version V`, `--runs-on LABEL` | `ci github` | Repository name, environments, the Writ release the workflow installs (`v0.1.9` or later; default: the CLI's version when it is such a release), and the runner label (default `ubuntu-24.04` at github.com; required for GitHub Enterprise Server). |
 | `--repo NAME`, `--envs a,b`, `--image IMAGE`, `--component PATH` | `ci gitlab` | Repository name and overrides for generated `.gitlab-ci.yml`. |
-| `--slot-wait DURATION` | `plan --remote` | Keep asking for up to `DURATION` (at most `1h`, counted from before the first token is fetched, and covering the lookup of a work tree's repository) while `writ serve` refuses the plan before taking it, with a 429 marked `X-Writ-Retry: plan-slots` (busy plan slots) or a 503 marked `forge-rate-limit` (the Git host's rate limit). Waits for the answer's `Retry-After`, else backs off with jitter from 5s to 1m. Any other 429 or 503 isn't retried. Without the flag, a plan request is retried as every request is. |
+| `--slot-wait DURATION` | `plan --remote` | Keep retrying for up to `DURATION` (at most `1h`, counted from before the first token is fetched and covering the lookup of a work tree's repository) while `writ serve` refuses the plan before taking it with a 429 marked `X-Writ-Retry: plan-slots` (busy plan slots) or a 503 marked `forge-rate-limit` (the Git host's rate limit). Waits for the response's `Retry-After`, or backs off with jitter from 5s to 1m. Other 429 and 503 responses aren't retried. Without this flag, a plan request retries like any other request. |
 | `--remote` | `plan`, `apply`, `show`, `plans`, `runs`, `audit`, `state`, `whoami` | Target `writ serve` (`state` and `whoami` always target it). |
 | `--limit N` | `plans`, `runs`, `audit` (`--remote`) | Page size, 1 to 200 (default `50`). |
 | `--status STATUS` | `plans --remote` | Filter by effective plan status (`ready`, `applied`, `no-changes`, etc.). |

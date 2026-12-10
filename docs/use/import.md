@@ -92,15 +92,15 @@ In `hashicorp/aws` 6.70.0, 259 types implement `ListResource` and 179 have a sin
 
 ## How `writ import bulk` generates code
 
-- **Lock-file verified providers:** Runs the exact provider versions pinned in `.terraform.lock.hcl`, verifying `zh:` archive hashes before starting (downloading into Writ's cache if absent).
-- **Regular HCL files only:** Refuses stacks containing `.tf.json`, `.tofu.json`, or symlinked `.tf` or `.tofu` files to prevent declaration clashes.
-- **Literal provider blocks:** Provider configuration blocks must contain literal values only; supply dynamic settings through provider environment variables.
-- **OpenTofu naming:** Resource types use OpenTofu names (`random_uuid`), and alternate provider configurations use `NAME.ALIAS` (`aws.west`).
-- **Grouping:** Objects of identical shape share one `for_each` `resource` and `import` block; objects with differing nested blocks stay separate.
-- **Sensitive attributes:** Secrets become `variable` blocks with `sensitive = true` (set via `TF_VAR_*`). Objects whose import ID is itself sensitive (such as `random_password`) are marked `not imported` and skipped because OpenTofu refuses sensitive import IDs.
-- **Runtime fields and heredocs:** Runtime-owned attributes go into `lifecycle { ignore_changes = [...] }`; multiline strings (such as Nomad jobspecs) format as heredocs.
-- **Unicode NFC required:** OpenTofu normalizes strings to NFC; non-NFC import IDs or attribute strings are marked `not imported` to avoid replacement diffs.
-- **Safe output target:** `--out` must be a new `.tf` file. Writ refuses if `--out`, its `.imports.json`, `X.tofu`, `X.tf.json`, or `X.tofu.json` exists, or if it's named `override.tf` or `*_override.tf`.
+- `writ import bulk` runs the exact provider versions pinned in `.terraform.lock.hcl`, verifying `zh:` archive hashes before starting and downloading into Writ's cache if absent.
+- It refuses stacks containing `.tf.json`, `.tofu.json`, or symlinked `.tf` or `.tofu` files to prevent declaration clashes.
+- Provider configuration blocks must contain literal values only; supply dynamic settings through provider environment variables.
+- Resource types use OpenTofu names (`random_uuid`), and alternate provider configurations use `NAME.ALIAS` (`aws.west`).
+- Objects of identical shape share one `for_each` `resource` and `import` block; objects with differing nested blocks stay separate.
+- Secrets become `variable` blocks with `sensitive = true` (set via `TF_VAR_*`). Objects whose import ID is itself sensitive (such as `random_password`) are marked `not imported` and skipped because OpenTofu refuses sensitive import IDs.
+- Runtime-owned attributes go into `lifecycle { ignore_changes = [...] }`, and multiline strings (such as Nomad jobspecs) format as heredocs.
+- OpenTofu normalizes strings to NFC, so non-NFC import IDs or attribute strings are marked `not imported` to avoid replacement diffs.
+- `--out` must be a new `.tf` file. Writ refuses if `--out`, its `.imports.json`, `X.tofu`, `X.tf.json`, or `X.tofu.json` exists, or if it's named `override.tf` or `*_override.tf`.
 
 ### Resource naming
 
@@ -116,14 +116,14 @@ Labels containing `arn:` or standalone 12-digit runs (AWS account IDs) are rejec
 
 ## What `writ import accept` checks
 
-When `PLAN` is a saved OpenTofu plan file, `writ import accept` runs `tofu show -json PLAN` in the imports file's directory (or `--dir`), which must already be initialized. If `tofu show` fails, stderr is withheld so unmasked secrets don't leak; run `tofu show` directly to diagnose.
+When `PLAN` is a saved OpenTofu plan, `writ import accept` runs `tofu show -json PLAN` in the imports file's directory (or `--dir`), which must already be initialized. If `tofu show` fails, stderr is withheld so unmasked secrets don't leak; run `tofu show` directly to diagnose.
 
-You can also pass a JSON plan file or `-` on stdin (a masked plan, `writ plan --remote --json`, or raw `tofu show -json`, which Writ masks first). Because JSON doesn't prove which saved plan will apply, JSON input accepts no-op imports only and refuses plans with provider-only in-place updates.
+You can also pass a JSON plan or `-` on stdin (a masked plan, `writ plan --remote --json`, or raw `tofu show -json`, which Writ masks first). Because JSON doesn't prove which saved plan will apply, JSON input accepts no-op imports only and refuses plans with provider-only in-place updates.
 
 A plan is accepted only when:
 
 - The plan didn't error.
-- Every object in `--imports` is imported once at its exact address and import ID, as a no-op or an allow-listed provider-only update. The address includes the module instance, so an import into one key of a module call is not an import into another.
+- Every object in `--imports` is imported once at its exact address and import ID, as a no-op or an allow-listed provider-only update. The address includes the module instance, so an import into one key of a module call isn't an import into another.
 - No extra imports or resource changes exist (existing state resources must be `no-op`).
 
 Any mismatch (wrong address, duplicate import, wrong ID, missing object, or non-allow-listed change) is refused with the offending address.
@@ -136,7 +136,7 @@ Some providers leave provider-local settings out of an import, so the first plan
 | --- | --- | --- | --- |
 | `registry.opentofu.org/hashicorp/nomad` | 2.6.1 | `nomad_job` | `deregister_on_destroy`, `deregister_on_id_change`, `detach`, `preserve_counts`, `read_allocation_ids`, `rerun_if_dead` |
 
-For a saved plan file, Writ accepts an in-place update (no replace path) when every changed attribute is on that list for the provider address and resource type, with known, non-sensitive values.
+For a saved plan, Writ accepts an in-place update (no replace path) when every changed attribute is on that list for the provider address and resource type, with known, non-sensitive values.
 
 Each setting prints one line, such as `~ nomad_job.nomad_job_import_web_default: sets deregister_on_destroy = true, a setting that registry.opentofu.org/hashicorp/nomad 2.6.1 keeps and the cloud does not return`, and the summary reads `Accepted: the plan imports 1 object, sets 6 provider-only settings that the cloud does not return, and changes nothing else.`
 
@@ -144,7 +144,6 @@ Each setting prints one line, such as `~ nomad_job.nomad_job_import_web_default:
 - Writ compares raw `tofu show -json` diffs before masking so two different sensitive values can't look equal, then masks everything it prints.
 - After the apply, the next plan shows no changes.
 - Launch templates with `update_default_version = true` aren't allow-listed, because the update moves the live default version.
-
 
 ### Imports into module calls
 
@@ -169,7 +168,7 @@ Leave `module` out for a root-module resource. A nested call is `module.a.module
 | Empty ID or ID > 2,048 bytes | `usage` error before reads |
 | Provider finds no object or rejects ID | `not imported`; nothing written |
 | Template expansions exceed `10 * --max-objects` | `usage` error; nothing written |
-| Duplicate object in `ids` or `values` (by ID or resolved object) | `usage` error naming both entries; nothing written |
+| Duplicate object in `ids` or `values` (by ID or resolved object) | `usage` error listing both entries; nothing written |
 | `from` derives an already-selected object | `skipped` |
 | Missing placeholder or empty `from` parent type | `skipped` |
 | Zero objects left to import | `usage` error; nothing written |
@@ -192,11 +191,11 @@ Leave `module` out for a root-module resource. A nested call is `module.a.module
 - Selection file max: `4 MiB`.
 - Secret comparison index max: `64 MiB` of distinct secrets >= 8 bytes (about 5 bytes memory per byte of secret, plus a second index for PEM keys).
 - Provider message max: `64 MiB` per value; up to `10` concurrent reads.
-- Doesn't import by multi-attribute resource identity (`ids`, `values`, or `from` required).
-- Re-reads each listed object by ID (50 listed objects = 1 list call + 50 reads).
+- `writ import bulk` doesn't import by multi-attribute resource identity; use `ids`, `values`, or `from`.
+- `list` entries re-read each listed object by ID (50 listed objects = 1 list call + 50 reads).
 - `from` references only objects read in the same run, not existing stack state.
-- Doesn't merge objects with differing nested block shapes into one `for_each`.
-- Can't import types whose provider doesn't support import (`local_file`, `tls_*`).
+- Objects with differing nested block shapes stay in separate blocks instead of one `for_each`.
+- Types whose provider doesn't support import (`local_file`, `tls_*`) can't be imported.
 
 For machine-readable output, `writ import bulk --json` outputs `writ.import-bulk/v0` and `writ import accept --json` outputs `writ.import-accept/v0` ([JSON output](../cli/json-output.md)).
 

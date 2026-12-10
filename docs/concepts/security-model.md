@@ -1,6 +1,6 @@
 # Security model
 
-Writ's one rule: **cloud credentials and state encryption keys stay on `writ serve`, never in CI pipelines or on developer laptops.** Planning an unmerged branch runs provider and module code, so Writ layers defenses across identity, masking, sandboxing, policy, and state integrity.
+Cloud credentials and state encryption keys stay on `writ serve`, never in CI pipelines or on developer laptops. Planning an unmerged branch runs provider and module code, so Writ layers defenses across identity, masking, sandboxing, policy, and state integrity.
 
 ## Thirteen layers Writ enforces
 
@@ -22,16 +22,16 @@ Writ's one rule: **cloud credentials and state encryption keys stay on `writ ser
 
 Other boundaries:
 
-- **Carriers:** browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
-- **Webhooks:** a delivery is verified by the pinned repository's secret in constant time (or a `whsec_` signature with a 5-minute replay window), its body is ignored, and every failure gets the same `401` ([API](../server/api.md)).
-- **Encryption at rest:** HTTP state, saved plans, and secret sets use AES-256-GCM with keys derived from the shared `state_key` or an environment's own `key`. The associated data binds each blob to its environment and stack. Every apply seals its mask's known secrets with the state. Adopt a state without a secret set before applying. See [Adopt existing state](../use/adopt-state.md).
-- **Notifications** carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and their `url_file` and `secret_file` are checked unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
+- Browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
+- Webhook deliveries are verified with the pinned repository's secret in constant time (or a `whsec_` signature with a 5-minute replay window), their bodies are ignored, and every failure returns the same `401` ([API](../server/api.md)).
+- HTTP state, saved plans, and secret sets are encrypted at rest with AES-256-GCM using keys derived from the shared `state_key` or an environment's own `key`, with associated data binding each blob to its environment and stack. Every apply seals its mask's known secrets with the state; adopt a state without a secret set before applying ([Adopt existing state](../use/adopt-state.md)).
+- Notifications carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and `writ serve` checks that `url_file` and `secret_file` are unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
 
 ## Review on the Git host
 
 Writ checks the default branch's sources and leaves review enforcement to your Git host. A direct push or an administrator bypass can produce an applicable plan. Writ allows the same person to author, merge, and apply a change if the Git host permits the merge and the person has the apply grant.
 
-Protect the default branch, block direct pushes and bypasses, and require review before merge. Follow the setup for your Git host. [GitHub branch protection](../ci/github-actions.md#protect-the-default-branch) and [GitLab branch protection](../ci/gitlab-ci.md#protect-the-default-branch).
+Protect the default branch, block direct pushes and bypasses, and require review before merge. Follow the setup for your Git host: [GitHub branch protection](../ci/github-actions.md#protect-the-default-branch) or [GitLab branch protection](../ci/gitlab-ci.md#protect-the-default-branch).
 
 ## Who holds what
 
@@ -49,12 +49,12 @@ Per-IP, per-principal, webhook, concurrency, and timeout defaults live in [API](
 
 ## Known limits and assumptions
 
-- **Host root and the server operator are trusted.** Access to the control database and a state key can decrypt data sealed with that key. Host root can also assume the configured AWS roles.
-- **`plan_role` scope is your job.** Keep `plan_role` strictly read-only in AWS IAM. Writ chooses which role a run assumes; IAM decides what that role can do.
-- **S3 state isolation is IAM's job.** IAM policies, not Writ grants, isolate S3 keys across stacks within one env.
-- **Egress defaults to `report`, which records but doesn't restrict.** Under `off`, runs and the provider install share the host's network, apart from the metadata rule for provider UIDs, so code a commit chose can reach anything the host reaches. Under `enforce`, an allowed host can still carry data out: `*.amazonaws.com` allows any S3 bucket, and the proxy decides by host and port, not URL or content ([Run isolation and egress](../server/run-isolation.md)).
-- **Cgroup and scratch bounds are partial.** `run_memory`, `run_pids`, and `run_cpus` apply only when `writ serve` runs alone in a cgroup delegated to its user; otherwise it warns and runs steps without them. `run_scratch` is polled, not enforced by the kernel: it bounds a runaway or careless run, not one that hides what it uses on disk, and a filesystem quota is the hard bound. Disk I/O bandwidth isn't capped ([Run isolation and egress](../server/run-isolation.md)).
-- **The mask has gaps.** Unmarked secrets in unmarked attributes, hashed values under `nonsensitive()`, and line-wrapped unmarked base64 aren't masked ([Secrets and the mask](../server/secrets.md)).
+- Host root and the server operator are trusted. Access to the control database and a state key can decrypt data sealed with that key. Host root can also assume the configured AWS roles.
+- `plan_role` scope is your job. Keep `plan_role` strictly read-only in AWS IAM. Writ chooses which role a run assumes; IAM decides what that role can do.
+- S3 state isolation is IAM's job. IAM policies, not Writ grants, isolate S3 keys across stacks within one env.
+- Egress defaults to `report`, which records without restricting. Under `off`, runs and the provider install share the host's network, apart from the metadata rule for provider UIDs, so code a commit chose can reach anything the host reaches. Under `enforce`, an allowed host can still carry data out: `*.amazonaws.com` allows any S3 bucket, and the proxy decides by host and port, not URL or content ([Run isolation and egress](../server/run-isolation.md)).
+- Cgroup and scratch bounds are partial. `run_memory`, `run_pids`, and `run_cpus` apply only when `writ serve` runs alone in a cgroup delegated to its user; otherwise it warns and runs steps without them. `run_scratch` is polled, not enforced by the kernel: it bounds a runaway or careless run, not one that hides what it uses on disk, and a filesystem quota is the hard bound. Disk I/O bandwidth isn't capped ([Run isolation and egress](../server/run-isolation.md)).
+- The mask has gaps. Unmarked secrets in unmarked attributes, hashed values under `nonsensitive()`, and line-wrapped unmarked base64 aren't masked ([Secrets and the mask](../server/secrets.md)).
 
 Platform requirements are in [Supported platforms and limits](../get-started/limits.md).
 

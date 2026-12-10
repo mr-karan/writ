@@ -57,7 +57,7 @@ Read lifecycle transitions in `history` on `GET /v1/plans/{id}`.
 
 `applied`, `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` are terminal.
 
-Stored live plans from older versions read as `ready` until they expire. The plan timeline shows the original audit entries.
+Stored live plans from older versions read as `ready` until they expire. The plan timeline shows the original audit rows.
 
 | From | To | When |
 | --- | --- | --- |
@@ -108,7 +108,7 @@ Before an apply starts, Writ checks that the plan still matches current code and
 | --- | --- | --- |
 | Expired | `state` | `plan_ttl` elapsed. The plan becomes `expired`. |
 | State changed | `state` | A run was applying on `stack@env` at or after the plan's request time. The plan becomes `superseded`. Finishing any run also supersedes every other live plan of that `stack@env`. |
-| Default branch sources changed | `state` | Apply the plan of the current default branch. |
+| Default branch sources changed | `state` | Apply the current default branch's plan. |
 | A newer plan exists | `state` | Only the newest default-branch plan of a `stack@env` can apply, ordered by a per-stack sequence number. |
 | State version moved | `state` | On Writ's HTTP backend, the newest state version must match what the plan read. On S3, `tofu apply` itself refuses if the serial or lineage moved. |
 | OpenTofu's own check | run fails | If state changed after planning, OpenTofu refuses the saved plan: `OpenTofu refused plan ID: the state of STACK@ENV changed after the plan was made; plan again`. |
@@ -117,12 +117,11 @@ Starting a run is atomic. Writ checks status, expiry, state, and active runs bef
 
 ## Apply-point checks and execution
 
-1. **Source match.** Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
-2. **Staleness checks.** Check the plan's expiry, newer default-branch plans, and state changes.
-
-3. **Apply-point policy:** Re-evaluate each Rego set with `input.writ.decision == "apply"` and the person applying. A deny returns `403 policy` and leaves the saved plan ready for review. A person with an override grant may give a reason for applying despite an overridable deny.
-4. **Atomic start:** in one transaction, record the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
-5. **Execution:**
+1. Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
+2. Check the plan's expiry, newer default-branch plans, and state changes.
+3. Re-evaluate each Rego set with `input.writ.decision == "apply"` and the person applying. A deny returns `403 policy` and leaves the saved plan ready for review. A person with an override grant can give a reason for applying despite an overridable deny.
+4. In one transaction, record the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
+5. Run OpenTofu:
    1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.
    2. Decrypt the sealed saved plan into a sealed in-memory file.
    3. Run `tofu init -input=false -lockfile=readonly` and `tofu show -json PLAN` without cloud credentials inside the [run sandbox](../server/run-isolation.md).
@@ -145,12 +144,12 @@ Past `limits.apply_timeout`, Writ sends OpenTofu `SIGINT`, so running operations
 
 ## After an apply
 
-- **State and secret set:** seal the resulting state (HTTP backend) and secret set (HTTP and S3) under the env key.
-- **State index:** run offline `tofu show -json` with no cloud credentials to update the [state index](#the-state-index) through the mask. A refresh error doesn't fail the apply; the background refresh retries within 5 minutes.
-- **Audit:** every state backend read, write (`state-write` with version, serial, lineage, and SHA-256), lock, and unlock, plus `apply-finished`.
-- **Saved plan cleanup:** delete the sealed saved plan as soon as the plan leaves live status.
-- **Secret set required:** a plan against a state version without a sealed secret set fails, so it can't be applied. Run `writ state adopt` with an `adopt` grant and a reason of 10 to 500 characters to create one ([Adopt existing state](../use/adopt-state.md)).
-- **Crash recovery:** see [When writ serve stops during an apply](#when-writ-serve-stops-during-an-apply).
+- Writ seals the resulting state (HTTP backend) and secret set (HTTP and S3) under the env key.
+- An offline `tofu show -json` with no cloud credentials updates the [state index](#the-state-index) through the mask. A refresh error doesn't fail the apply; the background refresh retries within 5 minutes.
+- The audit log records every state backend read, write (`state-write` with version, serial, lineage, and SHA-256), lock, and unlock, plus `apply-finished`.
+- Once the plan leaves live status, Writ deletes the sealed saved plan.
+- A plan against a state version without a sealed secret set fails, so it can't be applied. Run `writ state adopt` with an `adopt` grant and a reason of 10 to 500 characters to create one ([Adopt existing state](../use/adopt-state.md)).
+- For crash recovery, see [When writ serve stops during an apply](#when-writ-serve-stops-during-an-apply).
 
 ## The state index
 
@@ -162,16 +161,15 @@ Writ keeps a resource index per `stack@env`, served at `GET /v1/index` and shown
 
 ## What a run records
 
-- **Database:** plan ID, actor, override reason, role session, structured document, and masked output. Read it with `writ show --remote RUN` or `GET /v1/runs/{id}`.
-- **Listing:** `writ runs --remote` lists runs, newest first:
+Each run stores the plan ID, actor, override reason, role session, structured document, and masked output in the control database. Read a run with `writ show --remote RUN` or `GET /v1/runs/{id}`, or list runs newest first with `writ runs --remote`:
 
-  ```
-  $ writ runs --remote --stack app
-  RUN                         STARTED               STACK  STATUS   BY           PLAN
-  TBQ5JOKPJRPUKH36ZGJQ6FYV3O  2026-11-16T03:29:54Z  app    applied  alice (dev)  f4d5e74e89b204ae4f1d53b2aef1441d
-  ```
+```
+$ writ runs --remote --stack app
+RUN                         STARTED               STACK  STATUS   BY           PLAN
+TBQ5JOKPJRPUKH36ZGJQ6FYV3O  2026-11-16T03:29:54Z  app    applied  alice (dev)  f4d5e74e89b204ae4f1d53b2aef1441d
+```
 
-- **Audit and logs:** synchronous audit rows for run start, and `apply-finished`. JSON logs for `apply started`, `apply ended`, and overrides (`WARN`).
+Writ writes synchronous audit rows for run start and `apply-finished`, and JSON log lines for `apply started`, `apply ended`, and overrides (`WARN`).
 
 ### What the run's document contains
 

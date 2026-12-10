@@ -1,6 +1,6 @@
 # AWS roles, credentials, and S3 state
 
-Have `writ serve` assume a read-only plan role and a write-capable apply role through AWS STS, serving short-lived credentials to each OpenTofu run over loopback. CI jobs and laptops hold no AWS credentials, and every CloudTrail event records the requesting person or CI pipeline in `SourceIdentity`.
+Have `writ serve` assume a read-only plan role and a write-capable apply role through AWS STS, serving short-lived credentials to each OpenTofu run over loopback. CI jobs and laptops have no AWS credentials, and every CloudTrail event records the requesting person or CI pipeline in `SourceIdentity`.
 
 Each run gets its own STS session, 15 minutes long by default and renewed while the run lasts. You can give one stack, or a group of stacks, its own roles with [`stack_roles`](#per-stack-roles), and tag each session with its stack, environment, and run with [`session_tags`](#session-tags-for-abac). AWS IAM decides what each role can do. Writ picks the role and keeps the credentials short-lived.
 
@@ -132,7 +132,7 @@ Lines of a real run, 2026-12-01.
 
 1. `writ serve` runs a loopback AWS container credentials endpoint.
 2. Each run gets `AWS_CONTAINER_CREDENTIALS_FULL_URI`, a random per-run `AWS_CONTAINER_AUTHORIZATION_TOKEN`, and `AWS_EC2_METADATA_DISABLED=true`.
-3. A run longer than its session gets new credentials before the old ones expire. The endpoint assumes the role again when the credentials it holds have less than 15 minutes left, or two thirds of `aws.session` when that is shorter: 10 minutes for the default `15m`. The AWS SDK for Go, which OpenTofu and its AWS provider use, fetches container credentials again 5 minutes before they expire, so it always gets credentials with more than 5 minutes left.
+3. A run longer than its session gets new credentials before the old ones expire. The endpoint assumes the role again when its current credentials have less than 15 minutes left, or two thirds of `aws.session` when that's shorter: 10 minutes for the default `15m`. The AWS SDK for Go, which OpenTofu and its AWS provider use, fetches container credentials again 5 minutes before they expire, so it always gets credentials with more than 5 minutes left.
 4. When the run finishes, its bearer token is revoked. The run's [mask](secrets.md) tracks every issued `SecretAccessKey` and `SessionToken` (including refreshes) and strips them from stored outputs and logs.
 
 - An environment with no `plan_role` gives its providers no AWS credential.
@@ -181,7 +181,7 @@ env "prod" {
 
 - `stacks` takes [stack patterns](config.md#stack-patterns), as a grant does.
 - A stack gets the roles of the first `stack_roles` block, in config order, with a pattern that matches it. Above, `payments/ledger` gets the ledger roles, `payments/cards` and `billing` the payments roles, and `network` the env's roles.
-- A stack a block matches never falls back to the env's roles. A block must set each role the env sets, so a block can't give its stacks the env's broader apply role by leaving `apply_role` out. A block may set a role the env doesn't, such as an `apply_role` for a few stacks of an env with none.
+- A stack a block matches never falls back to the env's roles. A block must set each role the env sets, so a block can't give its stacks the env's broader apply role by leaving `apply_role` out. A block can set a role the env doesn't, such as an `apply_role` for a few stacks in an env with none.
 - The chosen role is used for everything that stack's runs do with AWS: plans, applies, drift checks, index refreshes of state on S3, `writ state adopt`, and S3 state access.
 
 `writ serve --check` refuses a block without `stacks` or a role, a role that isn't an IAM role's ARN, and a pattern that an earlier pattern already covers, because the first match wins and the later block would never apply to it. It catches the same pattern twice, any pattern after `**`, and a plain stack name after a pattern that matches it. Order other overlaps from narrowest to widest yourself. With the two blocks above in the other order:
@@ -195,7 +195,7 @@ Output of a real run, 2026-12-01.
 
 ### When the config changes between plan and apply
 
-`writ serve` reads its config at start, and an apply uses the roles the running config chooses. If you change an environment's `apply_role`, move a stack to another `stack_roles` block, or change a role's ARN and restart `writ serve`, a plan made before the restart applies with the new `apply_role`. Plan again after the restart if you want a plan made under the new config.
+`writ serve` reads its config at start, and an apply uses the roles the running config chooses. If you change an environment's `apply_role`, move a stack to another `stack_roles` block, or change a role's ARN and restart `writ serve`, a plan created before the restart applies with the new `apply_role`. Plan again after the restart if you want a plan created under the new config.
 
 ## Session tags for ABAC
 
@@ -210,7 +210,7 @@ With `aws.session_tags = true`, each `AssumeRole` passes these session tags, whi
 
 Refreshes of a run's credentials carry the same tags. No tag is transitive, so a role that a provider assumes from the run's session, such as through the AWS provider's `assume_role` block, doesn't carry them. `SourceIdentity` still carries over.
 
-Every stack name and env name Writ accepts fits the STS tag rules (at most 256 characters of letters, digits, spaces, and `_ . : / = + - @`). If a tag ever couldn't be sent as it is, Writ refuses the run and names the tag, and never drops or changes it.
+Every stack name and env name Writ accepts fits the STS tag rules (at most 256 characters of letters, digits, spaces, and `_ . : / = + - @`). If a tag ever couldn't be sent as it is, Writ refuses the run and reports the tag without dropping or changing it.
 
 Session tags are off by default because STS refuses `AssumeRole` with tags unless the role's trust policy allows `sts:TagSession`. Turning them on without that change makes every run fail with `AccessDenied`. `writ serve --check` can't read a trust policy, so update each plan and apply role first:
 
@@ -289,7 +289,7 @@ Tag each resource with its stack, for example with the AWS provider's `default_t
 }
 ```
 
-This is an outline, not a complete policy. Which actions support `aws:ResourceTag` and `aws:RequestTag` differs by service and action, so check the [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html) for each one you allow. The stack's own code sets the tags it creates resources with, so the `aws:RequestTag` condition is what stops it from tagging a resource as another stack's.
+This outline isn't a complete policy. Which actions support `aws:ResourceTag` and `aws:RequestTag` differs by service and action, so check the [service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/reference_policies_actions-resources-contextkeys.html) for each one you allow. The stack's own code sets the tags it creates resources with, so the `aws:RequestTag` condition is what stops it from tagging a resource as another stack's.
 
 ### S3 backend rules
 
@@ -306,7 +306,7 @@ Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env
 
 - Built-in role assumption supports AWS STS only; other providers use `provider_env` files.
 - Revoking the loopback token stops future refreshes, while STS credentials already fetched stay valid until they expire, at most `aws.session` after they were issued (though scrubbed from all Writ outputs). Writ doesn't revoke a session's credentials one by one.
-- Writ chooses a run's role and tags. What the role can do is decided by AWS IAM: its policies, trust policy, and any permissions boundary or SCP.
+- Writ chooses a run's role and tags. AWS IAM decides what the role can do through its policies, trust policy, and any permissions boundary or SCP.
 - Between `tofu apply` releasing an S3 state lock and Writ reading the resulting serial, an external same-lineage write could be attributed to that apply.
 - S3 state and STS flows have been tested against local stand-ins, not a live AWS account.
 
@@ -314,8 +314,8 @@ Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env
 
 | Problem | Fix |
 | --- | --- |
-| Immediate `denied` naming the role | Allow `sts:AssumeRole` and `sts:SetSourceIdentity` in the trust policy, and set the role's maximum session duration to at least `aws.session`. |
-| `denied` naming `sts:TagSession` | `aws.session_tags` is on and the role's trust policy doesn't allow `sts:TagSession`. Add it, or turn `session_tags` off. |
+| Immediate `denied` citing the role | Allow `sts:AssumeRole` and `sts:SetSourceIdentity` in the trust policy, and set the role's maximum session duration to at least `aws.session`. |
+| `denied` citing `sts:TagSession` | `aws.session_tags` is on and the role's trust policy doesn't allow `sts:TagSession`. Add it, or turn `session_tags` off. |
 | `PackedPolicyTooLarge` | STS counts session tags toward a packed size limit that only STS measures. Writ's four tags are short, so check for session policies added elsewhere. |
 | A stack uses the wrong role | Blocks match in config order. Move the narrower `stack_roles` block before the wider one. |
 | `--check` refuses a `provider_env` key | Rename it. Names starting with `AWS_`, `TF_` (other than `TF_VAR_`), `PLUGIN_`, or `WRIT_` are reserved, along with `HOME` and `TMPDIR`. |

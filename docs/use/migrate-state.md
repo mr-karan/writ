@@ -1,6 +1,6 @@
 # Move a stack's state from S3 to Writ
 
-`writ state migrate` copies a stack's newest state from its S3 bucket into Writ's own `http` backend, where it's [sealed](../concepts/glossary.md) (encrypted with the environment's key) in the control database. After it, you switch the stack's code to `backend "http" {}`, and every plan, apply, and drift check reads the state from Writ.
+`writ state migrate` copies a stack's newest state from its S3 bucket into Writ's own `http` backend, where it's [sealed](../concepts/glossary.md) (encrypted with the environment's key) in the control database. After migrating, switch the stack's code to `backend "http" {}`, and every plan, apply, and drift check reads the state from Writ.
 
 Use it to move a stack off S3. Switching the code alone doesn't work: Writ would see an empty state on the `http` backend and plan to create every resource again, so Writ refuses that plan until the state is migrated.
 
@@ -9,8 +9,8 @@ Use it to move a stack off S3. Switching the code alone doesn't work: Writ would
 - You're a signed-in person (not a CI job) with `adopt` on `stack@env`. CI tokens are refused.
 - The stack's code on the repository's default branch still has its `backend "s3"` block. The migration pulls the S3 object that this block points to.
 - Writ has read the stack's newest serial: run `writ plan --remote` once if Writ never planned the stack.
-- The newest serial has a [secret set](../concepts/glossary.md). A serial that an apply of Writ wrote has one. A serial written outside Writ, or before Writ planned the stack, needs [`writ state adopt`](adopt-state.md) first.
-- No apply of the stack runs in that environment.
+- The newest serial has a [secret set](../concepts/glossary.md). A serial written by a Writ apply has one. A serial written outside Writ, or before Writ planned the stack, needs [`writ state adopt`](adopt-state.md) first.
+- No apply is running for that stack and environment.
 
 ## 1. Run `writ state migrate`
 
@@ -29,7 +29,7 @@ Next: switch the stack's code to backend "http" {} and merge it: writ serve now 
 
 Output of TestStateMigrate, 2026-12-03.
 
-From this moment, Writ refuses each plan and apply of `app@prod` whose code still says `backend "s3"`.
+From then on, Writ refuses any plan or apply of `app@prod` whose code still says `backend "s3"`.
 
 ## 2. Switch the code to `backend "http" {}`
 
@@ -41,7 +41,7 @@ terraform {
 }
 ```
 
-The next `writ plan --remote` reads state version 1 and shows `No changes` when the objects match the state. The drift check of the default branch's head reads it too.
+The next `writ plan --remote` reads state version 1 and shows `No changes` when the objects match the state. Default-branch drift checks read it too.
 
 ## 3. Retire the S3 object
 
@@ -59,7 +59,7 @@ The mask starts from the serial's secret set and the environment's `provider_env
 - marks the stack@env as migrated, which also takes it off the timer that reads S3 states;
 - writes a `state-migrate` audit row with the person, the stack@env, the serial, the lineage, and the reason.
 
-Nothing commits when a newer serial was read, a state version, a migration, or an apply of the stack@env arrived while the migration ran. The request times out after 120 seconds.
+Nothing commits if a newer serial, state version, migration, or apply for that stack@env arrives while the migration runs. The request times out after 120 seconds.
 
 ## Move a stack to another repository
 
@@ -78,7 +78,7 @@ Choose an unused destination or a name that Writ previously moved state away fro
 3. Run `writ plan --remote` for the destination in that environment. Writ refuses plans that declare `backend "s3"` after the move. Check that the plan shows `No changes` before you proceed. If the plan shows changes, check your code and inputs before applying it.
 4. Remove the old directory after the destination plans cleanly in every environment you moved.
 
-To undo a move, reverse the two stack names and give a reason. Writ restores the state under the original name and refuses plans and applies under the name you moved it back from. That name stays disabled until you move state into it again. If the name you moved back from is a stack whose code keeps its state on S3, it cannot plan under that name again; rename its directory and Writ plans it under the new name.
+To undo a move, reverse the two stack names and give a reason. Writ restores the state under the original name and refuses plans and applies under the name you moved it back from. That name stays disabled until you move state into it again. If the name you moved back from is a stack whose code keeps its state on S3, it can't plan under that name again; rename its directory and Writ plans it under the new name.
 
 ## Get the state back out
 
@@ -95,7 +95,7 @@ Wrote state version 1 of app@prod, serial 6 of lineage L, to app.tfstate. It hol
 Output of TestStatePull, 2026-12-03.
 
 - It needs `admin` on `stack@env` and a signed-in person. CI tokens are refused.
-- The output holds every secret in the state, unmasked. `--out` creates a new file that only you can read (mode `0600`) and never replaces an existing file. Without `--out`, the state goes to stdout.
+- The output contains every secret in the state, unmasked. `--out` creates a new file that only you can read (mode `0600`) and never replaces an existing file. Without `--out`, the state goes to stdout.
 - Writ commits a `state-pull` audit row, with your reason, before it sends the state.
 
 ## Troubleshooting

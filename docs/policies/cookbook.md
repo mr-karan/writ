@@ -944,7 +944,7 @@ A deny keeps the plan available for review. If the rule still denies at apply ti
 
 ## Writ-aware rules
 
-`input.writ` has the `environment`, the `stack`, the `actor` (the plan's author at the plan point, the caller at the apply point, with `teams`), the `decision` point, `now` ([Input](reference.md#input)). It has no risk classes: read `rc.change.actions` instead. Under `conftest` it's absent, so read each value with a default:
+`input.writ` has the `environment`, the `stack`, the `actor` (the plan's author at the plan point, the caller at the apply point, with `teams`), the `decision` point, and `now` ([Input](reference.md#input)). It has no risk classes: read `rc.change.actions` instead. Under `conftest` it's absent, so read each value with a default:
 
 ```rego
 stack := object.get(input, ["writ", "stack"], "")

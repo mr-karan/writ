@@ -1,6 +1,6 @@
 # Plan and apply
 
-Preview a change before you merge it. After the merge, Writ plans the default branch. A person with an apply grant opens the plan and applies the [saved plan](../concepts/glossary.md).
+Plan a change before you merge it. After the merge, Writ plans the default branch. A person with an apply grant opens the plan and applies the [saved plan](../concepts/glossary.md).
 
 See [How Writ works](../concepts/how-writ-works.md) for plan statuses, staleness checks, and risk classes.
 
@@ -28,7 +28,7 @@ See [How Writ works](../concepts/how-writ-works.md) for plan statuses, staleness
 
    On GitLab CI, pass `--commit "$CI_COMMIT_SHA"` (`--repo` is optional in GitLab CI).
 
-3. To plan what is merged, from anywhere, pass `--default-branch`:
+3. To plan what's merged, from anywhere, pass `--default-branch`:
 
    ```sh
    writ plan --remote --env prod --stack app --repo infra --default-branch
@@ -53,13 +53,15 @@ Run VL7RNRTHG3SYT7GRXC5O23VWV6 of plan 931d8c004160c9e54cd554d70d1df149 for dev 
 
 Excerpt under `writ serve --dev`, 2026-11-16.
 
-The CLI follows the run until it finishes, and writes the run's log to stderr as it goes: one line when OpenTofu starts, completes, or fails each resource, such as `random_pet.p: create complete after 2s`. Stdout still gets the run once it ends, so `--json` output is unchanged. Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`.
+The CLI follows the run until it finishes, and writes the run's log to stderr as it goes: one line when OpenTofu starts, completes, or fails each resource, such as `random_pet.p: create complete after 2s`. Stdout still gets the run once it ends, so `--json` output is unchanged.
+
+Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`.
 
 ### Apply only the default branch's plan
 
 Review and merge the change on the Git host. Writ plans each changed stack in the environments where it has state or a prior successful plan. This includes changes to local modules.
 
-Open the default-branch plan in the [control UI](control-ui.md) and choose **Apply this plan**. From a signed-in CLI, run `writ apply --remote PLAN_ID`. The stack's sources must still match the default branch's current head. Writ treats review branch plans as previews. A newer preview leaves the default-branch plan applicable.
+Open the default-branch plan in the [control UI](control-ui.md) and choose **Apply this plan**. From a signed-in CLI, run `writ apply --remote PLAN_ID`. The stack's sources must still match the default branch's current head. Writ won't apply review-branch plans, and a newer review-branch plan leaves the default-branch plan applicable.
 
 If an environment has no prior plan or state, choose **Plan again** or run `writ plan --remote --default-branch`. Writ also plans again when a tracked plan expires or an apply ends. See [Add a repository](../server/repositories.md#default-branch-planning).
 
@@ -75,7 +77,7 @@ That command asks whether a run started, and closes the key if none did. Run it 
 
 ## Apply with an override
 
-Use an [override](../concepts/glossary.md) when an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies the apply. Your `apply` and `override` grants must each cover the stack, environment, and every risk class of the plan. Only people can use an override.
+Use an [override](../concepts/glossary.md) when an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies the apply. Your `apply` and `override` grants must each cover the stack, environment, and every risk class in the plan. Only people can use an override.
 
 On the plan page, enter a reason of 10 to 500 characters and choose **Apply with override**. From the CLI, use the plan ID and pass the reason.
 
@@ -93,7 +95,7 @@ Writ shows the reason on the plan and run pages, records it in the audit log, an
 | --- | --- |
 | Plan status is `no-changes` | Nothing to apply. |
 | A plan is stale or expired | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan again. |
-| The server refuses a review branch plan | Merge the change and apply the plan Writ makes from the default branch. |
+| The server refuses a review branch plan | Merge the change and apply the plan Writ creates from the default branch. |
 | The default branch changed the stack's sources after planning | In the control UI, follow the link to the current plan or choose **Plan again**. In the CLI, use the command in the refusal. |
 | A branch plan failed in CI | Fix the cause and rerun the plan on the branch. The CLI suggests `--default-branch` when retrying a plan of the default branch. |
 | `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
@@ -105,5 +107,5 @@ Writ shows the reason on the plan and run pages, records it in the audit log, an
 ## Next steps
 
 - [Control UI](control-ui.md): review masked plan diffs and apply merged changes in a browser.
-- [How Writ works](../concepts/how-writ-works.md): plan statuses, staleness checks, risk classes, and run records.
+- [How Writ works](../concepts/how-writ-works.md): plan statuses, staleness checks, risk classes, and runs.
 - [Errors](../cli/errors.md): error classes and exit codes.

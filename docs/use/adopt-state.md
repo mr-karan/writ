@@ -5,7 +5,7 @@ When a stack's state wasn't written by `writ serve`, Writ has no [secret set](..
 `writ state adopt` reads the state, [seals](../concepts/glossary.md) (encrypts with the environment's key) a secret set for it, and populates the [state index](../concepts/glossary.md) so plans can apply again. Use it when:
 
 - Someone applied directly to a stack's S3 bucket outside Writ.
-- You imported a pre-existing S3 state before Writ ever planned the stack.
+- You connected a stack with an existing S3 state before Writ ever planned it.
 - You upgraded from state versions written before secret sets existed.
 
 To move a stack off S3 for good, adopt its newest serial if it needs it, then [migrate its state to Writ](migrate-state.md).
@@ -37,7 +37,7 @@ Output of a real run against a local S3 stand-in, 2026-11-15.
 
 ## 2. Re-plan the stack
 
-Run `writ plan --remote` after adoption. The new plan can be applied (the earlier failed plan stays failed). The [control UI](control-ui.md) also prints the exact `writ state adopt` command on affected stack and failed-plan pages.
+Run `writ plan --remote` after adoption. You can apply the new plan (the earlier failed plan stays failed). The [control UI](control-ui.md) also prints the exact `writ state adopt` command on affected stack and failed-plan pages.
 
 ### When adoption is refused
 

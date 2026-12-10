@@ -1,8 +1,8 @@
 # Write and test a policy
 
-Write a Rego [policy](../concepts/glossary.md), test it locally with `conftest`, and load it into `writ serve`, which evaluates it on each plan's masked document at plan time and again before apply. How verdicts work is in [Policy reference](reference.md#how-policy-decisions-work).
+Write a Rego [policy](../concepts/glossary.md), test it locally with `conftest`, and load it into `writ serve`, which evaluates it on each plan's masked document at plan time and again before apply. See [Policy reference](reference.md#how-policy-decisions-work) for how verdicts work.
 
-> **Warning:** a mandatory deny blocks apply, not even with `writ apply --remote --override`. Policies load only from server config directories, never from a stack's repository, so a merge request can't weaken them.
+> **Warning:** a mandatory deny blocks apply, even with `writ apply --remote --override`. Policies load only from server config directories, never from a stack's repository, so a merge request can't weaken them.
 
 > **Warning:** never put secrets in Rego files. Policy text isn't masked, and anyone who can read any stack can read it through `GET /v1/policy`.
 
@@ -107,7 +107,7 @@ Output of a real run, 2026-11-15.
    }
    ```
 
-3. Validate the config and compile every policy set against Writ's input schema:
+3. Check the config and compile every policy set against Writ's input schema:
 
    ```sh
    writ serve --config /etc/writ/serve --check

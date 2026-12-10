@@ -4,7 +4,7 @@
 
 ## Sign in
 
-- **Team server:** Open `https://URL/ui/` and select a configured `people` issuer (**Continue with ISSUER**). Register `https://URL/ui/callback` on your OAuth application. How the flow works is in [Sign-in and access](../server/sign-in-and-access.md#control-ui-sign-in).
+- **Team server:** Open `https://URL/ui/` and select a configured `people` issuer (**Continue with ISSUER**). Register `https://URL/ui/callback` on your OAuth application. See [Sign-in and access](../server/sign-in-and-access.md#control-ui-sign-in) for how the flow works.
 - **Dev server (`writ serve --dev`):** Run `writ ui` in a terminal and open the printed link. The link works once and expires after 10 minutes.
 - **Sign out:** Click the sign-out button in the sidebar footer (`POST /ui/logout`). It ends your Writ browser session without signing you out of your IdP.
 
@@ -26,14 +26,14 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Drift check | `/ui/drift/{ref}` | One drift check's timing, commit, outside vs code changes, or failure details |
 | Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll and webhook status, discovered stacks, and the Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
-| Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a scannable rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
+| Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
 | Settings | `/ui/settings` | Browser theme (System, Light, Dark), server health, config summary, and notifier delivery counts |
 | Getting started | `/ui/start` | Setup checklist from control plane connection through first apply |
 
 ### Overview and Stacks
 
-**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below them, **Alerts** surfaces drift (changes the default branch's code would make read "merged code not applied yet: apply the default branch's plan"), failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls, followed by **Applying now**, **Planning now** (when active), and **Stacks with state**.
+**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below the cards, **Alerts** lists drift, failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls. Code drift from the default branch reads "merged code not applied yet: apply the default branch's plan". **Applying now**, **Planning now** (when active), and **Stacks with state** appear below **Alerts**.
 
 **Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
 
@@ -41,15 +41,14 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status, resource count, HTTP state version or S3 serial, and last indexed time. **Plan again** plans the stack at the newest commit of its repository's default branch, as you, and opens the new plan. If you lack the `plan` grant on the stack, Writ disables the button and lists any teams with that grant. The same button is on a plan that failed, expired, was superseded, or went stale. If state was written outside Writ or lacks a [secret set](../concepts/glossary.md), the top of the page shows a warning and the exact `writ state adopt` command to run ([Adopt a state](adopt-state.md)).
 
-Four tabs inspect the stack:
+The stack page has four tabs:
 
-- **Resources:** Managed resources from the [state index](../concepts/glossary.md) (never raw state values). Includes a service category strip, search by address, type, or ID, grouping by **Service**, **Module**, or **Flat**, drift markers, and expandable rows showing `Address`, `Provider`, `ID`, `ARN`, `Identifier`, `Region`, `Namespace`, `Modify index`, and links to the latest drift check.
+- **Resources:** Managed resources from the [state index](../concepts/glossary.md) (never raw state values). It includes a service category strip, search by address, type, or ID, grouping by **Service**, **Module**, or **Flat**, drift markers, and expandable rows showing `Address`, `Provider`, `ID`, `ARN`, `Identifier`, `Region`, `Namespace`, `Modify index`, and links to the latest drift check.
 - **Drift:** Latest drift check summary, outside vs code changes, failure details, and up to 20 kept checks linking to `/ui/drift/{ref}`.
 - **Runs:** Recent apply runs for the stack.
 - **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans` and a **By source** link to the stack's plans grouped by source.
 
 ### Plans
-
 
 **Plans** (`/ui/plans`) groups plans by stack across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Three views share the page:
 
@@ -65,7 +64,7 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 
 - **Deletes and replacements** appear at the top with the attributes that force replacement and how many of the stack's resources the plan destroys.
 - **Possible renames** show a `moved` block when a delete and a create match unambiguously. Add it to the stack's code if you meant to rename the resource, then plan again.
-- **Plan progress:** Shows the plan and apply stages. For an eligible default-branch plan, people with an apply grant can choose **Apply this plan**. A policy deny shows the reason and, when allowed, offers **Apply with override**.
+- **Plan progress:** Plan and apply stages. For an eligible default-branch plan, people with an apply grant can choose **Apply this plan**. A policy deny shows the reason and, when allowed, includes **Apply with override**.
 - **Metadata:** Plan ID or ref, author and person ID, starter, Git commit/origin, timestamps, teams that can apply, risk classes, policy verdict, and OpenTofu version.
 - **Diagnostics and Policy:** Plan diagnostics and Rego policy results (`deny` and `warn` messages).
 - **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address with `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
@@ -96,7 +95,7 @@ With no policy set configured, the page says so and links to [Write a policy](..
 
 ### Audit
 
-**Audit** (`/ui/audit`) lists the newest changes first. When you filter by plan, the log starts with the oldest row. Refusals show a short reason. Expand the row for the full reason if you made the request or have `admin` on every stack the row names. [Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui)
+**Audit** (`/ui/audit`) lists the newest changes first. When you filter by plan, the log starts with the oldest row. Refusals show a short reason. Expand the row for the full reason if you made the request or have `admin` on every stack the row lists. See [Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui).
 
 ## Security headers and browser behavior
 
@@ -128,5 +127,5 @@ Pages work with JavaScript disabled. JavaScript adds local-timezone tooltips, re
 ## Next steps
 
 - [Plan and apply](plan-and-apply.md): apply default-branch plans.
-- [Audit log](audit-log.md): filter and paginate audit entries from the CLI, UI, and API.
+- [Audit log](audit-log.md): filter and paginate audit rows from the CLI, UI, and API.
 - [Sign in and access](../server/sign-in-and-access.md): configure OIDC `people` issuers and browser sessions.

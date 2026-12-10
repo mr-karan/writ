@@ -1,6 +1,6 @@
 # Sign in and access
 
-Configure OIDC sign-in for people, manage sessions, and control who can read, plan, apply, or administer stacks with teams and grants. `writ serve` is the OAuth client for both `writ login` and the control UI (`/ui/`), so laptops hold only a Writ session token and browsers hold only a session cookie, never client secrets, refresh tokens, access tokens, or ID tokens.
+Configure OIDC sign-in for people, manage sessions, and control who can read, plan, apply, or administer stacks with teams and grants. `writ serve` is the OAuth client for both `writ login` and the control UI (`/ui/`), so laptops store only a Writ session token and browsers store only a session cookie, never client secrets, refresh tokens, access tokens, or ID tokens.
 
 CI jobs authenticate with OIDC tokens instead ([Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)), and `writ serve --dev` requires no sign-in.
 
@@ -48,7 +48,7 @@ Both flows issue a `cli` session saved in `$XDG_CONFIG_HOME/writ/sessions.json` 
 
 #### Device flow
 
-What a device sign-in prints is in [Use the CLI](../cli/using-the-cli.md#sign-in-and-check-your-identity).
+See [Use the CLI](../cli/using-the-cli.md#sign-in-and-check-your-identity) for device sign-in output.
 
 1. `writ login` checks `GET /v1/server`, then calls `POST /v1/auth/device`. `writ serve` starts device auth with the IdP and returns `writ.device/v0` (user code, verification URL, poll interval, expiry, and a 32-byte random handle). The device code stays on the server.
 2. The CLI prints the code and the verification URL and, on a TTY, opens the URL with `xdg-open`, `open`, or `rundll32`, preferring the IdP's `verification_uri_complete`, which carries the code. Non-`https://` URLs aren't opened.
@@ -130,7 +130,7 @@ team "platform" {
 
 Claim matching rules:
 
-- **All keys must match:** Every claim key in `match` must hold for a token to belong to the team.
+- **All keys must match:** Every claim key in `match` must match for a token to belong to the team.
 - **Any listed value matches:** Each key maps to a non-empty list of allowed strings. A claim matches if its value (or any element of a list claim) matches any string in the list.
 - **Types:** Numbers and booleans compare as JSON text (for example `["true"]` or `["4242"]`).
 - **Path wildcards:** A listed value ending in `/*` matches one extra `/`-separated segment (`acme/*` matches `acme/web`, not `acme` or `acme/web/api`). A value ending in `/**` matches the base itself or any path beneath it (`acme/**` matches `acme`, `acme/web`, and `acme/web/api`).

@@ -4,16 +4,16 @@ Writ plans and applies OpenTofu 1.13.9 stacks on your own Linux server, with Reg
 
 ## What ships today
 
-- **Control plane (`writ serve`)**: Plans OpenTofu 1.13.9 stacks by Git commit, then applies the exact [sealed](../concepts/glossary.md) saved plan ([How Writ works](../concepts/how-writ-works.md), [Plan and apply](../use/plan-and-apply.md)).
-- **State backends**: Built-in sealed and versioned `http` backend in Postgres (or SQLite under `--dev`), or existing `backend "s3"` buckets with read-only plan roles and `writ state adopt` for out-of-band state ([AWS roles and credentials](../server/aws-credentials.md), [Adopt existing state](../use/adopt-state.md)). `writ state migrate` moves a stack from S3 to the `http` backend one way: Writ never writes the S3 object, and there's no command to move a stack back ([Move a stack's state from S3 to Writ](../use/migrate-state.md)).
-- **Secret masking**: Strips secrets from plans, run logs, diagnostics, egress records, and the state index ([Secrets and the mask](../server/secrets.md)).
-- **Run isolation and egress**: Dedicated `provider_uids`, Linux user/mount/PID/IPC namespaces, cgroup v2 resource limits, a seccomp filter, `nftables` EC2 metadata blocking, module-source allow-listing, and an opt-in per-run egress proxy ([Run isolation and egress](../server/run-isolation.md)).
-- **OPA Rego policy**: Evaluated at plan and apply time with `conftest` parity and no override for mandatory denials ([Write and test policies](../policies/write-a-policy.md)).
-- **Drift checks and notifications**: Scheduled drift checks (`drift` block) and asynchronous Slack or HMAC-signed JSON webhook notifications (`notify` block) for drift, failures, applies, outside writes, and ready plans ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)).
-- **GitHub and GitLab**: Polling of GitHub repositories (github.com or GitHub Enterprise Server, with a fine-grained read token) and GitLab projects, verified push webhooks (`POST /v1/hooks/{forge}/{repo}`) to trigger immediate default-branch reads with periodic polling as a backstop, `writ ci github` and `writ ci gitlab`, and GitHub Actions ID tokens fetched by the CLI ([Repositories](../server/repositories.md), [Webhooks](../ci/webhooks.md), [Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
-- **Control UI and audit log**: Built-in web UI at `/ui/` (overview, stacks, plan review, stack resources and drift, runs, repos, access, settings, and `/ui/audit`) backed by a synchronous audit log ([Control UI](../use/control-ui.md), [Audit log](../use/audit-log.md)).
-- **Bulk import and coding agents**: `writ import bulk` and `writ import accept` for existing objects, plus `writ mcp` and `writ agent init` ([Import existing objects](../use/import.md), [Use Writ with a coding agent](../agents/agents.md)).
-- **Structured output**: `--json` on every command except `serve`, `mcp`, `ci`, and `help` ([Commands](../cli/commands.md), [JSON output](../cli/json-output.md)).
+- `writ serve` plans OpenTofu 1.13.9 stacks by Git commit, then applies the exact [sealed](../concepts/glossary.md) saved plan ([How Writ works](../concepts/how-writ-works.md), [Plan and apply](../use/plan-and-apply.md)).
+- State lives in a built-in sealed, versioned `http` backend in Postgres (or SQLite under `--dev`), or in existing `backend "s3"` buckets with read-only plan roles and `writ state adopt` for out-of-band state ([AWS roles and credentials](../server/aws-credentials.md), [Adopt existing state](../use/adopt-state.md)). `writ state migrate` moves a stack from S3 to the `http` backend one way: Writ never writes the S3 object, and there's no command to move a stack back ([Move a stack's state from S3 to Writ](../use/migrate-state.md)).
+- One mask strips secrets from plans, run logs, diagnostics, egress hosts, and the state index ([Secrets and the mask](../server/secrets.md)).
+- Each run is isolated with a dedicated `provider_uids` UID, Linux user/mount/PID/IPC namespaces, cgroup v2 resource limits, a seccomp filter, `nftables` EC2 metadata blocking, module-source allow-listing, and an opt-in per-run egress proxy ([Run isolation and egress](../server/run-isolation.md)).
+- OPA Rego policies run at plan and apply time with `conftest` parity and no override for mandatory denials ([Write and test policies](../policies/write-a-policy.md)).
+- Scheduled drift checks (`drift` block) and asynchronous Slack or HMAC-signed JSON webhook notifications (`notify` block) report drift, failures, applies, outside writes, and ready plans ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)).
+- Writ polls GitHub repositories (github.com or GitHub Enterprise Server, with a fine-grained read token) and GitLab projects, accepts verified push webhooks (`POST /v1/hooks/{forge}/{repo}`) to trigger immediate default-branch reads with periodic polling as a backstop, generates CI config with `writ ci github` and `writ ci gitlab`, and fetches GitHub Actions ID tokens in the CLI ([Repositories](../server/repositories.md), [Webhooks](../ci/webhooks.md), [Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
+- The built-in control UI at `/ui/` (overview, stacks, plan review, stack resources and drift, runs, repos, access, settings, and `/ui/audit`) is backed by a synchronous audit log ([Control UI](../use/control-ui.md), [Audit log](../use/audit-log.md)).
+- `writ import bulk` and `writ import accept` import existing objects, and `writ mcp` and `writ agent init` connect coding agents ([Import existing objects](../use/import.md), [Use Writ with a coding agent](../agents/agents.md)).
+- Every command except `serve`, `mcp`, `ci`, and `help` supports `--json` output ([Commands](../cli/commands.md), [JSON output](../cli/json-output.md)).
 
 ## How it's tested
 
@@ -27,15 +27,15 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 
 ## Platform requirements and limits
 
-- **OpenTofu 1.13.9 only**: Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state (no `tofu workspace`).
-- **Linux required for `writ serve`**: Team servers require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. The CLI builds for Linux and macOS (`amd64`, `arm64`), though macOS binaries are cross-built on Linux and haven't been tested on macOS.
-- **Single-node server**: Run one `writ serve` process per Postgres database. A second process marks the first process's in-flight runs as `failed` and releases their locks.
-- **GitHub and GitLab only**: GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). On both hosts, a person applies the default-branch plan in Writ.
-- **AWS STS roles only**: Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles. Other cloud providers read credentials from `provider_env` secret files.
-- **Pending login slots**: At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
-- **Merge request comments**: A comment shows up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops are not sent ([Merge request comments](../ci/merge-request-comments.md)).
-- **Stand-in verification**: S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, webhooks, and bulk imports are verified against local stand-ins rather than live cloud, GitHub, or GitLab accounts.
-- **Bulk import scope**: `writ import bulk` covers the AWS and Nomad patterns it has been tested against; see [Import existing objects](../use/import.md).
+- Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state (no `tofu workspace`).
+- Team `writ serve` instances require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. The CLI builds for Linux and macOS (`amd64`, `arm64`), though macOS binaries are cross-built on Linux and haven't been tested on macOS.
+- Run one `writ serve` process per Postgres database. A second process marks the first process's in-flight runs as `failed` and releases their locks.
+- GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). On both hosts, a person applies the default-branch plan in Writ.
+- Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles via STS only. Other cloud providers read credentials from `provider_env` secret files.
+- At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
+- Merge request comments show up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops aren't sent ([Merge request comments](../ci/merge-request-comments.md)).
+- S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, webhooks, and bulk imports are verified against local stand-ins, without contacting live cloud, GitHub, or GitLab accounts.
+- `writ import bulk` covers the AWS and Nomad patterns it has been tested against; see [Import existing objects](../use/import.md).
 
 ## Not built yet
 
@@ -51,7 +51,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 
 ### Applies and UI
 
-- Streaming plan events (`GET /v1/plans/{id}/events`), a push stream of run events, and run cancellation (`POST /v1/runs/{id}/cancel`). Clients follow a run by polling `GET /v1/runs/{id}/log`, which holds each request until a new line arrives. The log has one line per resource OpenTofu starts, completes, or fails; it does not carry OpenTofu's diagnostics or provider output, which stay in the run's document.
+- Streaming plan events (`GET /v1/plans/{id}/events`), a push stream of run events, and run cancellation (`POST /v1/runs/{id}/cancel`). Clients follow a run by polling `GET /v1/runs/{id}/log`, which holds each request until a new line arrives. The log has one line per resource OpenTofu starts, completes, or fails; it doesn't carry OpenTofu's diagnostics or provider output, which stay in the run's document.
 - `tofu destroy` through the control plane.
 - Refusal reasons in `GET /v1/audit` or `/ui/audit` (withheld by design to prevent echoing untrusted request input; stored in Postgres and stderr logs).
 - Step-up hardware second-factor prompts at apply time beyond the caller's session or OIDC token.

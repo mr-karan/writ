@@ -41,18 +41,18 @@ It is a commit plan of repo at a62e9e28.
 
 Output of `writ serve --dev`, 2026-11-15.
 
-Key fields in `writ.remote-plan/v0`:
+Fields in `writ.remote-plan/v0`:
 
 - `plan.id` (final ID), `plan.ref` (while planning), `plan.status` (`planning`, `ready`, `applying`, `applied`, `no-changes`, `refused`, `failed`, `superseded`, `expired`, `rejected`). `no-changes` means nothing to apply. `rejected` is a historical status. See the plan timeline for the reason.
 - `plan.started_by`: `person` or `ci` (with `plan.origin`).
-- `document`: masked OpenTofu plan (`format_version`, `terraform_version`, `resource_changes`, `resource_drift`, `output_changes`, `checks`; `variables` has names only). Sensitive values appear as `(sensitive)`.
+- `document`: masked OpenTofu plan (`format_version`, `terraform_version`, `resource_changes`, `resource_drift`, `output_changes`, `checks`; `variables` has names only). Secrets appear as `(sensitive)`.
 - `policy`: policy decision or `null` ([Policy](#policy)).
 
 `list_plans` returns `writ.remote-plans/v0` (`plans` and `next`). `started_by` accepts `person` or `ci` (use `drift` for drift checks).
 
 ## Policy
 
-Server-configured Rego policies check every plan. A mandatory deny sets status to `refused` with no override; fix the code, commit, and re-plan. A deny from an `overridable` set can be passed only by a person with the override grant, never by an agent. Advisory denies and `warn` rules only warn.
+Server-configured Rego policies check every plan. A mandatory deny sets status to `refused` with no override; fix the code, commit, and re-plan. A deny from an `overridable` set can be overridden only by a person with the override grant, never by an agent. Advisory denies and `warn` rules only warn.
 
 `plan` and `get_plan` prepend the verdict (`passed`, `passed with warnings`, or `denied`) and up to 20 results (`OUTCOME: [SET, LEVEL] RULE: MESSAGE`, denies first):
 
@@ -97,7 +97,7 @@ Attribute `type` uses cty JSON notation (`"string"`, `["map","string"]`). Nested
 
 ## Import
 
-`import_bulk` generates `imported.tf` and `imported.imports.json`. Commit both, plan the commit, and call `import_accept` with the plan ID. It passes only when every change is a no-op and the plan imports the exact selected objects at their exact addresses and import IDs. Plans with provider-only in-place updates are refused here and must be checked by a person with `writ import accept` on a saved plan file ([Import existing objects](https://writ.mrkaran.dev/docs/use/import/)).
+`import_bulk` generates `imported.tf` and `imported.imports.json`. Commit both, plan the commit, and call `import_accept` with the plan ID. It passes only when every change is a no-op and the plan imports the exact selected objects at their exact addresses and import IDs. Plans with provider-only in-place updates are refused here and must be checked by a person with `writ import accept` on a saved plan ([Import existing objects](https://writ.mrkaran.dev/docs/use/import/)).
 
 ## Refusals and what to do
 

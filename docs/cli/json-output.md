@@ -8,7 +8,7 @@ Every `writ` command except `writ serve`, `writ mcp`, `writ ci`, and `writ help`
 - `ok` matches the exit code: `true` exits 0; `false` exits 1 or 2.
 - Failed documents explain why in `diagnostics` (and `status` for applies).
 - Writ-owned arrays are always `[]` when empty, never `null` or omitted. The embedded masked OpenTofu plan document always includes `errored`, `variables` (names only), `configuration`, and `resource_changes`, and inner values or lists may be `null`.
-- [The mask](../server/secrets.md) replaces known secrets with `(sensitive)` across plans, runs, state index entries, and diagnostics. See [Secrets and the mask](../server/secrets.md) for limits.
+- [The mask](../server/secrets.md) replaces known secrets with `(sensitive)` across plans, runs, state index rows, and diagnostics. See [Secrets and the mask](../server/secrets.md) for limits.
 
 ## Exit codes, and one document always
 
@@ -151,7 +151,7 @@ Remote plan `document` contains the masked OpenTofu plan ([Policy reference](../
 
 Refusals use the route's format with `ok: false` and one diagnostic (except policy refusals on `POST /v1/runs`, which return `403` with one summary diagnostic plus one `policy` diagnostic per result: `OUTCOME: [SET] MESSAGE`). Audit write failures always return `503` with one `state-io` diagnostic.
 
-Key document fields:
+Fields by format:
 
 - `writ.server/v0`: `version`, `url`, `dev`, `issuers` (`name`, `kind`, `url`, `identity`), `login`, `device_issuers`.
 - `writ.whoami/v0`: `principal` (`kind`, `issuer`, `subject`, `display`, `person`, `expires_at`, optional `session`), `teams`, `grants`.
@@ -182,7 +182,7 @@ Key document fields:
 - `writ.state-adopt-request/v0` / `writ.state-adopt/v0`: request (`env`, `stack`, `reason`, `version` or `serial`); response (`stack`, `env`, `backend`, `version`, `serial`, `lineage`, `repo`, `commit`, `resources`, `indexed`, plus warning diagnostic).
 - `writ.state-migrate-request/v0` / `writ.state-migrate/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, the state version on the `http` backend, always `1`; `serial`, `lineage`, `repo`, `commit`, `resources`, plus the adoption's warning diagnostic).
 - `writ.state-move-request/v0` / `writ.state-move/v0`. The request takes `env`, `from`, `to`, and `reason`. The response includes `env`, `from`, `to`, and the newest moved version's `version`, `serial`, and `lineage`.
-- `writ.state-pull-request/v0` / `writ.state-pull/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, `serial`, `lineage`, `state`, the state JSON unsealed with every secret it holds). With `--out`, `writ state pull --json` prints the response with `state: null` and writes the state to the file.
+- `writ.state-pull-request/v0` / `writ.state-pull/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, `serial`, `lineage`, `state`, the state JSON unsealed with every secret it contains). With `--out`, `writ state pull --json` prints the response with `state: null` and writes the state to the file.
 - `writ.tofu-apply/v0`: `format`, `ok`, `applied`, `status` (`applied`/`apply-failed`), `summary` (`add`, `change`, `import`, `remove`), masked `events` (`type`, `address`, `action`, `elapsed_seconds`), masked `diagnostics`.
 - `writ.run-log/v0`: `run`, `status` (the run's), `lines` (the masked log lines past the request's `after`, one per `events` entry, such as `random_pet.p: create complete after 2s`), `next` (the number of lines the log has, to pass as the next `after`), `diagnostics`. While the run is applying, the lines are the events `writ serve` has read from OpenTofu so far; after it ends, they are the events of its `writ.tofu-apply/v0`.
 
@@ -201,14 +201,14 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `status` | `ready`, `failed`, `refused`, `applied`, `drifted`, `clean`, or `outside-write`. |
 | `summary` | One-line Writ summary. |
 | `started_by` | `kind` (`person`, `ci`, `writ`, `drift`, or `outside`), plus `display` and `person`. |
-| `merged_by` | The merger's `display` and, when an issuer identifies them, `person`. Present on `ready-to-apply` and default branch `plan-failed` or `apply-failed` when the Git host names the merger. |
+| `merged_by` | The merger's `display` and, when an issuer identifies them, `person`. Present on `ready-to-apply` and default branch `plan-failed` or `apply-failed` when the Git host identifies the merger. |
 | `plan`, `run` | Plan ID (or ref if failed before save) and run ID. |
 | `counts` | Non-zero event counts (`changes` for `ready-to-apply`; `added`/`changed`/`destroyed`/`imported` for `applied`; `outside`/`code` for `drift`; `serial` for `outside-write`). |
 | `error_class` | Class of the first error of a failed plan or apply, such as `provider` or `tofu-error` (omitted when it has none). |
 | `reason` | A one-line masked diagnostic on a failed plan, apply, or drift check. Writ shortens it to 300 characters. |
 | `fix` | A recovery command or action when Writ knows one (omitted otherwise). |
 | `resources` | What the plan does, counted from its masked plan (`ready-to-apply`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
-| `source` | The commit the plan was made from (`ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. For `ready-to-apply`, `merge_request_title` is present when Writ has the title of the merge that changed the stack. Omitted for a plan of sources a client sent. |
+| `source` | The commit the plan was created from (`ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. For `ready-to-apply`, `merge_request_title` is present when Writ has the title of the merge that changed the stack. Omitted for a plan of sources a client sent. |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
 ## On-disk JSON files

@@ -44,11 +44,11 @@ With a write token, Writ posts one plan comment per reviewed commit on a merge r
    }
    ```
 
-   A `repo` block's token replaces its forge's for that repository. Writ reads the file for each call, so a rotated token needs no restart. Writ makes no call that writes for a repository when neither its `repo` block nor its `forge` block sets `write_token_file`.
+   A `repo` block's token replaces its `forge` block's token for that repository. Writ reads the file for each call, so a rotated token needs no restart. When neither the `repo` block nor its `forge` block sets `write_token_file`, Writ makes no write calls for that repository.
 
 ## The comment
 
-A new commit gets a new plan comment. When more plans finish for the same commit, Writ updates that commit's comment. Writ uses a hidden marker with the full commit SHA to find the write token user's comment. For each stack and environment planned at the commit, the comment shows these details.
+A new commit gets a new plan comment. When more plans finish for the same commit, Writ updates that commit's comment. Writ uses a hidden marker with the full commit SHA to find the write token user's comment. For each stack and environment planned at the commit, the comment shows:
 
 - the status of the newest plan, or of its run, and what to do next
 - what the plan adds, changes, replaces, destroys, and imports
@@ -56,7 +56,7 @@ A new commit gets a new plan comment. When more plans finish for the same commit
 - the policy result (`passed`, `passed with warnings`, or `denied`) when a policy evaluated the plan, and the count of OpenTofu warnings
 - a link to the plan's page
 
-If the same commit has several plans for a stack and environment, the comment shows the newest one and counts the older plans. Stack names, environment names, addresses, and the name of whoever applied are put in code spans, so they can't add a link, a mention, or formatting.
+If the same commit has several plans for a stack and environment, the comment shows the newest one and counts the older plans. Writ puts stack names, environment names, addresses, and the name of whoever applied in code spans so they can't add links, mentions, or formatting.
 
 ### What each state says
 
@@ -87,17 +87,17 @@ A failed plan:
 
 ### After the merge
 
-The **Merged.** comment links the default branch's plan for each stack. Read that plan and choose **Apply this plan**. If the apply window is closed, reload the plan after the window opens. If the plan expires, choose **Plan again** to plan the newest commit of the default branch.
+The **Merged.** comment links the default branch's plan for each stack. Read that plan and choose **Apply this plan**. If the apply window is closed, reload the plan after the window opens. If the plan expires, choose **Plan again** to plan the default branch's newest commit.
 
 The comment compares resource addresses and actions with the reviewed plan. Open the merged plan for the attribute changes. The comment links to the run once the apply finishes.
 
 ### How Writ finds the merge
 
-When a plan of the default branch's commit ends, Writ asks the Git host which merged merge request or pull request made that commit. That's one call: GitLab's `GET /projects/:id/repository/commits/:sha/merge_requests`, or GitHub's `GET /repos/:owner/:repo/commits/:sha/pulls`. A merge commit, a squash commit, or a fast-forward to the merge request's head all match. The merge request's comment then lists that plan under **Merged.** with the next action and, after the apply, a link to the run.
+When a default-branch plan finishes, Writ asks the Git host which merged merge request or pull request created that commit. That's one call: GitLab's `GET /projects/:id/repository/commits/:sha/merge_requests`, or GitHub's `GET /repos/:owner/:repo/commits/:sha/pulls`. A merge commit, a squash commit, or a fast-forward to the merge request's head all match. The merge request's comment then lists that plan under **Merged.** with the next action and, after the apply, a link to the run.
 
 ## Commit statuses
 
-Writ sets one commit status for each apply, named `writ/apply: STACK@ENV`, on the commit of the applied plan: the merged commit for the default branch's plan. Plans set no status.
+Writ sets one commit status for each apply, named `writ/apply: STACK@ENV`, on the applied plan's commit (the merged commit for a default-branch plan). Plans set no status.
 
 | When | State | Description | Links to |
 | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ The statuses of two merged commits, from a second run of the same test, as commi
 
 ## When a write fails
 
-A write never fails a plan or an apply. Each write token has its own queue, so plans and applies never wait on the Git host. A write that fails with a 5xx, a 429, a rate limit, or no answer is tried again after 1s, 4s, 16s, 1m, and 3m. A 4xx such as 403 is not retried. Writ logs each failure, without the token.
+A write never fails a plan or an apply. Each write token has its own queue, so plans and applies never wait on the Git host. A write that fails with a 5xx, a 429, a rate limit, or no answer retries after 1s, 4s, 16s, 1m, and 3m. A 4xx such as 403 isn't retried. Writ logs each failure, without the token.
 
 The **Settings** page shows each forge with a write token as "posts plans back", with the count sent, the count failed, and the last error. `GET /v1/config` carries the same as each forge's `write_back`.
 
@@ -127,6 +127,6 @@ The **Settings** page shows each forge with a write token as "posts plans back",
 - Writ knows a merge request only from a GitLab merge request pipeline with `--hint-merge-request`, or a GitHub Actions run of a pull request (`refs/pull/N/merge` or `refs/pull/N/head`). A plan from `writ plan --remote` by a person isn't posted to a merge request.
 - A comment shows up to 20 stacks. Writ reads up to 100 plans of the reviewed commit or 20 plans linked to the merge for the post-merge comment.
 - Writ looks for its own comment among the first 2,000 comments of a merge request.
-- Each write token queues up to 256 writes. A full queue drops a write, and Settings counts it as failed. Writes still queued when `writ serve` stops are not sent.
+- Each write token queues up to 256 writes. A full queue drops a write, and Settings counts it as failed. Writes still queued when `writ serve` stops aren't sent.
 - Writ posts or updates a comment when a plan or run ends. A plan that expires shows as expired on the next update.
 - Comments and statuses are verified against local GitLab and GitHub stand-ins, not live instances.

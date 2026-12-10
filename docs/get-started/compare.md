@@ -1,12 +1,10 @@
 # Compare Writ
 
-How Writ compares with running OpenTofu in plain GitLab CI, with three open-source control planes, and with four paid ones. Each vendor claim comes from that project's own documentation, cited with the date it was read.
-
-No third-party tool was run for this comparison. "Not found" and "Not stated" mean the cited pages didn't say, not that the tool lacks the feature.
+Every vendor claim here comes from that project's own documentation, cited with the date it was read. No third-party tool was run for this comparison. "Not found" and "Not stated" mean the cited pages didn't say, not that the tool lacks the feature.
 
 ## Writ vs plain GitLab CI
 
-In plain GitLab CI, your pipeline jobs run `tofu` themselves, so the runner has cloud credentials, state access, and the plan file. With Writ, those jobs send a commit SHA to `writ serve`, which runs OpenTofu inside a per-run sandbox on your server and keeps cloud credentials on the server. Review requirements come from the Git host. A person with an apply grant can apply the exact saved plan for the default branch, including a plan created after a direct push. Protect the default branch and require reviews to enforce peer review. [Security model](../concepts/security-model.md#review-on-the-git-host).
+In plain GitLab CI, your pipeline jobs run `tofu` themselves, so the runner has cloud credentials, state access, and the saved plan. With Writ, those jobs send a commit SHA to `writ serve`, which runs OpenTofu inside a per-run sandbox and keeps cloud credentials on your server. Review requirements come from the Git host. A person with an apply grant can apply the exact saved plan for the default branch, including a plan created after a direct push. Protect the default branch and require reviews to enforce peer review (see [Security model](../concepts/security-model.md#review-on-the-git-host)).
 
 "Plain GitLab CI" here means a merge request job running `tofu plan` and a default-branch job running `tofu apply` through [GitLab's OpenTofu component][component], using [GitLab-managed state][state] and AWS credentials from [the job's OIDC token][aws]. GitLab details come from those pages and [deployment approvals][approvals], read on 2026-11-16. See [Supported platforms and limits](limits.md) for how Writ's GitLab CI component is tested.
 
@@ -25,15 +23,15 @@ In plain GitLab CI, your pipeline jobs run `tofu` themselves, so the runner has 
 
 ### What plain CI gives you that Writ doesn't
 
-- **Less infrastructure to operate.** Plain CI uses GitLab and your runners. Writ adds a Linux host for `writ serve`, Postgres, a `provider_uids` range, and backups for each environment's state key.
-- **Production GitLab history.** GitLab's OpenTofu component is widely used in production. Writ's GitLab CI component has been tested only against a local GitLab stand-in.
-- **Multi-runner scaling.** A team's `writ serve` runs as a single node on Linux.
-- **Uniform non-AWS cloud auth.** Writ's credential broker assumes AWS roles only; other providers read credentials from files on the server.
+- Less infrastructure to operate: plain CI uses GitLab and your runners, while Writ adds a Linux host for `writ serve`, Postgres, a `provider_uids` range, and backups for each environment's state key.
+- Production GitLab history: GitLab's OpenTofu component is widely used in production; Writ's GitLab CI component has been tested only against a local GitLab stand-in.
+- Multi-runner scaling: a team's `writ serve` runs as a single node on Linux.
+- Uniform non-AWS cloud auth: Writ's credential broker assumes AWS roles only; other providers read credentials from files on the server.
 
 ### Which should you choose?
 
-- **Choose Writ** when merge requests and CI runners must never have cloud credentials or state encryption keys, a person must apply the exact saved plan of the merged code, and you want server-enforced OPA/Rego policies, secret masking, scheduled drift checks, and synchronous audit logging.
-- **Choose plain CI** when anyone who can merge is already trusted to change infrastructure directly and having credentials in CI jobs is acceptable.
+- Choose Writ when merge requests and CI runners must never have cloud credentials or state encryption keys, a person must apply the exact saved plan of the merged code, and you want server-enforced OPA/Rego policies, secret masking, scheduled drift checks, and synchronous audit logging.
+- Choose plain CI when anyone who can merge is already trusted to change infrastructure directly and having credentials in CI jobs is acceptable.
 
 ## Writ vs open-source control planes
 
@@ -52,7 +50,7 @@ All three also have what Writ lacks: years of production use and a GitHub App. W
 
 ## Writ vs paid control planes
 
-Spacelift, HCP Terraform, env zero, and Scalr are paid control planes for the same job. Writ enforces grants and policy at apply, open source and self-hosted with no metering. Each vendor cell cites the page read on 2026-11-16.
+Spacelift, HCP Terraform, env zero, and Scalr are paid control planes for the same job. Writ enforces grants and policy at apply, and runs open source and self-hosted with no metering. Each vendor cell cites the page read on 2026-11-16.
 
 | | Spacelift | HCP Terraform | env zero | Scalr | Writ |
 | --- | --- | --- | --- | --- | --- |
@@ -63,7 +61,7 @@ Spacelift, HCP Terraform, env zero, and Scalr are paid control planes for the sa
 | What an approval covers | A run that waits as "Unconfirmed". Reviews attach to the run ([tracked runs][sl-tracked], [approval policy][sl-approval]) | A run in "Needs Confirmation". The apply "uses that plan's output" ([run states][h-states], [remote operations][h-remote]) | A deployment whose approval is `pending` ([approval policies][e-approval]) | A run that waits for approval before its apply ([runs][sc-runs]) | Reviews apply to the change on the Git host. Writ saves a new plan after merge. |
 | Policy | OPA, from the Starter plan ([pricing][sl-pricing], [home page][sl-home]) | Sentinel and OPA, in Standard and Premium. Free has one policy set of up to five policies ([plans][h-overview]) | OPA approval policies ([approval policies][e-approval]) | OPA and Checkov. Policy enforcement is on all plans ([home page][sc-home], [pricing][sc-pricing]) | OPA/Rego at plan time and again before apply; mandatory denies have no override ([Write a policy](../policies/write-a-policy.md)) |
 | Drift checks | Business plan and up ([pricing][sl-pricing]) | Standard and Premium, as health assessments ([health assessments][h-health]) | Basic drift management in the Free tier, where a drift run counts toward its 250 runs ([pricing][e-pricing]) | All plans. Scheduled drift runs aren't billed. Runs that fix drift are ([pricing][sc-pricing]) | Scheduled in `writ serve`, shown in the control UI and API, with optional Slack or webhook alerts ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)) |
-| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Listed. The plan that has it could not be read from the page ([pricing][e-pricing]) | Enterprise plan ([home page][sc-home]) | Written synchronously to your database before each response (except health checks, discovery, and rate-limited requests). Read via `GET /v1/audit`, `writ audit --remote`, or `/ui/audit` ([Audit log](../use/audit-log.md)) |
+| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Listed, though the page doesn't say which plan includes it ([pricing][e-pricing]) | Enterprise plan ([home page][sc-home]) | Written synchronously to your database before each response (except health checks, discovery, and rate-limited requests). Read via `GET /v1/audit`, `writ audit --remote`, or `/ui/audit` ([Audit log](../use/audit-log.md)) |
 | Where a run executes | Spacelift's workers, or your private workers ([worker pools][sl-workers]) | HashiCorp's environments, or your agents ([remote operations][h-remote]) | env zero's runners, or your self-hosted agents ([self-hosted agents][e-agents]) | Scalr's runners, or your agents ([pricing][sc-pricing]) | On your own Linux host, each run in its own namespaces and UID; single node ([Run isolation and egress](../server/run-isolation.md)) |
 
 ## What these tools have that Writ doesn't
