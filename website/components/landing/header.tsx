@@ -18,54 +18,61 @@ export function Header() {
 
   useEffect(() => {
     if (!menuOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuOpen(false);
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener('keydown', onKey);
+    };
   }, [menuOpen]);
 
   return (
-    <header className="nav-shell">
-      <div className="nav-pill">
-        <Link href="/" aria-label="Writ, home" className="brand">
-          <Wordmark />
-        </Link>
-
-        <nav aria-label="Primary" className="nav-links">
-          {navLinks.map((item) =>
-            'external' in item ? (
-              <a key={item.label} href={item.href}>
-                {item.label}
-              </a>
-            ) : (
-              <Link key={item.label} href={item.href}>
-                {item.label}
-              </Link>
-            ),
-          )}
-        </nav>
-
-        <div className="nav-right">
-          <HeaderControls />
-          <Link className="btn btn-primary btn-sm nav-cta" href="/docs/get-started/quick-start">
-            Get started
+    <>
+      <header className="nav-shell">
+        <div className="nav-pill">
+          <Link href="/" aria-label="Writ, home" className="brand" onClick={() => setMenuOpen(false)}>
+            <Wordmark />
           </Link>
-          <button
-            type="button"
-            className="menu-toggle"
-            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            aria-expanded={menuOpen}
-            aria-controls="mobile-nav"
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <span className={menuOpen ? 'menu-bars is-open' : 'menu-bars'} aria-hidden="true">
-              <span />
-              <span />
-            </span>
-          </button>
+
+          <nav aria-label="Primary" className="nav-links">
+            {navLinks.map((item) =>
+              'external' in item ? (
+                <a key={item.label} href={item.href}>
+                  {item.label}
+                </a>
+              ) : (
+                <Link key={item.label} href={item.href}>
+                  {item.label}
+                </Link>
+              ),
+            )}
+          </nav>
+
+          <div className="nav-right">
+            <HeaderControls />
+            <Link className="btn btn-primary btn-sm nav-cta" href="/docs/get-started/quick-start">
+              Get started
+            </Link>
+            <button
+              type="button"
+              className="menu-toggle"
+              aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-nav"
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <span className={menuOpen ? 'menu-bars is-open' : 'menu-bars'} aria-hidden="true">
+                <span />
+                <span />
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      </header>
 
       <div id="mobile-nav" className={menuOpen ? 'mobile-drawer is-open' : 'mobile-drawer'} aria-hidden={!menuOpen}>
         <nav aria-label="Mobile" className="mobile-drawer-links">
@@ -100,6 +107,6 @@ export function Header() {
           </Link>
         </nav>
       </div>
-    </header>
+    </>
   );
 }
