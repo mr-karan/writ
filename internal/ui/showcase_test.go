@@ -463,8 +463,6 @@ func (x *showcase) seed() map[string]string {
 		t.Fatalf("the plan of nothing is %s", unchanged.Status)
 	}
 
-	slow := x.planOf(x.srv, "slow", server.DevEnv, "refs/heads/main", true)
-
 	// The plans of one stack by source, as a team makes them: the default
 	// branch's plan applied, two plans of a merge request, then a plan of
 	// the default branch a person made from the CLI, which waits for its
@@ -522,6 +520,7 @@ func (x *showcase) seed() map[string]string {
 
 	// Another control plane that starts on the same database ends what it
 	// finds in flight, so these start after the others closed.
+	slow := x.planOf(x.srv, "slow", server.DevEnv, "refs/heads/main", true)
 	applyingRun := x.apply(slow.ID, false)
 	planning := x.plan(x.srv, "queue", server.DevEnv, false)
 
