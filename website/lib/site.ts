@@ -1,9 +1,9 @@
 // Facts about the project that the site repeats in more than one place.
 export const site = {
   name: 'Writ',
-  tagline: 'Plan and apply OpenTofu on your own server',
+  tagline: 'Self-hosted control plane for OpenTofu',
   description:
-    'Self-hosted control plane for OpenTofu. Review changes on your Git host. Apply the saved default-branch plan in Writ.',
+    'A self-hosted OpenTofu control plane for platform teams. Review masked plans on GitHub or GitLab while your server holds cloud credentials and runs applies.',
   // The module path in go.mod. Change it here if the repository is published elsewhere.
   repo: 'https://github.com/mr-karan/writ',
   branch: 'main',

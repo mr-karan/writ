@@ -10,43 +10,31 @@ web
 
 ## Users
 
-Platform and infrastructure engineers, and the teams they work in, who run OpenTofu today. They apply from CI jobs or laptops, or they are weighing a paid control plane such as Spacelift or HCP Terraform. They scan fast: they want to see the product UI, understand the trust boundary in seconds, verify how policy and isolation work, and jump straight into docs or `writ serve --dev`.
+Platform and infrastructure engineers, and the teams they work in, who run OpenTofu today. They apply from CI jobs or laptops, or they are weighing a paid control plane such as Spacelift or HCP Terraform. They scan fast: they want to see what Writ is, who it is for, the real control UI, the benefits, and a clear path to `writ serve --dev` or the docs.
 
 ## Product Purpose
 
-Writ is an open-source control plane for OpenTofu that you host yourself. CI asks Writ to preview a change. Review happens on the Git host. After merge, Writ plans the default branch and checks OPA Rego policy. A person with an apply grant applies the exact saved plan.
+Writ is an open-source control plane for OpenTofu that you host yourself. CI asks Writ to plan a pull request. Review happens on the Git host. After merge, Writ plans the default branch and checks OPA Rego policy. A person with an apply grant applies the exact saved plan.
 
-The landing page shows the change workflow, explains where credentials live, and gives visitors a path to try `writ serve --dev` locally or read the docs.
+The landing page introduces the product, shows the control UI and real outputs, highlights core features, and links directly to `/docs/get-started/quick-start` and `/docs`.
 
 ## Positioning
 
-Cloud credentials and state keys stay on one server you run. CI jobs use OIDC to request previews, and people apply from a signed-in session. The local exceptions are `writ import bulk` and `writ mcp --allow-providers`, which read existing objects through providers with the caller's own credentials. Writ ships as one Apache 2.0 Go binary with no seat, run, or resource metering.
+Cloud credentials and state keys stay on one server you run. CI jobs use OIDC to request plans, and people apply from a signed-in session. Writ ships as one Apache 2.0 Go binary with no seat, run, or resource metering.
 
 ## Operating Context
 
 - Local trial: `writ serve --dev` runs on loopback with SQLite and no cloud account (Linux, `minisign`, Git, and OpenTofu 1.13.9).
-- Team server: `writ serve` runs on Linux with Postgres, OIDC sign-in, and optional run isolation (`provider_uids`, Linux namespaces, `nftables` metadata block, opt-in egress proxy, and cgroups/seccomp where host supports them).
+- Team server: `writ serve` runs on Linux with Postgres, OIDC sign-in, and run isolation (`provider_uids`, Linux namespaces, `nftables` metadata block, opt-in egress proxy, and cgroups/seccomp where the host supports them).
 - Built-in control UI: served by `writ serve` under `/ui/` for reviewing masked plans, resources, drift, and runs. People apply in the control UI or with `writ apply --remote`.
 - Docs site: built from `docs/` in the repository. No third-party requests, no analytics, no cookies.
 
-## Capabilities and Constraints
-
-What ships today: commit-based previews, saved default-branch plans, separate AWS STS plan/apply roles, secret masking across plans/logs/diagnostics/state index, OPA Rego policy at plan and apply, scheduled drift checks, Slack and signed webhook notifications, a synchronous database audit log, Linux run isolation with a per-run egress proxy, `writ import bulk`, and `writ mcp` for coding agents.
-
-Key limits stated clearly (full list in `docs/get-started/limits.md`):
-
-- OpenTofu 1.13.9 only; no Terraform.
-- Team `writ serve` requires Linux; single-node per Postgres database.
-- GitHub (fine-grained read token; no GitHub App yet) and GitLab are the built-in remote Git hosts; built-in STS role assumption targets AWS IAM roles.
-- Egress control defaults to `off`; cgroup limits and seccomp apply where the host allows them (`writ serve --check` reports status).
-- End-to-end suites test against local stand-ins in isolated namespaces rather than live cloud accounts.
-
 ## Brand Commitments
 
-- Name: Writ. Mark: a proofreader's caret in ochre slabs on an indigo square.
+- Name: Writ. Mark: a proofreader's caret in ochre on a neutral dark rounded square.
 - Voice: plain, technical, direct English. No hype filler, no em dashes, no exclamation marks.
-- Sparse landing page: keep landing prose under 250 words and paragraphs under 25 words; link to `/docs` for architecture, security layers, comparison tables, and FAQ.
 - Real evidence only: real control UI captures from `public/ui/` and real code/output from `content/landing.json`. No fake customer logos, testimonials, or user counts.
+- Scope limits live in `docs/get-started/limits.md` and each feature's doc page, linked from the footer and docs rather than cluttering the landing page.
 - No organization details, private hostnames, or real account IDs anywhere.
 
 ## Accessibility & Inclusion

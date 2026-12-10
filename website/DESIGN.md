@@ -1,145 +1,93 @@
 ---
 name: Writ website
-description: The landing page and docs of Writ, visual-first and sparse.
+description: The landing page and docs of Writ, product-led and direct.
 colors:
-  bg: "#f6f4ec"
-  surface: "#fdfcf6"
-  surface-2: "#ece9dd"
-  ink: "#1b1d2e"
-  ink-2: "#45485a"
-  ink-3: "#5d6072"
-  rule: "#dedacb"
-  rule-strong: "#c6c1b0"
-  accent: "#33409a"
-  accent-soft: "#e6e8f6"
-  ok: "#1b6b4c"
-  ok-soft: "#e0f0e6"
-  warn: "#855600"
-  warn-soft: "#f7eed6"
-  bad: "#b03426"
-  bad-soft: "#f9e6e0"
-  btn: "#232a5c"
-  gild: "#9a6204"
-  mark: "#e2a425"
-  term-bg: "#171a2c"
-  term-ink: "#e8e8e2"
-  term-dim: "#a0a2b3"
-  dark-bg: "#10121f"
-  dark-surface: "#171a2a"
-  dark-surface-2: "#1e2133"
-  dark-ink: "#ecebe4"
-  dark-ink-2: "#b5b6c4"
-  dark-ink-3: "#9193a5"
-  dark-rule: "#282b3d"
-  dark-rule-strong: "#3c4057"
-  dark-accent: "#a3adf0"
-  dark-accent-soft: "#1f2547"
-  dark-ok: "#6fd0a0"
-  dark-ok-soft: "#132a1f"
-  dark-warn: "#f0bd5e"
-  dark-warn-soft: "#2c2311"
-  dark-bad: "#ff9a85"
-  dark-bad-soft: "#351b15"
-  dark-btn: "#ece6d2"
-  dark-gild: "#ecb233"
-  dark-term-bg: "#0a0b15"
+  bg: "#ffffff"
+  surface: "#f5f5f5"
+  surface-2: "#ebebeb"
+  ink: "#000000"
+  ink-2: "#555555"
+  ink-3: "#737373"
+  rule: "#e5e5e5"
+  rule-strong: "#d4d4d4"
+  accent: "#9a6204"
+  btn: "#000000"
+  on-btn: "#ffffff"
+  dark-bg: "#000000"
+  dark-surface: "#181818"
+  dark-surface-2: "#1f1f1f"
+  dark-ink: "#ffffff"
+  dark-ink-2: "#9b9b9b"
+  dark-ink-3: "#737373"
+  dark-rule: "#272727"
+  dark-rule-strong: "#313131"
+  dark-accent: "#e0ab3a"
+  dark-btn: "#ffffff"
+  dark-on-btn: "#000000"
 typography:
   display:
-    fontFamily: "Newsreader, Iowan Old Style, Palatino, Georgia, serif"
-    fontSize: "clamp(2.25rem, 1.5rem + 2.8vw, 3.625rem)"
-    fontWeight: 500
-    lineHeight: 1.06
-    letterSpacing: "-0.028em"
-  headline:
-    fontFamily: "Newsreader, Iowan Old Style, Palatino, Georgia, serif"
-    fontSize: "clamp(1.625rem, 1.25rem + 1.4vw, 2.25rem)"
-    fontWeight: 500
-    lineHeight: 1.12
-    letterSpacing: "-0.02em"
-  title:
-    fontFamily: "Archivo Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.0625rem"
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "60px"
     fontWeight: 600
-    lineHeight: 1.3
+    lineHeight: 1
+    letterSpacing: "-0.035em"
+  headline:
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "36px"
+    fontWeight: 600
+    lineHeight: "40px"
+    letterSpacing: "-0.03em"
   body:
-    fontFamily: "Archivo Variable, ui-sans-serif, system-ui, sans-serif"
+    fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
     fontSize: "16px"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: "24px"
   code:
-    fontFamily: "Chivo Mono Variable, ui-monospace, Menlo, Consolas, monospace"
-    fontSize: "0.8125rem"
+    fontFamily: "Geist Mono Variable, ui-monospace, Menlo, Consolas, monospace"
+    fontSize: "13px"
     fontWeight: 400
-    lineHeight: 1.65
+    lineHeight: 1.6
 rounded:
-  sm: "4px"
+  sm: "6px"
   md: "8px"
-  lg: "12px"
-spacing:
-  gutter: "clamp(16px, 3vw, 24px)"
-  section: "clamp(52px, 6.5vw, 88px)"
+  lg: "16px"
 ---
 
 # Design System: Writ website
 
-`PRODUCT.md` holds the product record. `docs/contributing/style.md` sets the voice for docs prose. The tokens above define the light theme in `app/global.css`; dark values live under `.dark` in the same file.
+`PRODUCT.md` holds the product record. `docs/contributing/style.md` sets the voice for docs prose. The tokens above define the light and dark themes in `app/global.css`. Dark is the default theme to match the built-in control UI; light remains supported across the landing page and docs.
 
 ## Direction
 
-The landing page is visual-first and sparse. Every section leads with a real product screenshot, an architecture diagram, or real terminal output. Long explanations, comparison tables, security lists, and FAQs live in `/docs`, not on the landing page.
+The landing page leads with the real control UI and concrete product artifacts (HCL role config, real Rego policy output, real drift captures, and real CLI commands).
 
-**Core constraints:**
-
-- Total visible prose on the landing page (excluding code blocks, nav, and footer) stays under 250 words.
-- No paragraph on the landing page exceeds 25 words.
-- Real product evidence above the fold: the hero pairs an 8-word headline, a one-line subhead, and two CTAs directly above a full-width framed capture of the real control UI with pure-CSS view tabs (Overview, Plan, Drift).
-- Subtle motion only (workflow connector flow), disabled under `prefers-reduced-motion`.
-- Full parity across light and dark themes and across 390 px phone and desktop viewports, with zero horizontal overflow.
-
-## Colors
-
-Warm paper ground (`bg`) with indigo-black ink (`ink`), crisp elevated surfaces (`surface`) with 1 px hairline rules (`rule`, `rule-strong`), indigo for links, icons, and the primary button (`accent`, `btn`), and ochre (`gild`, `mark`) reserved for the second line of the hero headline, the `writ serve` trust-boundary bar, the wordmark caret, and the scope limit caret.
-
-All text pairs exceed 4.5:1 WCAG contrast in both light and dark themes:
-
-| Pair | Light | Dark |
-| --- | --- | --- |
-| `ink` on `bg` | 15.1 | 15.6 |
-| `ink-2` on `surface` | 8.8 | 8.6 |
-| `ink-3` on `surface-2` | 5.1 | 5.2 |
-| `accent` on `accent-soft` | 7.4 | 6.9 |
-| `gild` on `bg` | 4.6 | 9.7 |
-| `on-btn` on `btn` | 12.9 | 14.9 |
-| `term-dim` on `term-bg` | 6.8 | 7.8 |
+- Neutral dark surfaces (`#000000`, `#181818`, `#1f1f1f`, `#272727`, `#313131`) with a subtle static grain overlay and zero background gradients. The hero headline carries a subtle left-to-right text gradient (`#ffffff` to `#9b9b9b` dark; `#000000` to `#666666` light).
+- Single brand accent: ochre (`#e0ab3a` dark, `#9a6204` light), reserved for the caret mark, step numbers, and focus rings.
+- Weighted easing (`cubic-bezier(0.22, 1, 0.36, 1)`) for reveals, tab switches, and hover states, disabled under `prefers-reduced-motion`.
+- Pure-CSS control UI tab switcher in the hero so view switching works without JavaScript.
 
 ## Typography
 
-- **Display and section headings (`h1`, `h2`):** Newsreader at weight 500.
-- **UI, card titles, and body:** Archivo variable at weights 400 and 600 (800 only for the wordmark).
-- **Code, terminal output, and URL bars:** Chivo Mono variable.
+- **UI, headings, and body:** Geist variable (`@fontsource-variable/geist`), weights 400 to 600, no italics.
+- **Code, terminal output, and step numerals:** Geist Mono variable (`@fontsource-variable/geist-mono`).
 
 All fonts are self-hosted Latin subsets from pinned `@fontsource` packages with no external font requests.
 
 ## Layout & Sections
 
-Container max width is `1140px` (`24px` side gutters on desktop, `16px` on phones). Sections sit on one open ground with generous vertical whitespace (`clamp(68px, 8.5vw, 112px)`).
+Container max width is `1200px` (`24px` side gutters on desktop, `16px` on phones).
 
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
-| Header | Sticky borderless 64 px bar | Wordmark, Docs, GitHub, search icon, theme switch, Quick start CTA. |
-| Hero | Headline with voxel illustrations | One-line subhead, primary `Quick start` link, and copyable install command. |
-| Workflow (`#how`) | Single schematic frame | Shows preview and merge on the Git host followed by default-branch planning, policy, apply, and audit in Writ. |
-| Showcases (`#policy`) | One visual each, under a centred heading and one link | Policy refusal output, the drift table capture, and `claude mcp add` with the tool names from `docs/agents/agents.md`. |
-| Also in Writ | Eight short cards in a 4-column grid (2 under 900 px, 1 under 520 px) | A title, one line, and a docs link each. |
-| Try it (`#try`) | Elevated CTA band + terminal | The 4-line local `writ serve --dev` setup, Quick start CTA + GitHub Actions guide link, and one ochre-caret scope line linking to `/docs/get-started/limits`. |
-| Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, quick start, security model, limits, comparison, and GitHub. |
-
-## Components
-
-- **Pipeline Diagram (`.pipe-diagram`):** Dashed CI zone and solid `writ serve` zone with a 2 px ochre top accent, inline vector stage icons, and subtle animated connector flow that stops under `prefers-reduced-motion`. Stacks cleanly on narrow screens.
-- **Terminals (`.term`):** Dark in both themes, build-time Shiki tokenization via `lib/code.tsx`, copy button via `CopyButton`. Every snippet comes from `content/landing.json` cut by `scripts/gen-content.ts`.
-- **Pictures (`<Voxel>`):** Three isometric voxel scenes in indigo, bone, moss, and ochre (`--vx-*`), drawn at build time by `lib/voxel` and served as SVG files that the page draws with `<use>`, so they follow the theme without script. The shore (outposts that hold no ochre, ground that is still a wire-frame plan) stands left of the hero headline and the keep (the only place with ochre, and the only thing that reaches the cloud) stands right of it. Under 1000 px the keep alone sits above the headline. A wider sea with the name closes the page above the footer. They are decoration, hidden from screen readers, and never cover the product captures. Their motion stops under `prefers-reduced-motion`.
-- **Limit (`.limit`):** Ochre proofreader's caret beside the concise platform scope note.
+| Header | Floating blurred pill bar | Wordmark, Features, How it works, Docs, GitHub, search, theme toggle, Get started CTA. |
+| Hero | Centered headline + pure-CSS Control UI stage | Explains what Writ is and shows Control UI, Plan, and Drift captures immediately. |
+| Audience | Three flat neutral cards | Shows who Writ is built for (off CI runners, self-hosted control plane, MCP agents). |
+| Benefits (`#benefits`) | Three alternating visual rows | Cloud roles HCL, real Rego deny output, and real drift table capture. |
+| Workflow (`#how`) | Three numbered steps | Pull request plan, merged-commit saved plan, human apply and audit. |
+| Features (`#features`) | Six icon-led feature cards | Run isolation, secret mask, Postgres/S3 state, audit log, MCP server, bulk import. |
+| Tagline reveal | Scroll-lit display statement | Restates the Git-review to server-apply boundary as its own visual beat. |
+| Try it (`#try`) | Two-column CTA band + terminal | Local `writ serve --dev` commands with quick-start and install links. |
+| Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, quick start, security model, comparison, limits, and GitHub. |
 
 ## Screenshots
 

@@ -1,65 +1,150 @@
-// Landing page copy, kept deliberately sparse so visuals lead every section.
+// Landing page copy, aligned with docs/contributing/style.md and docs/concepts/glossary.md.
 // Code blocks and terminal outputs come from content/landing.json (generated
-// from the README and docs by scripts/gen-content.ts).
+// from README.md and docs/ by scripts/gen-content.ts).
 
 export const hero = {
-  title: 'The self-hosted control plane for OpenTofu',
-  subhead: 'Review changes on your Git host. After merge, apply the exact saved default-branch plan in Writ.',
+  eyebrow: 'Single Go binary · Apache 2.0',
+  titleLine1: 'Plan and apply infrastructure',
+  titleLine2: 'on your own server',
+  subhead:
+    'A self-hosted OpenTofu control plane for platform teams. Your team reviews masked plans on GitHub or GitLab, while your server holds the cloud credentials and runs the applies.',
+  primaryCta: { text: 'Run Writ locally', href: '/docs/get-started/quick-start' },
+  secondaryLink: { text: 'Read the docs', href: '/docs' },
+  tabs: [
+    {
+      id: 'overview',
+      label: 'Control UI',
+      shot: 'overview',
+      alt: 'Writ control UI overview showing stack status, active runs, and drift alerts.',
+    },
+    {
+      id: 'plan',
+      label: 'Plan',
+      shot: 'plan',
+      alt: 'Writ saved plan view showing policy results and masked sensitive resource attributes.',
+    },
+    {
+      id: 'drift',
+      label: 'Drift',
+      shot: 'stack',
+      alt: 'Writ stack drift view separating outside infrastructure changes from pending code changes.',
+    },
+  ],
+} as const;
+
+export const audience = {
+  title: 'For platform and infrastructure teams',
+  items: [
+    {
+      title: 'Move OpenTofu off CI runners',
+      text: 'CI requests a plan for each pull request using short-lived OIDC tokens, while your server holds the cloud roles and state.',
+    },
+    {
+      title: 'Run your own control plane',
+      text: 'Use Rego policies, scheduled drift checks, and a built-in control UI under Apache 2.0 for any number of stacks.',
+    },
+    {
+      title: 'Coding agents over MCP',
+      text: 'Connect Claude Code or another MCP client through writ mcp to inspect state and run plans. Only a signed-in teammate can apply.',
+    },
+  ],
+} as const;
+
+export const benefits = {
+  title: 'Why teams run infrastructure through Writ',
+  credentials: {
+    title: 'Cloud credentials stay on your server',
+    text: 'Writ assumes a read-only plan role for pull requests, and uses the apply role only when a signed-in teammate applies a merged commit.',
+    href: '/docs/server/aws-credentials',
+    linkText: 'AWS roles and credentials',
+  },
+  policy: {
+    title: 'Block unsafe changes with Rego',
+    text: 'OPA Rego policies check masked plans at plan time and again before apply. Mandatory denials stop the apply; warnings show up on the plan before review.',
+    href: '/docs/policies/write-a-policy',
+    linkText: 'Write a policy',
+    termTitle: 'writ plan --remote (exit 1)',
+  },
+  drift: {
+    title: 'Spot changes made outside OpenTofu',
+    text: 'Scheduled drift checks separate outside changes from pending code changes and send alerts to Slack or webhooks.',
+    href: '/docs/use/drift',
+    linkText: 'Drift checks',
+    alt: 'A stack drift table in the Writ control UI separating changes made outside OpenTofu from code changes.',
+  },
 } as const;
 
 export const workflow = {
   title: 'From pull request to apply',
-  link: { text: 'How it works', href: '/docs/concepts/how-writ-works' },
-  stages: [
-    { id: 'push', label: 'Preview and merge', zone: 'ci' },
-    { id: 'plan', label: 'Plan default branch', zone: 'server' },
-    { id: 'policy', label: 'Policy', zone: 'server' },
-    { id: 'apply', label: 'Apply saved plan', zone: 'server' },
-    { id: 'audit', label: 'Audit', zone: 'server' },
+  steps: [
+    {
+      num: '01',
+      title: 'Plan the pull request',
+      text: 'CI requests a plan for the commit so reviewers see masked resource changes on GitHub or GitLab.',
+    },
+    {
+      num: '02',
+      title: 'Plan the merged commit',
+      text: 'Writ fetches the merged commit by SHA and saves a plan inside an isolated Linux namespace under Rego policy.',
+    },
+    {
+      num: '03',
+      title: 'Apply and audit',
+      text: 'A signed-in teammate applies that saved plan from the control UI or CLI, and Writ writes the run to Postgres.',
+    },
   ],
-  ciLabel: 'GitHub Actions or GitLab CI · OIDC',
-  serverLabel: 'writ serve, on your server',
-  diagramAlt: 'CI previews a pull request. After review and merge on the Git host, Writ plans the default branch and checks policy. A person applies the saved plan. Writ records the run in its audit log.',
-} as const;
-
-export const showcase = {
-  policy: {
-    title: 'Block unsafe plans with Rego',
-    link: { text: 'Policy cookbook', href: '/docs/policies/cookbook' },
-    denyTitle: 'writ plan --remote (exit 1)',
-  },
-  drift: {
-    title: 'See what changed outside OpenTofu',
-    link: { text: 'Drift checks', href: '/docs/use/drift' },
-    alt: 'A stack drift table in the Writ control UI separating changes outside OpenTofu from code changes.',
-  },
-  agents: {
-    title: 'Let coding agents plan, not apply',
-    link: { text: 'Use Writ with a coding agent', href: '/docs/agents/agents' },
-    addTitle: 'Add writ mcp to Claude Code',
-    toolsLabel: 'Tools in writ mcp. None of them applies.',
-  },
 } as const;
 
 export const features = {
-  title: 'Also in Writ',
+  title: 'Everything included in one binary',
   items: [
-    { title: 'Isolated runs', text: 'Each OpenTofu run gets its own Linux namespaces and an egress allow-list.', href: '/docs/server/run-isolation' },
-    { title: 'Secrets masked', text: 'One mask covers plans, run logs, the state index, and the API.', href: '/docs/server/secrets' },
-    { title: 'AWS roles per stack', text: 'Plans use a read-only role. Applies use the apply role.', href: '/docs/server/aws-credentials' },
-    { title: 'GitHub and GitLab', text: 'Plan every pull request. writ ci writes the workflow.', href: '/docs/ci/github-actions' },
-    { title: 'State in Postgres or S3', text: 'A sealed, versioned state backend, or your existing S3 bucket.', href: '/docs/use/adopt-state' },
-    { title: 'Slack and webhooks', text: 'Alerts for drift, failed runs, and plans ready to apply.', href: '/docs/ci/notifications' },
-    { title: 'Audit log', text: 'Every request is written to your database before Writ answers.', href: '/docs/use/audit-log' },
-    { title: 'Bulk import', text: 'writ import bulk writes import blocks for existing resources.', href: '/docs/use/import' },
+    {
+      id: 'isolation',
+      title: 'Linux run isolation',
+      text: 'Each run executes under a dedicated UID in a private Linux namespace, with an nftables metadata firewall and an optional egress proxy.',
+      href: '/docs/server/run-isolation',
+    },
+    {
+      id: 'mask',
+      title: 'Single secret mask',
+      text: 'Plans, run logs, diagnostics, and the state index pass through one mask that replaces secrets before storage.',
+      href: '/docs/server/secrets',
+    },
+    {
+      id: 'state',
+      title: 'Postgres or S3 state',
+      text: "Store sealed, versioned state in Postgres with Writ's HTTP backend, or keep existing S3 buckets and migrate them later.",
+      href: '/docs/use/adopt-state',
+    },
+    {
+      id: 'audit',
+      title: 'Synchronous audit log',
+      text: 'Writ commits an audit row to Postgres before answering API, control UI, or state requests.',
+      href: '/docs/use/audit-log',
+    },
+    {
+      id: 'mcp',
+      title: 'MCP server for agents',
+      text: 'Connect coding agents via writ mcp to inspect state and request plans, while applies stay with signed-in teammates.',
+      href: '/docs/agents/agents',
+    },
+    {
+      id: 'import',
+      title: 'Bulk resource import',
+      text: 'Run writ import bulk to generate OpenTofu resource and import blocks for existing cloud objects.',
+      href: '/docs/use/import',
+    },
   ],
 } as const;
 
+export const tagline = {
+  text: 'Review OpenTofu changes on your Git host, then apply the exact saved plan on your own server.',
+} as const;
+
 export const tryIt = {
-  title: 'Try it on your laptop',
-  text: 'No cloud account needed.',
-  primaryCta: { text: 'Quick start', href: '/docs/get-started/quick-start' },
-  secondaryLink: { text: 'GitHub Actions guide', href: '/docs/ci/github-actions' },
-  limit: 'Linux and OpenTofu 1.13.9 only.',
-  limitLink: { text: 'Limits', href: '/docs/get-started/limits' },
+  title: 'Try Writ locally',
+  text: 'Start a dev control plane on loopback SQLite to run plans and inspect them in the control UI.',
+  primaryCta: { text: 'Read the quick start', href: '/docs/get-started/quick-start' },
+  secondaryLink: { text: 'Install options', href: '/docs/get-started/install' },
+  commands: ['writ serve --dev', 'writ repo add /path/to/repo', 'writ plan --remote --default-branch', 'writ apply --remote PLAN_ID'],
 } as const;
