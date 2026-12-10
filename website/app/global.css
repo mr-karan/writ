@@ -161,6 +161,11 @@ body {
   color: var(--color-ink);
 }
 
+.term ::selection {
+  background: rgb(224 171 58 / 0.34);
+  color: #ffffff;
+}
+
 * {
   scrollbar-color: var(--color-rule-strong) transparent;
   scrollbar-width: thin;
