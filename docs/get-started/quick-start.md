@@ -153,4 +153,4 @@ To run a team `writ serve` with Postgres and OIDC sign-in:
 - [Use the CLI](../cli/using-the-cli.md): sign in, everyday commands, and environment variables.
 - [Plan and apply](../use/plan-and-apply.md): apply after merge, recover lost replies, and override policy.
 - [How Writ works](../concepts/how-writ-works.md): plan lifecycle, staleness checks, and run records.
-- [Compare Writ](compare.md): how Writ compares with plain GitLab CI and other control planes.
+- [Compare Writ](compare.md): how Writ compares with running OpenTofu in CI and other control planes.

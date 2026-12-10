@@ -8,7 +8,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 
 - [Quick start](get-started/quick-start.md): plan and apply a local stack in four steps with `writ serve --dev`.
 - [Install](get-started/install.md): install the verified release binary, container image, Nix package, or build from source.
-- [Compare Writ](get-started/compare.md): compare Writ with plain GitLab CI, open-source control planes, and paid tools.
+- [Compare Writ](get-started/compare.md): compare Writ with CI pipelines, open-source control planes, and hosted platforms.
 - [Supported platforms and limits](get-started/limits.md): what ships today, how it's tested, platform requirements, and what isn't built yet.
 
 ## Concepts

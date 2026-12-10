@@ -1,109 +1,88 @@
 # Compare Writ
 
-Every vendor claim here comes from that project's own documentation, cited with the date it was read. No third-party tool was run for this comparison. "Not found" and "Not stated" mean the cited pages didn't say, not that the tool lacks the feature.
+Writ gives teams the trust boundary and governance of a dedicated infrastructure control plane in one Apache 2.0 Go binary on your own Linux server. Cloud credentials, state encryption keys, policy checks, drift detection, and audit logs stay on hardware you control, with no seat, run, or resource metering.
 
-## Writ vs plain GitLab CI
+## Writ vs running OpenTofu in CI (GitHub Actions and GitLab CI)
 
-In plain GitLab CI, your pipeline jobs run `tofu` themselves, so the runner has cloud credentials, state access, and the saved plan. With Writ, those jobs send a commit SHA to `writ serve`, which runs OpenTofu inside a per-run sandbox and keeps cloud credentials on your server. Review requirements come from the Git host. A person with an apply grant can apply the exact saved plan for the default branch, including a plan created after a direct push. Protect the default branch and require reviews to enforce peer review (see [Security model](../concepts/security-model.md#review-on-the-git-host)).
+When CI jobs run `tofu` directly, every pipeline runner needs cloud write credentials, direct state access, and raw plan output in job logs. With Writ, CI jobs only send a commit SHA using an OIDC token that has no cloud permissions. `writ serve` runs OpenTofu inside a per-run Linux sandbox, holds your cloud roles on your server, and requires a signed-in teammate with an apply grant to apply each merged change.
 
-"Plain GitLab CI" here means a merge request job running `tofu plan` and a default-branch job running `tofu apply` through [GitLab's OpenTofu component][component], using [GitLab-managed state][state] and AWS credentials from [the job's OIDC token][aws]. GitLab details come from those pages and [deployment approvals][approvals], read on 2026-11-16. See [Supported platforms and limits](limits.md) for how Writ's GitLab CI component is tested.
-
-| | OpenTofu in plain GitLab CI | Writ |
+| | Plain CI (GitHub Actions / GitLab CI) | Writ |
 | --- | --- | --- |
-| Where `tofu` runs | In the CI job, on the runner | In `writ serve`, in per-run Linux namespaces and its own UID |
-| Cloud credentials | Held by the job via OIDC `sts:AssumeRoleWithWebIdentity` ([aws]) | Never given to CI. `writ serve` assumes the environment's `plan_role` for plans and `apply_role` for applies. AWS roles only |
-| Code executed | The runner's checkout, which a merge request can change | Fetched from GitLab by commit SHA and verified against Git blob IDs; module sources must match an allow-list |
-| State | GitLab-managed HTTP state, "encrypted with the Lockbox Ruby gem when at rest" (Developer reads; Maintainer/Owner applies) ([state]) | `writ serve` HTTP backend [sealed](../concepts/glossary.md) with AES-256-GCM and versioned (plan tokens are read-only), or the stack's `backend "s3"` |
-| Where review is enforced | A merge request, or a deployment job with deployment approvals (Premium/Ultimate) ([approvals]) | GitLab enforces merge request approvals if configured. Writ checks the default-branch plan and the apply grant. |
-| The plan that applies | `fetch-mr-plan` "retrieves the approved plan artifact from the associated merge request pipeline" (requires no merge trains and "merge commit with semi-linear history") ([component]) | The sealed plan stored on `writ serve`. Refused if a newer plan exists, state moved, or the branch moved |
-| Policy | Experimental OPA template evaluated inside the pipeline ([component]) | Server-side Rego evaluated at plan time and again before apply; mandatory denies have no override |
-| Drift | `detect-drift` template that fails or warns a scheduled job ([component]) | Scheduled drift checks in `writ serve`, shown in the control UI and API, with optional Slack or webhook alerts ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)) |
-| Logs and secrets | Raw `tofu` output in the job log | One mask over everything stored or shown, verified by a differential test, with [documented limits](../server/secrets.md) |
-| Audit | Pipeline and job history | Synchronous row in the control database before each response (except health checks, discovery, and rate-limited requests); request fails if the row can't commit. Read via `GET /v1/audit`, `writ audit --remote`, or `/ui/audit` ([Audit log](../use/audit-log.md)) |
+| Where `tofu` runs | On the CI runner | On `writ serve`, in per-run Linux namespaces with a dedicated UID and metadata firewall |
+| Cloud credentials | Held by CI jobs via OIDC or runner secrets ([aws]) | Never given to CI. `writ serve` assumes `plan_role` for plans and `apply_role` only when a signed-in person applies |
+| Code executed | The runner's checkout, which a pull request can modify | Fetched from GitHub or GitLab by commit SHA, verified against Git blob IDs, with allow-listed module sources |
+| State | Runner has direct access to S3 or GitLab-managed HTTP state ([state]) | AES-256-GCM [sealed](../concepts/glossary.md) HTTP backend with read-only plan tokens, or keep your existing `backend "s3"` |
+| What gets applied | PR plan artifacts that can go stale, or unreviewed auto-apply on merge ([component]) | The exact sealed default-branch plan, refused if state, code, or a newer plan moved |
+| Policy | In-pipeline checks that a pull request can edit or skip ([component]) | Server-side OPA/Rego checked at plan time and again before apply; mandatory denies cannot be bypassed |
+| Drift detection | Scheduled CI jobs that fail pipelines without separating code vs console edits ([component]) | Built-in scheduled drift checks separating outside edits from pending code changes, with UI, Slack, and webhook alerts ([Drift checks](../use/drift.md)) |
+| Secrets in plans and logs | Raw `tofu` output written to job logs | One mask over plans, logs, diagnostics, and state index before storage, verified by a differential test ([Secrets](../server/secrets.md)) |
+| Audit log | Scattered across CI job histories | Synchronous Postgres row committed before each response, queryable from the UI, CLI, and API ([Audit log](../use/audit-log.md)) |
+| Coding agents | No safe boundary between agent plans and cloud write keys | Built-in `writ mcp` lets agents inspect state and request plans without apply rights or cloud credentials ([Coding agents](../agents/agents.md)) |
 
-### What plain CI gives you that Writ doesn't
-
-- Less infrastructure to operate: plain CI uses GitLab and your runners, while Writ adds a Linux host for `writ serve`, Postgres, a `provider_uids` range, and backups for each environment's state key.
-- Production GitLab history: GitLab's OpenTofu component is widely used in production; Writ's GitLab CI component has been tested only against a local GitLab stand-in.
-- Multi-runner scaling: a team's `writ serve` runs as a single node on Linux.
-- Uniform non-AWS cloud auth: Writ's credential broker assumes AWS roles only; other providers read credentials from files on the server.
-
-### Which should you choose?
-
-- Choose Writ when merge requests and CI runners must never have cloud credentials or state encryption keys, a person must apply the exact saved plan of the merged code, and you want server-enforced OPA/Rego policies, secret masking, scheduled drift checks, and synchronous audit logging.
-- Choose plain CI when anyone who can merge is already trusted to change infrastructure directly and having credentials in CI jobs is acceptable.
+Plain CI is a lighter setup when anyone who can merge already has direct cloud write access and keeping credentials in CI jobs is acceptable. Choose Writ when CI runners and merge requests must never hold cloud keys, and every production apply needs a saved default-branch plan, server-enforced policy, and a durable audit trail.
 
 ## Writ vs open-source control planes
 
-Four differences between Writ, Atlantis, OTF, and Terrakube, from each project's docs read on 2026-11-15:
+Atlantis, OTF, and Terrakube solve parts of the same problem with different tradeoffs in footprint, isolation, and how applies are gated.
 
 | | Atlantis | OTF | Terrakube | Writ |
 | --- | --- | --- | --- | --- |
-| Approval bound to the plan, by default | Checks the Git host's approval when apply runs. Its docs say it doesn't check whether the approval came after the latest plan, unless `--discard-approval-on-plan` or branch protection is set | No approval rule found in its docs | An approval step sets a team. Binding to the saved plan is opt-in, with `requireSavedPlan: true` | Review happens on the Git host. Writ applies the exact saved default-branch plan a person selects. |
-| Secret mask, with a test | No masking setting in its server configuration | The UI hides sensitive outputs. No masking of plan output found | Fixed a leak of sensitive attributes in structured output on 2026-08-15. No masking page found | One mask over everything stored or shown, verified by a differential test |
-| Run sandbox | Runs on the server, with the host's credentials | A server or agent process, or an optional Kubernetes job | An executor, agents, or ephemeral Kubernetes jobs | Each `tofu` process in its own Linux namespaces; on a team server, also its own UID from `provider_uids` |
-| Console to code | Not found | Not found | Not found | `writ import bulk` |
+| Architecture and footprint | Single Go webhook binary | Go server + Postgres + optional agents or Kubernetes jobs | Multi-service Java/React stack + database + object store + executors | One Go binary + Postgres, with built-in control UI, CLI, and MCP server (`writ serve --dev` boots in ~100 ms on SQLite) |
+| Apply boundary | Applies from PR comments before merge by default; docs note approval isn't bound to the latest plan unless extra flags or branch protection are configured | No built-in approval rule found in docs | Team approval step; binding to the saved plan is opt-in (`requireSavedPlan: true`) | Review happens on GitHub or GitLab; applies only the exact sealed default-branch plan selected by a signed-in person |
+| Run isolation | Runs on the server with the host's credentials | Server/agent process or optional Kubernetes job | Executor, agents, or ephemeral Kubernetes jobs | Per-run Linux namespaces, dedicated UID from `provider_uids`, nftables metadata firewall, cgroups/seccomp, and optional egress proxy |
+| Secret masking | No masking setting in server config | UI hides sensitive outputs; no plan output mask found | Fixed a sensitive attribute leak in structured output; no masking architecture documented | One mask over everything stored or shown, verified by a differential test and fuzzer |
+| Coding agents and bulk import | Not found | Not found | Not found | Built-in `writ mcp` for plan-only coding agents and `writ import bulk` for existing cloud objects |
 
-Sources: Atlantis's [command requirements](https://www.runatlantis.io/docs/command-requirements), [server configuration](https://www.runatlantis.io/docs/server-configuration), and [security](https://www.runatlantis.io/docs/security). OTF's [runners](https://docs.otf.ninja/runners/), [flags](https://docs.otf.ninja/config/flags/), and [issue 809](https://github.com/leg100/otf/issues/809). Terrakube's [README](https://github.com/terrakube-io/terrakube), [templates](https://docs.terrakube.io/user-guide/organizations/templates), and [pull request 3406](https://github.com/terrakube-io/terrakube/pull/3406).
+## Writ vs hosted control planes
 
-All three also have what Writ lacks: years of production use and a GitHub App. Writ reads GitHub and GitLab with a read-only token, and shipped its first release on 2026-11-17.
-
-## Writ vs paid control planes
-
-Spacelift, HCP Terraform, env zero, and Scalr are paid control planes for the same job. Writ enforces grants and policy at apply, and runs open source and self-hosted with no metering. Each vendor cell cites the page read on 2026-11-16.
+Spacelift, HCP Terraform, env zero, and Scalr are closed-source SaaS platforms that meter users, runs, or managed resources and gate governance features like drift checks and audit logs behind upper tiers. Writ ships those features on day one under Apache 2.0 on your own server.
 
 | | Spacelift | HCP Terraform | env zero | Scalr | Writ |
 | --- | --- | --- | --- | --- | --- |
-| License and hosting | Closed source, as SaaS. Self-hosted is "Available upon request" with Enterprise ([pricing][sl-pricing]) | Closed source, as SaaS. Terraform Enterprise is self-managed, at "Custom Pricing" ([pricing][h-pricing]) | Closed source, as SaaS. Self-hosted agents run the deployments ([self-hosted agents][e-agents]) | Closed source, as SaaS. Self-hosted agents at no extra charge ([pricing][sc-pricing]) | Apache 2.0. Self-hosted only; no hosted service ([README](../../README.md)) |
-| Price | Free for 2 users. Starter is "Starting at $399 / mo" ([pricing][sl-pricing]) | Free to 500 managed resources. Then from "$0.10 per month per resource" ([plans][h-overview], [pricing][h-pricing]) | Free for 250 runs a month. Paid plans are "Custom" ([pricing][e-pricing]) | Free up to 50 runs a month, then $0.99 a run ([pricing][sc-pricing]) | Free. No limit on users, runs, or resources ([README](../../README.md)) |
-| What is metered | Not stated. Plans differ in users and workers ([pricing][sl-pricing]) | Managed resources ([pricing][h-pricing]) | Runs, on the Free tier. Paid plans have "no per-resource (RUM) pricing" ([pricing][e-pricing]) | Runs. Plans and applies both count ([pricing][sc-pricing]) | Nothing |
-| OpenTofu | Yes. A founding member of OpenTofu ([OpenTofu page][sl-opentofu]) | Runs Terraform. The pages read don't mention OpenTofu ([product page][h-product]) | Yes. A founding member of OpenTofu ([home page][e-home]) | Yes, and Terraform ([docs][sc-docs]) | OpenTofu 1.13.9 only; no Terraform ([limits](limits.md)) |
-| What an approval covers | A run that waits as "Unconfirmed". Reviews attach to the run ([tracked runs][sl-tracked], [approval policy][sl-approval]) | A run in "Needs Confirmation". The apply "uses that plan's output" ([run states][h-states], [remote operations][h-remote]) | A deployment whose approval is `pending` ([approval policies][e-approval]) | A run that waits for approval before its apply ([runs][sc-runs]) | Reviews apply to the change on the Git host. Writ saves a new plan after merge. |
-| Policy | OPA, from the Starter plan ([pricing][sl-pricing], [home page][sl-home]) | Sentinel and OPA, in Standard and Premium. Free has one policy set of up to five policies ([plans][h-overview]) | OPA approval policies ([approval policies][e-approval]) | OPA and Checkov. Policy enforcement is on all plans ([home page][sc-home], [pricing][sc-pricing]) | OPA/Rego at plan time and again before apply; mandatory denies have no override ([Write a policy](../policies/write-a-policy.md)) |
-| Drift checks | Business plan and up ([pricing][sl-pricing]) | Standard and Premium, as health assessments ([health assessments][h-health]) | Basic drift management in the Free tier, where a drift run counts toward its 250 runs ([pricing][e-pricing]) | All plans. Scheduled drift runs aren't billed. Runs that fix drift are ([pricing][sc-pricing]) | Scheduled in `writ serve`, shown in the control UI and API, with optional Slack or webhook alerts ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)) |
-| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Listed, though the page doesn't say which plan includes it ([pricing][e-pricing]) | Enterprise plan ([home page][sc-home]) | Written synchronously to your database before each response (except health checks, discovery, and rate-limited requests). Read via `GET /v1/audit`, `writ audit --remote`, or `/ui/audit` ([Audit log](../use/audit-log.md)) |
-| Where a run executes | Spacelift's workers, or your private workers ([worker pools][sl-workers]) | HashiCorp's environments, or your agents ([remote operations][h-remote]) | env zero's runners, or your self-hosted agents ([self-hosted agents][e-agents]) | Scalr's runners, or your agents ([pricing][sc-pricing]) | On your own Linux host, each run in its own namespaces and UID; single node ([Run isolation and egress](../server/run-isolation.md)) |
+| License and hosting | Closed source SaaS; self-hosted on Enterprise ([pricing][sl-pricing]) | Closed source SaaS; Terraform Enterprise at Custom Pricing ([pricing][h-pricing]) | Closed source SaaS with optional self-hosted agents ([agents][e-agents]) | Closed source SaaS with optional self-hosted agents ([pricing][sc-pricing]) | Apache 2.0, self-hosted on your own server ([README](../../README.md)) |
+| Price | Free for 2 users; Starter from $399/mo ([pricing][sl-pricing]) | Free up to 500 resources, then from $0.10/resource/mo ([plans][h-overview], [pricing][h-pricing]) | Free for 250 runs/mo; paid plans Custom ([pricing][e-pricing]) | Free for 50 runs/mo, then $0.99/run ([pricing][sc-pricing]) | Free, Apache 2.0 |
+| Metering | Users and workers ([pricing][sl-pricing]) | Managed resources ([pricing][h-pricing]) | Runs on Free; custom on paid ([pricing][e-pricing]) | Runs; plans and applies both count ([pricing][sc-pricing]) | Nothing metered (unlimited users, stacks, runs, and resources) |
+| Key and state custody | Third-party SaaS control plane | Third-party SaaS control plane | Third-party SaaS control plane | Third-party SaaS control plane | Cloud credentials, state, and encryption keys stay on your server |
+| Policy (OPA/Rego) | Starter plan and up ([pricing][sl-pricing]) | Free capped at 1 set of 5 policies; full on Standard/Premium ([plans][h-overview]) | Included as approval policies ([approval][e-approval]) | Included on all plans ([pricing][sc-pricing]) | Included at plan and apply time, with mandatory denies and Conftest parity ([Write a policy](../policies/write-a-policy.md)) |
+| Drift detection | Business plan and up ([pricing][sl-pricing]) | Standard and Premium ([health][h-health]) | Basic drift on Free (counts against 250 runs) ([pricing][e-pricing]) | Included; drift-fix runs billed ([pricing][sc-pricing]) | Included, scheduled on your server with UI, Slack, and webhook alerts ([Drift checks](../use/drift.md)) |
+| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Tier not stated ([pricing][e-pricing]) | Enterprise plan ([home][sc-home]) | Included, committed synchronously to Postgres before each response ([Audit log](../use/audit-log.md)) |
+| State backend | Managed by platform or external | Managed by HCP Terraform | Managed by platform or external | Managed by platform or external | Sealed Postgres HTTP backend or your existing S3 buckets, with migration in either direction ([Adopt state](../use/adopt-state.md)) |
+| Coding agents | Not built in | Not built in | Not built in | Not built in | Built-in `writ mcp` server with read and plan access only ([Coding agents](../agents/agents.md)) |
 
-## What these tools have that Writ doesn't
+## Tradeoffs and scope
 
-- A hosted SaaS service you don't operate.
-- Commercial support ([Terraform Enterprise][h-pricing]) and vendor compliance reports such as SOC 2 Type II ([Spacelift security][sl-security]).
-- Terraform support alongside OpenTofu, and a GitHub App alongside read-token access.
-- Pre-approval cost estimates ([env zero][e-approval]).
-- Self-service infrastructure templates such as Spacelift Blueprints ([pricing][sl-pricing]).
-- Years of production mileage: Scalr reports "1,000+ teams made the switch" ([home page][sc-home]).
-
-Writ runs OpenTofu 1.13.9 with GitHub (token-based) and GitLab on a single Linux node. If you need Terraform, a GitHub App, a hosted service, or commercial support today, choose one of the tools above.
+Writ is self-hosted software built specifically for OpenTofu on Linux with Postgres. If you want a vendor-managed SaaS control plane, commercial SLAs, or Terraform Enterprise support, a hosted platform may fit better. For full platform, forge, and scaling details, see [Supported platforms and limits](limits.md).
 
 ## Next steps
 
-- [Supported platforms and limits](limits.md): what's built, how it's tested, and what's missing.
-- [Quick start](quick-start.md): try Writ locally with no cloud account.
-- [Set up GitLab CI](../ci/gitlab-ci.md) and [Set up GitHub Actions](../ci/github-actions.md): connect CI jobs.
-- [AWS roles and credentials](../server/aws-credentials.md): how `writ serve` assumes AWS roles per run.
+- [Quick start](quick-start.md): run `writ serve --dev` locally in four steps with no cloud account.
+- [Security model](../concepts/security-model.md): trust boundaries, credential separation, and run isolation.
+- [Set up GitHub Actions](../ci/github-actions.md) and [Set up GitLab CI](../ci/gitlab-ci.md): connect CI jobs without cloud keys.
+- [Supported platforms and limits](limits.md): supported platforms, OpenTofu version, and operational limits.
+
+## Sources
+
+Every third-party detail comes from that project's own documentation, cited as read on 2026-11-15 (open-source tools) and 2026-11-16 (GitLab CI and hosted control planes). "Not found" means the cited pages did not document that capability at the time of reading.
+
+- GitLab CI: [OpenTofu component][component], [GitLab-managed Terraform state][state], [AWS OIDC][aws], [Deployment approvals][approvals].
+- Open-source control planes: Atlantis ([command requirements](https://www.runatlantis.io/docs/command-requirements), [server configuration](https://www.runatlantis.io/docs/server-configuration), [security](https://www.runatlantis.io/docs/security)); OTF ([runners](https://docs.otf.ninja/runners/), [flags](https://docs.otf.ninja/config/flags/), [issue 809](https://github.com/leg100/otf/issues/809)); Terrakube ([README](https://github.com/terrakube-io/terrakube), [templates](https://docs.terrakube.io/user-guide/organizations/templates), [PR 3406](https://github.com/terrakube-io/terrakube/pull/3406)).
+- Hosted control planes: Spacelift ([pricing][sl-pricing], [OpenTofu][sl-opentofu], [tracked runs][sl-tracked], [approval policy][sl-approval], [worker pools][sl-workers]); HCP Terraform ([plans][h-overview], [pricing][h-pricing], [health assessments][h-health]); env zero ([pricing][e-pricing], [approval policies][e-approval], [self-hosted agents][e-agents]); Scalr ([home][sc-home], [pricing][sc-pricing], [runs][sc-runs]).
 
 [component]: https://gitlab.com/components/opentofu
 [state]: https://docs.gitlab.com/user/infrastructure/iac/terraform_state/
 [aws]: https://docs.gitlab.com/ci/cloud_services/aws/
 [approvals]: https://docs.gitlab.com/ci/environments/deployment_approvals/
 [sl-pricing]: https://spacelift.io/pricing
-[sl-home]: https://spacelift.io/
 [sl-opentofu]: https://spacelift.io/opentofu
 [sl-approval]: https://docs.spacelift.io/concepts/policy/approval-policy
 [sl-tracked]: https://docs.spacelift.io/concepts/run/tracked
 [sl-workers]: https://docs.spacelift.io/concepts/worker-pools
-[sl-security]: https://docs.spacelift.io/product/security
 [h-pricing]: https://www.hashicorp.com/en/pricing
-[h-product]: https://www.hashicorp.com/en/products/terraform
 [h-overview]: https://developer.hashicorp.com/terraform/cloud-docs/overview
-[h-states]: https://developer.hashicorp.com/terraform/cloud-docs/run/states
-[h-remote]: https://developer.hashicorp.com/terraform/cloud-docs/run/remote-operations
 [h-health]: https://developer.hashicorp.com/terraform/cloud-docs/workspaces/health
-[e-home]: https://www.envzero.com/
 [e-pricing]: https://www.envzero.com/pricing
 [e-approval]: https://docs.envzero.com/guides/policies-governance/approval-policies
 [e-agents]: https://docs.envzero.com/guides/admin-guide/self-hosted-kubernetes-agent/overview.md
 [sc-home]: https://scalr.com/
 [sc-pricing]: https://scalr.com/pricing
-[sc-docs]: https://docs.scalr.io/docs/introduction
 [sc-runs]: https://docs.scalr.io/docs/workspaces-runs

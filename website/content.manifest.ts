@@ -68,7 +68,7 @@ const sections: Section[] = [
       },
       page('docs/get-started/quick-start.md', 'Quick start', 'Plan and apply a local stack with writ serve --dev and no cloud account.'),
       page('docs/get-started/install.md', 'Install', 'Install writ with the install script, the container image, Nix, or from source.'),
-      page('docs/get-started/compare.md', 'Compare Writ', 'How Writ compares with plain GitLab CI and with other control planes.'),
+      page('docs/get-started/compare.md', 'Compare Writ', 'How Writ compares with running OpenTofu in CI and with other control planes.'),
       page('docs/get-started/limits.md', 'Platforms and limits', 'Supported platforms, how Writ is tested, and current limits.'),
     ],
   },
