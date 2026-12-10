@@ -1,21 +1,64 @@
-import { audience } from '@/lib/landing';
+import Link from 'next/link';
+import { compare } from '@/lib/landing';
 import { Reveal } from './reveal';
 
 export function Audience() {
   return (
-    <section className="sec" aria-labelledby="h-audience">
+    <section id="compare" className="sec" aria-labelledby="h-compare">
       <Reveal className="wrap">
         <div className="sec-head">
-          <h2 id="h-audience">{audience.title}</h2>
+          <p className="sec-eyebrow">{compare.eyebrow}</p>
+          <h2 id="h-compare">{compare.title}</h2>
+          <p className="sec-sub">{compare.subhead}</p>
         </div>
-        <div className="grid-2">
-          {audience.items.map((item) => (
-            <article key={item.title} className="surface-card">
-              <span className="accent-dot" aria-hidden="true" />
-              <h3>{item.title}</h3>
-              <p>{item.text}</p>
-            </article>
-          ))}
+
+        <div className="cmp-wrap">
+          <table className="cmp-table">
+            <caption className="sr-only">Comparison of running OpenTofu in plain CI versus Writ</caption>
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col">Plain CI (GitHub Actions / GitLab CI)</th>
+                <th scope="col" className="cmp-col-writ">
+                  Writ
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {compare.rows.map((row) => (
+                <tr key={row.topic}>
+                  <th scope="row" className="cmp-topic">
+                    {row.topic}
+                  </th>
+                  <td data-label="Plain CI">
+                    <div className="cmp-cell">
+                      <span
+                        className={row.ciMark === 'no' ? 'cmp-mark cmp-no' : 'cmp-mark cmp-partial'}
+                        aria-label={row.ciMark === 'no' ? 'No' : 'Partial'}
+                      >
+                        {row.ciMark === 'no' ? '✕' : '~'}
+                      </span>
+                      <span>{row.ciText}</span>
+                    </div>
+                  </td>
+                  <td className="cmp-cell-writ" data-label="Writ">
+                    <div className="cmp-cell">
+                      <span className="cmp-mark cmp-yes" aria-label="Yes">
+                        ✓
+                      </span>
+                      <span>{row.writText}</span>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="sec-foot-link">
+          <Link className="sec-link" href={compare.linkHref}>
+            {compare.linkText}
+          </Link>
         </div>
       </Reveal>
     </section>

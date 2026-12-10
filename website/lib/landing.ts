@@ -43,26 +43,95 @@ export const stage = {
   ],
 } as const;
 
-export const audience = {
-  title: 'Why teams stop running tofu apply in CI',
-  items: [
+export const sprawl = {
+  eyebrow: 'Already in core',
+  title: 'CI glue and a SaaS bill. Or one Go binary.',
+  subhead:
+    'Role separation, sealed state, OPA Rego policy, secret masking, drift checks, audit logs, and an MCP server ship in one binary and run next to Postgres.',
+  beforeLabel: 'Typical OpenTofu stack',
+  beforeFoot: 'scattered keys · fragile scripts · metered tiers',
+  beforeItems: [
+    { name: 'CI apply jobs', note: 'broad cloud keys' },
+    { name: 'Wrapper scripts', note: 'custom lock glue' },
+    { name: 'Conftest in CI', note: 'PR can edit' },
+    { name: 'Drift cron jobs', note: 'noisy failures' },
+    { name: 'Log scrubbers', note: 'best-effort regex' },
+    { name: 'HCP Terraform', note: '$0.10 / resource' },
+    { name: 'Spacelift', note: 'from $399 / mo' },
+    { name: 'Enterprise audit', note: 'gated tier' },
+  ],
+  afterLabel: 'writ serve',
+  afterMeta: 'one binary · one server',
+  afterFoot: 'Apache 2.0 · nothing metered',
+  afterItems: [
+    'plan & apply roles',
+    'sealed state',
+    'S3 or Postgres',
+    'OPA / Rego policy',
+    'secret mask',
+    'drift checks',
+    'control UI',
+    'audit log',
+    'Linux isolation',
+    'writ mcp',
+    'bulk import',
+    'Slack & webhooks',
+  ],
+  linkText: 'Compare with CI, Atlantis, Terrakube, and hosted platforms',
+  linkHref: '/docs/get-started/compare',
+} as const;
+
+export const compare = {
+  eyebrow: 'Writ vs plain CI',
+  title: "What plain CI can't enforce.",
+  subhead:
+    'GitHub Actions and GitLab CI are great at running tests. They are a poor trust boundary for cloud write credentials and production applies.',
+  rows: [
     {
-      title: 'CI runners hold too much power',
-      text: 'Standard GitHub Actions or GitLab jobs need broad cloud write keys to run applies. With Writ, CI only asks for a plan while cloud roles stay on your server.',
+      topic: 'Cloud write credentials',
+      ciMark: 'no' as const,
+      ciText: 'Held by CI runners via OIDC or static secrets, reachable by pipeline jobs.',
+      writText: 'Stay on writ serve. Uses plan_role for plans and apply_role only when a signed-in person applies.',
     },
     {
-      title: 'Manual console edits drift silently',
-      text: 'Someone changes a security group by hand and nobody notices until a later deploy breaks. Writ runs scheduled drift checks that separate outside edits from pending code changes.',
+      topic: 'What gets applied',
+      ciMark: 'partial' as const,
+      ciText: 'PR plan artifacts that go stale, or unreviewed auto-apply after merge.',
+      writText: 'The exact sealed default-branch plan. Refused if state, code, or a newer plan moved.',
     },
     {
-      title: 'Paid platforms meter every resource',
-      text: 'Hosted control planes bill per resource or per run and gate audit logs behind enterprise tiers. Writ includes policy checks, drift checks, and a synchronous audit log under Apache 2.0.',
+      topic: 'OPA / Rego policy',
+      ciMark: 'partial' as const,
+      ciText: 'Evaluated inside the pipeline, where a pull request can edit or skip the step.',
+      writText: 'Evaluated on your server at plan time and again before apply. Mandatory denies cannot be bypassed.',
     },
     {
-      title: "Coding agents write code fast, but shouldn't run apply",
-      text: 'Connect Claude Code or another MCP client through writ mcp to inspect state, read policy, and run masked plans. Applies stay with signed-in teammates.',
+      topic: 'Secrets in plans and logs',
+      ciMark: 'no' as const,
+      ciText: 'Raw tofu output streams straight into CI job logs.',
+      writText: 'One differential-tested mask scrubs plans, run logs, diagnostics, and the state index before storage.',
+    },
+    {
+      topic: 'Drift detection',
+      ciMark: 'partial' as const,
+      ciText: 'Scheduled pipelines that fail builds without separating console edits from pending code.',
+      writText: 'Built-in scheduled checks separate outside changes from code changes, with UI, Slack, and webhook alerts.',
+    },
+    {
+      topic: 'Audit trail',
+      ciMark: 'partial' as const,
+      ciText: 'Scattered across CI job histories and retention limits.',
+      writText: 'Synchronous Postgres audit row committed before each response, queryable in the UI, CLI, and API.',
+    },
+    {
+      topic: 'Coding agents',
+      ciMark: 'no' as const,
+      ciText: 'No boundary between agent plans and cloud write access.',
+      writText: 'Built-in writ mcp gives agents read and plan access with zero cloud credentials or apply rights.',
     },
   ],
+  linkText: 'See the full comparison (CI, Atlantis, OTF, Terrakube, Spacelift, HCP Terraform)',
+  linkHref: '/docs/get-started/compare',
 } as const;
 
 export const benefits = {
@@ -115,38 +184,50 @@ export const features = {
   items: [
     {
       id: 'isolation',
+      num: '01',
       title: 'Linux run isolation',
       text: 'Each run executes under a dedicated UID in a private Linux namespace, with an nftables metadata firewall and an optional egress proxy.',
+      tag: 'userns · nftables · seccomp',
       href: '/docs/server/run-isolation',
     },
     {
       id: 'mask',
+      num: '02',
       title: 'Single secret mask',
       text: 'Plans, run logs, diagnostics, and the state index pass through one mask that replaces secrets before storage.',
+      tag: 'differential test · fuzzer',
       href: '/docs/server/secrets',
     },
     {
       id: 'state',
+      num: '03',
       title: 'Postgres or S3 state',
       text: "Store sealed, versioned state in Postgres with Writ's HTTP backend, or keep existing S3 buckets and migrate them later.",
+      tag: 'AES-256-GCM · backend "s3"',
       href: '/docs/use/adopt-state',
     },
     {
       id: 'audit',
+      num: '04',
       title: 'Synchronous audit log',
       text: 'Writ commits an audit row to Postgres before answering API, control UI, or state requests.',
+      tag: 'Postgres · pre-response',
       href: '/docs/use/audit-log',
     },
     {
       id: 'mcp',
+      num: '05',
       title: 'MCP server for agents',
       text: 'Connect coding agents via writ mcp to inspect state and request plans, while applies stay with signed-in teammates.',
+      tag: 'writ mcp · plan only',
       href: '/docs/agents/agents',
     },
     {
       id: 'import',
+      num: '06',
       title: 'Bulk resource import',
       text: 'Run writ import bulk to generate OpenTofu resource and import blocks for existing cloud objects.',
+      tag: 'writ import bulk',
       href: '/docs/use/import',
     },
   ],
@@ -156,10 +237,29 @@ export const tagline = {
   text: 'Review OpenTofu changes on your Git host, then apply the exact saved plan on your own server.',
 } as const;
 
+export const commitments = [
+  {
+    eyebrow: 'License',
+    title: 'Apache 2.0',
+    text: 'Policy enforcement, drift checks, the control UI, and synchronous audit logs ship in core. No seat, run, or resource metering.',
+  },
+  {
+    eyebrow: 'Zero lock-in',
+    title: 'Keep S3 or move anytime',
+    text: "Use Writ's sealed Postgres HTTP backend or keep your existing S3 state buckets. Migrate state in either direction when you want.",
+  },
+  {
+    eyebrow: 'Small footprint',
+    title: 'One Go binary + Postgres',
+    text: 'No Redis, no worker fleet, and no Kubernetes cluster required. Local dev mode boots on SQLite in about 100 ms.',
+  },
+] as const;
+
 export const tryIt = {
-  title: 'Try Writ locally',
-  text: 'Start a dev control plane on loopback SQLite to run plans and inspect them in the control UI.',
+  title: 'Run it yourself, or hand setup to your agent.',
+  text: 'One Go binary and Postgres in production, or loopback SQLite locally with no cloud account.',
   primaryCta: { text: 'Read the quick start', href: '/docs/get-started/quick-start' },
   secondaryLink: { text: 'Install options', href: '/docs/get-started/install' },
-  commands: ['writ serve --dev', 'writ repo add /path/to/repo', 'writ plan --remote --default-branch', 'writ apply --remote PLAN_ID'],
+  agentPrompt:
+    'Install Writ and set up a local OpenTofu control plane on this machine. Follow https://writ.mrkaran.dev/raw/get-started/quick-start.md, install writ with the signed install script, start writ serve --dev, and connect writ mcp so you can plan stacks without cloud credentials.',
 } as const;

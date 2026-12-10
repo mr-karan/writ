@@ -63,11 +63,15 @@ export function Features() {
           {features.items.map((item) => (
             <li key={item.id}>
               <Link href={item.href} className="surface-card feat-card">
-                <span className="feat-icon">
-                  <FeatureIcon id={item.id} />
-                </span>
+                <div className="feat-top">
+                  <span className="feat-icon">
+                    <FeatureIcon id={item.id} />
+                  </span>
+                  <span className="feat-num">{item.num}</span>
+                </div>
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
+                <span className="feat-tag">{item.tag}</span>
               </Link>
             </li>
           ))}

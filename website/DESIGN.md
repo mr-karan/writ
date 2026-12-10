@@ -82,13 +82,15 @@ Container max width is `1200px` (`24px` side gutters on desktop, `16px` on phone
 | Header | Plain 64px bar on the 1200px grid | Wordmark, release version badge, Docs, Compare, GitHub. Fits inline on mobile with no drawer. |
 | Hero | Left-aligned flat-ink display headline + split trust-boundary panel | Leads with `Take apply out of CI. Run it on a server you own.` and shows real plan output (zero CI credentials) beside server-side apply and audit output across an ochre boundary rule. |
 | Control UI stage (`#ui`) | Pure-CSS tabbed Control UI frame | Opens on a ready `Plan` capture with `Overview` and `Drift` tabs, rendered in Geist. |
-| Audience | Four flat neutral cards | Shows why teams move off CI applies and metered platforms (CI credentials, silent drift, per-resource billing, MCP coding agents). |
+| Sprawl → One binary | Two-panel visual comparison | Contrasts fragmented CI apply jobs, scripts, and metered SaaS tiers against `writ serve` in one binary. |
+| Inline comparison (`#compare`) | `✕` / `~` / `✓` table (stacks on mobile) | Shows what plain CI (GitHub Actions / GitLab CI) cannot enforce vs Writ, linking to `/docs/get-started/compare`. |
 | Benefits (`#benefits`) | Three alternating visual rows | Cloud roles HCL, real Rego deny output, and real drift table capture. |
 | Workflow (`#how`) | Three numbered steps | Pull request plan, merged-commit saved plan, human apply and audit. |
-| Features (`#features`) | Six icon-led feature cards | Run isolation, secret mask, Postgres/S3 state, audit log, MCP server, bulk import. |
+| Features (`#features`) | Six numbered icon-led cards with mono footers | Run isolation, secret mask, Postgres/S3 state, audit log, MCP server, bulk import. |
 | Tagline reveal | Scroll-lit display statement | Restates the Git-review to server-apply boundary as its own visual beat. |
-| Try it (`#try`) | Two-column CTA band + terminal | Local `writ serve --dev` commands with quick-start and install links. |
-| Footer | Compact single band | Wordmark, Apache 2.0 notice, links to docs/comparison/limits/GitHub, and the theme switch. |
+| Commitments | Three-column trust strip | Apache 2.0 in core, zero state lock-in (Postgres or S3), one Go binary + Postgres. |
+| Try it (`#try`) | Two-column CTA band + tabbed setup box | Interactive `Server` / `Docker` / `Your agent` tabs with live copy button and quick-start/install links. |
+| Footer | Four-column structured band | Wordmark, Apache 2.0 notice, theme switch, and links grouped under Docs, Compare, Deploy, and Project. |
 
 ## Screenshots
 
