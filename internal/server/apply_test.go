@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,16 +113,6 @@ func changed(extra string) map[string]forgetest.File {
 	files["infra/network/main.tf"] = forgetest.File{Content: files["infra/network/main.tf"].Content + extra}
 	return files
 }
-
-// tickClock is a server clock a test moves by hand.
-type tickClock struct{ at atomic.Int64 }
-
-// now moves the clock a millisecond each time it is read, as a real
-// clock would between two requests.
-func (c *tickClock) now() time.Time             { return time.Unix(0, c.at.Add(int64(time.Millisecond))) }
-func (c *tickClock) add(d time.Duration)        { c.at.Add(int64(d)) }
-func newClock(t time.Time) *tickClock           { c := &tickClock{}; c.at.Store(t.UnixNano()); return c }
-func (c *tickClock) set() func(*server.Options) { return func(o *server.Options) { o.Now = c.now } }
 
 // devServer starts a dev control plane.
 // of writ serve --dev sets, for the paths only a person takes. r stands in

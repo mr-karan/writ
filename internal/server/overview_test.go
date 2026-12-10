@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -321,36 +319,6 @@ func copyRows(t *testing.T, loc, table, id string, n int, edit func(i int, col s
 	}
 	if _, err := raw.ExecContext(ctx, "INSERT INTO "+table+" ("+strings.Join(cols, ", ")+") VALUES "+strings.Join(tuples, ", "), args...); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// restart starts writ serve again on the fixture's control database, with
-// the config edit makes of the fixture's.
-func (f *fixture) restart(edit func(string) string) {
-	f.t.Helper()
-	f.http.Close()
-	f.srv.Close()
-	cfg, diags := server.ParseConfig(filepath.Join(f.dir, "serve"), []byte(edit(f.cfg.Text)))
-	if diags.HasErrors() {
-		f.t.Fatal(diags)
-	}
-	v, err := server.NewVerifier(context.Background(), cfg, nil, nil)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	opts := server.Options{Config: cfg, Store: f.store, Verifier: v, Reap: func(uint32) error { return nil }, Version: "test"}
-	if f.tofu != nil {
-		opts.Tofu = f.tofu
-	}
-	srv, err := server.New(context.Background(), opts)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	h := httptest.NewServer(srv.Handler())
-	f.t.Cleanup(func() { h.Close(); srv.Close() })
-	f.cfg, f.srv, f.http = cfg, srv, h
-	if f.tofu != nil {
-		f.tofu.base = h.URL
 	}
 }
 

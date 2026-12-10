@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/addr"
-	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/provider"
 )
 
@@ -112,24 +111,4 @@ func parseAddr(s string) (addr.Addr, error) {
 		return addr.Addr{}, usagef("address %q: %v", s, err)
 	}
 	return a, nil
-}
-
-// failed prints report as JSON when it is not nil, else diags, and
-// returns ErrFailed.
-func (a *App) failed(report any, diags diag.List) error {
-	if report != nil {
-		if err := writeJSON(a.opts.Stdout, report); err != nil {
-			return err
-		}
-		return ErrFailed
-	}
-	printDiags(a.humanOutput(), diags)
-	return ErrFailed
-}
-
-func jsonOnly(asJSON bool, report any) any {
-	if asJSON {
-		return report
-	}
-	return nil
 }
