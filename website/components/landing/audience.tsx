@@ -8,7 +8,7 @@ export function Audience() {
         <div className="sec-head">
           <h2 id="h-audience">{audience.title}</h2>
         </div>
-        <div className="grid-3">
+        <div className="grid-2">
           {audience.items.map((item) => (
             <article key={item.title} className="surface-card">
               <span className="accent-dot" aria-hidden="true" />

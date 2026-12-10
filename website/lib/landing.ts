@@ -3,11 +3,11 @@
 // from README.md and docs/ by scripts/gen-content.ts).
 
 export const hero = {
-  eyebrow: 'Single Go binary · Apache 2.0',
-  titleLine1: 'Plan and apply infrastructure',
-  titleLine2: 'on your own server',
+  eyebrow: 'Open-source alternative to Terraform Cloud and Spacelift · Apache 2.0',
+  titleLine1: 'Ship infrastructure from Git,',
+  titleLine2: 'on a server you own',
   subhead:
-    'A self-hosted OpenTofu control plane for platform teams. Your team reviews masked plans on GitHub or GitLab, while your server holds the cloud credentials and runs the applies.',
+    'Writ is a self-hosted OpenTofu control plane in one Go binary. Your team reviews masked plans on GitHub or GitLab, while your server enforces Rego policy, watches for drift, and applies merged changes.',
   primaryCta: { text: 'Run Writ locally', href: '/docs/get-started/quick-start' },
   secondaryLink: { text: 'Read the docs', href: '/docs' },
   tabs: [
@@ -33,28 +33,32 @@ export const hero = {
 } as const;
 
 export const audience = {
-  title: 'For platform and infrastructure teams',
+  title: 'Why teams stop running tofu apply in CI',
   items: [
     {
-      title: 'Move OpenTofu off CI runners',
-      text: 'CI requests a plan for each pull request using short-lived OIDC tokens, while your server holds the cloud roles and state.',
+      title: 'CI runners hold too much power',
+      text: 'Standard GitHub Actions or GitLab jobs need broad cloud write keys to run applies. With Writ, CI only asks for a plan while cloud roles stay on your server.',
     },
     {
-      title: 'Run your own control plane',
-      text: 'Use Rego policies, scheduled drift checks, and a built-in control UI under Apache 2.0 for any number of stacks.',
+      title: 'Manual console edits drift silently',
+      text: 'Someone changes a security group by hand and nobody notices until a later deploy breaks. Writ runs scheduled drift checks that separate outside edits from pending code changes.',
     },
     {
-      title: 'Coding agents over MCP',
-      text: 'Connect Claude Code or another MCP client through writ mcp to inspect state and run plans. Only a signed-in teammate can apply.',
+      title: 'Paid platforms meter every resource',
+      text: 'Hosted control planes bill per resource or per run and gate audit logs behind enterprise tiers. Writ includes policy checks, drift checks, and a synchronous audit log under Apache 2.0.',
+    },
+    {
+      title: "Coding agents write code fast, but shouldn't run apply",
+      text: 'Connect Claude Code or another MCP client through writ mcp to inspect state, read policy, and run masked plans. Applies stay with signed-in teammates.',
     },
   ],
 } as const;
 
 export const benefits = {
-  title: 'Why teams run infrastructure through Writ',
+  title: 'How Writ protects production changes',
   credentials: {
     title: 'Cloud credentials stay on your server',
-    text: 'Writ assumes a read-only plan role for pull requests, and uses the apply role only when a signed-in teammate applies a merged commit.',
+    text: 'Writ assumes a read-only plan role for pull requests, and switches to the apply role only when a signed-in teammate applies a merged commit.',
     href: '/docs/server/aws-credentials',
     linkText: 'AWS roles and credentials',
   },

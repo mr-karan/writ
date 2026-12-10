@@ -3,7 +3,7 @@ export const site = {
   name: 'Writ',
   tagline: 'Self-hosted control plane for OpenTofu',
   description:
-    'A self-hosted OpenTofu control plane for platform teams. Review masked plans on GitHub or GitLab while your server holds cloud credentials and runs applies.',
+    'Open-source, self-hosted alternative to Terraform Cloud and Spacelift for OpenTofu. Review masked plans on GitHub or GitLab while your server holds cloud credentials, enforces Rego policy, and runs applies.',
   // The module path in go.mod. Change it here if the repository is published elsewhere.
   repo: 'https://github.com/mr-karan/writ',
   branch: 'main',
