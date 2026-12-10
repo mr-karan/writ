@@ -340,11 +340,19 @@ func pendingCandidate(p string) string {
 // a plan of the same commit that has one: as newerPlanID says, it leaves
 // the earlier plan applicable, so a failed attempt to plan again leaves
 // that plan where it was.
+//
+// The plans made after p and the plans made before it are two
+// conditions, after first. For a plan that is not the newest, the plan
+// made next usually ends the first at once, so only the newest reads
+// every older plan of its stack@env. One condition over both read every
+// plan of the stack@env for each plan: quadratic in its live plans.
 func newestDefault() string {
 	unsaved := func(p string) string { return "(" + p + ".id IS NULL AND " + p + ".status IN ('failed', 'refused'))" }
-	return `NOT EXISTS (SELECT 1 FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.seq <> p.seq AND ` + pendingCandidate("n") + ` AND (
-		(n.seq > p.seq AND ` + newerCommit + ` AND NOT (n.source_commit = p.source_commit AND ` + unsaved("n") + ` AND NOT ` + unsaved("p") + `))
-		OR (n.seq < p.seq AND (` + laterCommit + ` OR n.source_commit = p.source_commit AND ` + unsaved("p") + ` AND NOT ` + unsaved("n") + `))))`
+	other := func(seq string) string {
+		return `NOT EXISTS (SELECT 1 FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.seq ` + seq + ` p.seq AND ` + pendingCandidate("n") + ` AND `
+	}
+	return other(">") + newerCommit + ` AND NOT (n.source_commit = p.source_commit AND ` + unsaved("n") + ` AND NOT ` + unsaved("p") + `))
+		AND ` + other("<") + `(` + laterCommit + ` OR n.source_commit = p.source_commit AND ` + unsaved("p") + ` AND NOT ` + unsaved("n") + `))`
 }
 
 // laterCommit holds when plan n is of a commit Writ read after plan p's
