@@ -27,10 +27,10 @@ colors:
 typography:
   display:
     fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "60px"
+    fontSize: "78px"
     fontWeight: 600
-    lineHeight: 1
-    letterSpacing: "-0.035em"
+    lineHeight: 1.03
+    letterSpacing: "-0.042em"
   headline:
     fontFamily: "Geist Variable, ui-sans-serif, system-ui, sans-serif"
     fontSize: "36px"
@@ -61,10 +61,10 @@ rounded:
 
 The landing page leads with the real control UI and concrete product artifacts (HCL role config, real Rego policy output, real drift captures, and real CLI commands).
 
-- Neutral dark surfaces (`#000000`, `#181818`, `#1f1f1f`, `#272727`, `#313131`) with a subtle static grain overlay and zero background gradients. The hero headline carries a subtle left-to-right text gradient (`#ffffff` to `#9b9b9b` dark; `#000000` to `#666666` light).
-- Single brand accent: ochre (`#e0ab3a` dark, `#9a6204` light), reserved for the caret mark, step numbers, and focus rings.
+- Neutral dark surfaces (`#000000`, `#181818`, `#1f1f1f`, `#272727`, `#313131`) with a subtle static grain overlay and zero background or text gradients. The hero headline renders in flat ink with `apply` highlighted in Geist Mono ochre.
+- Single brand accent: ochre (`#e0ab3a` dark, `#9a6204` light), reserved for the caret mark, the hero `apply` accent and trust-boundary divider, step numbers, and focus rings.
 - Weighted easing (`cubic-bezier(0.22, 1, 0.36, 1)`) for reveals, tab switches, and hover states, disabled under `prefers-reduced-motion`.
-- Pure-CSS control UI tab switcher in the hero so view switching works without JavaScript.
+- Pure-CSS control UI tab switcher in the Stage section (opening on `Plan`) so view switching works without JavaScript.
 
 ## Typography
 
@@ -79,15 +79,16 @@ Container max width is `1200px` (`24px` side gutters on desktop, `16px` on phone
 
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
-| Header | Floating blurred pill bar | Wordmark, Features, How it works, Docs, GitHub, search, theme toggle, Get started CTA. |
-| Hero | Centered headline + pure-CSS Control UI stage | Explains what Writ is and shows Control UI, Plan, and Drift captures immediately. |
-| Audience | Three flat neutral cards | Shows who Writ is built for (off CI runners, self-hosted control plane, MCP agents). |
+| Header | Plain 64px bar on the 1200px grid | Wordmark, release version badge, Docs, Compare, GitHub. Fits inline on mobile with no drawer. |
+| Hero | Left-aligned flat-ink display headline + split trust-boundary panel | Leads with `Take apply out of CI. Run it on a server you own.` and shows real plan output (zero CI credentials) beside server-side apply and audit output across an ochre boundary rule. |
+| Control UI stage (`#ui`) | Pure-CSS tabbed Control UI frame | Opens on a ready `Plan` capture with `Overview` and `Drift` tabs, rendered in Geist. |
+| Audience | Four flat neutral cards | Shows why teams move off CI applies and metered platforms (CI credentials, silent drift, per-resource billing, MCP coding agents). |
 | Benefits (`#benefits`) | Three alternating visual rows | Cloud roles HCL, real Rego deny output, and real drift table capture. |
 | Workflow (`#how`) | Three numbered steps | Pull request plan, merged-commit saved plan, human apply and audit. |
 | Features (`#features`) | Six icon-led feature cards | Run isolation, secret mask, Postgres/S3 state, audit log, MCP server, bulk import. |
 | Tagline reveal | Scroll-lit display statement | Restates the Git-review to server-apply boundary as its own visual beat. |
 | Try it (`#try`) | Two-column CTA band + terminal | Local `writ serve --dev` commands with quick-start and install links. |
-| Footer | Compact single band | Wordmark, Apache 2.0 notice, and links to docs, quick start, security model, comparison, limits, and GitHub. |
+| Footer | Compact single band | Wordmark, Apache 2.0 notice, links to docs/comparison/limits/GitHub, and the theme switch. |
 
 ## Screenshots
 

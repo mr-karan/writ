@@ -3,25 +3,36 @@
 // from README.md and docs/ by scripts/gen-content.ts).
 
 export const hero = {
-  eyebrow: 'Open-source alternative to Terraform Cloud and Spacelift · Apache 2.0',
-  titleLine1: 'Ship infrastructure from Git,',
-  titleLine2: 'on a server you own',
-  subhead:
-    'Writ is a self-hosted OpenTofu control plane in one Go binary. Your team reviews masked plans on GitHub or GitLab, while your server enforces Rego policy, watches for drift, and applies merged changes.',
+  subheadLead: 'Writ is that server:',
+  subheadBody:
+    'an open-source control plane for OpenTofu in one Go binary. It keeps your cloud credentials, so CI only asks for plans and a person on your team applies each merged change.',
   primaryCta: { text: 'Run Writ locally', href: '/docs/get-started/quick-start' },
-  secondaryLink: { text: 'Read the docs', href: '/docs' },
+  secondaryLink: { text: 'How it works', href: '#how' },
+  proof: ['Apache 2.0', 'nothing metered'] as const,
+  boundary: {
+    leftWho: 'CI job',
+    leftAction: 'asks for a plan',
+    leftChip: 'cloud credentials: none',
+    rightWho: 'writ serve',
+    rightAction: 'on your server',
+    rightChip: 'apply role, when a person applies',
+  },
+} as const;
+
+export const stage = {
+  title: 'Review and apply in the control UI',
   tabs: [
-    {
-      id: 'overview',
-      label: 'Control UI',
-      shot: 'overview',
-      alt: 'Writ control UI overview showing stack status, active runs, and drift alerts.',
-    },
     {
       id: 'plan',
       label: 'Plan',
       shot: 'plan',
-      alt: 'Writ saved plan view showing policy results and masked sensitive resource attributes.',
+      alt: 'Writ saved plan view showing a ready default-branch plan with an enabled Apply this plan button and masked resource changes.',
+    },
+    {
+      id: 'overview',
+      label: 'Overview',
+      shot: 'overview',
+      alt: 'Writ control UI overview showing active runs, failed runs, drifted stacks, and stacks with state.',
     },
     {
       id: 'drift',

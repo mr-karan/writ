@@ -1,9 +1,9 @@
 {
   "date": "2026-12-10",
-  "commit": "9aa8199d",
+  "commit": "9bf20e87",
   "paths": {
     "overview": "/ui/",
-    "plan": "/ui/plans/61d1864b1ea949abef0d785d3553a5ba",
+    "plan": "/ui/plans/d43750fa0a5d73c13f862452a0f28f14",
     "stack": "/ui/stack?stack=app&env=dev&view=drift",
     "drift": "/ui/stack?stack=app&env=dev&view=drift"
   },

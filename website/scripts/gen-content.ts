@@ -4,6 +4,7 @@
 // copy of the text. A selector that no longer matches its source fails the
 // build, so the site cannot drift from the docs without someone noticing.
 
+import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
 import { fileRoutes, nav, pages, redirects, routeOf, type NavEntry, type Page, type Part } from '../content.manifest';
@@ -311,11 +312,32 @@ function cut(text: string, from: string, to: string, drop: RegExp): string {
     .join('\n');
 }
 
+function latestVersion(): string {
+  const r = spawnSync('git', ['describe', '--tags', '--abbrev=0'], { cwd: repoDir, encoding: 'utf8' });
+  const tag = r.status === 0 ? r.stdout.trim() : '';
+  return tag || site.version;
+}
+
+function runSummaryColumns(fence: string): { status: string; by: string; plan: string } {
+  const row = fence
+    .split('\n')
+    .find((line) => line.includes(' applied '));
+  if (!row) throw new Error('gen-content: no applied run row in how-writ-works.md');
+  const cols = row.trim().split(/\s{2,}/);
+  if (cols.length < 6) throw new Error(`gen-content: unexpected run row shape: "${row}"`);
+  return { status: cols[3], by: cols[4], plan: cols[5] };
+}
+
 // The landing page links where the README does.
 const landingPage: Page = { slug: 'landing', title: '', description: '', parts: [] };
 const landing = {
+  version: latestVersion(),
   limits: (await listAt('README.md', '- **OpenTofu only.**')).map((item) => leadAndFirst(rewriteLinks(landingPage, item, 'README.md'))),
   build: await fenceWith('docs/get-started/quick-start.md', 'curl -fsSL '),
+  serveDev: await fenceWith('docs/get-started/quick-start.md', '$ writ serve --dev'),
+  heroPlan: await fenceWith('docs/get-started/quick-start.md', 'OpenTofu 1.13.9 plan of app@prod'),
+  heroApply: await fenceWith('docs/concepts/how-writ-works.md', 'OpenTofu apply of app@prod'),
+  heroRun: runSummaryColumns(await fenceWith('docs/concepts/how-writ-works.md', '$ writ runs --remote --stack app')),
   run: cut(
     await fenceWith('docs/get-started/quick-start.md', '$ writ plan --remote'),
     '$ writ plan --remote',

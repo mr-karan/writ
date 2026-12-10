@@ -26,7 +26,7 @@ const ref = process.argv[2] ?? 'HEAD';
 const tall = { 1280: 1600, 390: 1600 };
 const images: { name: string; page: string; heights: Record<number, number>; clip?: string }[] = [
   { name: 'overview', page: 'overview', heights: tall },
-  { name: 'plan', page: 'plan-others', heights: tall },
+  { name: 'plan', page: 'plan-waiting', heights: tall },
   { name: 'stack', page: 'stack-drift', heights: tall },
   { name: 'drift', page: 'stack-drift', heights: { 1280: 0 }, clip: '#drift-changes' },
 ];
@@ -78,6 +78,20 @@ async function waitFor(path: string, test: ChildProcess, log: string): Promise<v
   throw new Error('ui-shots: the showcase wrote no pages.json in 2 minutes');
 }
 
+async function geistCss(): Promise<string> {
+  const sans = (
+    await readFile(join(websiteDir, 'node_modules', '@fontsource-variable', 'geist', 'files', 'geist-latin-wght-normal.woff2'))
+  ).toString('base64');
+  const mono = (
+    await readFile(join(websiteDir, 'node_modules', '@fontsource-variable', 'geist-mono', 'files', 'geist-mono-latin-wght-normal.woff2'))
+  ).toString('base64');
+  return [
+    `@font-face { font-family: "Geist"; src: url("data:font/woff2;base64,${sans}") format("woff2"); font-weight: 100 900; font-display: block; }`,
+    `@font-face { font-family: "Geist Mono"; src: url("data:font/woff2;base64,${mono}") format("woff2"); font-weight: 100 900; font-display: block; }`,
+    `:root { --font-sans: "Geist", system-ui, sans-serif; --font-mono: "Geist Mono", ui-monospace, monospace; }`,
+  ].join('\n');
+}
+
 const work = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'writ-ui-shots-'));
 const src = join(work, 'src');
 const served = join(work, 'served');
@@ -103,6 +117,7 @@ try {
   await waitFor(join(served, 'pages.json'), test, log);
 
   const [site] = JSON.parse(await readFile(join(served, 'pages.json'), 'utf8')) as { base: string; login: string; pages: Record<string, string> }[];
+  const css = await geistCss();
   const shots: Shot[] = [{ url: site.login, width: 1280, height: 800 }];
   const made: string[] = [];
   const paths: Record<string, string> = {};
@@ -123,6 +138,7 @@ try {
           full: !image.clip,
           maxHeight: maxHeight || undefined,
           clip: image.clip,
+          css,
         });
       }
     }

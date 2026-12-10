@@ -30,6 +30,7 @@ export interface Shot {
   clip?: string;
   eval?: string;
   javascript?: boolean;
+  css?: string;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -104,6 +105,12 @@ export async function shoot(shots: Shot[]): Promise<void> {
       const done = loaded(sessionId);
       await send('Page.navigate', { url: shot.url }, sessionId);
       await done;
+      if (shot.css) {
+        await evaluate(
+          sessionId,
+          `(() => { const s = document.createElement('style'); s.textContent = ${JSON.stringify(shot.css)}; document.head.appendChild(s); })()`,
+        );
+      }
       // Waits run here, not in the page, where a timer never fires without script.
       await evaluate(sessionId, 'document.fonts.ready.then(() => true)');
       await sleep(400);
