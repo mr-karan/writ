@@ -86,7 +86,7 @@ Container max width is `1200px` (`24px` side gutters on desktop, `16px` on phone
 | Inline comparison (`#compare`) | `✕` / `~` / `✓` table (stacks on mobile) | Shows what plain CI (GitHub Actions / GitLab CI) cannot enforce vs Writ, linking to `/docs/get-started/compare`. |
 | Benefits (`#benefits`) | Three alternating visual rows | Cloud roles HCL, real Rego deny output, and real drift table capture. |
 | Workflow (`#how`) | Three numbered steps | Pull request plan, merged-commit saved plan, human apply and audit. |
-| Features (`#features`) | Six numbered icon-led cards with mono footers | Run isolation, secret mask, Postgres/S3 state, audit log, MCP server, bulk import. |
+| Features (`#features`) | Six numbered icon-led cards with mono footers | Run isolation, secret mask, Postgres/S3 state, audit log, pull request and merge request comments, bulk import. |
 | Tagline reveal | Scroll-lit display statement | Restates the Git-review to server-apply boundary as its own visual beat. |
 | Commitments | Three-column trust strip | Apache 2.0 in core, zero state lock-in (Postgres or S3), one Go binary + Postgres. |
 | Try it (`#try`) | Two-column CTA band + tabbed setup box | Interactive `Server` / `Docker` / `Your agent` tabs with live copy button and quick-start/install links. |

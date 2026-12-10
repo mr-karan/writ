@@ -66,6 +66,12 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch
+	skipGate := !onDefault && p.mergeRequestJob() && body.SkipMergeGate
+	if skipGate {
+		req.entry.Summary = "merge gate: skipped with --skip-merge-gate"
+	} else if !onDefault && p.mergeRequestJob() && !s.mergeGate(w, r, &in, env, stack) {
+		return
+	}
 	if onDefault {
 		ctx, cancel := context.WithTimeout(r.Context(), commitReadTimeout)
 		sources, err := s.commitSources(ctx, in.repo, in.client, in.source.Commit, stack)
@@ -91,6 +97,9 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		Ref: ref, Env: env, Stack: stack,
 		Author: control.Principal{Issuer: p.info.Issuer, Subject: p.info.Subject, Person: p.info.Person, Display: p.info.Display, Detail: p.detail()},
 		Teams:  p.teams, Origin: p.origin(body.Hints), RequestedAt: now, ConfigID: s.configID, Source: in.source,
+	}
+	if skipGate {
+		plan.Origin = withGateSkipped(plan.Origin)
 	}
 	req.entry.At, req.entry.Status, req.entry.Plan = req.start, http.StatusAccepted, ref
 	req.entry.Elapsed = s.now().Sub(req.start)
@@ -297,13 +306,15 @@ func (s *Server) planInfo(p control.Plan) *PlanInfo {
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
 	}
-	if info.StartedBy == StartedByWrit && p.Merge.Number > 0 {
-		info.Origin = fmt.Appendf(nil, `{"merged_request":%d}`, p.Merge.Number)
+	if p.Merge.Number > 0 {
+		info.Merge = &PlanMergeInfo{Number: p.Merge.Number, Title: p.Merge.Title, URL: p.Merge.URL, Display: p.Merge.Display}
+		if info.StartedBy == StartedByWrit {
+			info.Origin = fmt.Appendf(nil, `{"merged_request":%d}`, p.Merge.Number)
+		}
 	}
 	if info.Origin == nil {
 		info.Origin = json.RawMessage("{}")
 	}
-	info.Source = PlanSourceInfo{Kind: SourceSpeculative}
 	if p.Source.Commit != "" {
 		info.Source = PlanSourceInfo{Kind: SourceCommit, Repo: p.Source.Repo, Ref: p.Source.Ref, Commit: p.Source.Commit, RefCheck: string(p.Source.RefCheck)}
 	}
@@ -388,6 +399,10 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 			doc.Text += moveText(TofuMoves(plan))
 		}
 	}
+	var err error
+	if doc.TofuText, doc.TofuTextNote, err = s.store.PlanTofuText(ctx, p.Ref); err != nil {
+		return RemotePlan{}, err
+	}
 	if mr := mergeRequestOf(p.Origin); p.Source.Repo != "" && mr > 0 {
 		merged, err := s.store.MergedPlanRef(ctx, p.Source.Repo, mr, p.Stack, p.Env)
 		if err != nil {
@@ -417,13 +432,6 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 		doc.Plan.History = append(doc.Plan.History, PlanEvent{At: stamp(ev.At), From: string(ev.From), To: string(ev.To), Person: ev.Person, By: ev.Display, Run: ev.Run, Reason: ev.Reason})
 	}
 	if p.ID != "" {
-		approvals, err := s.store.RecordedApprovals(ctx, p.ID)
-		if err != nil {
-			return RemotePlan{}, err
-		}
-		for _, a := range approvals {
-			doc.Plan.RecordedApprovals = append(doc.Plan.RecordedApprovals, RecordedApproval{Person: a.Person, Display: a.Display, At: stamp(a.At)})
-		}
 		run, err := s.store.PlanRun(ctx, p.ID)
 		switch {
 		case err == nil:
@@ -457,10 +465,6 @@ func (s *Server) BrowserStackAccess(session *Session, stack, env string) StackAc
 	return StackAccess{Plan: why(authz.Plan)}
 }
 
-func (s *Server) removedPlanReview(w http.ResponseWriter, r *http.Request) {
-	s.refuse(w, r, FormatError, diag.Usage, http.StatusGone, "Writ removed plan approval and rejection. Review changes on the Git host")
-}
-
 // listPlans is GET /v1/plans. It filters by environment, stack, status,
 // initiator, source, and policy set.
 // It lists only the plans the principal may read, of env, or of every
@@ -470,15 +474,16 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := control.PlanFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Repo: q.Get("repo"), Commit: q.Get("commit"), Cursor: q.Get("cursor"), Limit: 50}
 	switch f.Status {
-	case "pending", "approved":
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "plan status %q was removed. Use ready", f.Status)
-		return
 	case "":
 	default:
 		if !slices.Contains(PlanStatuses, f.Status) {
 			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "unknown plan status %q. Use one of %s", trunc(f.Status), strings.Join(PlanStatuses, ", "))
 			return
 		}
+	}
+	if q.Has("pending") {
+		s.listPendingApplies(w, r, f)
+		return
 	}
 	set := q.Get("policy_set")
 	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request")) {
@@ -564,6 +569,44 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		doc.Plans = append(doc.Plans, *info)
 	}
 	s.reply(w, http.StatusOK, doc)
+}
+
+// listPendingApplies is GET /v1/plans?pending=true: the plans of the
+// default branch that wait for a person to apply them, one for each
+// stack@env the principal may read at most, of env and stack when set.
+// The list has no page and no cursor.
+func (s *Server) listPendingApplies(w http.ResponseWriter, r *http.Request, f control.PlanFilter) {
+	q := r.URL.Query()
+	if q.Get("pending") != "true" {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending must be true")
+		return
+	}
+	for _, key := range []string{"status", "started_by", "repo", "commit", "merge_request", "policy_set", "cursor", "limit"} {
+		if q.Has(key) {
+			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending takes env and stack, not %s", key)
+			return
+		}
+	}
+	readable, ok := s.listScope(w, r, FormatRemotePlans, f.Env, f.Stack)
+	if !ok {
+		return
+	}
+	teams := reqOf(r).principal.teams
+	reads := func(env, stack string) bool {
+		return slices.ContainsFunc(readable.Envs, func(e control.ReadableEnv) bool { return e.Env == env }) &&
+			s.cfg.Policy.Decide(teams, authz.Read, []string{stack}, env, nil).Allowed
+	}
+	plans, err := s.pendingApplies(r.Context(), f.Env, f.Stack, reads)
+	if err != nil {
+		s.dbFailed(w, r, FormatRemotePlans, err)
+		return
+	}
+	req := reqOf(r)
+	req.entry.Op, req.entry.Env, req.entry.Decision = string(authz.Read), f.Env, control.Allowed
+	if f.Stack != "" {
+		req.entry.Stacks = []string{f.Stack}
+	}
+	s.reply(w, http.StatusOK, RemotePlans{Format: FormatRemotePlans, OK: true, Plans: plans, Diagnostics: []Diagnostic{}})
 }
 
 // newerPlans names, for each ready plan of plans by its

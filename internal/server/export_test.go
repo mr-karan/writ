@@ -41,12 +41,6 @@ func (s *Server) Logins() int {
 // HoldCommit wraps the commit of each run's start with step.
 func (s *Server) HoldCommit(step func(commit func() error) error) { s.applyCommit = step }
 
-// CloseKeyWith settles keys with f in place of the store, and paces the
-// settle after a failed commit.
-func (s *Server) CloseKeyWith(f func(ctx context.Context, key string, issued, now time.Time) (control.KeyRow, error), every, total time.Duration) {
-	s.closeKey, s.settleEvery, s.settleFor = f, every, total
-}
-
 // Sweep fails the runs left applying with no process to do their work,
 // and ends the state access of runs that no process runs, as the sweep
 // each minute does.
@@ -134,4 +128,29 @@ func (s *Server) Routes() map[string][]string {
 		out[rt.pattern] = sortedKeys(rt.methods)
 	}
 	return out
+}
+
+// HoldStateReads takes n slots of state reads, sets how long a read waits
+// for one, and returns the function that gives the slots back.
+func (s *Server) HoldStateReads(n int, wait time.Duration) func() {
+	s.reads.wait = wait
+	for range n {
+		s.reads.slots <- struct{}{}
+	}
+	return func() {
+		for range n {
+			<-s.reads.slots
+		}
+	}
+}
+
+// StateReadSlots is stateReadSlots, for tests of the bound.
+const StateReadSlots = stateReadSlots
+
+// StatesMasked counts the states that state reads masked, and the masked
+// states the cache keeps.
+func (s *Server) StatesMasked() (masked, kept int) {
+	s.reads.mu.Lock()
+	defer s.reads.mu.Unlock()
+	return s.reads.masked, s.reads.order.Len()
 }

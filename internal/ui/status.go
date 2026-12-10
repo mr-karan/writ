@@ -17,7 +17,7 @@ var tones = map[string]string{
 	server.PlanApplied: "ok", server.DriftClean: "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 	server.PlanRefused: "bad", server.PlanFailed: "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
 	server.PlanSuperseded: "void", server.PlanExpired: "void", server.PlanRejected: "void", planStale: "void",
-	server.PlanNoChanges: "none",
+	server.PlanNoChanges: "none", server.PlanPreview: "none",
 }
 
 // tone is the look of a status, "" for one the table does not know.
@@ -65,6 +65,8 @@ func planSteps(p *server.PlanInfo) []step {
 		apply.State, apply.Note = "void", p.Status
 	case server.PlanNoChanges:
 		apply.State, apply.Note = "void", "not needed"
+	case server.PlanPreview:
+		apply.State, apply.Note = "void", "after merge"
 	}
 	if server.PlanLive(p.Status) && p.NewerPlan != "" {
 		apply.State, apply.Note = "void", planStale
@@ -98,7 +100,7 @@ func offerOf(p *server.PlanInfo) offer {
 		o.Live, o.Stale, o.Apply, o.ApplyOverride = false, true, false, false
 	}
 	ended := o.Stale || slices.Contains([]string{server.PlanFailed, server.PlanExpired, server.PlanSuperseded, server.PlanRejected}, p.Status)
-	o.PlanAgain = len(p.Stacks) == 1 && p.Source.Kind != server.SourceSpeculative && (ended || reason == server.ApplySourceChanged || reason == server.ApplyStateMoved || reason == server.ApplyNoSavedPlan || reason == server.ApplyNotDefaultBranch && p.Source.Ref == "")
+	o.PlanAgain = len(p.Stacks) == 1 && p.Source.Kind == server.SourceCommit && (ended || reason == server.ApplySourceChanged || reason == server.ApplyStateMoved || reason == server.ApplyNoSavedPlan || reason == server.ApplyNotDefaultBranch && p.Source.Ref == "")
 	return o
 }
 

@@ -62,93 +62,6 @@ Validate a config with `serve --config /etc/writ/serve --check`.
 
 **Limits.** Running a team server with `provider_uids` inside a container hasn't been tested. Doing so requires `CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`, and the host `nftables` metadata rule ([Run isolation and egress](run-isolation.md)).
 
-### Run on NixOS
-
-Add `inputs.writ.url = "github:mr-karan/writ";` to your system flake, then add this module to your host's `modules` list (with `writ` as the flake input). Use your CI issuer's HTTPS URL and your project's ID.
-
-```nix
-{
-  imports = [ writ.nixosModules.default ];
-
-  services.writ = {
-    enable = true;
-    settings = {
-      url = "https://writ.example.com";
-      trusted_proxies = [ "127.0.0.1/32" ];
-      state_key = "/var/lib/writ/state.key";
-
-      issuer.ci = {
-        kind = "gitlab-ci";
-        identity = "ci";
-        url = "https://oidc.example.com";
-      };
-      team.planners = {
-        issuer = "ci";
-        match.project_id = [ "4242" ];
-      };
-      env.prod = { };
-      grant = [{
-        teams = [ "planners" ];
-        stacks = [ "*" ];
-        envs = [ "prod" ];
-        can = [ "read" "plan" ];
-      }];
-    };
-  };
-}
-```
-
-Configure your reverse proxy to terminate TLS for `settings.url` and forward to `http://127.0.0.1:7340`. Set `trusted_proxies` to the CIDRs of the proxies that connect to Writ.
-
-Provision the state key as 32 random bytes. Keep it offline in your backups. Put the key and any other secrets in runtime files readable only by the `writ` user. Use quoted absolute file names in Nix so the key material stays outside the store. See [Server config](config.md#env) and [Run isolation and egress](run-isolation.md#set-up-run-isolation).
-
-Activate your system configuration and check the service.
-
-```sh
-sudo nixos-rebuild switch --flake .#control
-sudo journalctl -b -u writ-serve
-curl -fsS http://127.0.0.1:7340/healthz
-```
-
-The unit runs `writ serve --check` before starting. It grants the capabilities for UID switching, permits the namespaces OpenTofu needs, delegates a cgroup for run limits, and installs IPv4 and IPv6 metadata firewall rules for the provider UIDs.
-
-```text
-tofu: own network: ok
-isolation: uid 61000 cannot read data, /var/lib/writ: ok
-```
-
-Excerpt from the NixOS VM test, 2026-12-03.
-
-| Option under `services.writ` | Purpose and default |
-| --- | --- |
-| `enable` | Start `writ-serve.service`. Off by default. |
-| `settings` | Render [server config](config.md) to HCL. Use attribute sets for single blocks, attribute sets keyed by label for named blocks, and lists of attribute sets for repeated blocks. |
-| `configFile` | Use an existing HCL file in place of `settings`. A quoted absolute file name reads a runtime file. Match the module's directory and UID options to the HCL. |
-| `package`, `tofuPackage` | Use Writ and OpenTofu from the Writ flake by default. Any override of `tofuPackage` must provide OpenTofu 1.13.9. |
-| `createDatabase` | Create a local `writ` PostgreSQL database and role with Unix-socket peer auth. On by default. To use an existing database, disable this option and set `settings.database` or the raw file's `database`. Use a runtime passfile if the database requires a password. |
-| `providerUids` | Reserve unused Linux UIDs for runs. Defaults to `"61000-61063"` with `settings`. With `configFile`, set this to the file's `provider_uids` range. |
-| `dataDir` | Private service directory. Defaults to `/var/lib/writ`. |
-| `pluginCacheDir`, `scratchDir` | OpenTofu directories outside `dataDir`. Default to `/var/lib/writ-tofu/plugins` and `/var/lib/writ-tofu/runs`. |
-| `firewallPorts` | TCP ports to open for Writ. Defaults to an empty list. |
-| `bindPrivilegedPort` | Allow Writ to bind a port below 1024. The module infers this from `settings.listen`. Set it explicitly when a raw file uses a privileged port. |
-
-To terminate TLS in Writ, set these options alongside the base configuration. Point `settings.tls` at the PEM files and give the `writ` user access to read them.
-
-```nix
-services.writ = {
-  firewallPorts = [ 443 ];
-  settings = {
-    listen = "0.0.0.0:443";
-    tls = {
-      cert = "/run/secrets/writ/fullchain.pem";
-      key = "/run/secrets/writ/key.pem";
-    };
-  };
-};
-```
-
-Existing configurations can keep using `nixosModules.writ-serve` and `services.writ-serve`.
-
 ## Run locally with writ serve --dev
 
 `writ serve --dev` runs the same API and server code on loopback with SQLite and no external issuer. Start it in one terminal:
@@ -186,7 +99,7 @@ The shared `state_key` and any environment `key` files [seal](../concepts/glossa
 
 ### 3. Configure retention (optional)
 
-Every hour, `writ serve` marks plans past `plan_ttl` as `expired`, prunes expired CI token `jti`s, and prunes closed apply idempotency keys older than 25 hours.
+Every hour, `writ serve` marks plans past `plan_ttl` as `expired` and prunes expired CI token `jti`s.
 
 By default, completed plans are kept for 90 days and audit rows forever. Add a `retention` block to change either:
 
@@ -215,11 +128,11 @@ Fix any removed settings or warnings before stopping the running server.
 
 ### 3. Stop the old node and start the new binary
 
-Never run two `writ serve` processes against one database. Stop the service, replace the binary, image, or NixOS generation, and start it again:
+Never run two `writ serve` processes against one database. Stop the service, replace the binary or image, and start it again:
 
 ```sh
 systemctl stop writ-serve
-# replace binary or update image / NixOS configuration
+# replace binary or update image
 systemctl start writ-serve
 ```
 

@@ -165,7 +165,6 @@ func TestPlanLeaks(t *testing.T) {
 		{"variable nobody marked, used only through length()", "plan.json", nil, func(*testing.T) string { return unmarked }},
 		{"overridden default of a sensitive variable", "plan.json", nil, func(*testing.T) string { return defaultPw }},
 		{"for_each key from a variable the environment names secret", "plan.json", []string{label}, func(*testing.T) string { return label }},
-		{"unmarked value under a secret name", "plan.json", nil, func(*testing.T) string { return owner }},
 		{"new secret in an update", "update-plan.json", nil, func(*testing.T) string { return pwSecond }},
 		{"previous secret in before", "update-plan.json", nil, func(*testing.T) string { return pwFirst }},
 		{"provider-marked private key", "update-plan.json", nil, func(t *testing.T) string { return stateValue(t, "tls_private_key.k", "private_key_pem") }},
@@ -401,44 +400,46 @@ func TestPlanSmallScalarsOnlyByMark(t *testing.T) {
 	}
 }
 
-func TestPlanMasksByName(t *testing.T) {
+// TestPlanShowsUnmarkedByName checks that the mask hides nothing for its
+// name: a value no mark covers and the mask does not know shows, whatever
+// its attribute is named, and a marked value or a known secret under the
+// same names is still hidden.
+func TestPlanShowsUnmarkedByName(t *testing.T) {
 	p := maskPlan(t, "plan.json")
-	if got := attr(change(t, p, "random_pet.named").After, "keepers", "db_password"); got != Sensitive {
-		t.Errorf("keepers.db_password = %v, want %s", got, Sensitive)
+	if got := attr(change(t, p, "random_pet.named").After, "keepers", "db_password"); got != owner {
+		t.Errorf("keepers.db_password = %v, want %s", got, owner)
 	}
-	if got := attr(change(t, p, "random_pet.named").After, "keepers", "size"); got != "18" {
-		t.Errorf("keepers.size = %v, want 18", got)
+	if got := attr(p.OutputChanges["settings"].After, "db_password"); got != owner {
+		t.Errorf("output settings.db_password = %v, want %s", got, owner)
 	}
-	if got := attr(p.OutputChanges["settings"].After, "db_password"); got != Sensitive {
-		t.Errorf("output settings.db_password = %v, want %s", got, Sensitive)
-	}
-	if got := attr(p.OutputChanges["settings"].After, "size"); got != json.Number("3") {
-		t.Errorf("output settings.size = %v, want 3", got)
-	}
-}
+	assertNoLeak(t, encode(t, maskPlan(t, "plan.json", owner)), owner)
 
-// TestPlanMasksByNameBeforeSweep checks that a secret name is read before
-// the sweep can rewrite it: a run whose environment holds the name itself
-// still masks the value under it.
-func TestPlanMasksByNameBeforeSweep(t *testing.T) {
-	assertNoLeak(t, encode(t, maskPlan(t, "plan.json", "db_password")), owner)
-
-	for _, tt := range []struct {
-		name, raw, secret string
-		env               []string
-	}{
-		{"output value", `{"format_version":"1.2","output_changes":{"o":{"actions":["create"],"after":{"db_password":"canary-value"}}}}`, "canary-value", nil},
-		{"output named secret", `{"format_version":"1.2","output_changes":{"api_token":{"actions":["create"],"after":"canary-value"}}}`, "canary-value", nil},
-		{"key that is an environment secret", `{"format_version":"1.2","resource_changes":[{"address":"x.y","mode":"managed","type":"x","name":"y","provider_name":"p","change":{"actions":["create"],"before":null,"after":{"password":"another-secret-value"}}}]}`, "another-secret-value", []string{"password"}},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			p, err := New(tt.env).Plan([]byte(tt.raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			assertNoLeak(t, encode(t, p), tt.secret)
-		})
+	// Settings whose names hold a secret's word: IMDSv2's http_tokens and
+	// an account's password policy. The plan marks the policy's
+	// password_reset_required, and the environment knows api_token's value.
+	raw := `{"format_version":"1.2","resource_changes":[
+  {"address":"aws_instance.web","mode":"managed","type":"aws_instance","name":"web","provider_name":"registry.opentofu.org/hashicorp/aws","change":{"actions":["create"],"before":null,
+   "after":{"ami":"ami-1","metadata_options":[{"http_endpoint":"enabled","http_put_response_hop_limit":2,"http_tokens":"required"}],"tags":{"api_token":"known-env-secret-7a"}},
+   "after_unknown":{},"before_sensitive":false,"after_sensitive":{"metadata_options":[{}],"tags":{}}}},
+  {"address":"aws_iam_account_password_policy.strict","mode":"managed","type":"aws_iam_account_password_policy","name":"strict","provider_name":"registry.opentofu.org/hashicorp/aws","change":{"actions":["create"],"before":null,
+   "after":{"minimum_password_length":14,"max_password_age":90,"password_reuse_prevention":24,"require_symbols":true,"hard_expiry":"marked-policy-value"},
+   "after_unknown":{},"before_sensitive":false,"after_sensitive":{"hard_expiry":true}}}]}`
+	p, err := New([]string{"known-env-secret-7a"}).Plan([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
 	}
+	web := change(t, p, "aws_instance.web").After
+	opts, _ := attr(web, "metadata_options").([]any)
+	if len(opts) != 1 || attr(opts[0], "http_tokens") != "required" || attr(opts[0], "http_put_response_hop_limit") != json.Number("2") {
+		t.Errorf("metadata_options = %v, want http_tokens required and a hop limit of 2", attr(web, "metadata_options"))
+	}
+	policy := change(t, p, "aws_iam_account_password_policy.strict").After
+	for name, want := range map[string]any{"minimum_password_length": json.Number("14"), "max_password_age": json.Number("90"), "password_reuse_prevention": json.Number("24"), "hard_expiry": Sensitive} {
+		if got := attr(policy, name); got != want {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
+	}
+	assertNoLeak(t, encode(t, p), "known-env-secret-7a", "marked-policy-value")
 }
 
 // TestPlanShortSecret checks that a secret shorter than six bytes is
@@ -580,7 +581,7 @@ func TestEvents(t *testing.T) {
 					t.Errorf("an event with no secret changed:\n%s\n%s", line, got)
 				}
 			}
-			assertNoLeak(t, out.String(), pwFirst, label, owner)
+			assertNoLeak(t, out.String(), pwFirst, label)
 		})
 	}
 
@@ -599,8 +600,8 @@ func TestEvents(t *testing.T) {
 	if got := outputs.Outputs["pw_copy"].Value; got != Sensitive {
 		t.Errorf("outputs event pw_copy = %v, want %s", got, Sensitive)
 	}
-	if got := attr(outputs.Outputs["settings"].Value, "db_password"); got != Sensitive {
-		t.Errorf("outputs event settings.db_password = %v, want %s", got, Sensitive)
+	if got := attr(outputs.Outputs["settings"].Value, "db_password"); got != owner {
+		t.Errorf("outputs event settings.db_password = %v, want %s: no mark covers it", got, owner)
 	}
 
 	if got := string(m.Event([]byte("panic: token " + pwFirst + " leaked"))); got != "panic: token "+Sensitive+" leaked" {
@@ -642,15 +643,18 @@ func TestIndex(t *testing.T) {
 	assertNoLeak(t, encode(t, rows), pwFirst, label, pin, stateValue(t, "tls_private_key.k", "private_key_pem"))
 }
 
-func TestIndexSkipsSecretNames(t *testing.T) {
+// TestIndexSkipsMarksAndDataSources checks that a row keeps an allowed
+// attribute unless the state marks it, whatever it is named, and that a
+// data source has no row.
+func TestIndexSkipsMarksAndDataSources(t *testing.T) {
 	raw := `{"format_version":"1.0","values":{"root_module":{"resources":[
-		{"address":"x.a","mode":"managed","type":"x","provider_name":"p","values":{"id":"a","api_token":"plain-but-named"},"sensitive_values":{}},
+		{"address":"x.a","mode":"managed","type":"x","provider_name":"p","values":{"id":"a","api_token":"plain-but-named","region":"marked-region-5c"},"sensitive_values":{"region":true}},
 		{"address":"data.x.b","mode":"data","type":"x","provider_name":"p","values":{"id":"b"},"sensitive_values":{}}]}}}`
-	rows, err := New(nil).Index([]byte(raw), only([]string{"id", "api_token"}))
+	rows, err := New(nil).Index([]byte(raw), only([]string{"id", "api_token", "region"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Row{{Address: "x.a", Type: "x", Provider: "p", Attrs: map[string]string{"id": "a"}}}
+	want := []Row{{Address: "x.a", Type: "x", Provider: "p", Attrs: map[string]string{"id": "a", "api_token": "plain-but-named"}}}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows = %+v, want %+v", rows, want)
 	}

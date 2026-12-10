@@ -63,8 +63,8 @@ grant {
 `))
 	f.addInfra()
 	p := f.mrPlan(f.gitlab.Commit(4242, "topic", changed("# edited\n")), "topic", "network", "41")
-	if p.Plan.Status != server.PlanReady {
-		t.Fatalf("plan status = %s, want ready", p.Plan.Status)
+	if p.Plan.Status != server.PlanPreview {
+		t.Fatalf("plan status = %s, want preview", p.Plan.Status)
 	}
 	body, _ := io.ReadAll(runRequest(map[string]any{"plan": p.Plan.ID}))
 	r := postAsPerson(f, "/v1/runs", body, "2002")

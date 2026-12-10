@@ -46,7 +46,7 @@ An [override](../use/plan-and-apply.md#apply-with-an-override) can cover policy 
 
 Writ skips policy evaluation on [drift checks](../use/drift.md).
 
-- `GET /v1/policy` (and the `policy` tool in [`writ mcp`](../agents/agents.md)) returns the active sets as [`writ.policy/v0`](../cli/json-output.md) to any principal with `read` or `admin` on any `stack@env`. Never put secrets in Rego files: policy text isn't masked, and anyone who can read any stack can read it.
+- `GET /v1/policy` returns the active sets as [`writ.policy/v0`](../cli/json-output.md) to any principal with `read` or `admin` on any `stack@env`. Never put secrets in Rego files: policy text isn't masked, and anyone who can read any stack can read it.
 - Policies receive only the masked plan document, and their messages pass through the mask before storage or display. A secret hardcoded in a rule's own message text isn't scrubbed unless it's in the run's mask. Outcomes are decided before masking, so a secret that spells `deny` can't change the verdict.
 
 ## Rules a policy set must follow

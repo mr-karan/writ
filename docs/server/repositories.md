@@ -13,7 +13,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 ### GitHub
 
-1. Create a fine-grained personal access token with access to the target repositories and repository permissions **Contents: read** and **Metadata: read**. GitHub Apps aren't supported (`app_id` and `key_file` are reserved and refused).
+1. Create a fine-grained personal access token with access to the target repositories and repository permissions **Contents: read** and **Metadata: read**.
 2. Add a `forge` block of kind `github` to `/etc/writ/serve` (`url` defaults to `https://github.com`; set `https://HOST` for GitHub Enterprise Server):
 
    ```hcl
@@ -52,7 +52,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 - `read_token_file` is re-read on every call, so you can rotate tokens without restarting `writ serve`.
 - Calls run with redirects disabled. Writ never echoes raw Git host responses in API replies, logs, or database rows; read tokens are redacted from errors and refused if echoed back.
-- Optional `forge` keys (`ca_file`, `write_token_file`) and `poll_every` (default `60s`) / `poll_every_with_hook` (default `5m`) are in [Server config: forge and repo](config.md#forge-and-repo).
+- Optional `forge` keys (`ca_file`, `write_token_file`) and `poll_every` (default `60s`) are in [Server config: forge and repo](config.md#forge-and-repo).
 
 **Limits.** GitHub reads are tested against a local GitHub stand-in, not github.com or a live GitHub Enterprise Server. `read_api` coverage of GitLab's tree and raw blob endpoints hasn't been verified against a live GitLab instance.
 
@@ -60,7 +60,7 @@ GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote 
 
 ### Pin in server config (recommended)
 
-Pin repositories with `repo` blocks in `/etc/writ/serve` so config review governs them. When any `repo` block is present, `POST /v1/repos` is disabled and the poller reconciles the database to match the config. Pinned repositories can also receive [webhooks](../ci/webhooks.md):
+Pin repositories with `repo` blocks in `/etc/writ/serve` so config review governs them. When any `repo` block is present, `POST /v1/repos` is disabled and the poller reconciles the database to match the config.:
 
 ```hcl
 repo {
@@ -83,7 +83,7 @@ writ repo add NAME FORGE/PROJECT [--path DIR] [--prefix TEAM/]
 
 `FORGE` is a `forge` block's name or host, `--path` limits stack discovery to a subdirectory, and `PROJECT` is `OWNER/REPO` on GitHub (for example `github.com/acme/infra`) or `namespace/project` on GitLab. `writ serve` resolves the numeric project ID, reads the default branch head with the read token, discovers stacks, and suggests `writ ci github --repo NAME` or `writ ci gitlab --repo NAME`.
 
-You can also add repositories in `/ui/repos/new` (using the same validation as `POST /v1/repos`), view poll and webhook status at `/ui/repos`, inspect stacks at `/ui/repos/NAME`, or follow `/ui/start`.
+You can also add repositories in `/ui/repos/new` (using the same validation as `POST /v1/repos`), view poll status at `/ui/repos`, inspect stacks at `/ui/repos/NAME`, or follow `/ui/start`.
 
 ## Add a local repository to writ serve --dev
 
@@ -99,7 +99,7 @@ Next: in a clean work tree of it, writ plan --remote plans the commit you are on
 ```
 
 - `writ serve --dev` never reads your working tree. It reads commits via `git` with hooks, `core.fsmonitor`, system and global config, `GIT_*` env vars, replacement objects, and network transports disabled.
-- Unlike `writ mcp`'s `plan` tool, it follows `.git/objects/info/alternates`, `.git/commondir`, and `.git` files because a person registered the repository.
+- It follows `.git/objects/info/alternates`, `.git/commondir`, and `.git` files because a person registered the repository.
 - Because `git` ignores global config including `safe.directory`, the repository must be owned by the user running `writ serve --dev`.
 
 ## Repository, stack, and prefix rules
@@ -134,7 +134,7 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 
 | Rule | Refused |
 | --- | --- |
-| Files | Missing `.terraform.lock.hcl`; committed `.terraform/` directory; any `.tf.json`, `.tofu.json`, or `.writ` file; any symlink under `path`. Submodules are ignored. |
+| Files | Missing `.terraform.lock.hcl`; committed `.terraform/` directory; any `.tf.json` or `.tofu.json` file; any symlink under `path`. Submodules are ignored. |
 | Backend | Anything except an empty `backend "http" {}` or an allow-listed `backend "s3"` ([AWS roles, credentials, and S3 state](aws-credentials.md#s3-backend-rules)). Missing backends and `cloud {}` are refused. |
 | Module `source` | Non-literal sources, or anything other than: a relative path (`./`, `../`) inside `path`; a registry address (`[HOST/]NS/NAME/SYS[//SUBDIR]`); or a remote address (`git::`, `hg::`, `s3::`, `gcs::`, `http::`, `https::`, `github.com/`, `bitbucket.org/`). |
 | Module address parts | Any query parameter other than literal `ref` and `depth` (so `checksum`, `archive`, `filename`, `sshkey`, `rev`, S3 credential params, and so on), `#` fragments, `file:` (even percent-encoded), backslashes, absolute paths, `~`, Windows and UNC paths, `oci://`. |
@@ -155,14 +155,13 @@ Before OpenTofu runs, Writ refuses a commit or stack for any of these:
 
 ## Next steps
 
-- [Set up webhooks](../ci/webhooks.md): read pushed default-branch commits in seconds.
 - [Set up GitHub Actions](../ci/github-actions.md) or [Set up GitLab CI](../ci/gitlab-ci.md): generate CI workflows and server config.
 - [Server config: forge and repo](config.md#forge-and-repo): full key reference.
 - [API: Repository routes](api.md#repository-routes): HTTP API behind `writ repo add`.
 
 ## Default branch planning
 
-After a poll or webhook sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it has the stack's state or where a plan succeeded.
+After a poll sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it has the stack's state or where a plan succeeded.
 
 Writ retries a stack source read error at the same head. If the read still fails after two failed polls and at least five minutes since the first failure, Writ treats the stack as changed and advances the repository's head. The plan reads the new head's stack sources and shows any error on the plan page.
 

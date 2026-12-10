@@ -114,7 +114,7 @@ type planPart struct {
 // of them and not others.
 var overviewEstates = []estate{
 	{
-		// 201 pending plans of app the web reader may not read, 201 drift
+		// 201 ready plans of app the web reader may not read, 201 drift
 		// alerts in prod ahead of staging's, and 402 stacks in prod listed
 		// before staging's.
 		name: "prod crowds staging",
@@ -125,7 +125,7 @@ var overviewEstates = []estate{
 			{"staging", "web-s2", 1, "drifted"},
 			{"staging", "net-s", 1, "clean"},
 		},
-		plans:  []planPart{{env: "prod", stack: "app", n: 201, status: "pending"}},
+		plans:  []planPart{{env: "prod", stack: "app", n: 201, status: "ready"}},
 		failed: []estatePart{{"prod", "app", 201, ""}},
 	},
 	{
@@ -138,7 +138,7 @@ var overviewEstates = []estate{
 			{"prod", "app", 1, "failed"},
 			{"prod", "web-p", 1, "clean"},
 		},
-		plans:  []planPart{{env: "prod", stack: "web-p", n: 201, status: "pending"}, {env: "staging", stack: "web200", n: 1, status: "pending"}},
+		plans:  []planPart{{env: "prod", stack: "web-p", n: 201, status: "ready"}, {env: "staging", stack: "web200", n: 1, status: "ready"}},
 		failed: []estatePart{{"prod", "web-p", 201, ""}, {"staging", "app", 3, ""}},
 	},
 	{
@@ -163,43 +163,43 @@ var overviewEstates = []estate{
 		},
 		plans: []planPart{
 			{env: "prod", stack: "web-s", n: 1, status: "planning"},
-			{env: "prod", stack: "web-s", n: 2, status: "pending"},
-			{env: "prod", stack: "web-s", n: 1, status: "pending", by: "web"},
-			{env: "prod", stack: "app2", n: 1, status: "pending", by: "platform"},
-			{env: "prod", stack: "web-s", n: 1, status: "approved"},
+			{env: "prod", stack: "web-s", n: 2, status: "ready"},
+			{env: "prod", stack: "web-s", n: 1, status: "ready", by: "web"},
+			{env: "prod", stack: "app2", n: 1, status: "ready", by: "platform"},
+			{env: "prod", stack: "web-s", n: 1, status: "ready"},
 			{env: "prod", stack: "web-s", n: 1, status: "applying"},
-			{env: "prod", stack: "web-s", n: 1, status: "pending", expires: -time.Hour},
+			{env: "prod", stack: "web-s", n: 1, status: "ready", expires: -time.Hour},
 			{env: "prod", stack: "net-old", n: 1, status: "applied"},
 			{env: "prod", stack: "net-old", n: 1, status: "failed"},
 			{env: "prod", stack: "net-old", n: 1, status: "refused"},
 			{env: "prod", stack: "net-old", n: 1, status: "superseded"},
 			{env: "prod", stack: "net-old", n: 1, status: "expired", expires: -2 * time.Hour},
-			{env: "prod", stack: "net-old", n: 1, status: "approved", expires: -time.Hour},
-			{env: "staging", stack: "web-new", n: 1, status: "pending", expires: time.Hour},
-			{env: "staging", stack: "web-new", n: 1, status: "approved"},
+			{env: "prod", stack: "net-old", n: 1, status: "ready", expires: -time.Hour},
+			{env: "staging", stack: "web-new", n: 1, status: "ready", expires: time.Hour},
+			{env: "staging", stack: "web-new", n: 1, status: "ready"},
 			{env: "staging", stack: "app-new", n: 1, status: "applying"},
 			{env: "staging", stack: "app-new", n: 1, status: "planning"},
-			{env: "prod", stack: "web-s", n: 1, status: "approved", by: "web"},
-			{env: "staging", stack: "web-new", n: 1, status: "pending"},
+			{env: "prod", stack: "web-s", n: 1, status: "ready", by: "web"},
+			{env: "staging", stack: "web-new", n: 1, status: "ready"},
 		},
 		failed: []estatePart{{"staging", "web-t", 2, ""}},
 	},
 	{
-		// One approved plan and no stack with state: something waits.
-		name:  "approved alone",
-		plans: []planPart{{env: "staging", stack: "web-ok", n: 1, status: "approved"}},
+		// One ready plan and no stack with state: something waits.
+		name:  "ready alone",
+		plans: []planPart{{env: "staging", stack: "web-ok", n: 1, status: "ready"}},
 	},
 	{
-		// 200 newer pending plans of web-p push out the only plans of
+		// 200 newer ready plans of web-p push out the only plans of
 		// web-lost, which has no state, and of web-c, which has state and
 		// a clean check, while every stack with state is listed.
 		name:   "a cut plan hides a stack",
 		stacks: []estatePart{{"prod", "web-c", 1, "clean"}},
 		plans: []planPart{
-			{env: "prod", stack: "web-lost", n: 1, status: "pending"},
-			{env: "prod", stack: "web-c", n: 1, status: "pending"},
-			{env: "prod", stack: "web-p", n: 200, status: "pending"},
-			{env: "staging", stack: "web-z", n: 1, status: "approved"},
+			{env: "prod", stack: "web-lost", n: 1, status: "ready"},
+			{env: "prod", stack: "web-c", n: 1, status: "ready"},
+			{env: "prod", stack: "web-p", n: 200, status: "ready"},
+			{env: "staging", stack: "web-z", n: 1, status: "ready"},
 		},
 		cut: "web-lost",
 	},
@@ -359,6 +359,9 @@ type truth struct {
 	stacks   map[stackKey]*stackTruth
 	failed   map[string]int
 	expiring map[string]int
+	// pending are the stacks whose default branch's newest plan waits
+	// for its apply: planning, ready, or applying.
+	pending map[stackKey]bool
 	// repos counts the repositories, polled those polled at least once,
 	// and pollsFailed those whose last poll failed.
 	repos, polled, pollsFailed int
@@ -368,7 +371,7 @@ type truth struct {
 type envTruth struct {
 	stacks, checked, drifted, checkFailed int
 	driftAlerts, failed, expiring         int
-	tree                                  int
+	tree, pending                         int
 	plans                                 map[string]int
 	state                                 map[string]bool
 }
@@ -407,6 +410,9 @@ func (w *truth) sum(envs ...string) envTruth {
 		}
 		if s.inTree() {
 			out.tree++
+		}
+		if w.pending[k] {
+			out.pending++
 		}
 		for status, n := range s.plans {
 			out.plans[status] += n
@@ -452,7 +458,7 @@ func seedEstate(t *testing.T, f *fixture, raw *sqldb.DB, est estate) {
 	applied := f.planMain()
 	run := f.apply(applied)
 	var status string
-	if err := raw.QueryRowContext(ctx, "SELECT status FROM plans WHERE id = ?", applied).Scan(&status); err != nil || slices.Contains([]string{"planning", "pending", "approved", "applying"}, status) {
+	if err := raw.QueryRowContext(ctx, "SELECT status FROM plans WHERE id = ?", applied).Scan(&status); err != nil || slices.Contains([]string{"planning", "ready", "applying"}, status) {
 		t.Fatalf("the plan of the failed run is %q, %v; want a plan that is not live", status, err)
 	}
 
@@ -670,7 +676,7 @@ func hideUnreadable(t *testing.T, raw *sqldb.DB, reads func(env, stack string) b
 	}
 }
 
-// expiringWindow is how soon a pending or approved plan expires to be an
+// expiringWindow is how soon a ready plan expires to be an
 // alert: 2 hours, a quarter of the fixture's plan lifetime or less.
 const expiringWindow = 2 * time.Hour
 
@@ -678,19 +684,15 @@ const expiringWindow = 2 * time.Hour
 // with state and their newest drift check, the runs that failed in the
 // last day, the live plans by status, and the repositories.
 func showsNow(status string, expires any, now time.Time) string {
-	if status != "pending" && status != "approved" {
-		return status
-	}
-	if exp, ok := expires.(int64); ok && exp <= now.UnixMilli() {
+	if exp, ok := expires.(int64); ok && status == "ready" && exp <= now.UnixMilli() {
 		return "expired"
 	}
-	return "ready"
-
+	return status
 }
 
 func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *truth {
 	t.Helper()
-	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}}
+	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}, pending: map[stackKey]bool{}}
 	at := func(env, stack string) *stackTruth {
 		k := stackKey{env, stack}
 		if w.stacks[k] == nil {
@@ -742,7 +744,7 @@ func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *
 			w.failed[r[0].(string)]++
 		}
 	}
-	_, plans := selectRows(t, raw, `SELECT env, stack, status , expires_at FROM plans WHERE status IN ('planning', 'pending', 'approved', 'applying')`)
+	_, plans := selectRows(t, raw, `SELECT env, stack, status , expires_at FROM plans WHERE status IN ('planning', 'ready', 'applying')`)
 	for _, p := range plans {
 		env, stack, status := p[0].(string), p[1].(string), showsNow(p[2].(string), p[3], now)
 		exp, _ := p[3].(int64)
@@ -754,6 +756,36 @@ func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *
 		if waits && exp-now.UnixMilli() <= expiringWindow.Milliseconds() {
 			w.expiring[env]++
 		}
+	}
+	// The newest plan of each stack's default branch, a repeated request
+	// aside, waits for its apply while it is live. Plans go by seq, except
+	// that a plan of a commit read earlier is older, and a plan that failed
+	// or was refused with no id is older than a plan of the same commit
+	// with one.
+	_, mains := selectRows(t, raw, `SELECT p.env, p.stack, p.status, p.expires_at, p.seq, p.source_commit, c.read_at, p.id FROM plans p JOIN repos r ON r.name = p.repo
+		LEFT JOIN repo_commits c ON c.repo = p.repo AND c.sha = p.source_commit
+		WHERE p.source_ref_check = 'on-ref' AND p.source_ref = 'refs/heads/' || r.default_branch AND (p.id IS NOT NULL OR p.superseded_by IS NULL)`)
+	ended := func(p []any) bool { return p[7] == nil && (p[2] == "failed" || p[2] == "refused") }
+	// later says whether plan n is newer than plan p.
+	later := func(n, p []any) bool {
+		if n[5] != p[5] && n[6] != nil && p[6] != nil && n[6].(int64) != p[6].(int64) {
+			return n[6].(int64) > p[6].(int64)
+		}
+		if n[5] == p[5] && ended(n) != ended(p) {
+			return ended(p)
+		}
+		return n[4].(int64) > p[4].(int64)
+	}
+	newest := map[stackKey][]any{}
+	for _, p := range mains {
+		k := stackKey{p[0].(string), p[1].(string)}
+		if old, ok := newest[k]; reads(k.env, k.stack) && (!ok || later(p, old)) {
+			newest[k] = p
+		}
+	}
+	for k, p := range newest {
+		status := showsNow(p[2].(string), p[3], now)
+		w.pending[k] = status == "planning" || status == "ready" || status == "applying"
 	}
 	_, repos := selectRows(t, raw, `SELECT polled_at, error FROM repos`)
 	for _, r := range repos {

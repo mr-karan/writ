@@ -140,7 +140,7 @@ func TestTofuApplySavedPlan(t *testing.T) {
 	if ends := auditKind(f, "apply-finished"); len(ends) != 1 || ends[0].Plan != id || ends[0].Reason != "applied" {
 		t.Fatalf("the apply's audit rows: %+v", ends)
 	}
-	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id})); r.status != http.StatusConflict || !strings.Contains(string(r.body), "This plan is applied") {
+	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": id})); r.status != http.StatusAccepted || runOf(r) != run.Run.ID {
 		t.Fatalf("a second apply of the plan: %d %s", r.status, r.body)
 	}
 }
@@ -182,7 +182,7 @@ func TestTofuSamePlanTwice(t *testing.T) {
 func TestTofuPlanRecordFails(t *testing.T) {
 	f := tofuApplyFixture(t, &fakeTofu{})
 	failWrites(t, f, "UPDATE", "plans", "NEW.saved IS NOT NULL")
-	p, _ := f.planCommit(tofuFiles(), "add-cert")
+	p, _ := f.planCommit(tofuFiles(), "main")
 	var doc struct{ Diagnostics []server.Diagnostic }
 	if err := json.Unmarshal(p.Document, &doc); err != nil || p.Plan.Status != "failed" || p.Plan.ID != "" || len(doc.Diagnostics) != 1 ||
 		!strings.Contains(doc.Diagnostics[0].Message, "could not record the plan") {
@@ -193,10 +193,10 @@ func TestTofuPlanRecordFails(t *testing.T) {
 	}
 }
 
-// Two pipelines can receive the same saved preview. Neither can apply it.
+// Two pipelines can receive the same preview. Neither can apply it.
 func TestTofuSamePlanOtherPipeline(t *testing.T) {
 	f := tofuApplyFixture(t, &fakeTofu{})
-	sha := f.gitlab.Commit(4242, "add-cert", tofuFiles())
+	sha := f.gitlab.Commit(4242, "add-cert", branchFiles())
 	plan := func(pipeline string) server.RemotePlan {
 		t.Helper()
 		tok := f.token(map[string]any{"sha": sha, "pipeline_id": pipeline, "ref_path": "refs/heads/add-cert"})
@@ -207,8 +207,8 @@ func TestTofuSamePlanOtherPipeline(t *testing.T) {
 		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	}
 	first, second := plan("801"), plan("802")
-	if first.Plan.Status != "ready" || second.Plan.ID != first.Plan.ID {
-		t.Fatalf("the plans: %+v and %+v, want one ready plan", first.Plan, second.Plan)
+	if first.Plan.Status != server.PlanPreview || second.Plan.ID != first.Plan.ID {
+		t.Fatalf("the plans: %+v and %+v, want one preview", first.Plan, second.Plan)
 	}
 	id := first.Plan.ID
 	if r := f.do("POST", "/v1/runs", bob(f, map[string]any{"pipeline_id": "803"}), runRequest(map[string]any{"plan": id})); r.status != http.StatusForbidden {
@@ -220,14 +220,14 @@ func TestTofuSamePlanOtherPipeline(t *testing.T) {
 }
 
 // A request of the same commit through a repository registered again
-// under another name gets the saved plan of the first registration,
+// under another name gets the plan of the first registration,
 // and an apply after the merge of that repository finds the plan by the
 // request's own sources.
 func TestTofuSamePlanReplacedRepo(t *testing.T) {
 	// The jobs of main apply only a plan that creates.
 	runner := &fakeTofu{plan: createOnly}
 	f := tofuApplyFixture(t, runner)
-	sha := f.gitlab.Commit(4242, "add-cert", tofuFiles())
+	sha := f.gitlab.Commit(4242, "add-cert", branchFiles())
 	plan := func(repo, pipeline string) server.RemotePlan {
 		t.Helper()
 		tok := f.token(map[string]any{"sha": sha, "pipeline_id": pipeline, "ref_path": "refs/heads/add-cert"})
@@ -249,8 +249,8 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(func(m map[string]any) { m["name"] = "mirror" })); r.status != http.StatusCreated {
 		t.Fatalf("add mirror: %d %s", r.status, r.body)
 	}
-	if second := plan("mirror", "802"); second.Plan.ID != first.Plan.ID || second.Plan.Status != "ready" {
-		t.Fatalf("the mirror's plan: %+v, want saved plan %s", second.Plan, first.Plan.ID)
+	if second := plan("mirror", "802"); second.Plan.ID != first.Plan.ID || second.Plan.Status != server.PlanPreview {
+		t.Fatalf("the mirror's plan: %+v, want preview %s", second.Plan, first.Plan.ID)
 	}
 	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(runPlanID(first.Plan.ID))); r.status != http.StatusConflict {
 		t.Fatalf("the replaced repository plan applied: %d %s", r.status, r.body)
@@ -261,7 +261,7 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
-	sha := f.gitlab.Commit(4242, "add-cert", tofuFiles())
+	sha := f.gitlab.Commit(4242, "add-cert", branchFiles())
 	plan := func(pipeline string) string {
 		t.Helper()
 		tok := f.token(map[string]any{"sha": sha, "pipeline_id": pipeline, "ref_path": "refs/heads/add-cert"})
@@ -281,7 +281,8 @@ func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 	if p := f.waitPlan(bob(f), older).Plan; newer == older || p.SupersededBy != newer {
 		t.Fatalf("plan %s after plan %s: %+v", older, newer, p)
 	}
-	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": older})); r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), "plan "+newer+" of app@prod is newer") {
+	if r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": older})); r.status != http.StatusConflict ||
+		decodeApplyVerdict(t, r.body).Reason != server.ApplyNotDefaultBranch {
 		t.Fatalf("an apply of the older plan: %d %s", r.status, r.body)
 	}
 	if len(runner.applied) != 0 {

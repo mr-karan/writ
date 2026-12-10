@@ -71,7 +71,7 @@ func TestOverviewAndSidebarCount(t *testing.T) {
 // the Stacks page says it left network out.
 func TestOverviewPastTheList(t *testing.T) {
 	f := newFixture(t)
-	id := f.plan(nil)
+	id := f.planMain()
 	f.driftCheck()
 	ctx := context.Background()
 	for i := range 200 {
@@ -160,4 +160,55 @@ func classTexts(doc *html.Node, class string) []string {
 		}
 	})
 	return out
+}
+
+// TestWaitingToApply checks that the overview and the stack page list the
+// default branch's plan that waits for its apply, that a plan of another
+// branch is never listed, that the plan drops out once its run ends, and
+// that the old link to the plans that need an apply lands on the list.
+func TestWaitingToApply(t *testing.T) {
+	f := newFixture(t)
+	f.plan(nil)
+	id := f.planMain()
+	b := f.browser()
+	b.signIn("/ui/")
+
+	waiting := func(path string) []string {
+		t.Helper()
+		p := b.get(path)
+		checkPage(t, p, "")
+		sec := first(p.doc, func(n *html.Node) bool { v, _ := attr(n, "aria-labelledby"); return v == "h-pending" })
+		if sec == nil {
+			return nil
+		}
+		var rows []string
+		each(sec, func(n *html.Node) {
+			if h, _ := attr(n, "href"); n.Data == "a" && hasClass(n, "row") {
+				rows = append(rows, h+" "+strings.Join(strings.Fields(text(n)), " "))
+			}
+		})
+		return rows
+	}
+	for _, path := range []string{"/ui/", "/ui/stack?env=prod&stack=network"} {
+		got := waiting(path)
+		if len(got) != 1 || !strings.HasPrefix(got[0], "/ui/plans/"+id+" network@prod ready") || !strings.Contains(got[0], "Review and apply") {
+			t.Errorf("%s lists %q, want the plan %s of main", path, got, id)
+		}
+	}
+
+	b.follow = false
+	for from, to := range map[string]string{"/ui/plans?view=apply&env=prod": "/ui/?env=prod#h-pending", "/ui/plans?view=apply": "/ui/#h-pending"} {
+		if p := b.get(from); p.status != 303 || p.header.Get("Location") != to {
+			t.Errorf("the old link %s to the plans that need an apply returns %d to %q, want %q", from, p.status, p.header.Get("Location"), to)
+		}
+	}
+	b.follow = true
+
+	f.apply(id)
+	if got := waiting("/ui/"); len(got) != 0 {
+		t.Errorf("the overview lists %q after the plan's run failed", got)
+	}
+	if got := waiting("/ui/stack?env=prod&stack=network"); got != nil {
+		t.Errorf("the stack page has a list %q after the plan's run failed", got)
+	}
 }

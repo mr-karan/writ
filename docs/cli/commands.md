@@ -16,13 +16,15 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | `writ plan` | In a stack directory, plan the current commit of a clean working tree. Infer the environment when exactly one has readable state for the stack. |
 | `writ plan --remote --stack NAME --commit SHA` | Plan a commit without a local checkout (CI mode; `--repo NAME` optional in GitLab CI). |
 | `writ plan --default-branch` | Plan the newest commit of the repository's default branch, which `writ serve` reads from the Git host itself. In a stack directory, Writ infers the repo and stack. From elsewhere, pass `--stack NAME` and, if needed, `--repo NAME`. Use a personal session. |
-| `writ apply --remote ID` | Apply a saved default-branch plan and follow the run. Use `--override REASON` for an overridable policy deny if you have the override grant. First Ctrl-C detaches without stopping the run; uses an idempotency key for lost-response recovery ([Plan and apply](../use/plan-and-apply.md)). |
+| `writ apply --remote ID` | Apply a saved default-branch plan and follow the run. Use `--override REASON` for an overridable policy deny if you have the override grant. First Ctrl-C detaches without stopping the run; sending it again for the same plan starts no second run ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ show --remote ID` | Print a stored plan (by ID or ref) or apply run (by ID). |
-| `writ show --remote --request KEY` | Query the outcome of an apply idempotency `KEY` and close it if no run started. |
-| `writ status` | List readable stacks with state or live plans, including default-branch plans that need apply, and drift. Use `--env ENV` to scope the view. |
+| `writ status` | List readable stacks with state or live plans, the default-branch plan of each that waits for its apply, and drift. Use `--env ENV` to scope the view. |
 | `writ plans` | List plans newest first. Filter by `--env`, `--stack`, `--status`, `--started-by`, `--repo`, `--commit SHA`, or `--mr NUMBER`. |
 | `writ runs --remote` | List apply runs in `--env` newest first (`--stack`, `--limit`). |
 | `writ audit --remote` | Query audit rows newest first (`--plan`, `--run`, `--env` + `--stack`, `--person`, `--op`, `--changes`, `--since`, `--until`, `--limit`, `--cursor`) ([Audit log](../use/audit-log.md)). |
+| `writ state list` | List the resource instances in the newest `http` backend state of the stack, one address a line. In a stack directory, Writ infers the stack; elsewhere, pass `--stack NAME` and `--env ENV` (requires `read`). |
+| `writ state show ADDRESS` | Print one resource instance's attributes as `tofu state show` does, with every secret as `(sensitive value)`. Data sources are refused (requires a person with `read`). |
+| `writ output [NAME]` | Print the stack's outputs, or the value of one, with sensitive outputs as `(sensitive value)` (requires `read`). |
 | `writ state adopt STACK --env ENV --version N\|--serial N --reason TEXT` | Seal a secret set for the newest HTTP version or S3 serial lacking one (requires human session + `adopt`) ([Adopt existing state](../use/adopt-state.md)). |
 | `writ state migrate STACK --env ENV --reason TEXT` | Copy a stack's newest S3 state into Writ's `http` backend as state version 1; afterward, Writ refuses plans of `backend "s3"` code (requires human session + `adopt`) ([Move a stack's state from S3 to Writ](../use/migrate-state.md)). |
 | `writ state move FROM TO --env ENV --reason TEXT` | Move every retained HTTP state version to another stack name in the same environment. Requires a person with `adopt` and `admin` on both names. To undo, swap `FROM` and `TO`. Writ then refuses plans and applies under the name you moved state back from. See [Move a stack to another repository](../use/migrate-state.md#move-a-stack-to-another-repository). |
@@ -38,8 +40,6 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | `writ whoami` | Print selected control plane, token source, principal, teams, and grants (accepts `--remote`). |
 | `writ import bulk SELECTION.json` | Read existing objects via pinned providers and write `imported.tf` + `imported.imports.json` without modifying state (`--type` + `--id` skips the JSON file) ([Import existing objects](../use/import.md)). |
 | `writ import accept --imports FILE PLAN` | Verify a saved OpenTofu plan (or JSON plan for no-op imports) imports only the objects in `FILE` ([Import existing objects](../use/import.md)). |
-| `writ agent init` | Install the Writ skill into `.agents/skills/writ` and `.claude/skills/writ` and add a marked section to `AGENTS.md` (`--print`, `--force`) ([Use Writ with a coding agent](../agents/agents.md)). |
-| `writ mcp` | Run the stdio MCP server for stacks under `--dir` (`--allow-providers` enables `import_bulk` and provider downloads in `schema`) ([Use Writ with a coding agent](../agents/agents.md)). |
 | `writ version` | Print the version. |
 | `writ help [COMMAND]` | Print usage text. |
 
@@ -49,7 +49,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 
 | Flag | Commands | Meaning |
 | --- | --- | --- |
-| `--json` | all except `serve`, `mcp`, `ci`, `help` | Emit one JSON document on stdout (`--help`/`-h` still prints plain usage) ([JSON output](json-output.md)). |
+| `--json` | all except `serve`, `ci`, `status`, `help` | Emit one JSON document on stdout (`--help`/`-h` still prints plain usage) ([JSON output](json-output.md)). |
 | `--config FILE`, `--check` | `serve` | Load HCL config at `FILE`. `--check` checks config, policies, isolation, and notifiers without serving. |
 | `--notify-test` | `serve` | With `--check`, send a test event to each `notify` destination and fail if any fails. |
 | `--dev`, `--data DIR`, `--listen ADDR`, `--database DSN` | `serve` | Run single-user dev mode on loopback (`127.0.0.1:7340` default) with SQLite under `--data` (`$XDG_DATA_HOME/writ/dev` by default). Set `--database` to a Postgres URL to use Postgres. |
@@ -58,10 +58,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--type TYPE`, `--id ID` | `import bulk` | Select objects inline without a selection file (repeat `--id`). |
 | `--provider ADDR` | `import bulk` | Provider configuration alias (`NAME.ALIAS`). |
 | `--max-objects N`, `--max-bytes N` | `import bulk` | Cap read objects (default `500`) and formatted output size (default `1 MiB`). |
-| `--print`, `--force` | `agent init` | Print generated files without writing (`--print`) or overwrite modified skill files (`--force`). |
-| `--allow-providers` | `mcp` | Enable `import_bulk` and allow `schema` to download uncached providers. |
 | `--override REASON` | `apply --remote` | Apply despite an overridable policy deny. Requires an `override` grant and a reason of 10 to 500 characters. |
-| `--request KEY` | `show --remote` | Query or close an apply request idempotency key. |
 | `--version N`, `--serial N`, `--reason TEXT` | `state adopt` | Target HTTP state version or S3 serial and 10 to 500 character adoption reason. |
 | `--reason TEXT` | `state migrate`, `state pull` | Why, 10 to 500 characters (required), recorded in the audit row. |
 | `--out FILE` | `state pull` | Write the state to this new file with mode `0600` instead of stdout; never overwrites an existing file. |
@@ -70,7 +67,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--repo NAME`, `--envs a,b`, `--writ-version V`, `--runs-on LABEL` | `ci github` | Repository name, environments, the Writ release the workflow installs (`v0.1.9` or later; default: the CLI's version when it is such a release), and the runner label (default `ubuntu-24.04` at github.com; required for GitHub Enterprise Server). |
 | `--repo NAME`, `--envs a,b`, `--image IMAGE`, `--component PATH` | `ci gitlab` | Repository name and overrides for generated `.gitlab-ci.yml`. |
 | `--slot-wait DURATION` | `plan --remote` | Keep retrying for up to `DURATION` (at most `1h`, counted from before the first token is fetched and covering the lookup of a work tree's repository) while `writ serve` refuses the plan before taking it with a 429 marked `X-Writ-Retry: plan-slots` (busy plan slots) or a 503 marked `forge-rate-limit` (the Git host's rate limit). Waits for the response's `Retry-After`, or backs off with jitter from 5s to 1m. Other 429 and 503 responses aren't retried. Without this flag, a plan request retries like any other request. |
-| `--remote` | `plan`, `apply`, `show`, `plans`, `runs`, `audit`, `state`, `whoami` | Target `writ serve` (`state` and `whoami` always target it). |
+| `--remote` | `plan`, `apply`, `show`, `plans`, `runs`, `audit`, `state`, `output`, `whoami` | Target `writ serve` (`state`, `output`, and `whoami` always target it). |
 | `--limit N` | `plans`, `runs`, `audit` (`--remote`) | Page size, 1 to 200 (default `50`). |
 | `--status STATUS` | `plans --remote` | Filter by effective plan status (`ready`, `applied`, `no-changes`, etc.). |
 | `--started-by person\|ci` | `plans --remote` | Filter by initiator kind. |
@@ -78,8 +75,9 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--changes` | `audit --remote` | Hide routine read requests (`read`, `state-read`, allowed read-only `GET`/`HEAD`, and successful sign-ins and sign-outs). |
 | `--since TIME`, `--until TIME` | `audit --remote` | RFC 3339 lower (inclusive) and upper (exclusive) time bounds. |
 | `--cursor C` | `plans`, `audit` (`--remote`) | Pagination cursor from the previous page. |
-| `--stack NAME` | `plan`, `apply`, `plans`, `runs`, `audit` (`--remote`) | Target stack name (`audit` requires `--env` alongside `--stack`). |
+| `--stack NAME` | `plan`, `plans`, `runs`, `audit` (`--remote`), `state list`, `state show`, `output` | Target stack name (`audit` requires `--env` alongside `--stack`). |
 | `--hint-merge-request N` | `plan --remote` | Optional merge request number hint (recorded for MR pipelines only). |
+| `--skip-merge-gate` | `plan --remote` | In a GitLab merge request's pipeline, plan even when the default branch has merged changes to the stack that aren't applied ([The merge gate](../ci/gitlab-ci.md#the-merge-gate)). Writ records the skip on the plan, in the audit log, and in the merge request comment. |
 | `--commit SHA`, `--repo NAME` | `plan` (`--remote`) | Verify the CI job's commit SHA and select a repository. Use `--repo` with `--default-branch` to select a repository from a personal session. |
 
 ### Global flags

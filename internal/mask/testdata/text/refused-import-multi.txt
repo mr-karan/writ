@@ -1,0 +1,70 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place (current -> planned)
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.imported["multi"] will be updated in-place
+  # (imported from "mx-canary-multi-one-7f
+mx-canary-multi-two-3a
+mx-canary-multi-three-9c")
+  ~ resource "terraform_data" "imported" {
+        id     = <<-EOT
+            mx-canary-multi-one-7f
+            mx-canary-multi-two-3a
+            mx-canary-multi-three-9c
+        EOT
+      + input  = "imported multi"
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["multi"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_multi = <<-EOT
+                before mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c after
+            EOT
+          + list_multi   = [
+              + <<-EOT
+                    mx-canary-multi-one-7f
+                    mx-canary-multi-two-3a
+                    mx-canary-multi-three-9c
+                EOT,
+              + "plain",
+            ]
+          + map_multi    = {
+              + "mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c" = "value"
+              + plain                                                                      = "kept"
+            }
+          + stage        = 1
+          + text_multi   = <<-EOT
+                first line
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+                last line
+            EOT
+          + whole_multi  = <<-EOT
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+            EOT
+        }
+      + output = (known after apply)
+    }
+
+Plan: 1 to import, 1 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  + inside = {
+      + multi = <<-EOT
+            stage 1 holds mx-canary-multi-one-7f
+            mx-canary-multi-two-3a
+            mx-canary-multi-three-9c
+        EOT
+    }

@@ -42,8 +42,7 @@ func withClientSecret(t *testing.T, name, secret string) []byte {
 
 // TestPlanShowsTokenSettings checks that the settings of the tokens an auth
 // method issues show in the plan: the secret set holds only what the state
-// marks, and a name that describes a token, not one that holds it, is not
-// a secret name.
+// marks, and the mask hides nothing for its name.
 func TestPlanShowsTokenSettings(t *testing.T) {
 	secrets, p := adoptThenPlan(t, fixture(t, "auth-method-state.json"), fixture(t, "auth-method-plan.json"))
 	if want := []string{"fixture-client-secret-1"}; !slices.Equal(secrets, want) {
@@ -76,8 +75,7 @@ func TestPlanShowsTokenSettings(t *testing.T) {
 
 // TestPlanMasksTokenSettingSecrets checks the other direction: a client
 // secret that equals a token setting, a common word, or a short value is
-// still masked at its own path and wherever the sweep finds it, and an
-// attribute whose name holds a token is still masked by its name.
+// still masked at its own path and wherever the sweep finds it.
 func TestPlanMasksTokenSettingSecrets(t *testing.T) {
 	for _, secret := range []string{"global", "8h", "${auth_method_type}-${auth_method_name}", "email"} {
 		t.Run(secret, func(t *testing.T) {
@@ -97,20 +95,4 @@ func TestPlanMasksTokenSettingSecrets(t *testing.T) {
 		})
 	}
 
-	raw := strings.ReplaceAll(string(fixture(t, "auth-method-plan.json")),
-		`"token_locality": "global",`,
-		`"token_locality": "global", "api_token": "plain-but-named", "bootstrap_token_ttl_secret": "also-named", "tokenless": "named-too",`)
-	p, err := New(nil).Plan([]byte(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	after := change(t, p, authMethod).After
-	for _, name := range []string{"api_token", "bootstrap_token_ttl_secret", "tokenless"} {
-		if got := attr(after, name); got != Sensitive {
-			t.Errorf("after %s = %v, want %s", name, got, Sensitive)
-		}
-	}
-	if got := attr(after, "token_locality"); got != "global" {
-		t.Errorf("after token_locality = %v, want global", got)
-	}
 }

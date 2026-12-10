@@ -360,7 +360,7 @@ env "prod" {
 	// Step 1: a plan by commit, masked.
 	p := plan("add-app", v1)
 	want := map[string]string{"random_pet.name": "create", "terraform_data.secret": "create", "terraform_data.note": "create", "module.cert.tls_private_key.key": "create"}
-	if got := actions(p); p.Plan.Status != "ready" || p.Plan.Stacks[0].Changes != 4 || !maps.Equal(got, want) {
+	if got := actions(p); p.Plan.Status != "preview" || p.Plan.Stacks[0].Changes != 4 || !maps.Equal(got, want) {
 		t.Fatalf("the first plan: %+v, changes %v", p.Plan, got)
 	}
 	for _, line := range []string{"OpenTofu 1.13.9 plan of app@prod\n", "Plan: 4 to add, 0 to change, 0 to destroy.\n"} {

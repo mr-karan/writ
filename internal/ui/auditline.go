@@ -206,12 +206,6 @@ func auditSentence(r server.AuditRow) auditLine {
 		l.Parts = sentence(r, "pulled the unsealed state")
 		return l
 	}
-	if r.Op == "hook" {
-		if parts, ok := hookParts(r, &l); ok {
-			l.Parts = parts
-			return l
-		}
-	}
 	if s, ok := stateOps[r.Op]; ok && strings.HasPrefix(r.Route, "/v1/tfstate/") {
 		l.Parts = sentence(r, s)
 		switch {
@@ -280,6 +274,8 @@ func planFinished(status string) string {
 	switch status {
 	case server.PlanReady, "pending", "approved":
 		return "finished with changes"
+	case server.PlanPreview:
+		return "finished with a preview of changes"
 	case server.PlanNoChanges:
 		return "found the stack up to date"
 	case server.PlanRefused:
@@ -304,7 +300,9 @@ func runFinished(status string) string {
 }
 
 func applyParts(r server.AuditRow) []auditPart {
-	if strings.HasPrefix(r.Reason, "a repeat of the key ") {
+	// A request for a plan that has a run answers with that run. Rows
+	// of older versions say "a repeat of the key".
+	if strings.HasSuffix(r.Reason, "; no run started") || strings.HasPrefix(r.Reason, "a repeat of the key ") {
 		return sentence(r, "retrieved", "{run}", "of", "{plan}")
 	}
 	if r.Status == 200 || r.Run == "" {
@@ -332,28 +330,7 @@ func adopted(l auditLine) []auditPart {
 	return []auditPart{words("adopted a state")}
 }
 
-// hookParts says what a forge's webhook delivery did: it queued a read
-// of the default branch's head, or was taken and read nothing.
-func hookParts(r server.AuditRow, l *auditLine) ([]auditPart, bool) {
-	forge, ok := strings.CutPrefix(r.Principal, "forge ")
-	if !ok {
-		return nil, false
-	}
-	switch forge {
-	case "gitlab":
-		l.Actor, l.Principal = "GitLab", false
-	case "github":
-		l.Actor, l.Principal = "GitHub", false
-	}
-	l.ActorKind = ""
-	if r.Decision == "allowed" {
-		return []auditPart{words("push queued a read of the default branch")}, true
-	}
-	return []auditPart{words("sent a delivery that queued nothing")}, true
-}
-
-// auditActor is who a row says acted: its principal, the Git host of a
-// webhook, OpenTofu for a run's call to the state backend, Writ for an
+// auditActor is who a row says acted: its principal, OpenTofu for a run's call to the state backend, Writ for an
 // event of its own, or a caller that never proved who it was.
 func auditActor(r server.AuditRow) (name, kind string, principal bool) {
 	switch {
@@ -383,8 +360,6 @@ func refusalParts(r server.AuditRow) []auditPart {
 		return sentence(r, "could not reject", "{plan}")
 	case r.Op == "approve":
 		return sentence(r, "could not approve", "{plan}")
-	case r.Op == "hook":
-		return sentence(r, "could not deliver a webhook")
 	case r.Plan != "":
 		return sentence(r, "could not complete a request for", "{plan}")
 	case r.Run != "":
@@ -434,14 +409,6 @@ func auditRequest(r server.AuditRow) string {
 		case "{stack}":
 			if len(r.Stacks) == 1 {
 				return r.Stacks[0]
-			}
-		case "{forge}":
-			if f, ok := strings.CutPrefix(r.Principal, "forge "); ok {
-				return f
-			}
-		case "{repo}":
-			if repo := server.HookRepo(r); repo != "" {
-				return repo
 			}
 		}
 		return "…"

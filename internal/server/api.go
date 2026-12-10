@@ -22,25 +22,11 @@ const (
 	FormatRunRequest  = "writ.run-request/v1"
 	FormatRemoteRun   = "writ.remote-run/v0"
 	FormatRemoteRuns  = "writ.remote-runs/v0"
-	FormatOutcome     = "writ.apply-outcome/v0"
 	FormatDevice      = "writ.device/v0"
 	FormatBrowser     = "writ.browser/v0"
 	FormatSession     = "writ.session/v0"
 	FormatSessions    = "writ.sessions/v0"
-	FormatHook        = "writ.hook/v0"
 )
-
-// HookDoc is writ.hook/v0, the answer to a forge's webhook delivery that
-// passed its check: whether a read of the repository's default branch was
-// queued, or the delivery's id was acted on already.
-type HookDoc struct {
-	Format      string       `json:"format"`
-	OK          bool         `json:"ok"`
-	Repo        string       `json:"repo"`
-	Queued      bool         `json:"queued"`
-	Duplicate   bool         `json:"duplicate,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
-}
 
 // Diagnostic is a diagnostic of the API's own documents, in the fields
 // every Writ document's diagnostics have.
@@ -139,6 +125,9 @@ type PlanRequest struct {
 	Stacks []string       `json:"stacks"`
 	Hints  Hints          `json:"hints"`
 	Source *SourceRequest `json:"source,omitempty"`
+	// SkipMergeGate plans a merge request's commit that the merge gate
+	// would hold. The plan's origin records it.
+	SkipMergeGate bool `json:"skip_merge_gate,omitempty"`
 }
 
 // SourceRequest names a commit to plan. From a CI job, Repo and Commit may
@@ -173,13 +162,22 @@ type RemotePlan struct {
 	Document json.RawMessage `json:"document"`
 	// Text is the plan as writ plan prints it.
 	Text string `json:"text"`
+	// TofuText is the plan as OpenTofu prints it, `tofu show` of the saved
+	// plan, masked. A plan without it has TofuTextNote when writ serve
+	// kept the text back, which says why, and neither when it was made
+	// before writ serve kept the text. GET /v1/plans/{id} alone sets them.
+	TofuText     string `json:"tofu_text,omitempty"`
+	TofuTextNote string `json:"tofu_text_note,omitempty"`
 	// Policy is the writ.policy-decision/v1 of the plan point, null when
 	// no policy judged the plan.
 	Policy json.RawMessage `json:"policy"`
 	// Network is the writ.network/v1 of the plan's run, null under
 	// egress_mode off or when OpenTofu did not run.
-	Network     json.RawMessage `json:"network"`
-	Diagnostics []Diagnostic    `json:"diagnostics"`
+	Network json.RawMessage `json:"network"`
+	// MergeGate is the merge gate's answer when it started no plan: on 200
+	// when the merge request leaves the stack unchanged, and on 409.
+	MergeGate   *MergeGate   `json:"merge_gate,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
 // PlanInfo is a plan's resource fields.
@@ -210,6 +208,9 @@ type PlanInfo struct {
 	// NewerPlan is the id of a newer plan that makes this live plan stale,
 	// "" when none.
 	NewerPlan string `json:"newer_plan,omitempty"`
+	// Merge is the merge request whose merge changed the stack, on a plan
+	// of the default branch when the Git host named one.
+	Merge *PlanMergeInfo `json:"merge,omitempty"`
 	// MergedPlan is the plan of the merge linked to a review plan's stack
 	// and environment. Only GET /v1/plans/{id} fills it.
 	MergedPlan string `json:"merged_plan,omitempty"`
@@ -223,9 +224,6 @@ type PlanInfo struct {
 	// History is each change of the plan's status, oldest first. Only GET
 	// /v1/plans/{id} fills it.
 	History []PlanEvent `json:"history,omitempty"`
-	// RecordedApprovals lists approvals from older Writ versions. These
-	// are history and have no effect on apply.
-	RecordedApprovals []RecordedApproval `json:"recorded_approvals,omitempty"`
 	// Run is the run that applied the plan, "" before one began.
 	Run string `json:"run,omitempty"`
 	// Override is the reason recorded on the run that applied this plan.
@@ -233,6 +231,16 @@ type PlanInfo struct {
 	// PolicyOutcome is what the set GET /v1/plans?policy_set= names did
 	// to the plan at the plan point, deny or warn. Only that list fills it.
 	PolicyOutcome string `json:"policy_outcome,omitempty"`
+}
+
+// PlanMergeInfo is the merge request a default-branch plan stands for:
+// its number, title, and page, and who merged it.
+type PlanMergeInfo struct {
+	Number int64  `json:"number"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
+	// Display is who merged it, as the Git host names them.
+	Display string `json:"display,omitempty"`
 }
 
 // PlanEvent is one change of a plan's status.
@@ -244,13 +252,6 @@ type PlanEvent struct {
 	By     string `json:"by,omitempty"`
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
-}
-
-// RecordedApproval is the person and time of a past approval.
-type RecordedApproval struct {
-	Person  string `json:"person"`
-	Display string `json:"display"`
-	At      string `json:"at"`
 }
 
 // RunRequest is the body of POST /v1/runs. It names a default-branch plan by ID.
@@ -292,30 +293,6 @@ type RemoteRuns struct {
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
-// Outcomes of an apply request. A 503 of POST /v1/runs or of the outcome
-// route carries OutcomeNone or OutcomeUnknown in its outcome field.
-const (
-	// OutcomeStarted is a key whose request began a run.
-	OutcomeStarted = "started"
-	// OutcomeNone is a key closed with no run, or in a 503 of POST
-	// /v1/runs, a request that began no run.
-	OutcomeNone = "none"
-	// OutcomeUnknown is a 503 after which writ serve does not know
-	// whether a run began.
-	OutcomeUnknown = "unknown"
-)
-
-// ApplyOutcome is writ.apply-outcome/v0, the answer of POST
-// /v1/apply-requests/{key}/outcome: started with the run, or none.
-type ApplyOutcome struct {
-	Format      string       `json:"format"`
-	OK          bool         `json:"ok"`
-	Key         string       `json:"key"`
-	Outcome     string       `json:"outcome"`
-	Run         *RunInfo     `json:"run"`
-	Diagnostics []Diagnostic `json:"diagnostics"`
-}
-
 // RunInfo is a run's fields.
 type RunInfo struct {
 	ID       string    `json:"id"`
@@ -337,11 +314,10 @@ type RunInfo struct {
 	Sources string `json:"sources,omitempty"`
 }
 
-// PlanSourceInfo is what a plan was made from: a commit of a repository,
-// or, for kind speculative, files a client sent, on a plan kept from
-// before writ serve planned only commits.
+// PlanSourceInfo is what a plan was made from: a commit of a repository.
+// A plan kept from before writ serve planned only commits has none.
 type PlanSourceInfo struct {
-	Kind   string `json:"kind"` // SourceCommit or SourceSpeculative
+	Kind   string `json:"kind"` // SourceCommit
 	Repo   string `json:"repo,omitempty"`
 	Ref    string `json:"ref,omitempty"`
 	Commit string `json:"commit,omitempty"`
@@ -351,11 +327,8 @@ type PlanSourceInfo struct {
 	RefCheck string `json:"ref_check,omitempty"`
 }
 
-// The kinds of a plan's source.
-const (
-	SourceCommit      = "commit"
-	SourceSpeculative = "speculative"
-)
+// SourceCommit is the kind of a plan's source.
+const SourceCommit = "commit"
 
 // PlanStack is one stack of a plan.
 type PlanStack struct {
@@ -414,11 +387,6 @@ type RepoInfo struct {
 	// Error says why the last poll failed, "" when it worked.
 	Error   string `json:"error"`
 	ErrorAt string `json:"error_at,omitempty"`
-	// Hook is true when the config gives the repository a webhook secret
-	// file, and HookAt is when the last delivery that passed its check
-	// arrived.
-	Hook   bool   `json:"hook"`
-	HookAt string `json:"hook_at,omitempty"`
 	// Stacks counts the stacks found at the head, in writ.repos/v0 only.
 	Stacks *int `json:"stacks,omitempty"`
 }

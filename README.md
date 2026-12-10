@@ -43,7 +43,7 @@ cd /path/to/repo/app && writ plan --remote --default-branch
 writ apply --remote PLAN_ID
 ```
 
-Open the control UI URL printed by `writ serve --dev` to inspect plans and runs in a browser. See [Quick start](docs/get-started/quick-start.md) for the full walkthrough with sample stack code and real output, or [Install](docs/get-started/install.md) for the container image (`ghcr.io/mr-karan/writ:0.1.33`), Nix flake (`nix run github:mr-karan/writ -- version` and `nixosModules.writ-serve`), and building from source (Go 1.27.3+ and `just build`).
+Open the control UI URL printed by `writ serve --dev` to inspect plans and runs in a browser. See [Quick start](docs/get-started/quick-start.md) for the full walkthrough with sample stack code and real output, or [Install](docs/get-started/install.md) for the container image (`ghcr.io/mr-karan/writ:0.1.33`), Nix flake (`nix run github:mr-karan/writ -- version`), and building from source (Go 1.27.3+ and `just build`).
 
 ## Supported platforms and limits
 
@@ -62,9 +62,9 @@ Read the docs at [writ.mrkaran.dev/docs](https://writ.mrkaran.dev/docs) or brows
 - **Try Writ locally or install it:** [Quick start](docs/get-started/quick-start.md), [Install](docs/get-started/install.md), [Compare Writ](docs/get-started/compare.md)
 - **Understand how it works:** [How Writ works](docs/concepts/how-writ-works.md), [Security model](docs/concepts/security-model.md), [Glossary](docs/concepts/glossary.md)
 - **Deploy and operate a server:** [Deploy a server](docs/server/deploy.md), [Sign-in and access](docs/server/sign-in-and-access.md), [Repositories](docs/server/repositories.md), [AWS roles and credentials](docs/server/aws-credentials.md), [Run isolation and egress](docs/server/run-isolation.md), [Secrets and the mask](docs/server/secrets.md), [Rotate or merge state keys](docs/server/rotate-state-keys.md)
-- **Connect CI and notifications:** [Set up GitHub Actions](docs/ci/github-actions.md), [Set up GitLab CI](docs/ci/gitlab-ci.md), [Webhooks](docs/ci/webhooks.md), [Merge request comments](docs/ci/merge-request-comments.md), [Notifications](docs/ci/notifications.md)
+- **Connect CI and notifications:** [Set up GitHub Actions](docs/ci/github-actions.md), [Set up GitLab CI](docs/ci/gitlab-ci.md), [Merge request comments](docs/ci/merge-request-comments.md), [Notifications](docs/ci/notifications.md)
 - **Plan, apply, and manage state:** [Plan and apply](docs/use/plan-and-apply.md), [Control UI](docs/use/control-ui.md), [Drift checks](docs/use/drift.md), [Audit log](docs/use/audit-log.md), [Adopt existing state](docs/use/adopt-state.md), [Move a stack's state from S3 to Writ](docs/use/migrate-state.md), [Import existing objects](docs/use/import.md), [Migrate from Terraform](docs/server/migrate-from-terraform.md)
-- **Enforce policies and connect agents:** [Write and test policies](docs/policies/write-a-policy.md), [Policy cookbook](docs/policies/cookbook.md), [Use Writ with a coding agent](docs/agents/agents.md), [MCP reference](docs/agents/mcp-reference.md), [`skills/writ/`](skills/writ/SKILL.md)
+- **Enforce policies:** [Write and test policies](docs/policies/write-a-policy.md), [Policy cookbook](docs/policies/cookbook.md)
 - **Look up CLI flags, config, and routes:** [Use the CLI](docs/cli/using-the-cli.md), [Commands](docs/cli/commands.md), [JSON output](docs/cli/json-output.md), [Errors](docs/cli/errors.md), [Server config](docs/server/config.md), [API](docs/server/api.md)
 
 ## Contributing

@@ -25,7 +25,7 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(blk.LabelRanges[0], "notify name %q must be lowercase letters, digits, _ and -", name)
 		}
 		what := "notify " + name
-		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode", "mentions", "approval_mentions")
+		r := d.attrs(blk, what, "kind", "url_file", "secret_file", "events", "envs", "stacks", "drift_mode", "mentions")
 		n := Notifier{Name: name, DriftMode: notify.DriftOnChange}
 		if f, ok := r["kind"]; !ok {
 			d.errorf(blk, "%s needs kind, \"slack\" or \"webhook\"", what)
@@ -116,9 +116,6 @@ func (d *decoder) notifiers(bs []*hclsyntax.Block, cfg *Config) {
 				}
 				n.Mentions[person] = handle
 			}
-		}
-		if f, ok := r["approval_mentions"]; ok {
-			d.errorf(f.key, "%s: approval_mentions was removed; delete it", what)
 		}
 		cfg.Notifiers = append(cfg.Notifiers, n)
 	}

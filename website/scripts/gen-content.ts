@@ -347,8 +347,6 @@ const landing = {
   policyDeny: cut(await fenceWith('docs/policies/write-a-policy.md', 'deny: [examples]'), '  deny:', '  warn:', /(?!)/),
   policyFullPlan: await fenceWith('docs/policies/write-a-policy.md', 'deny: [examples]'),
   githubForge: await fenceWith('docs/server/repositories.md', 'forge "github" {'),
-  mcpAdd: await fenceWith('docs/agents/agents.md', '$ claude mcp add'),
-  mcpTools: [...(await readFile(join(repoDir, 'docs', 'agents', 'agents.md'), 'utf8')).matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]),
   audit: cut(await fenceWith('docs/use/audit-log.md', '$ writ audit --remote --limit 2'), '$ writ audit --remote --limit 2', '2026-11-19T15:54:09Z  root (dev)  read  app@dev', /(?!)/),
   serverConfig: [
     cut(await fenceWith('docs/server/aws-credentials.md', 'env "prod" {'), 'env "prod" {', '}', /(?!)/),

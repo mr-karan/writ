@@ -1,0 +1,1013 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place (current -> planned)
+  - destroy
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.imported["html"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported html"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["long"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported long"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["pct"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported pct"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["quote"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported quote"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["short"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported short"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["shtml"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported shtml"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["slash"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported slash"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["spct"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported spct"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["squote"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported squote"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["sslash"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported sslash"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["stmpl"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported stmpl"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["tmpl"] will be updated in-place
+  # (imported from "(sensitive)")
+  ~ resource "terraform_data" "imported" {
+        id     = (sensitive)
+      + input  = "imported tmpl"
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["ctl"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_ctl = (sensitive)
+          ~ stage   = 1 -> 2
+        }
+      ~ output = {
+          - doc_ctl = (sensitive)
+          - stage   = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["html"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_html = (sensitive)
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_html = (sensitive)
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["long"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_long = (sensitive)
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_long = (sensitive)
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["multi"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_multi = (sensitive)
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_multi = (sensitive)
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["pct"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_pct = (sensitive)
+          ~ stage   = 1 -> 2
+        }
+      ~ output = {
+          - doc_pct = (sensitive)
+          - stage   = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["quote"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_quote = (sensitive)
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_quote = (sensitive)
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["slash"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_slash = (sensitive)
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_slash = (sensitive)
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["tmpl"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ doc_tmpl = (sensitive)
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_tmpl = (sensitive)
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be updated in-place
+  ~ resource "terraform_data" "keyed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be destroyed
+  # (because key ["(sensitive)"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.place["ctl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage      = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_ctl = (sensitive)
+          - list_ctl   = (sensitive)
+          - map_ctl    = (sensitive)
+          - stage      = 1
+          - text_ctl   = (sensitive)
+          - whole_ctl  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["html"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_html = "before (sensitive) after"
+          - list_html   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_html    = {
+              - "(sensitive)" = "value"
+              - plain                    = "kept"
+            }
+          - stage       = 1
+          - text_html   = (sensitive)
+          - whole_html  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["long"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_long = "before (sensitive) after"
+          - list_long   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_long    = {
+              - (sensitive) = "value"
+              - plain                 = "kept"
+            }
+          - stage       = 1
+          - text_long   = (sensitive)
+          - whole_long  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["multi"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_multi = (sensitive)
+          - list_multi   = (sensitive)
+          - map_multi    = {
+              - "(sensitive)" = "value"
+              - plain                                                                      = "kept"
+            }
+          - stage        = 1
+          - text_multi   = (sensitive)
+          - whole_multi  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["pct"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage      = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_pct = "before (sensitive) after"
+          - list_pct   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_pct    = {
+              - "(sensitive)" = "value"
+              - plain                   = "kept"
+            }
+          - stage      = 1
+          - text_pct   = (sensitive)
+          - whole_pct  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["quote"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_quote = "before (sensitive) after"
+          - list_quote   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_quote    = {
+              - "(sensitive)" = "value"
+              - plain                 = "kept"
+            }
+          - stage        = 1
+          - text_quote   = (sensitive)
+          - whole_quote  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["sctl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_sctl = "before c\x01d after"
+          - list_sctl   = (sensitive)
+          - map_sctl    = (sensitive)
+          - stage       = 1
+          - text_sctl   = <<-EOT
+                first line
+                c\x01d
+                last line
+            EOT
+          - whole_sctl  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["short"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_short = "before zq7 after"
+          - list_short   = (sensitive)
+          - map_short    = (sensitive)
+          - stage        = 1
+          - text_short   = <<-EOT
+                first line
+                zq7
+                last line
+            EOT
+          - whole_short  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["shtml"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_shtml = "before a&b after"
+          - list_shtml   = (sensitive)
+          - map_shtml    = (sensitive)
+          - stage        = 1
+          - text_shtml   = <<-EOT
+                first line
+                a&b
+                last line
+            EOT
+          - whole_shtml  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["slash"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_slash = "before (sensitive) after"
+          - list_slash   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_slash    = {
+              - "(sensitive)" = "value"
+              - plain                      = "kept"
+            }
+          - stage        = 1
+          - text_slash   = (sensitive)
+          - whole_slash  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["spct"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_spct = "before c%{d after"
+          - list_spct   = (sensitive)
+          - map_spct    = (sensitive)
+          - stage       = 1
+          - text_spct   = <<-EOT
+                first line
+                c%{d
+                last line
+            EOT
+          - whole_spct  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["squote"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage         = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_squote = "before q\"r after"
+          - list_squote   = (sensitive)
+          - map_squote    = (sensitive)
+          - stage         = 1
+          - text_squote   = <<-EOT
+                first line
+                q"r
+                last line
+            EOT
+          - whole_squote  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["sslash"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage         = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_sslash = "before z\\q after"
+          - list_sslash   = (sensitive)
+          - map_sslash    = (sensitive)
+          - stage         = 1
+          - text_sslash   = <<-EOT
+                first line
+                z\q
+                last line
+            EOT
+          - whole_sslash  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["stmpl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_stmpl = "before a${b after"
+          - list_stmpl   = (sensitive)
+          - map_stmpl    = (sensitive)
+          - stage        = 1
+          - text_stmpl   = <<-EOT
+                first line
+                a${b
+                last line
+            EOT
+          - whole_stmpl  = (sensitive)
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["tmpl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = (sensitive)
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_tmpl = "before (sensitive) after"
+          - list_tmpl   = [
+              - "(sensitive)",
+              - "plain",
+            ]
+          - map_tmpl    = {
+              - "(sensitive)" = "value"
+              - plain                    = "kept"
+            }
+          - stage       = 1
+          - text_tmpl   = (sensitive)
+          - whole_tmpl  = "(sensitive)"
+        } -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["(sensitive)"] will be updated in-place
+  # (moved from terraform_data.old["(sensitive)"])
+  ~ resource "terraform_data" "renamed" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["(sensitive)"] has moved to terraform_data.stayed["(sensitive)"]
+    resource "terraform_data" "stayed" {
+        id     = (sensitive)
+        # (2 unchanged attributes hidden)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = (sensitive)
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be destroyed
+  # (because module.m["(sensitive)"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = (sensitive)
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+Plan: 12 to import, 0 to add, 54 to change, 26 to destroy.
+
+Changes to Outputs:
+  ~ inside = {
+      ~ ctl    = (sensitive)
+      ~ html   = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+      ~ long   = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+      ~ multi  = (sensitive)
+      ~ pct    = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+      ~ quote  = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+      ~ sctl   = (sensitive)
+      ~ short  = (sensitive)
+      ~ shtml  = (sensitive)
+      ~ slash  = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+      ~ spct   = (sensitive)
+      ~ squote = (sensitive)
+      ~ sslash = (sensitive)
+      ~ stmpl  = (sensitive)
+      ~ tmpl   = "stage 1 holds (sensitive)" -> "stage 2 holds (sensitive)"
+    }
+  + whole  = {
+      + ctl    = (sensitive)
+      + html   = "(sensitive)"
+      + long   = "(sensitive)"
+      + multi  = (sensitive)
+      + pct    = "(sensitive)"
+      + quote  = "(sensitive)"
+      + sctl   = (sensitive)
+      + short  = (sensitive)
+      + shtml  = (sensitive)
+      + slash  = "(sensitive)"
+      + spct   = (sensitive)
+      + squote = (sensitive)
+      + sslash = (sensitive)
+      + stmpl  = (sensitive)
+      + tmpl   = "(sensitive)"
+    }

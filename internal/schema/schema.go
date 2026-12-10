@@ -1,7 +1,6 @@
 // Package schema is Writ's own view of a provider's schema: resource types
 // with Writ types on every attribute, refined by the annotation layer. The
-// provider package builds it from the wire schema; the importer and the
-// schema tool of writ mcp read it. Nothing here knows about protobuf or cty.
+// provider package builds it from the wire schema; the importer reads it. Nothing here knows about protobuf or cty.
 package schema
 
 import (

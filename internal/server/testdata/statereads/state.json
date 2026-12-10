@@ -1,0 +1,463 @@
+{
+  "version": 4,
+  "terraform_version": "1.13.11",
+  "serial": 5,
+  "lineage": "0a14e130-4371-7f89-5bf2-23bafd4c48ca",
+  "outputs": {
+    "names": {
+      "value": {
+        "eu": "eu-capable-bluejay",
+        "us": "us-clever-ape"
+      },
+      "type": [
+        "object",
+        {
+          "eu": "string",
+          "us": "string"
+        }
+      ]
+    },
+    "obj": {
+      "value": {
+        "count": 1,
+        "hidden": "hidden-value",
+        "labels": [
+          "alpha"
+        ]
+      },
+      "type": [
+        "object",
+        {
+          "count": "number",
+          "hidden": "string",
+          "labels": [
+            "tuple",
+            [
+              "string"
+            ]
+          ]
+        }
+      ],
+      "sensitive": true
+    },
+    "pw": {
+      "value": "ivGQZW4aobBnFOZ5xwYv",
+      "type": "string",
+      "sensitive": true
+    }
+  },
+  "resources": [
+    {
+      "mode": "data",
+      "type": "local_file",
+      "name": "plain",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/local\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "content": "{\"a\":1,\"b\":[1,2]}",
+            "content_base64": "eyJhIjoxLCJiIjpbMSwyXX0=",
+            "content_base64sha256": "i6pzGYRwx7tMPOFCqP1lGv/AMQ2Hi7m9FZ43pXP7SHQ=",
+            "content_base64sha512": "iqn7EQJQ0WKIx4Te0hTrfglRtT5vkxRTFFJv/l5FcvPEZpsY5/o1QuOpOydGeJQ1LjVW7VW5I/dFdnxubDfxOQ==",
+            "content_md5": "888b3f60c76285b53b3cf2d23f9a98b8",
+            "content_sha1": "bcf221bfadd4155feea1f993f73c7612b35dced2",
+            "content_sha256": "8baa73198470c7bb4c3ce142a8fd651affc0310d878bb9bd159e37a573fb4874",
+            "content_sha512": "8aa9fb110250d16288c784ded214eb7e0951b53e6f93145314526ffe5e4572f3c4669b18e7fa3542e3a93b27467894352e3556ed55b923f745767c6e6c37f139",
+            "filename": "./out/plain.json",
+            "id": "bcf221bfadd4155feea1f993f73c7612b35dced2"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "local_file",
+      "name": "multi",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/local\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "content": "line one\nline two\n",
+            "content_base64": null,
+            "content_base64sha256": "6QJPGgfSnVKtOqXhoY6U2x86n9MrieOdR8RyzZkHHhM=",
+            "content_base64sha512": "i7IeurhkipvaNIlYCghEsF/CsVUNNnJGO47KPwH8aXUOQmS5mVZ2rJztf5A45ppVvg6oFDJgwbgiex4/XVYhjw==",
+            "content_md5": "987929d61c9b69f0c6406b840aa77fd8",
+            "content_sha1": "97059669371ed42a72435dc0266a432db4348ccc",
+            "content_sha256": "e9024f1a07d29d52ad3aa5e1a18e94db1f3a9fd32b89e39d47c472cd99071e13",
+            "content_sha512": "8bb21ebab8648a9bda3489580a0844b05fc2b1550d3672463b8eca3f01fc69750e4264b9995676ac9ced7f9038e69a55be0ea8143260c1b8227b1e3f5d56218f",
+            "directory_permission": "0777",
+            "file_permission": "0777",
+            "filename": "./out/multi.txt",
+            "id": "97059669371ed42a72435dc0266a432db4348ccc",
+            "sensitive_content": null,
+            "source": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "sensitive_content"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "local_file",
+      "name": "plain",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/local\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "content": "{\"a\":1,\"b\":[1,2]}",
+            "content_base64": null,
+            "content_base64sha256": "i6pzGYRwx7tMPOFCqP1lGv/AMQ2Hi7m9FZ43pXP7SHQ=",
+            "content_base64sha512": "iqn7EQJQ0WKIx4Te0hTrfglRtT5vkxRTFFJv/l5FcvPEZpsY5/o1QuOpOydGeJQ1LjVW7VW5I/dFdnxubDfxOQ==",
+            "content_md5": "888b3f60c76285b53b3cf2d23f9a98b8",
+            "content_sha1": "bcf221bfadd4155feea1f993f73c7612b35dced2",
+            "content_sha256": "8baa73198470c7bb4c3ce142a8fd651affc0310d878bb9bd159e37a573fb4874",
+            "content_sha512": "8aa9fb110250d16288c784ded214eb7e0951b53e6f93145314526ffe5e4572f3c4669b18e7fa3542e3a93b27467894352e3556ed55b923f745767c6e6c37f139",
+            "directory_permission": "0777",
+            "file_permission": "0777",
+            "filename": "./out/plain.json",
+            "id": "bcf221bfadd4155feea1f993f73c7612b35dced2",
+            "sensitive_content": null,
+            "source": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "sensitive_content"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "local_sensitive_file",
+      "name": "cfg",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/local\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "content": "token=tok-SUPERSECRET-123",
+            "content_base64": null,
+            "content_base64sha256": "f4u0Q5DaFGgLd29zzMZzcSaHkzMVjJv+HJ1uCCfOuhA=",
+            "content_base64sha512": "bbxZqekU8YS+E+rZRlGHvEChfwT5bFQCNlLEYyKFqjR9nEACWR0EZFh/7KCqayZUfILnoVzb/98hFtL/gv0XfA==",
+            "content_md5": "072c7bdd710305f2eb2c773617869be3",
+            "content_sha1": "f1deba1d478222c7024ec4059a20b442e5179524",
+            "content_sha256": "7f8bb44390da14680b776f73ccc6737126879333158c9bfe1c9d6e0827ceba10",
+            "content_sha512": "6dbc59a9e914f184be13ead9465187bc40a17f04f96c54023652c4632285aa347d9c4002591d0464587feca0aa6b26547c82e7a15cdbffdf2116d2ff82fd177c",
+            "directory_permission": "0700",
+            "file_permission": "0700",
+            "filename": "./out/cfg.txt",
+            "id": "f1deba1d478222c7024ec4059a20b442e5179524",
+            "source": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "content"
+              }
+            ],
+            [
+              {
+                "type": "get_attr",
+                "value": "content_base64"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "random_password",
+      "name": "db",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/random\"]",
+      "instances": [
+        {
+          "schema_version": 3,
+          "attributes": {
+            "bcrypt_hash": "$2a$10$.bx0uviggtbLQzWBIriFYuL63Q0j5A1bQ7wKYg4YCsuzlfzXwm7Rq",
+            "id": "none",
+            "keepers": {
+              "a": "b"
+            },
+            "length": 20,
+            "lower": true,
+            "min_lower": 0,
+            "min_numeric": 0,
+            "min_special": 0,
+            "min_upper": 0,
+            "number": true,
+            "numeric": true,
+            "override_special": null,
+            "result": "ivGQZW4aobBnFOZ5xwYv",
+            "special": false,
+            "upper": true
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "bcrypt_hash"
+              }
+            ],
+            [
+              {
+                "type": "get_attr",
+                "value": "result"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "random_pet",
+      "name": "name",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/random\"]",
+      "instances": [
+        {
+          "index_key": "eu",
+          "schema_version": 0,
+          "attributes": {
+            "id": "eu-capable-bluejay",
+            "keepers": null,
+            "length": 2,
+            "prefix": "eu",
+            "separator": "-"
+          },
+          "sensitive_attributes": []
+        },
+        {
+          "index_key": "us",
+          "schema_version": 0,
+          "attributes": {
+            "id": "us-clever-ape",
+            "keepers": null,
+            "length": 2,
+            "prefix": "us",
+            "separator": "-"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "random_string",
+      "name": "c",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/random\"]",
+      "instances": [
+        {
+          "index_key": 0,
+          "schema_version": 2,
+          "attributes": {
+            "id": "*{\u003ea1Zii",
+            "keepers": null,
+            "length": 8,
+            "lower": true,
+            "min_lower": 0,
+            "min_numeric": 0,
+            "min_special": 0,
+            "min_upper": 0,
+            "number": true,
+            "numeric": true,
+            "override_special": null,
+            "result": "*{\u003ea1Zii",
+            "special": true,
+            "upper": true
+          },
+          "sensitive_attributes": []
+        },
+        {
+          "index_key": 1,
+          "status": "tainted",
+          "schema_version": 2,
+          "attributes": {
+            "id": "gU#l#h[:",
+            "keepers": null,
+            "length": 8,
+            "lower": true,
+            "min_lower": 0,
+            "min_numeric": 0,
+            "min_special": 0,
+            "min_upper": 0,
+            "number": true,
+            "numeric": true,
+            "override_special": null,
+            "result": "gU#l#h[:",
+            "special": true,
+            "upper": true
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "tls_private_key",
+      "name": "k",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/tls\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "algorithm": "ED25519",
+            "ecdsa_curve": "P224",
+            "id": "ee3a869c9518de5b9ccd69a1f73699c1457ed9ad",
+            "private_key_openssh": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\nc2gtZWQyNTUxOQAAACDr70YGyx/a+1Txymvqmb+cj6ast69rei1NAY3750A6ugAA\nAIiAW3x9gFt8fQAAAAtzc2gtZWQyNTUxOQAAACDr70YGyx/a+1Txymvqmb+cj6as\nt69rei1NAY3750A6ugAAAED3bM7xR+784fhpe3nzpgt9f2l5RDZ1bt/8z7P5lLPs\nqOvvRgbLH9r7VPHKa+qZv5yPpqy3r2t6LU0BjfvnQDq6AAAAAAECAwQF\n-----END OPENSSH PRIVATE KEY-----\n",
+            "private_key_pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPdszvFH7vzh+Gl7efOmC31/aXlENnVu3/zPs/mUs+yo\n-----END PRIVATE KEY-----\n",
+            "private_key_pem_pkcs8": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPdszvFH7vzh+Gl7efOmC31/aXlENnVu3/zPs/mUs+yo\n-----END PRIVATE KEY-----\n",
+            "public_key_fingerprint_md5": "52:3f:b0:9b:33:fb:ed:9e:05:6a:9c:fe:64:6c:43:e0",
+            "public_key_fingerprint_sha256": "SHA256:Ipdt4VoCC2AqlA9+kx8KhqH664iJWGCIat3EtMUONRU",
+            "public_key_openssh": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOvvRgbLH9r7VPHKa+qZv5yPpqy3r2t6LU0BjfvnQDq6\n",
+            "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6+9GBssf2vtU8cpr6pm/nI+mrLeva3otTQGN++dAOro=\n-----END PUBLIC KEY-----\n",
+            "rsa_bits": 2048
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "private_key_openssh"
+              }
+            ],
+            [
+              {
+                "type": "get_attr",
+                "value": "private_key_pem"
+              }
+            ],
+            [
+              {
+                "type": "get_attr",
+                "value": "private_key_pem_pkcs8"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "tls_self_signed_cert",
+      "name": "c",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/tls\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "allowed_uses": [
+              "digital_signature",
+              "server_auth"
+            ],
+            "cert_pem": "-----BEGIN CERTIFICATE-----\nMIIBRDCB96ADAgECAhBuyWiemKExlAdt05+cbb+DMAUGAytlcDApMRAwDgYDVQQK\nEwdFeGFtcGxlMRUwEwYDVQQDEwxleGFtcGxlLnRlc3QwHhcNMjYxMjEwMDk1ODI1\nWhcNMjYxMjExMDk1ODI1WjApMRAwDgYDVQQKEwdFeGFtcGxlMRUwEwYDVQQDEwxl\neGFtcGxlLnRlc3QwKjAFBgMrZXADIQDr70YGyx/a+1Txymvqmb+cj6ast69rei1N\nAY3750A6uqM1MDMwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMB\nMAwGA1UdEwEB/wQCMAAwBQYDK2VwA0EAAxaaev9gGFlfQp/UX58EW4RkN783o6T4\nf95XfsY4FcVQ+4kRoRG2q9E3C2Mj3wAEfdPGpmPPxL3VeLTAu5+6Cw==\n-----END CERTIFICATE-----\n",
+            "dns_names": null,
+            "early_renewal_hours": 0,
+            "id": "147260853140791296076656342565217222531",
+            "ip_addresses": null,
+            "is_ca_certificate": false,
+            "key_algorithm": "ED25519",
+            "max_path_length": null,
+            "private_key_pem": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPdszvFH7vzh+Gl7efOmC31/aXlENnVu3/zPs/mUs+yo\n-----END PRIVATE KEY-----\n",
+            "private_key_pem_wo": null,
+            "private_key_pem_wo_version": null,
+            "ready_for_renewal": false,
+            "set_authority_key_id": false,
+            "set_subject_key_id": false,
+            "subject": [
+              {
+                "common_name": "example.test",
+                "country": null,
+                "email_address": null,
+                "locality": null,
+                "organization": "Example",
+                "organizational_unit": null,
+                "postal_code": null,
+                "province": null,
+                "serial_number": null,
+                "street_address": null
+              }
+            ],
+            "uris": null,
+            "validity_end_time": "2026-12-11T15:28:25.804161127+05:30",
+            "validity_period_hours": 24,
+            "validity_start_time": "2026-12-10T15:28:25.804161127+05:30"
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "private_key_pem"
+              }
+            ],
+            [
+              {
+                "type": "get_attr",
+                "value": "private_key_pem_wo"
+              }
+            ]
+          ],
+          "dependencies": [
+            "tls_private_key.k"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "module.m",
+      "mode": "managed",
+      "type": "random_id",
+      "name": "x",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/random\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "b64_std": "ofoOwA==",
+            "b64_url": "ofoOwA",
+            "byte_length": 4,
+            "dec": "2717519552",
+            "hex": "a1fa0ec0",
+            "id": "ofoOwA",
+            "keepers": {
+              "p": "plain",
+              "s": "tok-SUPERSECRET-123"
+            },
+            "prefix": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "keepers"
+              },
+              {
+                "type": "index",
+                "value": {
+                  "value": "s",
+                  "type": "string"
+                }
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

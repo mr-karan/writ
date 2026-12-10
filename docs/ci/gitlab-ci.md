@@ -4,7 +4,7 @@ Plan merge requests without giving jobs a Git checkout, cloud credentials, or st
 
 See [How Writ works](../concepts/how-writ-works.md) for plan statuses, and [Plan and apply](../use/plan-and-apply.md) for the apply flow.
 
-The [GitLab component notes](../../ci/gitlab/README.md) list the OIDC claims the plan job uses.
+The [GitLab component notes](../../ci/gitlab/README.md) say what the plan job does and how it authenticates.
 
 ## Before you begin
 
@@ -32,6 +32,22 @@ Set a merge request approval rule with required approvals. [GitLab merge request
 ## Apply after the merge
 
 Writ plans changed stacks on the default branch. Grant `apply` to the people who apply, and have them open the default-branch plan in Writ. See [Plan and apply](../use/plan-and-apply.md).
+
+## The merge gate
+
+Each plan job checks the stack against the default branch's head, which Writ reads from GitLab for every job:
+
+- **The merge request leaves the stack unchanged.** Writ makes no plan, and the job prints that it made none and passes.
+- **The default branch has merged changes to the stack that aren't applied.** The job fails with `STACK@ENV has merged changes that are not applied. Apply plan ID first (URL), then retry this job.` Apply that plan, then retry the job. While Writ is still planning the default branch or applying its plan, the job asks again every 20 seconds for up to 15 minutes.
+- **Anything else plans as before.** That includes a merge request whose copy of the stack matches what was last applied, such as a revert, and a fix opened while the default branch's plan failed or was refused.
+
+The gate fails the job, and **Pipelines must succeed** turns that into a blocked merge. Set the merge method to **Merge commit with semi-linear history** as well: after each merge, GitLab requires every other merge request to rebase, and the rebase runs the plan jobs again against the new head. A rebase that skips the pipeline still can't merge.
+
+To merge anyway, add the label `writ-merge-anyway` to the merge request and run a new pipeline. GitLab passes labels only to a pipeline created after the label was added. The component then passes `writ plan --skip-merge-gate`. Writ records the skip on the plan (`origin.merge_gate` is `skipped`), in the audit log, and in the merge request comment. That plan includes the changes that aren't applied yet.
+
+The gate checks GitLab merge request pipelines only. A GitHub pull request's run plans as before.
+
+The gate protects against mistakes, not against people. Anyone who can label a merge request or edit its `.gitlab-ci.yml` can skip it, and a person still applies every plan.
 
 ## How a job gets its token
 
@@ -68,4 +84,3 @@ The plan job prints each plan in its log. To also see them on the merge request,
 
 - [Plan and apply](../use/plan-and-apply.md): apply, recover lost responses, and override policy.
 - [Sign in and access](../server/sign-in-and-access.md): configure browser and CLI sign-in, teams, and grants.
-- [Set up webhooks](webhooks.md): receive GitLab push events within seconds.

@@ -204,13 +204,6 @@ func (inv *invocation) run(args []string) int {
 	}
 	inv.command, inv.pos = name, rest
 	pos, err := parseInterleaved(fs, rest)
-	if name == "apply" && err != nil {
-		switch err.Error() {
-		case "flag provided but not defined: -merged", "flag provided but not defined: -yes",
-			"flag provided but not defined: -repo", "flag provided but not defined: -commit", "flag provided but not defined: -stack":
-			return inv.stopped(&cli.UsageError{Msg: err.Error() + ". Open the default-branch plan in Writ or run writ apply --remote PLAN_ID"})
-		}
-	}
 	if errors.Is(err, flag.ErrHelp) {
 		printHelp(stdout, name, pos, fs)
 		return cli.ExitOK
@@ -219,10 +212,10 @@ func (inv *invocation) run(args []string) int {
 		return inv.stopped(&cli.UsageError{Msg: err.Error()})
 	}
 	inv.pos = pos
-	if g.server != "" && name != "login" && name != "logout" && name != "repo" && name != "ui" && name != "ci" && name != "mcp" {
+	if g.server != "" && name != "login" && name != "logout" && name != "repo" && name != "ui" && name != "ci" {
 		f := fs.Lookup("remote")
 		if f == nil {
-			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, show, runs, audit, whoami, repo, ci, ui, and mcp"})
+			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, show, runs, audit, state, output, whoami, repo, ci, and ui"})
 		}
 		_ = f.Value.Set("true")
 	}
@@ -366,6 +359,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		commit := fs.String("commit", "", "in CI, verify the job token names this full commit `SHA`")
 		defaultBranch := fs.Bool("default-branch", false, "plan the newest commit of the repository's default branch")
 		slotWait := fs.Duration("slot-wait", 0, "wait for a plan slot or Git host rate limit, such as 15m, up to 1h")
+		skipGate := fs.Bool("skip-merge-gate", false, "in a GitLab merge request's pipeline, plan even when the default branch has merged changes to the stack that are not applied")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if err := noArgs(name, pos); err != nil {
 				return err
@@ -373,7 +367,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			if err := remoteOnly(rem); err != nil {
 				return err
 			}
-			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, DefaultBranch: *defaultBranch, SlotWait: *slotWait, InferEnv: !flagSet(fs, "remote") && fs.Lookup("server").Value.String() != "dev"})
+			return app.RemotePlan(ctx, cli.RemotePlanOptions{RemoteOptions: cli.RemoteOptions{Stack: *stackName}, JSON: *j, HintMergeRequest: *mr, Repo: *repo, Commit: *commit, DefaultBranch: *defaultBranch, SlotWait: *slotWait, SkipMergeGate: *skipGate, InferEnv: !flagSet(fs, "remote") && fs.Lookup("server").Value.String() != "dev"})
 		}, nil
 	case "apply":
 		j := asJSON()
@@ -397,9 +391,30 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		serial := fs.Int64("serial", 0, "with adopt: the serial `N` of a stack's state on S3")
 		reason := fs.String("reason", "", "why, such as the ticket, `10 to 500 characters`; with adopt, also where the state came from")
 		out := fs.String("out", "", "with pull: write the state to this new `file`, readable only by you, not to stdout")
-		const usage = "state takes adopt, migrate, move, or pull: writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3; " +
+		stackName := fs.String("stack", "", "with list and show: select a stack by `name`; default the stack in --dir")
+		const usage = "state takes list, show, adopt, migrate, move, or pull: writ state list; writ state show ADDRESS; writ state adopt STACK --env ENV --version N --reason TEXT, or --serial N for a stack on S3; " +
 			"writ state migrate STACK --env ENV --reason TEXT; writ state move FROM TO --env ENV --reason TEXT; writ state pull STACK --env ENV --reason TEXT [--out FILE]"
 		return func(ctx context.Context, app *cli.App, pos []string) error {
+			if len(pos) > 0 && (pos[0] == "list" || pos[0] == "show") {
+				if *version != 0 || *serial != 0 || *reason != "" || *out != "" {
+					return &cli.UsageError{Msg: "writ state " + pos[0] + " takes only --stack, --env, and --json"}
+				}
+				o := cli.StateReadOptions{JSON: *j, Stack: *stackName}
+				if pos[0] == "list" {
+					if len(pos) != 1 {
+						return &cli.UsageError{Msg: "state list takes no arguments: writ state list [--stack STACK]"}
+					}
+					return app.StateList(ctx, o)
+				}
+				if len(pos) != 2 {
+					return &cli.UsageError{Msg: "state show takes one address: writ state show 'random_pet.name[\"a\"]'"}
+				}
+				o.Address = pos[1]
+				return app.StateShow(ctx, o)
+			}
+			if *stackName != "" {
+				return &cli.UsageError{Msg: "--stack goes with writ state list and writ state show; the other subcommands take the stack as an argument"}
+			}
 			if len(pos) < 2 || pos[0] == "move" && len(pos) != 3 || pos[0] != "move" && len(pos) != 2 {
 				return &cli.UsageError{Msg: usage}
 			}
@@ -420,6 +435,22 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 				return app.StatePull(ctx, cli.StatePullOptions{JSON: *j, Stack: pos[1], Reason: *reason, Out: *out})
 			}
 			return &cli.UsageError{Msg: usage}
+		}, nil
+	case "output":
+		j := asJSON()
+		rem, stackName := remote()
+		return func(ctx context.Context, app *cli.App, pos []string) error {
+			if len(pos) > 1 {
+				return &cli.UsageError{Msg: "output takes at most one output name: writ output [NAME]"}
+			}
+			if err := remoteOnly(rem); err != nil {
+				return err
+			}
+			o := cli.StateReadOptions{JSON: *j, Stack: *stackName}
+			if len(pos) == 1 {
+				o.Name = pos[0]
+			}
+			return app.Output(ctx, o)
 		}, nil
 	case "import":
 		j := asJSON()
@@ -450,24 +481,6 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 			}
 			return &cli.UsageError{Msg: "import takes bulk, writ import bulk SELECTION.json or writ import bulk --type TYPE --id ID, or accept, writ import accept --imports FILE PLAN"}
 		}, nil
-	case "agent":
-		j := asJSON()
-		printOnly := fs.Bool("print", false, "write nothing; print the section of AGENTS.md and the skill files")
-		force := fs.Bool("force", false, "replace skill files that differ from this writ's")
-		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if len(pos) != 1 || pos[0] != "init" {
-				return &cli.UsageError{Msg: "agent takes init: writ agent init"}
-			}
-			return app.AgentInit(ctx, cli.AgentInitOptions{JSON: *j, Print: *printOnly, Force: *force})
-		}, nil
-	case "mcp":
-		allow := fs.Bool("allow-providers", false, "also serve import_bulk, which starts the stack's providers with this process's environment, credentials, and file access, and let schema download a provider Writ's cache lacks")
-		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if err := noArgs(name, pos); err != nil {
-				return err
-			}
-			return app.MCP(ctx, cli.MCPOptions{AllowProviders: *allow})
-		}, nil
 	case "status":
 		rem := fs.Bool("remote", true, "ask the control plane")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
@@ -487,7 +500,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		fs.StringVar(&o.Repo, "repo", "", "plans from this repository")
 		fs.StringVar(&o.Commit, "commit", "", "plans from this full commit SHA")
 		fs.Int64Var(&o.MergeRequest, "mr", 0, "plans from this merge request number")
-		fs.StringVar(&o.Status, "status", "", "the plans of this `status`, such as pending or applied")
+		fs.StringVar(&o.Status, "status", "", "the plans of this `status`, such as ready, preview, or applied")
 		fs.StringVar(&o.StartedBy, "started-by", "", "the plans that `person` or `ci` started: a person's session or a CI job's token")
 		fs.StringVar(&o.Cursor, "cursor", "", "the `cursor` of the next page, as the last page printed it")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
@@ -542,14 +555,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 	case "show":
 		j := asJSON()
 		rem := fs.Bool("remote", true, "show a plan writ serve keeps; show has no local form")
-		request := fs.String("request", "", "with --remote: the `key` of an apply request, as writ apply --remote prints it; prints the run it started, or that none did, and closes a key with no run")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
-			if *request != "" {
-				if len(pos) != 0 || !*rem {
-					return &cli.UsageError{Msg: "show --request takes no plan id: writ show --remote --request KEY"}
-				}
-				return app.Show(ctx, cli.ShowOptions{JSON: *j, Request: *request})
-			}
 			id, err := oneArg(name, "plan ID", pos)
 			if err != nil {
 				return err

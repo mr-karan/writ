@@ -1,8 +1,8 @@
 {
   description = "Writ: a typed infrastructure-as-code language and its control plane";
 
-  # One pinned nixpkgs, locked in flake.lock, builds the package, the
-  # image, and the NixOS module check. Its Go is the version in go.mod, and
+  # One pinned nixpkgs, locked in flake.lock, builds the package and the
+  # image. Its Go is the version in go.mod, and
   # its OpenTofu is 1.13.9, the one version Writ runs.
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/d4f25a3e562008648d45bcf2d70bcc7422cad84e";
 
@@ -51,33 +51,10 @@
         };
       });
 
-      nixosModules = rec {
-        writ = { pkgs, lib, ... }: {
-          # The host can use a different nixpkgs. Writ requires this OpenTofu.
-          imports = [ ./deploy/nixos/writ-serve.nix ];
-          services.writ = {
-            package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.writ;
-            tofuPackage = lib.mkDefault nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.opentofu;
-          };
-        };
-        writ-serve = writ;
-        default = writ;
-      };
-
       # Leaves out aws-emulator, a 187 MB download that only its e2e recipe
       # needs.
       checks = forAll systems (
-        pkgs:
-        let
-          system = pkgs.stdenv.hostPlatform.system;
-        in
-        removeAttrs self.packages.${system} [ "aws-emulator" ]
-        // lib.optionalAttrs (system == "x86_64-linux") {
-          nixos-serve = import ./deploy/nixos/test.nix {
-            inherit pkgs;
-            writModule = self.nixosModules.writ;
-          };
-        }
+        pkgs: removeAttrs self.packages.${pkgs.stdenv.hostPlatform.system} [ "aws-emulator" ]
       );
 
       devShells = forAll systems (pkgs: {

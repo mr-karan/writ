@@ -8,7 +8,7 @@ Every error Writ prints carries a `class` (such as `saved-plan` or `denied`) so 
 | --- | --- |
 | `0` | Succeeded. |
 | `1` | Operation failed: diagnostic, refused/failed plan or apply, server refusal, or runtime error. |
-| `2` | Invalid command line or preconditions (unknown flag, missing arg, non-stack directory, no control plane). Note: `writ agent init` may write `AGENTS.md` before exiting 2 on a later symlink error. |
+| `2` | Invalid command line or preconditions (unknown flag, missing arg, non-stack directory, no control plane). |
 | `130` | Interrupted by `SIGINT` or `SIGTERM`. |
 
 With `--json`, stdout always contains one JSON document on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
@@ -39,8 +39,8 @@ Output of real runs, 2026-11-16.
 
 | Class | Meaning | Exit code | HTTP status |
 | --- | --- | --- | --- |
-| [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions (`writ agent init` may still write `AGENTS.md` before exiting 2 on a symlink error); `1` for server refusals or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
-| [`auth`](#auth) | Missing or invalid token, spent CI token, or failed webhook verification | `1` | `401` |
+| [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions; `1` for server refusals or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
+| [`auth`](#auth) | Missing or invalid token, or spent CI token | `1` | `401` |
 | [`denied`](#denied) | Grant required | `1` | `403` |
 | [`policy`](#policy) | Mandatory Rego policy refused the apply | `1` | `403` |
 | [`state`](#state) | Plan stale/expired/`no-changes`, stack busy, or key closed | `1` | `409` (`404` when `writ state adopt` specifies an unknown version or serial) |
@@ -63,7 +63,6 @@ Common messages:
 - `plan ID is of env ENV, which this config no longer serves`
 - `the config pins the repositories with repos, so they are added there and reviewed with the config`
 - `more than N requests a second from PRINCIPAL`
-- `more than 10 webhook deliveries a second from ADDRESS`, `more than 5 webhook deliveries a second for repository NAME`
 - `writ serve is running N applies; try again when one ends`
 - `the apply ran past limits.apply_timeout, DURATION: OpenTofu was interrupted, started no more changes, and wrote the state it reached; plan again`
 
@@ -77,9 +76,8 @@ Common messages:
 - `the Authorization header is not Bearer TOKEN`
 - `the session ended, ran out, or is not one writ login gave: sign in again with writ login URL`
 - `the sign-in is unknown, finished, or ran out: run writ login again`
-- `the delivery failed verification` (any [webhook](../ci/webhooks.md) failure, including a body over 1 MiB; inspect the audit row's `check`)
 
-**Recovery:** Re-run `writ login`, re-run the CI job for a fresh OIDC token, or check the webhook secret and audit `check` ([API](../server/api.md)).
+**Recovery:** Re-run `writ login`, or re-run the CI job for a fresh OIDC token ([API](../server/api.md)).
 
 ## `denied`
 
@@ -87,7 +85,6 @@ Common messages:
 
 - `You may not apply to STACK@ENV. Ask an administrator to check your apply grants and risk classes.`
 - `A person applies merged plans in Writ. Remove the CI apply job. Open the default-branch plan in Writ, or run writ apply --remote PLAN_ID from a signed-in session.`
-- `the key KEY started a run of another principal`
 
 **Recovery:** Check your apply grants ([Plan and apply](../use/plan-and-apply.md)).
 
@@ -107,18 +104,16 @@ Common messages:
 - `Writ could not verify that plan ID still matches state. Plan again.`
 - `Another run is applying to STACK@ENV. Try again when it ends.`
 - `plan ID is a drift check of STACK@ENV, which writ serve never applies: plan the stack to change it`
-- `the key KEY is closed with no run: no run started; run the command again`
 - `state version N of STACK@ENV is not its newest, version N: adopt the newest`
 - `an apply of STACK@ENV runs, which may write a newer state: adopt after it ends`
 
-**Recovery:** Plan again, wait for the active apply, or adopt the newest state. For a speculative plan, push the commit and plan it ([Why a ready plan can still be refused](../concepts/how-writ-works.md#why-a-ready-plan-can-still-be-refused)).
+**Recovery:** Plan again, wait for the active apply, or adopt the newest state. See [Why a ready plan can still be refused](../concepts/how-writ-works.md#why-a-ready-plan-can-still-be-refused).
 
 ## `saved-plan`
 
 Common messages:
 
 - `This plan has no saved plan. Plan the commit again.`
-- `This speculative plan is of files a client sent. Push the commit and plan it.`
 
 **Recovery:** Plan the current default branch ([Plan and apply](../use/plan-and-apply.md)).
 
@@ -127,12 +122,12 @@ Common messages:
 Common messages:
 
 - `the control database failed; the request id is ID`
-- `the control database failed as run ID began, and writ serve cannot tell yet whether it started; ask with: writ show --remote --request KEY`
-- `no run started: writ serve closed the key KEY of this command's requests with no run; run the command again`
-- `writ serve did not say whether the apply request with the key KEY started a run; ask later with: writ show --remote --request KEY`
+- `the control database failed as run ID began, and no run started: run the command again; the request id is ID`
+- `the control database failed as run ID began, and writ serve cannot tell whether it started: run the command again, which answers with the run if it started; the request id is ID`
+- `the apply request got no answer after 5 tries: ERROR; run the command again, which starts no second run`
 - `the identity provider of issuer ISSUER did not start a sign-in: REASON`
 
-**Recovery:** Retry later. For a lost apply response, always run `writ show --remote --request KEY` before retrying ([Plan and apply](../use/plan-and-apply.md)). Give admins the request ID.
+**Recovery:** Retry later. An apply sent again starts no second run ([Plan and apply](../use/plan-and-apply.md)). Give admins the request ID.
 
 ## `provider`
 

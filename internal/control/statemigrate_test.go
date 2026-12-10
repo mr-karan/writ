@@ -120,6 +120,12 @@ func TestMigrateState(t *testing.T) {
 		if v, err := s.LatestState(ctx, "prod", "app"); err != nil || v.Version != control.MigratedVersion || v.Serial != 5 || v.Lineage != "L" || v.SHA256 != "abc" || string(v.Sealed) != "sealed state" {
 			t.Fatalf("the migrated state version: %+v %v", v, err)
 		}
+		if v, err := s.LatestStateHead(ctx, "prod", "app"); err != nil || v.Version != control.MigratedVersion || v.Serial != 5 || v.Lineage != "L" || v.SHA256 != "abc" || v.Sealed != nil {
+			t.Fatalf("the head of the migrated state version: %+v %v", v, err)
+		}
+		if _, err := s.LatestStateHead(ctx, "prod", "nothing"); !errors.Is(err, control.ErrNotFound) {
+			t.Fatalf("the head of a stack with no state version: %v", err)
+		}
 		if set, err := s.IndexSecrets(ctx, "prod", "app", control.MigratedVersion); err != nil || string(set) != "sealed set" {
 			t.Fatalf("the migrated secret set: %q %v", set, err)
 		}

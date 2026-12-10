@@ -18,7 +18,7 @@ import (
 var readableStacks = []string{"web", "web2", "apps/api", "apps/api/v2", "apps", "data/pg", "data/eu/pg", "data", "net.core", "netXcore"}
 
 // readableRows seeds n plans over three environments and every stack,
-// a third of them pending, several a millisecond so ref breaks ties.
+// a third of them ready, several a millisecond so ref breaks ties.
 func readableRows(n int) []keepRow {
 	var rows []keepRow
 	for i := range n {
@@ -26,7 +26,7 @@ func readableRows(n int) []keepRow {
 			ref:    fmt.Sprintf("P%03d", i),
 			env:    []string{"prod", "staging", "dev"}[i%3],
 			stack:  readableStacks[i%len(readableStacks)],
-			status: []string{"pending", "applied", "failed"}[i/3%3],
+			status: []string{"ready", "applied", "failed"}[i/3%3],
 			at:     int64(1 + i/4),
 		}
 		rows = append(rows, r)

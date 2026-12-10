@@ -137,7 +137,7 @@ const defaultPlanDue = `
 			ORDER BY n.seq DESC LIMIT 1)
 		AND p.repo = d.repo AND p.source_ref = q.source_ref AND p.source_ref_check = 'on-ref'
 		AND (q.source_commit IN (r.head, d.source_commit) OR d.source_digest <> '' AND q.source_digest = d.source_digest AND q.requested_at >= d.changed_at)
-		AND (p.status = 'no-changes' OR p.status IN ('pending', 'approved') AND p.expires_at > ? AND
+		AND (p.status = 'no-changes' OR p.status = 'ready' AND p.expires_at > ? AND
 			(p.superseded_by IS NULL OR p.superseded_by = p.id))
 		AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.ended_at >= p.requested_at))
 	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
@@ -271,7 +271,7 @@ func (s *Store) DefaultPlanAt(ctx context.Context, p Plan, head, digest string, 
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(id, ref), status FROM plans
 		WHERE repo = ? AND env = ? AND stack = ? AND source_ref = ? AND source_ref_check = 'on-ref' AND source_commit = ?
 		AND (status = 'planning' OR source_digest = ? AND (status = 'no-changes'
-			OR status IN ('pending', 'approved') AND expires_at > ? AND (superseded_by IS NULL OR superseded_by = id)))
+			OR status = 'ready' AND expires_at > ? AND (superseded_by IS NULL OR superseded_by = id)))
 		ORDER BY seq DESC LIMIT 1`,
 		p.Source.Repo, p.Env, p.Stack, p.Source.Ref, head, digest, now.UnixMilli()).Scan(&id, &status)
 	if errors.Is(err, sqldb.ErrNoRows) {
@@ -321,4 +321,100 @@ func (s *Store) RepeatedDefaultPlanFailure(ctx context.Context, ref string) (boo
 		WHERE p.ref = ? AND p.author_person = ? AND q.author_person = ? AND q.status IN ('failed', 'refused'))`,
 		ref, DefaultPlanPerson, DefaultPlanPerson).Scan(&repeated)
 	return repeated, err
+}
+
+// pendingCandidate is the SQL condition that plan p is a plan of its
+// repository's default branch, and not a request that stands for a plan
+// an earlier request made.
+func pendingCandidate(p string) string {
+	return p + ".source_ref_check = 'on-ref' AND " + p + ".source_ref = (SELECT 'refs/heads/' || r.default_branch FROM repos r WHERE r.name = " + p + ".repo)" +
+		" AND (" + p + ".id IS NOT NULL OR " + p + ".superseded_by IS NULL)"
+}
+
+// newestDefault is the SQL condition that plan p, a pendingCandidate, is
+// the newest plan of its stack@env's default branch. Plans go by seq,
+// with two exceptions. A plan of a commit Writ read before p's commit
+// never counts as newer, as newerCommit says, and a plan of a commit Writ
+// read after p's commit counts as newer even when made first. And a plan
+// that failed or was refused with no plan id never counts as newer than
+// a plan of the same commit that has one: as newerPlanID says, it leaves
+// the earlier plan applicable, so a failed attempt to plan again leaves
+// that plan where it was.
+func newestDefault() string {
+	unsaved := func(p string) string { return "(" + p + ".id IS NULL AND " + p + ".status IN ('failed', 'refused'))" }
+	return `NOT EXISTS (SELECT 1 FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.seq <> p.seq AND ` + pendingCandidate("n") + ` AND (
+		(n.seq > p.seq AND ` + newerCommit + ` AND NOT (n.source_commit = p.source_commit AND ` + unsaved("n") + ` AND NOT ` + unsaved("p") + `))
+		OR (n.seq < p.seq AND (` + laterCommit + ` OR n.source_commit = p.source_commit AND ` + unsaved("p") + ` AND NOT ` + unsaved("n") + `))))`
+}
+
+// laterCommit holds when plan n is of a commit Writ read after plan p's
+// commit: newerCommit with the plans' places swapped.
+const laterCommit = `EXISTS (SELECT 1 FROM repo_commits nc JOIN repo_commits pc ON pc.repo = p.repo AND pc.sha = p.source_commit
+	WHERE nc.repo = n.repo AND nc.sha = n.source_commit AND nc.sha <> pc.sha AND pc.read_at < nc.read_at)`
+
+// PendingApplies are the default-branch plans that wait for a person to
+// apply them, at most one for each stack@env, by env and stack: the
+// newest plan of a stack@env's default branch, as newestDefault says,
+// when it is planning, ready and not expired, or applying. A newest plan
+// that ended any other way, such as applied, no-changes, failed, or
+// expired, leaves its stack@env out. env and stack narrow the list when
+// set, and keep, when set, drops each stack@env it reports false for.
+func (s *Store) PendingApplies(ctx context.Context, env, stack string, keep func(env, stack string) bool, now time.Time) ([]Plan, error) {
+	where := pendingCandidate("p") + " AND " + newestDefault() + `
+		AND (p.status IN ('planning', 'applying') OR p.` + storedLive + ` AND p.expires_at > ?)`
+	args := []any{now.UnixMilli(), now.UnixMilli()}
+	if env != "" {
+		where += " AND p.env = ?"
+		args = append(args, env)
+	}
+	if stack != "" {
+		where += " AND p.stack = ?"
+		args = append(args, stack)
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT "+planColumns+" FROM plans p WHERE "+where+" ORDER BY p.env, p.stack", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Plan
+	for rows.Next() {
+		p, err := scanPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		if keep == nil || keep(p.Env, p.Stack) {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
+}
+
+// DefaultBranchPlans is what the merge gate reads of a stack@env's default
+// branch: Newest is its newest plan, as newestDefault says, a request that
+// stands for an earlier plan aside, nil when it has none, and Settled the source digest of the
+// newest of those plans that applied or found no changes, "" when none
+// did.
+type DefaultBranchPlans struct {
+	Newest  *Plan
+	Settled string
+}
+
+// DefaultBranchPlans reads what the merge gate decides on for stack in env.
+func (s *Store) DefaultBranchPlans(ctx context.Context, env, stack string, now time.Time) (DefaultBranchPlans, error) {
+	var out DefaultBranchPlans
+	p, err := scanPlan(s.db.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans p WHERE p.env = ? AND p.stack = ? AND "+pendingCandidate("p")+
+		" AND "+newestDefault()+" ORDER BY p.seq DESC LIMIT 1", now.UnixMilli(), env, stack))
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Newest = &p
+	err = s.db.QueryRowContext(ctx, "SELECT p.source_digest FROM plans p WHERE p.env = ? AND p.stack = ? AND p.status IN ('applied', 'no-changes') AND "+
+		pendingCandidate("p")+" ORDER BY p.seq DESC LIMIT 1", env, stack).Scan(&out.Settled)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		err = nil
+	}
+	return out, err
 }

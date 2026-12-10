@@ -68,10 +68,6 @@ type Config struct {
 	PinRepos bool
 	// PollEvery is how often each repository's default branch is polled.
 	PollEvery time.Duration
-	// PollEveryWithHook is how often the default branch of a repository
-	// with a webhook is polled, as a backstop for a delivery the forge
-	// never sent. It is never shorter than PollEvery.
-	PollEveryWithHook time.Duration
 	// Tofu is how writ serve runs OpenTofu for the stacks of .tf files.
 	// Nil refuses them.
 	Tofu *Tofu
@@ -172,10 +168,6 @@ type RepoSpec struct {
 	Path string
 	// Prefix is put before each stack's directory to make its name.
 	Prefix string
-	// WebhookSecretFile, set only on a repository the config pins, holds
-	// the secret its forge's webhook deliveries prove themselves with.
-	// writ serve reads it for each delivery and never shows or logs it.
-	WebhookSecretFile string
 	// WriteTokenFile, set only on a repository the config pins, replaces
 	// its forge's write_token_file for it, such as a GitLab project
 	// access token of that project.
@@ -329,7 +321,6 @@ const (
 	DefaultRunCPUs            = 2
 	DefaultRunScratch         = 8 << 30
 	DefaultPollEvery          = time.Minute
-	DefaultPollEveryWithHook  = 5 * time.Minute
 	// DefaultListen is listen when the config sets none, the address
 	// writ serve --dev listens on too.
 	DefaultListen = "127.0.0.1:7340"

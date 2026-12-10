@@ -1,0 +1,1203 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place (current -> planned)
+  - destroy
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.imported["html"] will be updated in-place
+  # (imported from "mx-canary&amp<lt>gt-6e")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary&amp<lt>gt-6e"
+      + input  = "imported html"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["long"] will be updated in-place
+  # (imported from "mx-canary-long-5d1c0e")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary-long-5d1c0e"
+      + input  = "imported long"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["pct"] will be updated in-place
+  # (imported from "mx-canary-%{pct}-55bb")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary-%{pct}-55bb"
+      + input  = "imported pct"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["quote"] will be updated in-place
+  # (imported from "mx-canary"quote-4f")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary\"quote-4f"
+      + input  = "imported quote"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["short"] will be updated in-place
+  # (imported from "zq7")
+  ~ resource "terraform_data" "imported" {
+        id     = "zq7"
+      + input  = "imported short"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["shtml"] will be updated in-place
+  # (imported from "a&b")
+  ~ resource "terraform_data" "imported" {
+        id     = "a&b"
+      + input  = "imported shtml"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["slash"] will be updated in-place
+  # (imported from "mx-canary\back-slash-2b")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary\\back-slash-2b"
+      + input  = "imported slash"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["spct"] will be updated in-place
+  # (imported from "c%{d")
+  ~ resource "terraform_data" "imported" {
+        id     = "c%{d"
+      + input  = "imported spct"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["squote"] will be updated in-place
+  # (imported from "q"r")
+  ~ resource "terraform_data" "imported" {
+        id     = "q\"r"
+      + input  = "imported squote"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["sslash"] will be updated in-place
+  # (imported from "z\q")
+  ~ resource "terraform_data" "imported" {
+        id     = "z\\q"
+      + input  = "imported sslash"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["stmpl"] will be updated in-place
+  # (imported from "a${b")
+  ~ resource "terraform_data" "imported" {
+        id     = "a${b"
+      + input  = "imported stmpl"
+      + output = (known after apply)
+    }
+
+  # terraform_data.imported["tmpl"] will be updated in-place
+  # (imported from "mx-canary-${tmpl}-77aa")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary-${tmpl}-77aa"
+      + input  = "imported tmpl"
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["ctl"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "ed472175-4a3d-65ca-31be-ca214fa4123e"
+      ~ input  = {
+          ~ doc_ctl = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage   = 1 -> 2
+        }
+      ~ output = {
+          - doc_ctl = jsonencode(
+                {
+                  - k = "mx-canary\x01ctl-\ttab-8d"
+                  - n = 1
+                }
+            )
+          - stage   = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["html"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "8015fad6-c354-8b5e-7d79-f7d5397b7278"
+      ~ input  = {
+          ~ doc_html = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_html = jsonencode(
+                {
+                  - k = "mx-canary&amp<lt>gt-6e"
+                  - n = 1
+                }
+            )
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["long"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "d7ac6088-56af-e65d-89d9-41c83f6a5a37"
+      ~ input  = {
+          ~ doc_long = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_long = jsonencode(
+                {
+                  - k = "mx-canary-long-5d1c0e"
+                  - n = 1
+                }
+            )
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["multi"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "179d093d-2779-072e-e8c3-4eb3b782b93a"
+      ~ input  = {
+          ~ doc_multi = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_multi = jsonencode(
+                {
+                  - k = <<-EOT
+                        mx-canary-multi-one-7f
+                        mx-canary-multi-two-3a
+                        mx-canary-multi-three-9c
+                    EOT
+                  - n = 1
+                }
+            )
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["pct"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "3e5ab083-305d-ab0a-7a61-75a557d4f897"
+      ~ input  = {
+          ~ doc_pct = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage   = 1 -> 2
+        }
+      ~ output = {
+          - doc_pct = jsonencode(
+                {
+                  - k = "mx-canary-%{pct}-55bb"
+                  - n = 1
+                }
+            )
+          - stage   = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["quote"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "ab18ff33-fb99-5556-9f9c-eadc46d02988"
+      ~ input  = {
+          ~ doc_quote = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_quote = jsonencode(
+                {
+                  - k = "mx-canary\"quote-4f"
+                  - n = 1
+                }
+            )
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["slash"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "8528e84a-e1ac-6b77-4a16-9ae208469350"
+      ~ input  = {
+          ~ doc_slash = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage     = 1 -> 2
+        }
+      ~ output = {
+          - doc_slash = jsonencode(
+                {
+                  - k = "mx-canary\\back-slash-2b"
+                  - n = 1
+                }
+            )
+          - stage     = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.json["tmpl"] will be updated in-place
+  ~ resource "terraform_data" "json" {
+        id     = "7199bd99-9998-854d-5151-16dd80ff80da"
+      ~ input  = {
+          ~ doc_tmpl = jsonencode(
+              ~ {
+                  ~ n = 1 -> 2
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ stage    = 1 -> 2
+        }
+      ~ output = {
+          - doc_tmpl = jsonencode(
+                {
+                  - k = "mx-canary-${tmpl}-77aa"
+                  - n = 1
+                }
+            )
+          - stage    = 1
+        } -> (known after apply)
+    }
+
+  # terraform_data.keyed["a$${b"] will be destroyed
+  # (because key ["a${b"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "7886a2bf-819a-6ff9-f4ea-0f14f836949b" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["a&b"] will be destroyed
+  # (because key ["a\u0026b"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "f0971d3a-3ba7-a8af-a3ee-4193a0c20716" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["c\u0001d"] will be destroyed
+  # (because key ["c\u0001d"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "d07ea312-0ea3-939e-56d0-f97ab3187a34" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["c%%{d"] will be destroyed
+  # (because key ["c%{d"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "5a2f6d26-8c4a-74dd-f025-d201f402c045" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary\u0001ctl-\ttab-8d"] will be destroyed
+  # (because key ["mx-canary\u0001ctl-\ttab-8d"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "69dcc650-8a58-2b6c-6c6d-60daaeaff9af" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary\"quote-4f"] will be destroyed
+  # (because key ["mx-canary\"quote-4f"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "f26f0800-cb9c-9c85-3957-29239e2f3d61" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary&amp<lt>gt-6e"] will be destroyed
+  # (because key ["mx-canary\u0026amp\u003clt\u003egt-6e"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "046098e5-c8da-4e51-c99d-5a59e211bf8b" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary-$${tmpl}-77aa"] will be destroyed
+  # (because key ["mx-canary-${tmpl}-77aa"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "c9b2baca-12ec-f353-7253-fa70c542bd80" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary-%%{pct}-55bb"] will be destroyed
+  # (because key ["mx-canary-%{pct}-55bb"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "c5785c8d-fba2-8e35-69c3-35c46eb37275" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary-long-5d1c0e"] will be updated in-place
+  ~ resource "terraform_data" "keyed" {
+        id     = "1981e151-cd21-9472-83ae-380d7a5a22a4"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] will be destroyed
+  # (because key ["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "980e5128-e090-cca3-d540-f2a905dd8cb4" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["mx-canary\\back-slash-2b"] will be destroyed
+  # (because key ["mx-canary\\back-slash-2b"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "644ddcdc-74c6-f644-a17a-cc420917177e" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["q\"r"] will be destroyed
+  # (because key ["q\"r"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "f5772e76-0065-743d-fbd5-ce8e9eef03e8" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["z\\q"] will be destroyed
+  # (because key ["z\\q"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "df5ee2bc-e278-9202-f01e-8ae8844a7a90" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.keyed["zq7"] will be destroyed
+  # (because key ["zq7"] is not in for_each map)
+  - resource "terraform_data" "keyed" {
+      - id     = "4156c513-141d-5496-4a05-044eaaafc565" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # terraform_data.place["ctl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "4c77564d-9c26-bcc5-b60c-a80ba4e5ac3a"
+      ~ input  = {
+          ~ stage      = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_ctl = "before mx-canary\x01ctl-\ttab-8d after"
+          - list_ctl   = [
+              - "mx-canary\x01ctl-\ttab-8d",
+              - "plain",
+            ]
+          - map_ctl    = {
+              - "mx-canary\x01ctl-\ttab-8d" = "value"
+              - plain                       = "kept"
+            }
+          - stage      = 1
+          - text_ctl   = <<-EOT
+                first line
+                mx-canaryctl-	tab-8d
+                last line
+            EOT
+          - whole_ctl  = "mx-canary\x01ctl-\ttab-8d"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["html"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "27c0fe90-461a-7457-91e2-d592abddee7e"
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_html = "before mx-canary&amp<lt>gt-6e after"
+          - list_html   = [
+              - "mx-canary&amp<lt>gt-6e",
+              - "plain",
+            ]
+          - map_html    = {
+              - "mx-canary&amp<lt>gt-6e" = "value"
+              - plain                    = "kept"
+            }
+          - stage       = 1
+          - text_html   = <<-EOT
+                first line
+                mx-canary&amp<lt>gt-6e
+                last line
+            EOT
+          - whole_html  = "mx-canary&amp<lt>gt-6e"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["long"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "0bef5545-08e1-daf3-e24c-9434babce9e5"
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_long = "before mx-canary-long-5d1c0e after"
+          - list_long   = [
+              - "mx-canary-long-5d1c0e",
+              - "plain",
+            ]
+          - map_long    = {
+              - mx-canary-long-5d1c0e = "value"
+              - plain                 = "kept"
+            }
+          - stage       = 1
+          - text_long   = <<-EOT
+                first line
+                mx-canary-long-5d1c0e
+                last line
+            EOT
+          - whole_long  = "mx-canary-long-5d1c0e"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["multi"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "8458de7d-b785-e11e-4bdf-d3e82f6d3538"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_multi = <<-EOT
+                before mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c after
+            EOT
+          - list_multi   = [
+              - <<-EOT
+                    mx-canary-multi-one-7f
+                    mx-canary-multi-two-3a
+                    mx-canary-multi-three-9c
+                EOT,
+              - "plain",
+            ]
+          - map_multi    = {
+              - "mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c" = "value"
+              - plain                                                                      = "kept"
+            }
+          - stage        = 1
+          - text_multi   = <<-EOT
+                first line
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+                last line
+            EOT
+          - whole_multi  = <<-EOT
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+            EOT
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["pct"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "b74fda74-11e9-0528-c17d-7cafa4f77386"
+      ~ input  = {
+          ~ stage      = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_pct = "before mx-canary-%{pct}-55bb after"
+          - list_pct   = [
+              - "mx-canary-%{pct}-55bb",
+              - "plain",
+            ]
+          - map_pct    = {
+              - "mx-canary-%{pct}-55bb" = "value"
+              - plain                   = "kept"
+            }
+          - stage      = 1
+          - text_pct   = <<-EOT
+                first line
+                mx-canary-%{pct}-55bb
+                last line
+            EOT
+          - whole_pct  = "mx-canary-%{pct}-55bb"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["quote"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "d0962bef-59da-d0bd-71d8-700d841ce0dc"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_quote = "before mx-canary\"quote-4f after"
+          - list_quote   = [
+              - "mx-canary\"quote-4f",
+              - "plain",
+            ]
+          - map_quote    = {
+              - "mx-canary\"quote-4f" = "value"
+              - plain                 = "kept"
+            }
+          - stage        = 1
+          - text_quote   = <<-EOT
+                first line
+                mx-canary"quote-4f
+                last line
+            EOT
+          - whole_quote  = "mx-canary\"quote-4f"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["sctl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "926acd2e-889f-e80a-28d3-96e2df4d74ba"
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_sctl = "before c\x01d after"
+          - list_sctl   = [
+              - "c\x01d",
+              - "plain",
+            ]
+          - map_sctl    = {
+              - "c\x01d" = "value"
+              - plain    = "kept"
+            }
+          - stage       = 1
+          - text_sctl   = <<-EOT
+                first line
+                cd
+                last line
+            EOT
+          - whole_sctl  = "c\x01d"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["short"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "41ebde78-8426-2c42-084d-2d0d755fa70a"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_short = "before zq7 after"
+          - list_short   = [
+              - "zq7",
+              - "plain",
+            ]
+          - map_short    = {
+              - plain = "kept"
+              - zq7   = "value"
+            }
+          - stage        = 1
+          - text_short   = <<-EOT
+                first line
+                zq7
+                last line
+            EOT
+          - whole_short  = "zq7"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["shtml"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "25fb67d2-ca51-0dd9-f94e-1383c998eab3"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_shtml = "before a&b after"
+          - list_shtml   = [
+              - "a&b",
+              - "plain",
+            ]
+          - map_shtml    = {
+              - "a&b" = "value"
+              - plain = "kept"
+            }
+          - stage        = 1
+          - text_shtml   = <<-EOT
+                first line
+                a&b
+                last line
+            EOT
+          - whole_shtml  = "a&b"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["slash"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "61f6405f-a2c5-64fe-e417-7785e181d4d0"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_slash = "before mx-canary\\back-slash-2b after"
+          - list_slash   = [
+              - "mx-canary\\back-slash-2b",
+              - "plain",
+            ]
+          - map_slash    = {
+              - "mx-canary\\back-slash-2b" = "value"
+              - plain                      = "kept"
+            }
+          - stage        = 1
+          - text_slash   = <<-EOT
+                first line
+                mx-canary\back-slash-2b
+                last line
+            EOT
+          - whole_slash  = "mx-canary\\back-slash-2b"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["spct"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "7d6c0e85-c7ae-4c0e-b83c-fa4873759318"
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_spct = "before c%{d after"
+          - list_spct   = [
+              - "c%{d",
+              - "plain",
+            ]
+          - map_spct    = {
+              - "c%{d" = "value"
+              - plain  = "kept"
+            }
+          - stage       = 1
+          - text_spct   = <<-EOT
+                first line
+                c%{d
+                last line
+            EOT
+          - whole_spct  = "c%{d"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["squote"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "ab048884-3056-e8cd-8bbe-b37480dde674"
+      ~ input  = {
+          ~ stage         = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_squote = "before q\"r after"
+          - list_squote   = [
+              - "q\"r",
+              - "plain",
+            ]
+          - map_squote    = {
+              - plain  = "kept"
+              - "q\"r" = "value"
+            }
+          - stage         = 1
+          - text_squote   = <<-EOT
+                first line
+                q"r
+                last line
+            EOT
+          - whole_squote  = "q\"r"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["sslash"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "9575c208-ac34-83b0-5524-2634b634f66f"
+      ~ input  = {
+          ~ stage         = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_sslash = "before z\\q after"
+          - list_sslash   = [
+              - "z\\q",
+              - "plain",
+            ]
+          - map_sslash    = {
+              - plain  = "kept"
+              - "z\\q" = "value"
+            }
+          - stage         = 1
+          - text_sslash   = <<-EOT
+                first line
+                z\q
+                last line
+            EOT
+          - whole_sslash  = "z\\q"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["stmpl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "c91ddf10-96e3-01a4-52a5-c64518e9aea8"
+      ~ input  = {
+          ~ stage        = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_stmpl = "before a${b after"
+          - list_stmpl   = [
+              - "a${b",
+              - "plain",
+            ]
+          - map_stmpl    = {
+              - "a${b" = "value"
+              - plain  = "kept"
+            }
+          - stage        = 1
+          - text_stmpl   = <<-EOT
+                first line
+                a${b
+                last line
+            EOT
+          - whole_stmpl  = "a${b"
+        } -> (known after apply)
+    }
+
+  # terraform_data.place["tmpl"] will be updated in-place
+  ~ resource "terraform_data" "place" {
+        id     = "e6665978-c492-533b-e5ca-46ce31f26a90"
+      ~ input  = {
+          ~ stage       = 1 -> 2
+            # (5 unchanged attributes hidden)
+        }
+      ~ output = {
+          - inside_tmpl = "before mx-canary-${tmpl}-77aa after"
+          - list_tmpl   = [
+              - "mx-canary-${tmpl}-77aa",
+              - "plain",
+            ]
+          - map_tmpl    = {
+              - "mx-canary-${tmpl}-77aa" = "value"
+              - plain                    = "kept"
+            }
+          - stage       = 1
+          - text_tmpl   = <<-EOT
+                first line
+                mx-canary-${tmpl}-77aa
+                last line
+            EOT
+          - whole_tmpl  = "mx-canary-${tmpl}-77aa"
+        } -> (known after apply)
+    }
+
+  # terraform_data.renamed["a$${b"] will be updated in-place
+  # (moved from terraform_data.old["a$${b"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "2f8fc9d7-6442-b560-5bd3-72f3aac7ab8b"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["a&b"] will be updated in-place
+  # (moved from terraform_data.old["a&b"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "c5306ec0-5708-e93c-ba97-c4ae4d297262"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["c\u0001d"] will be updated in-place
+  # (moved from terraform_data.old["c\u0001d"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "e33e17da-b090-dadf-3e36-19b5d79838e3"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["c%%{d"] will be updated in-place
+  # (moved from terraform_data.old["c%%{d"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "49a161d4-664c-357c-9c62-1bdc621dc21a"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary\u0001ctl-\ttab-8d"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary\u0001ctl-\ttab-8d"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "895ebbbf-95fb-0a7b-4a85-d099163312eb"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary\"quote-4f"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary\"quote-4f"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "2673dfd5-530f-454d-12b4-165fc7217e5d"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary&amp<lt>gt-6e"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary&amp<lt>gt-6e"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "5a386a52-5006-eaea-29d0-75e7b9628925"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary-$${tmpl}-77aa"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary-$${tmpl}-77aa"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "53451644-be45-8dc6-edf2-c440c496d44e"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary-%%{pct}-55bb"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary-%%{pct}-55bb"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "8a312eb0-a3b8-d079-b516-1c4dcdd26d2f"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary-long-5d1c0e"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary-long-5d1c0e"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "6d49a209-cd97-e0e4-d0ab-065303335082"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "f92971f6-0eba-4b99-8644-188829b42341"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["mx-canary\\back-slash-2b"] will be updated in-place
+  # (moved from terraform_data.old["mx-canary\\back-slash-2b"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "68f49f60-c849-a610-5d73-3923960b65ae"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["q\"r"] will be updated in-place
+  # (moved from terraform_data.old["q\"r"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "99e4138d-ad05-d2da-2611-96b95af854de"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["z\\q"] will be updated in-place
+  # (moved from terraform_data.old["z\\q"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "a3503cfa-87e7-edb8-b818-b7899dc5bade"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.renamed["zq7"] will be updated in-place
+  # (moved from terraform_data.old["zq7"])
+  ~ resource "terraform_data" "renamed" {
+        id     = "1357b338-0ee0-f6f6-390a-5bd38ec6f210"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # terraform_data.still["a$${b"] has moved to terraform_data.stayed["a$${b"]
+    resource "terraform_data" "stayed" {
+        id     = "a7c5460f-5e05-1559-2925-791f1d545317"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["a&b"] has moved to terraform_data.stayed["a&b"]
+    resource "terraform_data" "stayed" {
+        id     = "be411ab3-37fd-d815-9795-c8a33d9dd9a3"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["c\u0001d"] has moved to terraform_data.stayed["c\u0001d"]
+    resource "terraform_data" "stayed" {
+        id     = "8dc80fd7-3888-9fc3-45ce-2819688ee5f7"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["c%%{d"] has moved to terraform_data.stayed["c%%{d"]
+    resource "terraform_data" "stayed" {
+        id     = "58db17dc-2f49-ac89-5449-22c0afd1d323"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary\u0001ctl-\ttab-8d"] has moved to terraform_data.stayed["mx-canary\u0001ctl-\ttab-8d"]
+    resource "terraform_data" "stayed" {
+        id     = "ffcd278a-2bbc-080d-e00c-5c8716ac0266"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary\"quote-4f"] has moved to terraform_data.stayed["mx-canary\"quote-4f"]
+    resource "terraform_data" "stayed" {
+        id     = "62dc052b-bfce-baf5-3fd8-24be3cd20929"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary&amp<lt>gt-6e"] has moved to terraform_data.stayed["mx-canary&amp<lt>gt-6e"]
+    resource "terraform_data" "stayed" {
+        id     = "c6ee41c7-bb50-0eb8-c70f-0b4233bf2d07"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary-$${tmpl}-77aa"] has moved to terraform_data.stayed["mx-canary-$${tmpl}-77aa"]
+    resource "terraform_data" "stayed" {
+        id     = "3d4957ea-d0c5-cbc3-126f-8f277cdb921b"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary-%%{pct}-55bb"] has moved to terraform_data.stayed["mx-canary-%%{pct}-55bb"]
+    resource "terraform_data" "stayed" {
+        id     = "47d9bdc1-86f8-81e8-df0a-4c898422f6e7"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary-long-5d1c0e"] has moved to terraform_data.stayed["mx-canary-long-5d1c0e"]
+    resource "terraform_data" "stayed" {
+        id     = "c4d3540a-530a-e532-b811-467782e33acb"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] has moved to terraform_data.stayed["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"]
+    resource "terraform_data" "stayed" {
+        id     = "80ef7110-0656-0c31-ee62-a5c896be8d5c"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["mx-canary\\back-slash-2b"] has moved to terraform_data.stayed["mx-canary\\back-slash-2b"]
+    resource "terraform_data" "stayed" {
+        id     = "36cb8cee-2670-effd-7040-5b9168b570ca"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["q\"r"] has moved to terraform_data.stayed["q\"r"]
+    resource "terraform_data" "stayed" {
+        id     = "df0644a3-32c6-bc5d-6f97-6e96648bf60d"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["z\\q"] has moved to terraform_data.stayed["z\\q"]
+    resource "terraform_data" "stayed" {
+        id     = "4bd1a702-f023-f283-19d2-a3bfe101a1ee"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.still["zq7"] has moved to terraform_data.stayed["zq7"]
+    resource "terraform_data" "stayed" {
+        id     = "5347ca76-bd8f-d4ca-0925-fea4b3ae9740"
+        # (2 unchanged attributes hidden)
+    }
+
+  # module.m["a$${b"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = "bbdf9e4c-9ff2-c8ed-c0f2-13c2e6266066"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["a&b"].terraform_data.in will be destroyed
+  # (because module.m["a&b"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "027d3bd1-f1aa-6e89-323d-ceab47acd7e8" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["c\u0001d"].terraform_data.in will be destroyed
+  # (because module.m["c\u0001d"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "dd6a407f-2c7f-3659-cbe6-bc29d00e5826" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["c%%{d"].terraform_data.in will be destroyed
+  # (because module.m["c%%{d"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "3cc9122d-5655-b22c-8786-5ee512988596" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary\u0001ctl-\ttab-8d"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary\u0001ctl-\ttab-8d"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "950a04e5-067a-d573-cebc-9fda2f6e935b" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary\"quote-4f"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary\"quote-4f"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "c4b8117e-a54b-47ca-f270-5cadbada46c2" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary&amp<lt>gt-6e"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary&amp<lt>gt-6e"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "f9bd98af-c051-c309-0bcd-e2d3c67a1e8a" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary-$${tmpl}-77aa"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = "f0f5e8d7-9471-bd78-ee3b-60a6b0028208"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["mx-canary-%%{pct}-55bb"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary-%%{pct}-55bb"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "c6262190-1068-5400-8efd-5c5f92d48c63" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary-long-5d1c0e"].terraform_data.in will be updated in-place
+  ~ resource "terraform_data" "in" {
+        id     = "2a5f48a4-7abc-1edc-dc38-0e4c6929ef94"
+      ~ input  = "stage 1" -> "stage 2"
+      ~ output = "stage 1" -> (known after apply)
+    }
+
+  # module.m["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "3930cf12-b0b9-79ec-6d91-d07b8fb0195d" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["mx-canary\\back-slash-2b"].terraform_data.in will be destroyed
+  # (because module.m["mx-canary\\back-slash-2b"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "0bf51c85-094e-119b-7d66-e87901ccc425" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["q\"r"].terraform_data.in will be destroyed
+  # (because module.m["q\"r"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "f2daed6b-4227-52fb-7e2b-64f62f99358e" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["z\\q"].terraform_data.in will be destroyed
+  # (because module.m["z\\q"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "0fe62781-c965-011e-c20d-d11ed0ea8dde" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+  # module.m["zq7"].terraform_data.in will be destroyed
+  # (because module.m["zq7"] is not in configuration)
+  - resource "terraform_data" "in" {
+      - id     = "5de1aa1f-bec4-849c-720b-03db4081785d" -> null
+      - input  = "stage 1" -> null
+      - output = "stage 1" -> null
+    }
+
+Plan: 12 to import, 0 to add, 54 to change, 26 to destroy.
+
+Changes to Outputs:
+  ~ inside = {
+      ~ ctl    = "stage 1 holds mx-canary\x01ctl-\ttab-8d" -> "stage 2 holds mx-canary\x01ctl-\ttab-8d"
+      ~ html   = "stage 1 holds mx-canary&amp<lt>gt-6e" -> "stage 2 holds mx-canary&amp<lt>gt-6e"
+      ~ long   = "stage 1 holds mx-canary-long-5d1c0e" -> "stage 2 holds mx-canary-long-5d1c0e"
+      ~ multi  = <<-EOT
+          - stage 1 holds mx-canary-multi-one-7f
+          + stage 2 holds mx-canary-multi-one-7f
+            mx-canary-multi-two-3a
+            mx-canary-multi-three-9c
+        EOT
+      ~ pct    = "stage 1 holds mx-canary-%{pct}-55bb" -> "stage 2 holds mx-canary-%{pct}-55bb"
+      ~ quote  = "stage 1 holds mx-canary\"quote-4f" -> "stage 2 holds mx-canary\"quote-4f"
+      ~ sctl   = "stage 1 holds c\x01d" -> "stage 2 holds c\x01d"
+      ~ short  = "stage 1 holds zq7" -> "stage 2 holds zq7"
+      ~ shtml  = "stage 1 holds a&b" -> "stage 2 holds a&b"
+      ~ slash  = "stage 1 holds mx-canary\\back-slash-2b" -> "stage 2 holds mx-canary\\back-slash-2b"
+      ~ spct   = "stage 1 holds c%{d" -> "stage 2 holds c%{d"
+      ~ squote = "stage 1 holds q\"r" -> "stage 2 holds q\"r"
+      ~ sslash = "stage 1 holds z\\q" -> "stage 2 holds z\\q"
+      ~ stmpl  = "stage 1 holds a${b" -> "stage 2 holds a${b"
+      ~ tmpl   = "stage 1 holds mx-canary-${tmpl}-77aa" -> "stage 2 holds mx-canary-${tmpl}-77aa"
+    }
+  + whole  = {
+      + ctl    = "mx-canary\x01ctl-\ttab-8d"
+      + html   = "mx-canary&amp<lt>gt-6e"
+      + long   = "mx-canary-long-5d1c0e"
+      + multi  = <<-EOT
+            mx-canary-multi-one-7f
+            mx-canary-multi-two-3a
+            mx-canary-multi-three-9c
+        EOT
+      + pct    = "mx-canary-%{pct}-55bb"
+      + quote  = "mx-canary\"quote-4f"
+      + sctl   = "c\x01d"
+      + short  = "zq7"
+      + shtml  = "a&b"
+      + slash  = "mx-canary\\back-slash-2b"
+      + spct   = "c%{d"
+      + squote = "q\"r"
+      + sslash = "z\\q"
+      + stmpl  = "a${b"
+      + tmpl   = "mx-canary-${tmpl}-77aa"
+    }

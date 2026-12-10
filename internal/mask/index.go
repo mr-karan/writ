@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/mr-karan/writ/internal/value"
 )
 
 // Row is one row of the state index: a managed resource and the attributes
@@ -68,7 +66,7 @@ func (m *Mask) Index(raw []byte, attrs func(typ string) []string) ([]Row, error)
 			}
 			row := Row{Address: r.Address, Type: r.Type, Provider: r.ProviderName, Attrs: map[string]string{}}
 			for _, a := range attrs(r.Type) {
-				if value.DeniedName(a) || r.Values[a] == Sensitive {
+				if r.Values[a] == Sensitive {
 					continue
 				}
 				if s, ok := scalar(r.Values[a]); ok {

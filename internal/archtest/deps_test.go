@@ -20,7 +20,6 @@ var purposes = map[string]string{
 	"github.com/hashicorp/hcl/v2":              "parsing the server config, and reading and writing OpenTofu code",
 	"github.com/jackc/pgx/v5":                  "the Postgres driver of database/sql",
 	"github.com/mattn/go-isatty":               "whether the CLI writes to a terminal",
-	"github.com/modelcontextprotocol/go-sdk":   "the stdio server of writ mcp",
 	"github.com/open-policy-agent/opa":         "compiling and evaluating Rego policies",
 	"github.com/zclconf/go-cty":                "the plugin protocol's msgpack values and schema types, and HCL values",
 	"golang.org/x/net":                         "idna, to compare host names, and html, to read pages in the UI's tests",

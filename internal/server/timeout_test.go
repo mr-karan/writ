@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/server"
 )
 
@@ -101,7 +102,7 @@ func TestPlanTimeoutWithEveryUIDWithheld(t *testing.T) {
 	f.addInfra()
 	tok := f.token(nil)
 	for i := range 2 {
-		if p := f.waitPlan(tok, f.startPlan()); p.Plan.Status != "ready" {
+		if p := f.waitPlan(tok, f.startPlan()); p.Plan.Status != "preview" {
 			t.Fatalf("plan %d: %s %s", i+1, p.Plan.Status, p.Document)
 		}
 	}
@@ -135,9 +136,9 @@ func TestApplyStartTimeout(t *testing.T) {
 	p := f.mrPlan(sha, "main", "network", "400")
 	// A plan of another stack takes the second uid, which is withheld
 	// after it.
-	tok := f.mrToken(nil, nil)
+	tok := f.mrToken(map[string]forgetest.File{"infra/database/main.tf": {Content: infraFiles()["infra/database/main.tf"].Content + "# a change\n"}}, nil)
 	r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) { m["stacks"] = []string{"database"} }))
-	if p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)); p.Plan.Status != "ready" {
+	if p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string)); p.Plan.Status != "preview" {
 		t.Fatalf("second plan: %s %s", p.Plan.Status, p.Document)
 	}
 	main := f.person("3003", "infra_main")

@@ -109,7 +109,7 @@ func TestStateMoveSameRepository(t *testing.T) {
 		files[strings.Replace(path, "infra/app/", "infra/web/", 1)] = file
 	}
 
-	before, _ := f.planCommitStack(files, "rename", "web")
+	before, _ := f.planCommitStack(files, "main", "web")
 	if before.Plan.Stacks[0].Changes == 0 || before.Plan.Status != server.PlanReady {
 		t.Fatalf("plan of the destination before moving state: %+v", before.Plan)
 	}
@@ -130,16 +130,11 @@ func TestStateMoveSameRepository(t *testing.T) {
 		!strings.Contains(string(r.body), "superseded") {
 		t.Fatalf("applying the pre-move plan returned %d %s", r.status, r.body)
 	}
+	// The applied plan of the old name has its run, which a request for
+	// it answers with.
 	r := f.do("POST", "/v1/runs", f.reviewer(), runRequest(map[string]any{"plan": applied.Run.Plan}))
-	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "use web@prod because writ state move") {
-		t.Fatalf("applying under the old name returned %d %s", r.status, r.body)
-	}
-	if v := decodeApplyVerdict(t, r.body); v.Reason != server.ApplyStackMoved {
-		t.Errorf("old name apply reason: %q", v.Reason)
-	}
-	refusals, _, err := f.store.AuditRows(t.Context(), control.AuditFilter{Plan: applied.Run.Plan, Op: "apply", Limit: 1})
-	if err != nil || len(refusals) != 1 || refusals[0].Status != http.StatusConflict || refusals[0].Summary != "the stack's state moved to another name" {
-		t.Errorf("old name apply audit rows: %+v, %v", refusals, err)
+	if r.status != http.StatusAccepted || runOf(r) != applied.Run.ID {
+		t.Fatalf("applying the applied plan of the old name returned %d %s", r.status, r.body)
 	}
 	sha := f.gitlab.Commit(4242, "old-name", tofuFiles())
 	tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/old-name"})
@@ -197,6 +192,8 @@ func TestStateMoveSameRepository(t *testing.T) {
 	if after.Plan.Status != "no-changes" || !strings.Contains(after.Text, "No changes") {
 		t.Fatalf("plan after the move: %+v\n%s", after.Plan, after.Text)
 	}
+	// A state moves only while nothing plans its stack.
+	until(t, "no plan running", func() bool { plans, _ := f.srv.Running(); return plans == 0 })
 	if back := moveState(f, "web", "app", "Undo the directory rename", "", "admins"); back.status != http.StatusOK {
 		t.Fatalf("undo returned %d %s", back.status, back.body)
 	}

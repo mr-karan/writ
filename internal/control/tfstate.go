@@ -225,6 +225,23 @@ func (s *Store) LatestState(ctx context.Context, env, stack string) (StateVersio
 	return v, err
 }
 
+// LatestStateHead is LatestState without the sealed state: the newest
+// version's number, serial, lineage, digest, run, and time.
+func (s *Store) LatestStateHead(ctx context.Context, env, stack string) (StateVersion, error) {
+	var v StateVersion
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT version, serial, lineage, sha256, run_id, created_at
+		FROM tfstate_versions WHERE env = ? AND stack = ? ORDER BY version DESC LIMIT 1`, env, stack).Scan(&v.Version, &v.Serial, &v.Lineage, &v.SHA256, &v.RunID, &at)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return StateVersion{}, ErrNotFound
+	}
+	if err != nil {
+		return StateVersion{}, err
+	}
+	v.At = fromMS(at)
+	return v, nil
+}
+
 // LatestVersion returns the number of the newest state version of a
 // stack@env, or ErrNotFound when no run wrote one. Unlike LatestState, it
 // reads none of the state.

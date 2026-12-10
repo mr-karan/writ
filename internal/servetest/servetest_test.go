@@ -249,3 +249,27 @@ func TestDefaultBranchPlan(t *testing.T) {
 		})
 	}
 }
+
+// tofuGitInit makes a Git repository demo with one OpenTofu stack, hello,
+// and its lock, and returns its directory.
+func tofuGitInit(t *testing.T) string {
+	t.Helper()
+	lock, err := os.ReadFile(filepath.Join("..", "tofu", "testdata", "lock.hcl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "demo")
+	for name, text := range map[string]string{"hello/main.tf": "resource \"random_pet\" \"name\" {}\n", "hello/.terraform.lock.hcl": string(lock)} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "init", "-q", "-b", "main")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "hello")
+	return dir
+}

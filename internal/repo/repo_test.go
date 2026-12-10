@@ -3,7 +3,6 @@ package repo_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,27 +117,6 @@ func TestReadFetchesOnlyNewFiles(t *testing.T) {
 	}
 	if calls := g.Calls(); len(calls) != 0 {
 		t.Fatalf("a stored commit called the forge: %v", calls)
-	}
-}
-
-// A commit that holds .writ files, the code of Writ's retired language, is
-// refused with the files named, and nothing of it is fetched.
-func TestReadRefusesWritFiles(t *testing.T) {
-	ctx := context.Background()
-	g, c, st := setup(t)
-	files := estate()
-	for i := range 7 {
-		files[fmt.Sprintf("infra/old%d/main.writ", i)] = forgetest.File{Content: "let x = 1\n"}
-	}
-	sha := g.Commit(4242, "main", files)
-	g.Calls()
-	_, err := repo.Read(ctx, c, "4242", sha, "infra", nil, st, repo.DefaultLimits)
-	want := "holds .writ files, the code of Writ's retired language, which writ serve no longer plans: old0/main.writ, old1/main.writ, old2/main.writ, old3/main.writ, old4/main.writ and 2 more"
-	if we, ok := errors.AsType[*repo.WritFilesError](err); !ok || len(we.Names) != 7 || !strings.Contains(err.Error(), want) {
-		t.Fatalf("a commit with .writ files: %v", err)
-	}
-	if n := blobCalls(g.Calls()); n != 0 {
-		t.Fatalf("a refused commit fetched %d blobs", n)
 	}
 }
 

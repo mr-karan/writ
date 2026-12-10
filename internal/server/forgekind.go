@@ -17,7 +17,7 @@ import (
 
 // forgeKind is everything writ serve does differently for one kind of
 // forge: what its forge block may leave out, the client that reads it,
-// how a webhook delivery proves itself, and which CI tokens name its
+// and which CI tokens name its
 // repositories. A new kind is one more entry of forgeKinds.
 type forgeKind struct {
 	// defaultURL is the url a forge block may leave out, "" when it must
@@ -30,7 +30,6 @@ type forgeKind struct {
 	// writer makes the client that posts back with the write token in
 	// tokenFile.
 	writer func(f Forge, tokenFile string) (forge.Writer, error)
-	hook   hookForge
 	// ci is the issuer kind of its CI jobs' tokens, and job reads what
 	// one of them names.
 	ci  oidc.Kind
@@ -67,8 +66,7 @@ var forgeKinds = map[control.RepoKind]forgeKind{
 		writer: func(f Forge, tokenFile string) (forge.Writer, error) {
 			return forge.NewGitLabWriter(forge.GitLabOptions{URL: f.URL, TokenFile: tokenFile, CAFile: f.CAFile})
 		},
-		hook: hookForge{verify: verifyGitLab, delivery: gitlabDelivery, moves: gitlabMoves},
-		ci:   oidc.GitLabCI,
+		ci: oidc.GitLabCI,
 		job: func(tok *oidc.Token) ciJob {
 			c := claimsOf(tok)
 			ref := c("ref_path")
@@ -89,8 +87,7 @@ var forgeKinds = map[control.RepoKind]forgeKind{
 		writer: func(f Forge, tokenFile string) (forge.Writer, error) {
 			return forge.NewGitHubWriter(forge.GitHubOptions{URL: f.URL, TokenFile: tokenFile, CAFile: f.CAFile})
 		},
-		hook: hookForge{verify: verifyGitHub, delivery: githubDelivery, moves: githubMoves},
-		ci:   oidc.GitHubActions,
+		ci: oidc.GitHubActions,
 		job: func(tok *oidc.Token) ciJob {
 			c := claimsOf(tok)
 			return ciJob{forgeURL: githubForgeOf(issuerURL(tok)), projectID: c("repository_id"), project: c("repository"), sha: c("sha"), ref: c("ref"), event: c("event_name")}

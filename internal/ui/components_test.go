@@ -19,7 +19,7 @@ func TestPageComponents(t *testing.T) {
 	b := f.browser()
 	b.signIn("/ui/")
 	start := b.get("/ui/start")
-	id := f.plan(nil)
+	id := f.planMain()
 
 	for _, tc := range []struct {
 		path, api, cli string
@@ -27,8 +27,7 @@ func TestPageComponents(t *testing.T) {
 	}{
 		{"/ui/", "GET /v1/overview", "", []string{"stats", "tabs"}},
 		{"/ui/stacks", "GET /v1/overview", "", []string{"list", "bar"}},
-		{"/ui/plans?env=prod", "GET /v1/plans", "", []string{"pick", "pg", "seg"}},
-		{"/ui/plans?env=*&view=all", "GET /v1/plans", "", []string{"list", "pick"}},
+		{"/ui/plans?env=*", "GET /v1/plans", "", []string{"list", "pick"}},
 		{"/ui/plans/" + id, "GET /v1/plans/" + id, "", []string{"stamp", "steps", "kv", "tally", "change", "attrs"}},
 		{"/ui/runs?env=*", "GET /v1/applies", "", []string{"empty"}},
 		{"/ui/runs?env=prod", "GET /v1/applies?env=prod", "writ runs --remote --env prod", []string{"empty"}},
@@ -160,7 +159,7 @@ func componentAttr(n *html.Node, key string) string {
 
 func TestPageTimes(t *testing.T) {
 	f := newFixtureOn(t, controltest.SQLite, "")
-	plan := f.planEnded(nil)
+	plan := f.planEnded(map[string]any{"ref": "main", "ref_path": "refs/heads/main"})
 	at, err := time.Parse(time.RFC3339, plan.MadeAt)
 	if err != nil {
 		t.Fatal(err)

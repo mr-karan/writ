@@ -25,7 +25,7 @@ export function Footer() {
             <Link href="/docs/get-started/quick-start">Quick start</Link>
             <Link href="/docs/concepts/security-model">Security model</Link>
             <Link href="/docs/use/control-ui">Control UI</Link>
-            <Link href="/docs/agents/agents">Coding agents (MCP)</Link>
+            <Link href="/docs/cli/json-output">JSON output</Link>
           </div>
 
           <div className="foot-col">
@@ -41,7 +41,6 @@ export function Footer() {
             <Link href="/docs/get-started/install">Install options</Link>
             <Link href="/docs/server/deploy">Linux &amp; systemd</Link>
             <Link href="/docs/server/deploy#run-in-a-container">Container image</Link>
-            <Link href="/docs/server/deploy#run-on-nixos">NixOS module</Link>
           </div>
 
           <div className="foot-col">

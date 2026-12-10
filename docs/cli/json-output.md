@@ -1,6 +1,6 @@
 # JSON output
 
-Every `writ` command except `writ serve`, `writ mcp`, `writ ci`, and `writ help` accepts `--json` and writes exactly one JSON document to stdout on exit codes 0, 1, and 2 (`--help` and `-h` print plain usage text and exit 0). Logs go to stderr.
+Every `writ` command except `writ serve`, `writ ci`, `writ status`, and `writ help` accepts `--json` and writes exactly one JSON document to stdout on exit codes 0, 1, and 2 (`--help` and `-h` print plain usage text and exit 0). Logs go to stderr.
 
 ## Rules for every document
 
@@ -20,7 +20,7 @@ Every `writ` command except `writ serve`, `writ mcp`, `writ ci`, and `writ help`
 
 What each exit code means, including signal exit `130`, is in [Errors: Exit codes](errors.md#exit-codes).
 
-Pre-start failures emit an empty document with `ok: false` and one diagnostic (their own format for `plan`, `apply`, `state adopt`, `state migrate`, `state pull`, `plans`, `runs`, `audit`, `import`, `agent init`, `login`, `logout`; `writ.error/v0` for `whoami`, `show`, `repo`, `ui`, and unknown commands):
+Pre-start failures emit an empty document with `ok: false` and one diagnostic (their own format for `plan`, `apply`, `state adopt`, `state migrate`, `state pull`, `state list`, `state show`, `output`, `plans`, `runs`, `audit`, `import`, `login`, `logout`; `writ.error/v0` for `whoami`, `show`, `repo`, `ui`, and unknown commands):
 
 ```json
 {"format":"writ.remote-plan/v0","ok":false,"plan":null,"document":null,"text":"","policy":null,"network":null,"diagnostics":[{"severity":"error","class":"usage","message":"plan runs on the control plane: writ plan --remote"}]}
@@ -65,13 +65,6 @@ Output of a real run, 2026-11-16 (`writ import bulk SELECTION.json --json` witho
 
 A `writ import` command line that fails before the command reports prints `writ.import-bulk/v0` when its first non-flag argument is `bulk` and the next is a `.json` file, `-`, or nothing; `writ.import-accept/v0` when it's `accept` and one more argument follows; and `writ.error/v0` otherwise. So `writ import bulk wrong.txt --json` exits 2 with `writ.error/v0`.
 
-## The `schema` tool of `writ mcp` (`writ.provider-schema/v0`)
-
-- `providers`: locked providers (`source`, `version`).
-- `types`: requested types (`type`, `kind`, `provider`, `schema`).
-- `lists`: per requested provider name, its `resources` and `data_sources`.
-- `diagnostics`: `severity`, `class`, `message`.
-
 ## `writ plans --remote --json` (`writ.remote-plans/v0`)
 
 Returns `GET /v1/plans` (`plans` with `started_by` `person`, `ci`, or `writ`, plus `next` cursor). With `policy_set`, each plan also has `policy_outcome`: `deny` or `warn`, the worst result that set gave the plan at the plan point.
@@ -83,14 +76,6 @@ Returns `GET /v1/applies` ([API](../server/api.md)).
 ## `writ audit --remote --json` (`writ.audit/v0`)
 
 Returns `GET /v1/audit` ([Audit log](../use/audit-log.md)).
-
-## `writ agent init --json` (`writ.agent-init/v0`)
-
-```json
-{"format":"writ.agent-init/v0","ok":true,"files":[{"path":"AGENTS.md","action":"appended"},{"path":".agents/skills/writ/SKILL.md","action":"created"},{"path":".agents/skills/writ/reference.md","action":"kept"},{"path":".claude/skills/writ/SKILL.md","action":"created"},{"path":".claude/skills/writ/reference.md","action":"created"}],"diagnostics":[{"severity":"warning","class":"usage","message":"kept .agents/skills/writ/reference.md: it differs from what this writ writes","fix":{"message":"pass --force to replace it with this writ's","safe":false,"edits":[]}}]}
-```
-
-- `files`: written or removed paths in order with `action` (`created`, `appended`, `updated`, `unchanged`, `kept`, `removed`). Each `kept` emits a `usage` warning; broken `AGENTS.md` markers emit a `usage` error with `files: []` and `ok: false`.
 
 ## `writ version --json` (`writ.version/v0`)
 
@@ -121,14 +106,12 @@ Remote plan `document` contains the masked OpenTofu plan ([Policy reference](../
 | `writ.run-log/v0` | `GET /v1/runs/{id}/log` | |
 | `writ.remote-runs/v0` | `GET /v1/applies` | `writ runs --remote --json` |
 | `writ.audit/v0` | `GET /v1/audit` | `writ audit --remote --json` |
-| `writ.apply-outcome/v0` | `POST /v1/apply-requests/{key}/outcome` | `writ show --remote --request KEY --json` (and lost `writ apply --remote --json`) |
 | `writ.config/v0` | `GET /v1/config` | |
 | `writ.notification/v0` | Outbound `webhook` notifier `POST` ([Notification payload](#notification-payload-writnotificationv0)) | |
-| `writ.policy/v0` | `GET /v1/policy` | `writ mcp` `policy` tool |
+| `writ.policy/v0` | `GET /v1/policy` | |
 | `writ.repo-request/v0` | `POST /v1/repos` request | |
 | `writ.repo/v0` | `POST /v1/repos`, `GET /v1/repos/{name}` | `writ repo add --json`, `writ repo show --json` |
 | `writ.repos/v0` | `GET /v1/repos` | `writ repo list --json` |
-| `writ.hook/v0` | `POST /v1/hooks/{forge}/{repo}` | |
 | `writ.ui-link/v0` | `POST /v1/dev/ui-link` | `writ ui --json` |
 | `writ.drift/v0` | `GET /v1/drift` | |
 | `writ.drift-check/v0` | `GET /v1/drift/{id}` | |
@@ -142,6 +125,9 @@ Remote plan `document` contains the masked OpenTofu plan ([Policy reference](../
 | `writ.state-move/v0` | `POST /v1/state/move` | `writ state move --json` |
 | `writ.state-pull-request/v0` | `POST /v1/state/pull` request | |
 | `writ.state-pull/v0` | `POST /v1/state/pull` | `writ state pull --json` |
+| `writ.state-resources/v0` | `GET /v1/state/resources` | `writ state list --json` |
+| `writ.state-resource/v0` | `GET /v1/state/resources?address=` | `writ state show --json` |
+| `writ.state-outputs/v0` | `GET /v1/state/outputs` | `writ output --json` |
 | `writ.policy-decision/v1` | `policy` in `writ.remote-plan/v0` and `writ.remote-run/v0` | |
 | `writ.network/v1` | `network` in `writ.remote-plan/v0` and `writ.remote-run/v0` | |
 | `writ.tofu-apply/v0` | `document` in completed `writ.remote-run/v0` | |
@@ -161,28 +147,30 @@ Fields by format:
 - `writ.sessions/v0`: `sessions` (`id`, `carrier`, `person`, `display`, `issuer`, `subject`, `teams`, `created_at`, `ends_at`, `last_seen_at`; never tokens).
 - `writ.login/v0`: `server` and `session`, an object as in `writ.session/v0` without the token. Login prompts go to stderr.
 - `writ.logout/v0`: `server`, `session` (the session id, a string), and `ended` (`false` when the session had already ended on the server).
-- `writ.config/v0`: `url`, `issuers`, `teams`, `grants`, `envs`, `forges` (`name`, `kind`, `url`, `write_back`: `delivered`, `failed`, `last_event`, `last_ok_at`, `last_error_at`, `error`, or `null` with no `write_token_file`), `notifiers` (`name`, `kind`, `events`, `envs`, `stacks`, `drift_mode`, `delivered`, `failed`, `last_event`, `last_ok_at`, `last_error_at`, `error`; no URLs/paths/secrets), `poll_every`, `poll_every_with_hook`, `plan_ttl`, `session_ttl`, `ui`, and `admin` (`limits` and `retention` for admins, else `null`).
+- `writ.config/v0`: `url`, `issuers`, `teams`, `grants`, `envs`, `forges` (`name`, `kind`, `url`, `write_back`: `delivered`, `failed`, `last_event`, `last_ok_at`, `last_error_at`, `error`, or `null` with no `write_token_file`), `notifiers` (`name`, `kind`, `events`, `envs`, `stacks`, `drift_mode`, `delivered`, `failed`, `last_event`, `last_ok_at`, `last_error_at`, `error`; no URLs/paths/secrets), `poll_every`, `plan_ttl`, `session_ttl`, `ui`, and `admin` (`limits` and `retention` for admins, else `null`).
 - `writ.policy/v0`: `sets` (`name`, `level`, `files` with relative `name` and `.rego` `text`; no host paths).
-- `writ.plan-request/v1`: `env`, `stacks` (one stack), `hints`, `source` (`repo`, `ref`, `commit`; `{}` allowed in CI; or `default_branch: true` from a person, with an optional `repo`, for the newest commit of the repository's default branch). Unknown fields are refused.
-- `writ.remote-plan/v0`: `plan` (`ref`, `id`, `status`, `started_by`, `env`, `stacks`, `author`, `origin`, `source` with `ref_check`, `risks`, `superseded_by`, `superseded_why`, `newer_plan` (while the plan is ready, when a newer plan of its stack@env makes it stale; also on each plan of `writ.remote-plans/v0` and `writ.overview/v0`), `merged_plan` (on `GET /v1/plans/{id}`, the plan linked to the merge for the same stack and environment), `apply_blocked` (the apply refusal text on `GET /v1/plans/{id}`, omitted for a `no-changes` plan), `apply_verdict` (the structured decision), `override` (the recorded reason, when the plan's run used an override), `run`, `history` and optional `recorded_approvals` on `GET /v1/plans/{id}`), `document`, `text`, `policy` (`writ.policy-decision/v1` or `null`), `network` (`writ.network/v1` or `null`), `diagnostics`.
+- `writ.plan-request/v1`: `env`, `stacks` (one stack), `hints`, `source` (`repo`, `ref`, `commit`; `{}` allowed in CI; or `default_branch: true` from a person, with an optional `repo`, for the newest commit of the repository's default branch), and `skip_merge_gate` (plan a merge request's commit that the merge gate would hold). Unknown fields are refused.
+- `writ.remote-plan/v0`: `plan` (`ref`, `id`, `status`, `started_by`, `env`, `stacks`, `author`, `origin`, `source` with `ref_check`, `risks`, `superseded_by`, `superseded_why`, `newer_plan` (while the plan is ready, when a newer plan of its stack@env makes it stale; also on each plan of `writ.remote-plans/v0` and `writ.overview/v0`), `merged_plan` (on `GET /v1/plans/{id}`, the plan linked to the merge for the same stack and environment), `apply_blocked` (the apply refusal text on `GET /v1/plans/{id}`, omitted for a `no-changes` plan), `apply_verdict` (the structured decision), `override` (the recorded reason, when the plan's run used an override), `merge` (the merge request or pull request that changed a default-branch plan's stack, when Writ knows it: `number`, `title`, `url`, and `display`, the name of the person who merged it), `run`, and `history` on `GET /v1/plans/{id}`), `document`, `text`, `tofu_text` (on `GET /v1/plans/{id}`, OpenTofu's own text of the plan after the mask; omitted when the plan has none), `tofu_text_note` (why the plan has no `tofu_text`; omitted for a plan created before Writ kept the text), `policy` (`writ.policy-decision/v1` or `null`), `network` (`writ.network/v1` or `null`), `diagnostics`, and `merge_gate` with a `null` `plan` when the [merge gate](../ci/gitlab-ci.md#the-merge-gate) started no plan (`outcome`: `unchanged`, `closed`, `planning`, or `applying`; `env`, `stack`, `head`, and for a held plan `plan` and `url`).
   On a plan started by Writ, `origin.merged_request` is the merge request or pull request number when known. A CI plan from a merge request pipeline uses `origin.merge_request`.
 - `writ.policy-decision/v1`: `format`, `point` (`plan`/`apply`), `outcome` (`pass`/`warn`/`deny`), `at`, `input` (SHA-256), `results` (`set`, `level`, `rule`, `outcome`, masked `message` <= 1,000 bytes).
 - `writ.network/v1`: `format`, `mode` (`report`/`enforce`), `egress`, `destinations` (`step`, masked `host` or `(withheld)`, `port`, `verdict` `allowed`/`unlisted`/`refused`/`unresolved`, `reason`, `count`), `unrecorded` (overflow past 256 per phase).
-- `writ.run-request/v1` / `writ.remote-run/v0`: request sets `plan` (+ optional `override`). Response contains `run` (`id`, `plan`, `status`, `env`, `stack`, `actor`, `override`, `named_by`, `merged_commit`, `role_session`, `started_at`, `ended_at`), `document`, `text`, `policy`, `network`, plus `outcome` on 503 and `key_closed: true` on closed-key refusals.
+- `writ.run-request/v1` / `writ.remote-run/v0`: request sets `plan` (+ optional `override`). Response contains `run` (`id`, `plan`, `status`, `env`, `stack`, `actor`, `override`, `named_by`, `merged_commit`, `role_session`, `started_at`, `ended_at`), `document`, `text`, `policy`, `network`. A request for a plan that has a run answers with that run, with a `warning` diagnostic when another person started it.
 
   `GET /v1/plans/{id}` puts the viewer's decision in `plan.apply_verdict`. When the apply gate refuses `POST /v1/runs`, the response includes `apply_verdict` at the top level. An empty verdict object allows an apply. A blocked verdict has a `reason` kind and a human-readable `sentence`, with a `fix` and `diagnostics` when available. `fix_plan` is the ID or ref of the plan to open in the control UI. `overridable: true` identifies an eligible refusal. `can_override: true` means the caller has the required grants.
 - `writ.audit/v0`: `rows` (`at`, `request`, optional `parent_request`, `kind`, `method`, `route`, `status`, `principal`, `principal_kind`, `person`, `issuer`, `subject`, `via`, `teams`, `op`, `env`, `stacks`, `plan`, `run`, optional `run_status` for requests that started a run, `risks`, `decision` (`allowed`, `denied`, `auth-failed`, `refused`, `error`, or `none`), `check`, `reason`, optional `summary`, `reason_withheld`, `grants`, `elapsed_ms`; no client IP or state SHA-256) and `next`.
-- `writ.apply-outcome/v0`: `key`, `outcome` (`started`, `none`, `unknown`), `run`.
-- `writ.repo/v0`: `repo`, `commit`, `stacks`, `diagnostics`. `repo` has `name`, `forge`, `kind` (`github`, `gitlab`, or `dir`), `forge_url`, `project`, `project_id`, `path`, `prefix`, `default_branch`, `web_url`, `origin` (`api` or `config`), `added_by`, `added_at`, `head`, `head_read_at`, `polled_at`, `error`, `hook`, and `hook_at` (left out before the first delivery). `commit` is the head read (`sha`, `read_at`, `files`, `bytes`) or `null`. Each of `stacks` has `stack`, `dir`, `served`, `not_served`, and `providers` (`source`, `version`, `runs`).
-- `writ.repos/v0` / `writ.hook/v0` / `writ.ui-link/v0`: repository list, webhook status (`repo`, `queued`, `duplicate`), and dev UI sign-in links (`url`, `expires_at`).
+- `writ.repo/v0`: `repo`, `commit`, `stacks`, `diagnostics`. `repo` has `name`, `forge`, `kind` (`github`, `gitlab`, or `dir`), `forge_url`, `project`, `project_id`, `path`, `prefix`, `default_branch`, `web_url`, `origin` (`api` or `config`), `added_by`, `added_at`, `head`, `head_read_at`, `polled_at`, and `error`. `commit` is the head read (`sha`, `read_at`, `files`, `bytes`) or `null`. Each of `stacks` has `stack`, `dir`, `served`, `not_served`, and `providers` (`source`, `version`, `runs`).
+- `writ.repos/v0` / `writ.ui-link/v0`: repository list and dev UI sign-in links (`url`, `expires_at`).
 - `writ.drift/v0`: `every`, `stacks`, `more`, and `checks`. Each of `stacks` has `stack`, `env`, `backend`, `resources`, `indexed_version`, `indexed_at`, `outside_write` (`serial`, `seen_at`, or `null`), `checking`, and `check`, the newest check that ended, or `null`. `check` has `ref`, `started_by`, `plan`, `status` (`clean`, `drifted`, `failed`), `started_at`, `checked_at`, `repo`, `commit`, `outside`, `code`, `drifted_since`, `changes` (at most 200, each `address`, `kind`, `action`, optional `attributes`; never values), and `error`. A failed check includes the one-line `reason`. `checks` (`ref`, `plan`, `status`, `started_at`, `checked_at`, `commit`, `outside`, `code`) lists the kept checks newest first, and appears only when the request specifies both `env` and `stack`.
 - `writ.drift-check/v0`: top-level `env`, `stack`, `backend`, `every`, and `check`, shaped as in `writ.drift/v0`. A failed check adds a `fix` when Writ knows one.
 - `writ.state-index/v0`: `stack`, `env`, `backend`, `indexed_version`, `lineage`, `indexed_at`, `outside_write`, `resources` (`address`, `type`, `provider`, plus allow-listed `id`, `arn`, `identifier`, `region`, `namespace`, `modify_index`).
-- `writ.overview/v0`: authorized per-environment counts (`envs`; when `plans_more` is true, the plan counts are lower bounds), up to 200 stacks (`stacks`, `stacks_more`), plans in progress (`applying`, `planning`), `alerts` (`alerts_more`), and `repos`.
+- `writ.overview/v0`: authorized per-environment counts (`envs`; when `plans_more` is true, the plan counts are lower bounds), up to 200 stacks (`stacks`, `stacks_more`), the plans that wait for an apply (`pending`, as `GET /v1/plans?pending=true` lists them), plans in progress (`applying`, `planning`), `alerts` (`alerts_more`), and `repos`.
 - `writ.state-adopt-request/v0` / `writ.state-adopt/v0`: request (`env`, `stack`, `reason`, `version` or `serial`); response (`stack`, `env`, `backend`, `version`, `serial`, `lineage`, `repo`, `commit`, `resources`, `indexed`, plus warning diagnostic).
 - `writ.state-migrate-request/v0` / `writ.state-migrate/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, the state version on the `http` backend, always `1`; `serial`, `lineage`, `repo`, `commit`, `resources`, plus the adoption's warning diagnostic).
 - `writ.state-move-request/v0` / `writ.state-move/v0`. The request takes `env`, `from`, `to`, and `reason`. The response includes `env`, `from`, `to`, and the newest moved version's `version`, `serial`, and `lineage`.
 - `writ.state-pull-request/v0` / `writ.state-pull/v0`: request (`env`, `stack`, `reason`); response (`stack`, `env`, `version`, `serial`, `lineage`, `state`, the state JSON unsealed with every secret it contains). With `--out`, `writ state pull --json` prints the response with `state: null` and writes the state to the file.
+- `writ.state-resources/v0`: `stack`, `env`, `version`, `serial`, `lineage`, and `resources`, one per address in the newest `http` backend state (`address`, `mode`, `type`, `name`, `module`, `provider`, `tainted`, and `deposed`, the number of deposed objects).
+- `writ.state-resource/v0`: `stack`, `env`, `version`, `serial`, `lineage`, `address`, and `objects`, the current object first and then each deposed one. It never describes a data source. Each object has `address`, `mode`, `type`, `name`, `provider`, and `values` (the attributes, masked), plus, when set, `module`, `index`, `deposed` (the deposed key), `tainted`, and `sensitive`, true when the whole object is hidden. A hidden value is the string `(sensitive)`.
+- `writ.state-outputs/v0`: `stack`, `env`, `version`, `serial`, `lineage`, and `outputs`, a map from each output's name to `sensitive`, `type`, and `value`. Of a sensitive output, `value` is `(sensitive)` and `type` is only the kind, such as `"object"`.
 - `writ.tofu-apply/v0`: `format`, `ok`, `applied`, `status` (`applied`/`apply-failed`), `summary` (`add`, `change`, `import`, `remove`), masked `events` (`type`, `address`, `action`, `elapsed_seconds`), masked `diagnostics`.
 - `writ.run-log/v0`: `run`, `status` (the run's), `lines` (the masked log lines past the request's `after`, one per `events` entry, such as `random_pet.p: create complete after 2s`), `next` (the number of lines the log has, to pass as the next `after`), `diagnostics`. While the run is applying, the lines are the events `writ serve` has read from OpenTofu so far; after it ends, they are the events of its `writ.tofu-apply/v0`.
 

@@ -1,0 +1,280 @@
+{
+  "version": 4,
+  "terraform_version": "1.13.9",
+  "serial": 1,
+  "lineage": "752970f7-7c8e-3cf9-ffc2-7c99adbedf1a",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "lst",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "e529cc69-133f-82a8-e2c2-bedca5da579b",
+            "input": {
+              "value": [
+                "first",
+                "DYNSECRET-a1"
+              ],
+              "type": [
+                "tuple",
+                [
+                  "string",
+                  "string"
+                ]
+              ]
+            },
+            "output": {
+              "value": [
+                "first",
+                "DYNSECRET-a1"
+              ],
+              "type": [
+                "tuple",
+                [
+                  "string",
+                  "string"
+                ]
+              ]
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "input"
+              },
+              {
+                "type": "index",
+                "value": {
+                  "value": 1,
+                  "type": "number"
+                }
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "obj",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "6fc9710c-a753-1199-715b-c03cf00e8231",
+            "input": {
+              "value": {
+                "a": "DYNSECRET-a1",
+                "b": "ok"
+              },
+              "type": [
+                "object",
+                {
+                  "a": "string",
+                  "b": "string"
+                }
+              ]
+            },
+            "output": {
+              "value": {
+                "a": "DYNSECRET-a1",
+                "b": "ok"
+              },
+              "type": [
+                "object",
+                {
+                  "a": "string",
+                  "b": "string"
+                }
+              ]
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "input"
+              },
+              {
+                "type": "get_attr",
+                "value": "a"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "text",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "bad7ab9b-74fe-8ae3-9648-e6e512d56cfe",
+            "input": {
+              "value": "  indented line\nsecond\n\n",
+              "type": "string"
+            },
+            "output": {
+              "value": "  indented line\nsecond\n\n",
+              "type": "string"
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "typ",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "25c9b6eb-0ee5-5878-b2e9-c51a0aedfb99",
+            "input": {
+              "value": {
+                "other": "fine",
+                "type": "DYNSECRET-a1"
+              },
+              "type": [
+                "object",
+                {
+                  "other": "string",
+                  "type": "string"
+                }
+              ]
+            },
+            "output": {
+              "value": {
+                "other": "fine",
+                "type": "DYNSECRET-a1"
+              },
+              "type": [
+                "object",
+                {
+                  "other": "string",
+                  "type": "string"
+                }
+              ]
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "input"
+              },
+              {
+                "type": "get_attr",
+                "value": "type"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "val",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "4ea272ae-dced-4a79-dd3c-7511c543a2ce",
+            "input": {
+              "value": {
+                "type": "plain",
+                "value": "DYNSECRET-a1"
+              },
+              "type": [
+                "object",
+                {
+                  "type": "string",
+                  "value": "string"
+                }
+              ]
+            },
+            "output": {
+              "value": {
+                "type": "plain",
+                "value": "DYNSECRET-a1"
+              },
+              "type": [
+                "object",
+                {
+                  "type": "string",
+                  "value": "string"
+                }
+              ]
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "input"
+              },
+              {
+                "type": "get_attr",
+                "value": "value"
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "whole",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "6224bff4-f1a2-9cab-05a3-c798a12e0874",
+            "input": {
+              "value": "DYNSECRET-a1",
+              "type": "string"
+            },
+            "output": {
+              "value": "DYNSECRET-a1",
+              "type": "string"
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [
+            [
+              {
+                "type": "get_attr",
+                "value": "input"
+              }
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

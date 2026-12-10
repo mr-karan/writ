@@ -91,7 +91,6 @@ func TestRemoteApplyChangedRunResponse(t *testing.T) {
 		{"nothing to apply", http.StatusOK},
 		{"started run", http.StatusAccepted},
 		{"polled run", http.StatusOK},
-		{"key outcome", http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,10 +100,6 @@ func TestRemoteApplyChangedRunResponse(t *testing.T) {
 					w.WriteHeader(http.StatusAccepted)
 					_ = json.NewEncoder(w).Encode(server.RemoteRun{Format: server.FormatRemoteRun, OK: true,
 						Run: &server.RunInfo{ID: standInRun, Status: "applying"}})
-					return
-				}
-				if tc.name == "key outcome" && r.URL.Path == "/v1/runs" {
-					w.WriteHeader(http.StatusServiceUnavailable)
 					return
 				}
 				w.WriteHeader(tc.status)

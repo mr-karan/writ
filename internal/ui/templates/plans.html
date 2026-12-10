@@ -2,13 +2,10 @@
 {{with .Data}}
 <div class="page-head">
 <h1>Plans</h1>
-{{template "plan-views" .Views}}
 </div>
 {{template "env-filter" .EnvTabs}}
-{{if .By}}{{template "plan-groups" .}}{{else}}
 <div class="card">
 <form method="get" action="/ui/plans" class="bar" role="search">
-<input type="hidden" name="view" value="{{.View}}">
 <input type="hidden" name="env" value="{{.Env}}">
 {{- with .Status}}
 <input type="hidden" name="status" value="{{.}}">
@@ -22,14 +19,13 @@
 </form>
 {{if .Plans}}
 {{template "plan-table" (plans (print "Plans in " .Where ", newest first") .Plans "status" "stack" .EnvColumn)}}
-{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans))}} plans that match</span> <a href="{{link "/ui/plans" "view" .View "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "cursor" .Next}}">Older plans</a></p>{{end}}
+{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans))}} plans that match</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "cursor" .Next}}">Older plans</a></p>{{end}}
 {{else if .Cursor}}
-<p class="empty">Every older plan that matches is listed before this page.<br><a class="button" href="{{link "/ui/plans" "view" .View "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy}}">The newest plans</a></p>
+<p class="empty">Every older plan that matches is listed before this page.<br><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy}}">The newest plans</a></p>
 {{else}}
-<p class="empty">{{none "no-plan" (exact (len .Plans))}}{{if or .Stack .Status .StartedBy}}<br><a class="button" href="{{link "/ui/plans" "view" .View "env" .Env}}">Clear the filter</a>{{end}}</p>
+<p class="empty">{{none "no-plan" (exact (len .Plans))}}{{if or .Stack .Status .StartedBy}}<br><a class="button" href="{{link "/ui/plans" "env" .Env}}">Clear the filter</a>{{end}}</p>
 {{end}}
 </div>
-{{end}}
 {{end}}
 {{template "foot" .}}{{end}}
 
@@ -65,8 +61,7 @@
 {{if and $p.SupersededBy (not $o.Stale)}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><strong>A newer plan exists.</strong> <a class="id" href="/ui/plans/{{$p.SupersededBy}}">{{short $p.SupersededBy}}</a></div></div>{{end}}
 {{if eq $p.Status "expired"}}<div class="note" role="note" id="ended-why"><p>{{$o.Blocked}} {{template "time" $p.ExpiresAt}}</p></div>{{end}}
 {{if eq $p.Status "superseded"}}<p class="note" id="ended-why">{{$o.Blocked}} {{$p.SupersededWhy}}</p>{{end}}
-{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>{{if eq $p.ApplyVerdict.Reason "stale"}}{{$p.ApplyVerdict.Sentence}}.{{else}}Newer plan{{end}}</strong> <a class="id" href="/ui/plans/{{$p.NewerPlan}}">{{short $p.NewerPlan}}</a>{{with .Newer}}, a plan of {{template "plan-source" .Source}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}} by source</a>{{end}}{{end}}</p></div></div>{{end}}
-{{range $p.History}}{{if eq .To "rejected"}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<p><strong>Rejected by <span class="ref" data-record="{{planDoc $p}}" data-field="plan.history[].{{if .By}}by{{else}}person{{end}}">{{or .By .Person}}</span></strong> <span class="msg" data-record="{{planDoc $p}}" data-field="plan.history[].reason">{{.Reason}}</span></p></div>{{end}}{{end}}
+{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>{{if eq $p.ApplyVerdict.Reason "stale"}}{{$p.ApplyVerdict.Sentence}}.{{else}}Newer plan{{end}}</strong> <a class="id" href="/ui/plans/{{$p.NewerPlan}}">{{short $p.NewerPlan}}</a>{{with .Newer}}, a plan of {{with .Source.Name}}<code>{{.}}</code>{{else}}a commit{{end}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}}</a>{{end}}{{end}}</p></div></div>{{end}}
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
 
 <div class="card">
@@ -75,10 +70,6 @@
 {{if or (not $p.ApplyVerdict) (ne $p.ApplyVerdict.Reason "not-default-branch")}}{{template "steps" .Steps}}{{else}}<p>Preview only. Merge on the Git host to generate a default-branch plan.</p>{{end}}
 {{if $p.Run}}<p>Run <a class="id" href="/ui/runs/{{$p.Run}}?env={{$p.Env}}&amp;stack={{range $i, $s := $p.Stacks}}{{if not $i}}{{$s.Stack}}{{end}}{{end}}">{{$p.Run}}</a> {{.RunLine}}.</p>{{end}}
 {{with $p.Override}}<p><strong>Override reason</strong> <span class="msg">{{.}}</span></p>{{end}}
-{{with $p.RecordedApprovals}}
-<h3>Past approvals</h3>
-<ul>{{range .}}<li><span class="ref" data-record="{{planDoc $p}}" data-field="plan.recorded_approvals[].{{if .Display}}display{{else}}person{{end}}">{{or .Display .Person}}</span> {{template "time" .At}}</li>{{end}}</ul>
-{{end}}
 </section>
 {{if or .DocError (and $o.Live (not .Older) (or (not $p.ApplyVerdict) (ne $p.ApplyVerdict.Reason "not-default-branch")))}}
 <div class="next">
@@ -158,7 +149,13 @@
 </section>
 {{end}}
 
-{{if .Text}}
+{{if .FullText}}
+<section class="card">
+<details class="fold as-text"><summary><span>Plan as text</span></summary>
+<pre class="diff" data-copy="the plan as text">{{template "diff-lines" .FullText}}</pre>
+</details>
+</section>
+{{else if .Text}}
 <section class="card">
 <details class="fold"><summary><span>Plan as text</span></summary>
 <pre>{{.Text}}</pre>

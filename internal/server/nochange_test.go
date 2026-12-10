@@ -136,9 +136,9 @@ func TestNoChangePlan(t *testing.T) {
 
 // Only a plan whose apply would change nothing is no-changes: a move, a
 // read at apply time, an output that changes, or an object that changed
-// outside OpenTofu in an attribute the configuration relies on each keeps
-// the plan live. A value the provider moved on its own, which nothing
-// relies on, does not.
+// outside OpenTofu in an attribute the configuration relies on each
+// leaves a change, so a merge request's plan is a preview. A value the
+// provider moved on its own, which nothing relies on, does not.
 func TestNoChangeIsOpenTofusNothingToApply(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f, set := noChangeFixture(t, e)
@@ -150,12 +150,12 @@ func TestNoChangeIsOpenTofusNothingToApply(t *testing.T) {
 		}{
 			{"no resource", "[]", "{}", "[]", "", "no-changes"},
 			{"a no-op and the same output", "[" + petNoOp + "]", outputSame, "[]", "", "no-changes"},
-			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "", "ready"},
-			{"a move", "[" + petMoved + "]", "{}", "[]", "", "ready"},
-			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "", "ready"},
-			{"a change outside OpenTofu the code relies on", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["length"]}]`, "ready"},
+			{"an output that changes", "[" + petNoOp + "]", outputChange, "[]", "", "preview"},
+			{"a move", "[" + petMoved + "]", "{}", "[]", "", "preview"},
+			{"a read at apply time", "[" + petRead + "]", "{}", "[]", "", "preview"},
+			{"a change outside OpenTofu the code relies on", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["length"]}]`, "preview"},
 			{"a value that moved on its own", "[" + petNoOp + "]", "{}", "[" + petDrifted + "]", `[{"resource":"random_pet.q","attribute":["id"]}]`, "no-changes"},
-			{"a deletion outside OpenTofu", "[]", "{}", "[" + petGone + "]", "", "ready"},
+			{"a deletion outside OpenTofu", "[]", "{}", "[" + petGone + "]", "", "preview"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				set(tofuPlanJSONOf(tc.resources, tc.outputs, tc.drift, cmp.Or(tc.relevant, "[]")))

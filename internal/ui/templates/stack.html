@@ -63,6 +63,7 @@
 {{- with .Where}}<div><dt>Region</dt><dd><code>{{.}}</code></dd></div>{{end}}
 {{- with .Namespace}}<div><dt>Namespace</dt><dd><code>{{.}}</code></dd></div>{{end}}
 {{- with .ModifyIndex}}<div><dt>Modify index</dt><dd><code>{{.}}</code></dd></div>{{end}}
+{{- with .StateHref}}<div><dt>Attributes</dt><dd><a href="{{.}}">Show in state</a></dd></div>{{end}}
 {{- if .Drift}}<div><dt>Drift</dt><dd><a href="{{.DriftHref}}">{{if eq .Drift "outside"}}changed outside OpenTofu{{else}}the code would change it{{end}}</a></dd></div>{{end}}
 </dl>
 </details>
@@ -136,6 +137,12 @@
 </div></div>
 {{end}}{{end}}
 {{if not .AdoptOutside}}{{with .Adopt}}{{template "adopt-hint" .}}{{end}}{{end}}
+{{with .Pending}}
+<section class="card" aria-labelledby="h-pending">
+<div class="card-head"><h2 id="h-pending">Waiting to apply</h2></div>
+{{template "pending" .}}
+</section>
+{{end}}
 {{template "stack-tabs" .}}
 {{if eq .View "resources"}}{{template "resources" .}}
 {{else if eq .View "drift"}}
@@ -143,10 +150,25 @@
 {{else if eq .View "runs"}}
 <div class="card">{{if .Applies.Runs}}{{template "applies-table" .Applies}}{{else}}<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>{{end}}</div>
 {{else}}
-<div class="card">{{if .Plans.Plans}}<div class="bar"><div class="end"><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack}}">By source</a></div></div>
+<div class="card">{{if .Plans.Plans}}
 {{template "plan-table" (plans (print "Plans of " .Stack " in " .Env) .Plans.Plans "status")}}
 {{if .Plans.Next}}<p class="card-foot"><span class="muted">The newest {{template "n" (exact (len .Plans.Plans))}} plans of this stack</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "cursor" .Plans.Next}}">Older plans</a></p>{{end}}
 {{else}}<p class="empty">{{none "no-stack-plan" (exact (len .Plans.Plans))}}</p>{{end}}</div>
 {{end}}
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "stack-resource"}}{{template "head" .}}
+{{with .Data}}
+<div class="page-head">
+<h1><code>{{template "brk" .Address}}</code></h1>
+<p class="meta">{{.Stack}} in {{.Env}} · state version <code>{{.Version}}</code> · serial <code>{{.Serial}}</code></p>
+</div>
+<section class="card state-show" aria-labelledby="h-attributes">
+<div class="card-head"><h2 id="h-attributes">Attributes</h2></div>
+<pre class="diff" data-copy="the attributes">{{range .Lines}}{{if .Kind}}<span class="d-{{.Kind}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}
+{{end}}</pre>
+<p class="card-foot"><span class="muted">Values the state marks sensitive and secrets Writ's mask knows show as (sensitive value).</span></p>
+</section>
 {{end}}
 {{template "foot" .}}{{end}}

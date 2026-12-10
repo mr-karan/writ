@@ -73,7 +73,6 @@ warn contains "the provider env holds `+tofuEnvSecret+`" if input.writ.decision 
 		t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 	}
 	d := decisionOf(t, p.Policy)
-	// writ mcp cuts these lines from the text and lists the decision first.
 	if !strings.HasSuffix(p.Text, server.PolicyText(d)) {
 		t.Errorf("the plan's text does not end with its decision's lines:\n%s", p.Text)
 	}
@@ -460,7 +459,7 @@ func TestTofuRisksIgnoreTheMask(t *testing.T) {
 		return p
 	}
 	base := plan(t, "synthetic-unrelated-value")
-	if base.Plan.Status != "ready" || !slices.Equal(base.Plan.Risks, []string{"create", "replace"}) {
+	if base.Plan.Status != "preview" || !slices.Equal(base.Plan.Risks, []string{"create", "replace"}) {
 		t.Fatalf("the plan with an unrelated value: %+v", base.Plan)
 	}
 	for _, secret := range []string{"create", "delete"} {
@@ -495,8 +494,8 @@ func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
 		status       string
 	}{
 		{"deny", `deny contains "this must refuse" if true`, policy.Deny, "refused"},
-		{"warn", `warn contains "a warning" if true`, policy.Warn, "ready"},
-		{"pass", `deny contains "never" if false`, policy.Pass, "ready"},
+		{"warn", `warn contains "a warning" if true`, policy.Warn, "preview"},
+		{"pass", `deny contains "never" if false`, policy.Pass, "preview"},
 	}
 	for _, c := range cases {
 		t.Run(c.secret, func(t *testing.T) {

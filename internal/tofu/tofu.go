@@ -285,6 +285,11 @@ type Plan struct {
 	JSON []byte
 	// Log is the `tofu plan -json` event stream.
 	Log []byte
+	// Text is `tofu show -no-color` of the saved plan: the plan as OpenTofu
+	// prints it for a person, with every value no mark covers. TextErr is
+	// why that step failed, which fails no plan: Text is then nil.
+	Text    []byte
+	TextErr error
 }
 
 // StepError is a step that exited with an error. Its Error text names the
@@ -321,12 +326,13 @@ func (e *StepError) Error() string {
 
 const planFile = "tfplan"
 
-// Plan runs init, a saved plan without the state lock, and show -json, in
-// a scratch directory that is removed when Plan returns. It reads the
-// saved plan once plan has ended, when no process of the run is left, and
-// show reads those bytes as a sealed file (sealPlan): a provider that show
-// starts may write what the run may, and the JSON must be of the File that
-// Plan returns.
+// Plan runs init, a saved plan without the state lock, show -json, and
+// show, in a scratch directory that is removed when Plan returns. It reads
+// the saved plan once plan has ended, when no process of the run is left,
+// and both shows read those bytes as a sealed file (sealPlan): a provider
+// that show starts may write what the run may, and the JSON and the text
+// must be of the File that Plan returns. The second show gets no
+// credentials and a short time of its own, and its failure fails no plan.
 func (r *Runner) Plan(ctx context.Context, s Stack) (Plan, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.opts.Timeout)
 	defer cancel()
@@ -350,12 +356,37 @@ func (r *Runner) Plan(ctx context.Context, s Stack) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	began := time.Now()
 	js, err := r.step(ctx, sc, true, "show", "show", "-json", saved)
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{File: file, JSON: js, Log: log}, nil
+	// The plan event stream of -json has no diff, and tofu prints one only
+	// with a provider's schema, so the text is a step of its own. It does
+	// the work show -json just did, so it gets a few times as long and no
+	// more: a provider that hangs in it costs the plan its text, not the
+	// rest of the plan's time.
+	textCtx, done := context.WithTimeout(ctx, max(textShowFactor*time.Since(began), textShowFloor))
+	defer done()
+	text, err := r.step(textCtx, sc, false, "show", "show", "-no-color", saved)
+	if err != nil {
+		text = nil
+		if ctx.Err() == nil && textCtx.Err() != nil {
+			err = errTextShowTimeout
+		}
+	}
+	return Plan{File: file, JSON: js, Log: log, Text: text, TextErr: err}, nil
 }
+
+// The show that prints a plan's text may take textShowFactor times as
+// long as the plan's show -json took, and at least textShowFloor, which
+// is long enough for a slow host to start the providers again.
+const textShowFactor = 4
+
+var (
+	textShowFloor      = 30 * time.Second
+	errTextShowTimeout = errors.New("tofu show took too long to print the plan's text")
+)
 
 // Applied is an apply's raw result, which only the mask may read.
 type Applied struct {

@@ -25,7 +25,17 @@ type planView struct {
 	ActionPick, RiskPick picker
 	Origin               map[string]any
 	// Tofu is the plan of an OpenTofu stack.
-	Tofu     *tofuView
+	Tofu *tofuView
+	// RawDiff is the plan as Writ writes it from the masked plan, in the
+	// form of tofu show, for a plan that keeps no text of OpenTofu's own:
+	// nil when the plan keeps one, or changes nothing. RawDiffCut is set
+	// when the page shows only its first rawDiffBytes, and RawDiffWhy
+	// says whose diff it is and why the plan keeps no text of OpenTofu's.
+	RawDiff    []server.DiffLine
+	RawDiffCut bool
+	RawDiffWhy string
+	// FullText is the plan as text, whole: what writ show prints.
+	FullText []server.DiffLine
 	Removals server.PlanRemovals
 	Moves    []server.PlanMove
 	// Diagnostics are the refusal of a plan that could not be made.

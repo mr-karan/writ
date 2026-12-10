@@ -40,7 +40,7 @@ func TestPrefixShadow(t *testing.T) {
 	stacks := func(dirs ...string) []byte {
 		var ds []discovered
 		for _, d := range dirs {
-			ds = append(ds, discovered{Dir: d, Tofu: true})
+			ds = append(ds, discovered{Dir: d})
 		}
 		b, _ := json.Marshal(ds)
 		return b

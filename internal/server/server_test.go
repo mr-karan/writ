@@ -262,6 +262,8 @@ func planFixtureUIDs(t *testing.T, uids string, edit func(string) string, setup 
 func (f *fixture) mrToken(more map[string]forgetest.File, edits map[string]any) string {
 	f.t.Helper()
 	files := infraFiles()
+	// The merge request changes network, so the merge gate lets it plan.
+	files["infra/network/main.tf"] = forgetest.File{Content: files["infra/network/main.tf"].Content + "# the merge request's change\n"}
 	maps.Copy(files, more)
 	sha := f.gitlab.Commit(4242, "add-subnet-d", files)
 	claims := map[string]any{"sha": sha}
@@ -290,13 +292,13 @@ func TestPlanFlow(t *testing.T) {
 	got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil)
 	plan = got.doc["plan"].(map[string]any)
 	id := plan["id"].(string)
-	if got.status != 200 || plan["status"] != "ready" || len(id) != 32 || got.doc["text"] == "" {
+	if got.status != 200 || plan["status"] != "preview" || len(id) != 32 || got.doc["text"] == "" {
 		t.Fatalf("after the wait: %s", got.body)
 	}
-	if plan["expires_at"] == "" || fmt.Sprint(plan["risks"]) != "[create]" {
+	if plan["expires_at"] != nil || fmt.Sprint(plan["risks"]) != "[create]" {
 		t.Fatalf("plan %v", plan)
 	}
-	if fmt.Sprint(plan["teams_that_may_apply"]) != "[reviewers]" {
+	if fmt.Sprint(plan["teams_that_may_apply"]) != "[]" {
 		t.Fatalf("teams that may apply: %v", plan["teams_that_may_apply"])
 	}
 	origin := plan["origin"].(map[string]any)
@@ -346,7 +348,7 @@ func TestPlanFlow(t *testing.T) {
 	for _, e := range f.audit(controltest.AuditFilter{Plan: id, Stack: "network"}) {
 		if e.Kind == "plan-finished" {
 			finished++
-			if fmt.Sprint(e.Risks) != "[create]" || e.Reason != "ready" {
+			if fmt.Sprint(e.Risks) != "[create]" || e.Reason != "preview" {
 				t.Fatalf("audit of the plan's end: %+v", e)
 			}
 		}
@@ -475,19 +477,10 @@ func TestReadsAndRoutes(t *testing.T) {
 	}
 }
 
-func TestRemovedPlanReview(t *testing.T) {
+// A status filter names one of the API's statuses, never a name the
+// database stores.
+func TestPlanStatusFilter(t *testing.T) {
 	f := newFixture(t, nil)
-	for _, route := range []struct{ method, path string }{
-		{http.MethodPost, "/v1/approvals"},
-		{http.MethodPost, "/v1/plans/old/approvals"},
-		{http.MethodDelete, "/v1/plans/old/approvals/mine"},
-		{http.MethodPost, "/v1/plans/old/reject"},
-	} {
-		r := f.do(route.method, route.path, "", nil)
-		if r.status != http.StatusGone || !strings.Contains(string(r.body), "Review changes on the Git host") {
-			t.Errorf("%s %s: %d %s", route.method, route.path, r.status, r.body)
-		}
-	}
 	for _, status := range []string{"pending", "approved", "unknown"} {
 		r := f.do(http.MethodGet, "/v1/plans?status="+status, f.token(nil), nil)
 		if r.status != http.StatusBadRequest || !strings.Contains(string(r.body), status) || !strings.Contains(string(r.body), "ready") {

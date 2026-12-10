@@ -4,7 +4,7 @@ Run OpenTofu plans from GitHub Actions without giving CI jobs a Git checkout, cl
 
 See [How Writ works](../concepts/how-writ-works.md) for plan statuses, and [Plan and apply](../use/plan-and-apply.md) for the apply flow.
 
-**Limits.** GitHub repository reads, webhooks, and GitHub Actions OIDC support require `v0.1.9` or later. The workflow is verified against a local GitHub Enterprise Server stand-in and Actions token endpoint, not github.com or a live GitHub Enterprise Server. A GitHub Actions token can plan. Sign in to apply. For GitLab, see [Set up GitLab CI](gitlab-ci.md).
+**Limits.** GitHub repository reads and GitHub Actions OIDC support require `v0.1.9` or later. The workflow is verified against a local GitHub Enterprise Server stand-in and Actions token endpoint, not github.com or a live GitHub Enterprise Server. A GitHub Actions token can plan. Sign in to apply. For GitLab, see [Set up GitLab CI](gitlab-ci.md).
 
 ## Before you begin
 
@@ -84,6 +84,5 @@ The plan job prints each plan in its log. To also see them on the pull request, 
 ## Next steps
 
 - [Plan and apply](../use/plan-and-apply.md): apply, recover lost responses, and override policy.
-- [Set up webhooks](webhooks.md): receive GitHub push events within seconds.
 - [Sign in and access](../server/sign-in-and-access.md): configure browser and CLI sign-in, teams, and grants.
 - [Set up GitLab CI](gitlab-ci.md): GitLab CI plan jobs.

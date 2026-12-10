@@ -31,6 +31,42 @@ type tofuView struct {
 	Drift            []tofuChangeView
 	Outputs          []tofuOutputView
 	UnchangedOutputs int
+	// OutputText are the changes to outputs as OpenTofu prints them, nil
+	// for a plan that keeps no text of OpenTofu's.
+	OutputText []server.DiffLine
+}
+
+// ownText gives each change the page lists the block OpenTofu printed
+// for it, and the outputs the lines OpenTofu printed for them, from
+// text, OpenTofu's own text of the plan as writ serve masked it. A change
+// whose block the text does not hold keeps its table of attributes. So
+// does one that several blocks could be of: two instances whose keys the
+// mask hid have one address, and a block of the other instance would
+// show a reader the wrong resource. Plan as text has every block.
+func (t *tofuView) ownText(text string) {
+	parts := server.SplitText(text)
+	block := func(c *tofuChangeView) {
+		var found []server.DiffLine
+		for _, b := range parts.Blocks {
+			if b.Drift != c.Drift || !b.Shows(c.Addr, c.Previous, c.Deposed) {
+				continue
+			}
+			if found != nil {
+				return
+			}
+			found = b.Lines
+		}
+		c.Block = found
+	}
+	for i := range t.Modules {
+		for j := range t.Modules[i].Changes {
+			block(&t.Modules[i].Changes[j])
+		}
+	}
+	for i := range t.Drift {
+		block(&t.Drift[i])
+	}
+	t.OutputText = parts.Outputs
 }
 
 type tofuModule struct {
@@ -65,6 +101,9 @@ type tofuChangeView struct {
 	Notes bool
 	// Open is set for a change the page shows unfolded.
 	Open bool
+	// Block is the change as OpenTofu prints it, nil when the plan keeps
+	// no text of OpenTofu's or the text has no block for the change.
+	Block []server.DiffLine
 	// Attrs are the attributes the change sets to a new value, Same the
 	// ones it leaves as they are. Unknown are the attributes of a create
 	// whose value is known only after apply, apart so the values it sets
@@ -87,7 +126,7 @@ type tofuAttrView struct {
 type valueView struct {
 	V, Pretty string
 	// Long is set for a value the page folds to one line until a reader
-	// opens it.
+	// opens it. One with Pretty starts open.
 	Long bool
 }
 
@@ -126,6 +165,27 @@ var reasonText = map[string]string{
 	"read_because_config_unknown":       "its configuration is known only after apply",
 	"read_because_dependency_pending":   "it depends on a change not applied yet",
 	"read_because_check_nested":         "a check block reads it",
+}
+
+// rawDiffBytes bounds the raw diff a plan page shows at the top of its
+// changes. Plan as text, further down, has all of it.
+const rawDiffBytes = 1 << 20
+
+// rawDiff is the plan as Writ writes it in the form of tofu show, from
+// its masked document, nil when it changes nothing, cut at a line past
+// rawDiffBytes.
+func rawDiff(p *mask.Plan) (lines []server.DiffLine, cut bool) {
+	lines = server.TofuDiff(p)
+	if len(lines) <= 1 {
+		return nil, false
+	}
+	n := 0
+	for i, l := range lines {
+		if n += len(l.Text) + 1; n > rawDiffBytes {
+			return lines[:i], true
+		}
+	}
+	return lines, false
 }
 
 // readTofuPlan reads the masked document of an OpenTofu plan. Numbers stay

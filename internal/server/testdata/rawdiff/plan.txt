@@ -1,0 +1,85 @@
+  # aws_db_instance.main must be replaced
+-/+ resource "aws_db_instance" "main" {
+      ~ endpoint          = "db-main.example.net:5432" -> (known after apply)
+      ~ engine_version    = "15.4" -> "16.2" # forces replacement
+      ~ id                = "db-main" -> (known after apply)
+      ~ password          = (sensitive value)
+        tags              = {
+            "team" = "data"
+        }
+        # (3 unchanged attributes hidden)
+    }
+
+  # aws_instance.app will be updated in-place
+  ~ resource "aws_instance" "app" {
+      ~ auth_token      = "plain-looking-but-named-secret" -> "plain-looking-but-named-secret-2"
+        id              = "i-0abc"
+      ~ instance_type   = "t3.small" -> "t3.medium"
+      ~ security_groups = [
+            "sg-1",
+          - "sg-2",
+          + "sg-3",
+        ]
+      ~ tags            = {
+            "Name" = "app"
+          ~ "env"  = "staging" -> "production"
+        }
+      ~ user_data       = <<-EOT
+            #!/bin/sh
+            export DB_PASSWORD=(sensitive)
+          - exec app --port 8080
+          + exec app --port 9090
+        EOT
+        # (2 unchanged attributes hidden)
+
+      ~ root_block_device {
+          ~ volume_size = 20 -> 40
+          ~ volume_type = "gp2" -> "gp3"
+            # (2 unchanged attributes hidden)
+        }
+
+        # (3 unchanged blocks hidden)
+    }
+
+  # aws_s3_bucket.logs will be created
+  + resource "aws_s3_bucket" "logs" {
+      + arn           = (known after apply)
+      + bucket        = "app-logs"
+      + force_destroy = false
+      + id            = (known after apply)
+      + policy        = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "s3:GetObject"
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + tags          = {
+          + "note" = "rotated with (sensitive)"
+          + "team" = "platform"
+        }
+
+      + versioning {
+          + enabled    = true
+          + mfa_delete = false
+        }
+    }
+
+  # aws_s3_bucket.old will be destroyed
+  # (because aws_s3_bucket.old is not in configuration)
+  - resource "aws_s3_bucket" "old" {
+      - bucket        = "app-old" -> null
+      - force_destroy = false -> null
+      - id            = "app-old" -> null
+      - tags          = {} -> null
+    }
+
+Plan: 2 to add, 1 to change, 2 to destroy.
+
+Changes to Outputs:
+  ~ db_endpoint = "db-main.example.net:5432" -> (known after apply)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -187,7 +188,10 @@ func TestAutomaticDefaultBranchPlanReplacesUnreadableHead(t *testing.T) {
 	files := changed("resource \"random_pet\" \"extra\" {}\n")
 	branch := f.gitlab.Commit(4242, "topic", files)
 	f.mrPlan(branch, "topic", "network", "101")
-	f.mrPlan(branch, "topic", "database", "102")
+	// A merge request that changes database plans it, so it lives in prod.
+	db := maps.Clone(files)
+	db["infra/database/main.tf"] = forgetest.File{Content: db["infra/database/main.tf"].Content + "# a change\n"}
+	f.mrPlan(f.gitlab.Commit(4242, "topic-db", db), "topic-db", "database", "102")
 
 	const unavailable = "1111111111111111111111111111111111111111"
 	previous := control.Commit{Repo: "infra", SHA: unavailable, ReadAt: now,

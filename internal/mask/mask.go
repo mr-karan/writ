@@ -135,9 +135,8 @@ func (m *Mask) scan() (*scan, error) {
 
 // Event sweeps one line of a `tofu plan -json` or `tofu apply -json` stream
 // with the secrets the Mask has learned so far, so a run masks its plan
-// before its events. Values under a secret name are masked first. A line
-// that is not a JSON object is swept as text. A line the mask cannot sweep
-// becomes Sensitive.
+// before its events. A line that is not a JSON object is swept as text. A
+// line the mask cannot sweep becomes Sensitive.
 func (m *Mask) Event(line []byte) []byte {
 	s, err := m.scan()
 	if err != nil {
@@ -147,7 +146,7 @@ func (m *Mask) Event(line []byte) []byte {
 	if err := decode(line, &v); err != nil {
 		return []byte(s.str(string(line)))
 	}
-	swept := s.tree(byName(v))
+	swept := s.tree(v)
 	if s.err != nil {
 		return []byte(Sensitive)
 	}

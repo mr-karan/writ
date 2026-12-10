@@ -47,6 +47,11 @@ type OverviewDoc struct {
 	// GET /v1/plans/{id} shows it, newest first.
 	Applying []LivePlan `json:"applying"`
 	Planning []LivePlan `json:"planning"`
+	// Pending are the plans of the default branch that wait for their
+	// apply, as GET /v1/plans?pending=true lists them: one for
+	// each stack@env at most, by env and stack, every one the caller may
+	// read.
+	Pending []PlanInfo `json:"pending"`
 	// Alerts lists, of each environment, the drift alerts of at most 200
 	// stacks and the newest 200 failed runs, then the plans that expire
 	// soon and the repositories whose poll failed. Each environment's
@@ -169,7 +174,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc := OverviewDoc{Format: FormatOverview, OK: true, Envs: []OverviewEnv{}, Stacks: []OverviewStack{},
-		Applying: []LivePlan{}, Planning: []LivePlan{}, Alerts: []Alert{}, Diags: []Diagnostic{}}
+		Applying: []LivePlan{}, Planning: []LivePlan{}, Pending: []PlanInfo{}, Alerts: []Alert{}, Diags: []Diagnostic{}}
 	byEnv := map[string]*OverviewEnv{}
 	for _, name := range envs {
 		if s.cfg.Policy.InEnv(p.teams, authz.Read, name) {
@@ -336,6 +341,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if doc.Pending, err = s.pendingApplies(ctx, "", "", reads); err != nil {
+		s.dbFailed(w, r, FormatOverview, err)
+		return
+	}
+
 	since := now.Add(-failedWindow)
 	var failed []RunInfo
 	for i := range doc.Envs {
@@ -396,9 +406,41 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			req.entry.Stacks = append(req.entry.Stacks, a.Stack)
 		}
 	}
+	for _, pl := range doc.Pending {
+		for _, st := range pl.Stacks {
+			req.entry.Stacks = append(req.entry.Stacks, st.Stack)
+		}
+	}
 	slices.Sort(req.entry.Stacks)
 	req.entry.Stacks = slices.Compact(req.entry.Stacks)
 	s.reply(w, http.StatusOK, doc)
+}
+
+// pendingApplies are the plans of the default branch that wait for a
+// person to apply them, of env and stack when set, that reads keeps. An
+// applying plan names its run.
+func (s *Server) pendingApplies(ctx context.Context, env, stack string, reads func(env, stack string) bool) ([]PlanInfo, error) {
+	plans, err := s.store.PendingApplies(ctx, env, stack, reads, s.now())
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, pl := range plans {
+		if pl.Status == control.Applying {
+			ids = append(ids, pl.ID)
+		}
+	}
+	runs, err := s.store.PlanRuns(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := []PlanInfo{}
+	for _, pl := range plans {
+		info := s.planInfo(pl)
+		info.Run = runs[pl.ID].ID
+		out = append(out, *info)
+	}
+	return out, nil
 }
 
 // environments are the environments writ serve plans in. The dev control

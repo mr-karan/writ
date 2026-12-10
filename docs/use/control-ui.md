@@ -18,13 +18,14 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 | Page | Path | Shows |
 | --- | --- | --- |
-| Overview | `/ui/` | Environment counts, alerts, waiting and active plans, and up to 200 stacks with state |
+| Overview | `/ui/` | Environment counts, plans waiting to apply, alerts, active plans, and up to 200 stacks with state |
 | Stacks | `/ui/stacks` | Searchable list of stacks across environments, with stacks needing action first |
 | Stack | `/ui/stack?stack=STACK&env=ENV` | One stack's **Resources** (state index), **Drift**, **Runs**, and **Plans** |
+| Resource | `/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS` | One resource instance's attributes from the newest `http` backend state, masked |
 | Runs | `/ui/runs`, `/ui/runs/{id}` | Apply history across environments and per-run masked apply events or diagnostics |
 | Plans | `/ui/plans`, `/ui/plans/{id}` | Filterable plan list and masked plan diffs with apply actions |
 | Drift check | `/ui/drift/{ref}` | One drift check's timing, commit, outside vs code changes, or failure details |
-| Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll and webhook status, discovered stacks, and the Add repository form |
+| Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Registered repositories, poll status, discovered stacks, and the Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Configured grants and teams, and your session details and effective grants |
 | Policies | `/ui/policies` | Summary of policy sets, rules, and 7-day hits, a rule table per set with expandable Rego and recent hits, and a Source tab for full `.rego` files |
 | Audit | `/ui/audit` | Filterable audit log defaulting to changes only |
@@ -33,7 +34,7 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 ### Overview and Stacks
 
-**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below the cards, **Alerts** lists drift, failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls. Code drift from the default branch reads "merged code not applied yet: apply the default branch's plan". **Applying now**, **Planning now** (when active), and **Stacks with state** appear below **Alerts**.
+**Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below the cards, **Waiting to apply** lists each stack whose default branch's newest plan has not applied yet: one row per `stack@env` with the plan's status (`planning`, `ready`, or `applying`), its change count and risks, the merge request it came from and who merged it (or who started it), the commit, and a **Review and apply** button on a `ready` plan. A stack drops out of the list once its plan applies, fails, expires, or is refused. A plan of an older commit made after it, or another attempt at the same commit that fails before Writ saves a plan, leaves the plan in the list. **Alerts** lists drift, failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls. Code drift from the default branch reads "merged code not applied yet: apply the default branch's plan". **Applying now**, **Planning now** (when active), and **Stacks with state** appear below **Alerts**.
 
 **Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
 
@@ -43,22 +44,21 @@ A stack page (`/ui/stack?stack=STACK&env=ENV`) displays the stack's drift status
 
 The stack page has four tabs:
 
-- **Resources:** Managed resources from the [state index](../concepts/glossary.md) (never raw state values). It includes a service category strip, search by address, type, or ID, grouping by **Service**, **Module**, or **Flat**, drift markers, and expandable rows showing `Address`, `Provider`, `ID`, `ARN`, `Identifier`, `Region`, `Namespace`, `Modify index`, and links to the latest drift check.
+- **Resources:** Managed resources from the [state index](../concepts/glossary.md) (never raw state values). It includes a service category strip, search by address, type, or ID, grouping by **Service**, **Module**, or **Flat**, drift markers, and expandable rows showing `Address`, `Provider`, `ID`, `ARN`, `Identifier`, `Region`, `Namespace`, `Modify index`, and links to the latest drift check. On a stack whose state is on Writ's `http` backend, a row's **Show in state** opens the resource page.
 - **Drift:** Latest drift check summary, outside vs code changes, failure details, and up to 20 kept checks linking to `/ui/drift/{ref}`.
 - **Runs:** Recent apply runs for the stack.
-- **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans` and a **By source** link to the stack's plans grouped by source.
+- **Plans:** Recent plans for the stack, with a link to older plans on `/ui/plans`.
+
+When the stack's default-branch plan waits for its apply, the page shows it above the tabs under **Waiting to apply**, as the Overview does.
+
+A resource page (`/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS`) shows one resource instance's attributes from the newest state version, as `writ state show` prints them, with a copy button. It needs the same `read` grant as `GET /v1/state/resources`. A value the state marks sensitive and a secret Writ's [mask](../concepts/glossary.md) knows show as `(sensitive value)`.
 
 ### Plans
 
-**Plans** (`/ui/plans`) groups plans by stack across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Three views share the page:
 
-- **By stack** (the default) shows one row per `stack@env`, built from the newest 200 plans. The row shows where the default branch's newest plan stands (`needs apply` when a current plan can apply, otherwise its status), the newest plan of each other source, and a **Review and apply** button when an apply is due. Open a row to see one lane per source: the default branch, each merge request or pull request, each other branch, and commits planned with no ref. Each lane shows its newest plan with its older plans folded under it.
-- **Needs apply** keeps only the stacks whose default branch's plan is waiting for its apply.
-- **All plans** lists every plan newest first. Filter by stack name, status, and starter (`person` or `ci`), and page through older plans with cursors.
+**Plans** (`/ui/plans`) lists every plan newest first across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Filter by stack name, status, and starter (`person`, `ci`, or `writ`), and page through older plans with cursors. The plans that wait for an apply are on the Overview, under **Waiting to apply**.
 
-A plan that a newer plan replaced shows `stale` and says what replaced it, for example "Replaced by `9c41f0aa`, a newer plan of `main` made by karan from the CLI." The plan page says the same. `writ serve` decides which plan replaces which ([How Writ works](../concepts/how-writ-works.md)); the page reports it.
-
-In the two views by stack, search by stack, branch, merge request, author, commit, or plan ID, and filter by status, source (default branch, merge request, branch, or CLI for plans a person started), repository, author, and time. These filters apply to the newest 200 plans. When Writ has older ones, the page says so and links to them in **All plans**.
+A plan that a newer plan replaced shows `stale` on its page, which says what replaced it, for example "Replaced by `9c41f0aa`, a newer plan of `main` made by karan from the CLI." `writ serve` decides which plan replaces which ([How Writ works](../concepts/how-writ-works.md)); the page reports it.
 
 A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/glossary.md):
 
@@ -67,8 +67,83 @@ A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/gl
 - **Plan progress:** Plan and apply stages. For an eligible default-branch plan, people with an apply grant can choose **Apply this plan**. A policy deny shows the reason and, when allowed, includes **Apply with override**.
 - **Metadata:** Plan ID or ref, author and person ID, starter, Git commit/origin, timestamps, teams that can apply, risk classes, policy verdict, and OpenTofu version.
 - **Diagnostics and Policy:** Plan diagnostics and Rego policy results (`deny` and `warn` messages).
-- **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address with `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
-- **Extra sections:** Collapsible **Changed outside OpenTofu** (drift), **Outputs** diff table, **Network** egress table (when `egress_mode` is `report` or `enforce`), and **Plan as text**.
+- **Changes:** Summary tally (`to add`, `to change`, `to destroy`, `to replace`, `to forget`, `to import`, `unchanged`), action and risk filters, and pagination (200 changes per page). Changes group by module and address. Each change shows the block OpenTofu printed for that resource, with every line in the color of its `+`, `-`, `~`, or `-/+` symbol and a copy button.
+- **Attributes as a table:** Folded under each change's block. It lists `action_reason`, `forces replace` chips, import IDs, moves, deposed objects, before and after attributes, `(sensitive)` markers, unchanged attributes, and attributes known after apply.
+- **Extra sections:** Collapsible **Changed outside OpenTofu** (drift), **Outputs** as OpenTofu printed them with **Outputs as a table** folded under them, **Network** egress table (when `egress_mode` is `report` or `enforce`), and **Plan as text**.
+- **Plan as text:** OpenTofu's complete text of the plan, never cut short, followed by the warnings and the policy decision. `writ show ID` prints the same text.
+
+The text is what `tofu show` prints for the plan, after [the mask](../server/secrets.md#opentofus-plan-text) replaced every secret it knows with `(sensitive)`. A set that changes reads as OpenTofu writes it. Here one CIDR moves from the port 443 rule to the port 22 rule of a security group with four rules:
+
+```text
+  # aws_security_group.edge will be updated in-place
+  ~ resource "aws_security_group" "edge" {
+        id                     = "sg-0123456789abcdef0"
+      ~ ingress                = [
+          - {
+              - cidr_blocks      = [
+                  - "198.51.100.75/32",
+                  - "203.0.113.118/32",
+                ]
+              - description      = "Allow HTTPS from the deploy hosts"
+              - from_port        = 443
+              - ipv6_cidr_blocks = []
+              - prefix_list_ids  = []
+              - protocol         = "tcp"
+              - security_groups  = []
+              - self             = false
+              - to_port          = 443
+            },
+          - {
+              - cidr_blocks      = [
+                  - "198.51.100.75/32",
+                ]
+              - description      = "Allow SSH from the deploy hosts"
+              - from_port        = 22
+              - ipv6_cidr_blocks = []
+              - prefix_list_ids  = []
+              - protocol         = "tcp"
+              - security_groups  = []
+              - self             = false
+              - to_port          = 22
+            },
+          + {
+              + cidr_blocks      = [
+                  + "198.51.100.75/32",
+                  + "203.0.113.118/32",
+                ]
+              + description      = "Allow SSH from the deploy hosts"
+              + from_port        = 22
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "tcp"
+              + security_groups  = []
+              + self             = false
+              + to_port          = 22
+            },
+          + {
+              + cidr_blocks      = [
+                  + "198.51.100.75/32",
+                ]
+              + description      = "Allow HTTPS from the deploy hosts"
+              + from_port        = 443
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "tcp"
+              + security_groups  = []
+              + self             = false
+              + to_port          = 443
+            },
+            # (2 unchanged elements hidden)
+        ]
+        name                   = "edge"
+        tags                   = {}
+        # (8 unchanged attributes hidden)
+    }
+```
+
+The change's block on the plan page in `TestTofuPlanOwnText`, 2026-12-10.
+
+Some plans have no OpenTofu text: plans created before Writ kept it, plans whose `tofu show` step failed, and plans whose text the mask withheld. Their page shows a **Raw diff** that Writ builds from the masked plan in the same form, says why, and keeps the attribute tables open. The raw diff shows the first 1 MiB on the page; **Plan as text** has all of it.
 
 ### Runs
 

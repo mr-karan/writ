@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
@@ -30,8 +29,9 @@ var runIDRE = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
 // createRun is POST /v1/runs: check the request, begin the run in the
 // control database, and apply in the background. It answers 202 with the
-// run. The request's key is read before every other check: a repeat of a
-// key that started a run answers with that run.
+// run. A plan applies at most once, so a request for a plan that has a
+// run answers with that run and starts none: a client that got no answer
+// sends the same request again.
 func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	req := reqOf(r)
 	req.entry.Op = string(authz.Apply)
@@ -42,16 +42,6 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	}
 	var body RunRequest
 	if err := s.readBody(r, &body); err != nil {
-		// Match the removed fields by encoding/json error text and fall back to the generic 400.
-		if cause := errors.Unwrap(err); cause != nil {
-			field, _ := strings.CutPrefix(cause.Error(), "json: unknown field ")
-			switch field {
-			case `"merged"`, `"env"`, `"stacks"`:
-				s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusBadRequest,
-					"field %s was removed. Remove it and set plan to the ID of a default-branch plan", field)
-				return
-			}
-		}
 		s.refuseBody(w, r, FormatRemoteRun, err)
 		return
 	}
@@ -63,20 +53,8 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemoteRun, diag.Usage, http.StatusBadRequest, "a run needs plan, the id of a default-branch plan")
 		return
 	}
-	key, ok := s.requestKey(w, r, body)
-	if !ok {
-		return
-	}
-	switch row, err := s.store.Key(r.Context(), key.Key); {
-	case err == nil:
-		s.answerKey(w, r, row, key)
-		return
-	case !errors.Is(err, control.ErrNotFound):
-		s.dbFailed(w, r, FormatRemoteRun, err)
-		return
-	}
 	plan, ok := s.planByID(w, r, FormatRemoteRun, body.Plan)
-	if !ok {
+	if !ok || s.answeredByRun(w, r, plan) {
 		return
 	}
 	e := &req.entry
@@ -90,14 +68,9 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !check.Allowed() {
-		// Another request using this key may have started the run while
-		// this one was checking the plan.
-		switch row, err := s.store.Key(r.Context(), key.Key); {
-		case err == nil:
-			s.answerKey(w, r, row, key)
-			return
-		case !errors.Is(err, control.ErrNotFound):
-			s.dbFailed(w, r, FormatRemoteRun, err)
+		// Another request may have started the plan's run while this one
+		// was checking the plan.
+		if s.answeredByRun(w, r, plan) {
 			return
 		}
 		switch check.Reason {
@@ -133,34 +106,20 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 		Actor:       control.Principal{Issuer: pr.info.Issuer, Subject: pr.info.Subject, Person: pr.info.Person, Display: pr.info.Display, Detail: pr.detail()},
 		Audit:       *e,
 		RoleSession: s.roleSessionOf(plan.Env, plan.Stack, runID, pr),
-		Key:         key, Owner: s.boot, Commit: s.applyCommit, Policy: decision, StaleRef: check.staleRef,
+		Owner:       s.boot, Commit: s.applyCommit, Policy: decision, StaleRef: check.staleRef,
 	})
 	work := func() { s.work(run, plan, env, pr) }
 	switch {
 	case errors.Is(err, control.ErrCommitUnknown):
-		if !s.settleStart(w, r, key, run, work) {
+		if !s.startCommitted(w, r, run) {
 			return
 		}
-	case errors.Is(err, control.ErrKeyUsed):
-		s.releaseApply()
-		s.unpend(runID)
-		row, err := s.store.Key(r.Context(), key.Key)
-		if err != nil {
-			s.dbFailed(w, r, FormatRemoteRun, err)
-			return
-		}
-		s.answerKey(w, r, row, key)
-		return
-	case errors.Is(err, control.ErrKeyClosed):
-		s.releaseApply()
-		s.unpend(runID)
-		req.keyClosed = true
-		s.refuse(w, r, FormatRemoteRun, diag.State, http.StatusConflict, "the key %s is closed with no run: writ serve deleted the rows of keys made at or before its time; run the command again", key.Key)
-		return
 	case err != nil:
 		s.releaseApply()
 		s.unpend(runID)
-		s.refuseApply(w, r, plan, err)
+		if !s.answeredByRun(w, r, plan) {
+			s.refuseApply(w, r, plan, err)
+		}
 		return
 	}
 	req.audited = true
@@ -174,6 +133,70 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Location", "/v1/runs/"+runID)
 	s.reply(w, http.StatusAccepted, s.remoteRun(run))
 }
+
+// answeredByRun answers a request for a plan that has a run with that
+// run, and says so when another person started it. It reports whether it
+// answered: false when the plan has no run. The run is shown to a
+// principal who may read the stack, as GET /v1/runs/{id} shows it.
+func (s *Server) answeredByRun(w http.ResponseWriter, r *http.Request, plan control.Plan) bool {
+	run, err := s.store.PlanRun(r.Context(), plan.ID)
+	if errors.Is(err, control.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		s.dbFailed(w, r, FormatRemoteRun, err)
+		return true
+	}
+	req := reqOf(r)
+	pr := req.principal
+	e := &req.entry
+	e.Run, e.Env, e.Stacks = run.ID, run.Env, []string{run.Stack}
+	if d := s.cfg.Policy.Decide(pr.teams, authz.Read, []string{run.Stack}, run.Env, nil); !d.Allowed {
+		s.refuse(w, r, FormatRemoteRun, diag.Denied, http.StatusForbidden, "%s may not read %s@%s: %s", pr.info.Display, run.Stack, run.Env, d.Reason)
+		return true
+	}
+	doc := s.remoteRun(run)
+	e.Decision, e.Reason = control.Allowed, "plan "+plan.ID+" already has run "+run.ID+"; no run started"
+	if run.Actor.Issuer != pr.info.Issuer || run.Actor.Subject != pr.info.Subject {
+		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"warning", string(diag.State),
+			fmt.Sprintf("%s started run %s of plan %s at %s; this request started no run", run.Actor.Display, run.ID, plan.ID, stamp(run.StartedAt))})
+	}
+	w.Header().Set("Location", "/v1/runs/"+run.ID)
+	s.reply(w, http.StatusAccepted, doc)
+	return true
+}
+
+// startCommitted handles a run's start whose commit returned an error: it
+// reads whether the run began, and reports whether the run goes on. When
+// it did not begin, or the read fails, it gives back the apply slot and
+// answers 503. A run that began and is given up is failed by the next
+// sweep, and a repeat of the request answers with it.
+func (s *Server) startCommitted(w http.ResponseWriter, r *http.Request, run control.Run) bool {
+	req := reqOf(r)
+	ctx, cancel := context.WithTimeout(s.ctx, startReadTimeout)
+	got, err := s.store.GetRun(ctx, run.ID)
+	cancel()
+	if err == nil && got.Status == control.RunApplying {
+		s.log.Warn("the commit of a run's start returned an error, and the run began", "request", req.id, "run", run.ID)
+		return true
+	}
+	s.releaseApply()
+	s.unpend(run.ID)
+	if errors.Is(err, control.ErrNotFound) {
+		s.log.Error("the commit of a run's start failed, and no run began", "request", req.id, "run", run.ID)
+		s.refuse(w, r, FormatRemoteRun, diag.StateIO, http.StatusServiceUnavailable, "the control database failed as run %s began, and no run started: run the command again; the request id is %s",
+			run.ID, req.id)
+		return false
+	}
+	s.log.Error("the commit of a run's start returned an error, and writ serve could not read whether the run began", "request", req.id, "run", run.ID, "err", err)
+	s.refuse(w, r, FormatRemoteRun, diag.StateIO, http.StatusServiceUnavailable, "the control database failed as run %s began, and writ serve cannot tell whether it started: run the command again, which answers with the run if it started; the request id is %s",
+		run.ID, req.id)
+	return false
+}
+
+// startReadTimeout bounds the read of whether a run began after the
+// commit of its start returned an error.
+const startReadTimeout = 5 * time.Second
 
 // refuseApply answers a BeginApply that did not begin.
 func (s *Server) refuseApply(w http.ResponseWriter, r *http.Request, p control.Plan, err error) {
@@ -316,7 +339,7 @@ func (s *Server) apply(ctx context.Context, run control.Run, plan control.Plan, 
 // under ctx.
 func (s *Server) startApply(startCtx, ctx context.Context, run control.Run, plan control.Plan, env Env, p *principal) (ApplyOutput, error) {
 	if plan.Tofu == nil {
-		return ApplyOutput{}, &classedError{diag.Usage, fmt.Errorf("plan %s was made by the engine of Writ's retired language, which writ serve no longer runs: plan the stack again as an OpenTofu stack", plan.ID)}
+		return ApplyOutput{}, &classedError{diag.Usage, fmt.Errorf("plan %s has no saved OpenTofu plan: plan the stack again", plan.ID)}
 	}
 	return s.applyTofu(startCtx, ctx, run, plan, p)
 }

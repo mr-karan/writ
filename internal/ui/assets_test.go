@@ -379,10 +379,10 @@ func FuzzPlanPage(f *testing.F) {
 	})
 }
 
-// TestLongNamesStayInTheirColumn holds the two rules that keep a long name
-// from drawing over its neighbors. A stack's name in the by-stack list
-// wraps after a slash, because the name's own nowrap pushed it over the next column. A
-// scrolling tab bar is positioned, because its screen-reader-only counts are
+// TestLongNamesStayInTheirColumn holds the rules that keep a long name
+// from drawing over its neighbors. A row's stack@env, such as one of the
+// plans that wait for an apply, shrinks and wraps anywhere rather than
+// push the row's button and time off the card. A scrolling tab bar is positioned, because its screen-reader-only counts are
 // absolute and, with a static bar, escape its clip and widen the page.
 func TestLongNamesStayInTheirColumn(t *testing.T) {
 	b, err := os.ReadFile("static/writ.css")
@@ -391,8 +391,8 @@ func TestLongNamesStayInTheirColumn(t *testing.T) {
 	}
 	css := string(b)
 	for _, want := range []string{
-		".pg .stack { white-space: normal; }",
-		".pg-stack, .pg-links { min-width: 0; overflow-wrap: break-word; }",
+		".row-main { flex: 1; min-width: 0; }",
+		".row-title { font-weight: 500; overflow-wrap: anywhere; }",
 		".tabs { position: relative;",
 	} {
 		if !strings.Contains(css, want) {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/server"
 )
 
@@ -120,4 +122,57 @@ func retryAfter(v string, now time.Time, left time.Duration) (wait time.Duration
 	}
 	wait = max(at.Sub(now), 0)
 	return wait, wait > left
+}
+
+// Bounds of waiting at the merge gate.
+var (
+	maxGateWait = 15 * time.Minute
+	gatePause   = 20 * time.Second
+)
+
+// waitMergeGate asks again while the merge gate holds a plan only until
+// Writ's plan of the default branch is ready or its run ends, which
+// changes its answer, up to maxGateWait. resp is the first 409's body.
+// Any other answer, and the last one after the wait, is the caller's.
+func (a *App) waitMergeGate(ctx context.Context, r *remote, body, resp []byte) (int, []byte, error) {
+	until := time.Now().Add(maxGateWait)
+	for {
+		var doc server.RemotePlan
+		if json.Unmarshal(resp, &doc) != nil || doc.MergeGate == nil {
+			return http.StatusConflict, resp, nil
+		}
+		g := doc.MergeGate
+		var why string
+		switch g.Outcome {
+		case server.GatePlanning:
+			why = "Writ plans the default branch"
+		case server.GateApplying:
+			why = "plan " + forge.Short(g.Plan) + " applies"
+		default:
+			return http.StatusConflict, resp, nil
+		}
+		if time.Now().Add(gatePause).After(until) {
+			fmt.Fprintf(a.opts.Stderr, "writ: the merge gate still holds the plan of %s@%s after %s\n", g.Stack, g.Env, maxGateWait)
+			return http.StatusConflict, resp, nil
+		}
+		fmt.Fprintf(a.opts.Stderr, "writ: the merge gate holds the plan of %s@%s while %s; asking again in %s\n", g.Stack, g.Env, why, gatePause)
+		r.noteRetry(http.MethodPost, "/v1/plans", gatePause)
+		select {
+		case <-time.After(gatePause):
+		case <-ctx.Done():
+			return 0, nil, ctx.Err()
+		}
+		if r.refresh != nil {
+			tok, err := r.refresh(ctx)
+			if err != nil {
+				return 0, nil, err
+			}
+			r.token = tok
+		}
+		status, next, err := r.call(ctx, http.MethodPost, "/v1/plans", body, remoteTimeout)
+		if err != nil || status != http.StatusConflict {
+			return status, next, err
+		}
+		resp = next
+	}
 }

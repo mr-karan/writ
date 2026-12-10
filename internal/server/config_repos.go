@@ -11,27 +11,14 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 )
 
-var removedPlanningKeys = map[string]string{
-	"apply_from":          "only plans of the default branch can apply",
-	"plan_default_branch": "Writ always plans changes to the default branch",
-}
-
-// repoParts reads forge and repo blocks, poll_every, and
-// poll_every_with_hook. Under --dev a repository may also
-// be a local directory.
+// repoParts reads forge and repo blocks and poll_every. Under --dev a
+// repository may also be a local directory.
 func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.Block, cfg *Config, dev bool) {
 	d.forges(many["forge"], cfg)
 	if f, ok := top["poll_every"]; ok {
 		cfg.PollEvery = d.duration(f.value, "poll_every")
 		if cfg.PollEvery != 0 && cfg.PollEvery < time.Second {
 			d.errorf(f.value, "poll_every must be at least 1s")
-		}
-	}
-	cfg.PollEveryWithHook = max(DefaultPollEveryWithHook, cfg.PollEvery)
-	if f, ok := top["poll_every_with_hook"]; ok {
-		cfg.PollEveryWithHook = d.duration(f.value, "poll_every_with_hook")
-		if cfg.PollEveryWithHook < cfg.PollEvery {
-			d.errorf(f.value, "poll_every_with_hook must be at least poll_every, %s: a webhook only makes the poll rarer", cfg.PollEvery)
 		}
 	}
 	if len(many["repo"]) == 0 {
@@ -41,8 +28,7 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 	seen := map[string]bool{}
 	for i, re := range many["repo"] {
 		r, _ := d.body(re.Body, fmt.Sprintf("repo %d", i+1), shape{
-			attrs:   []string{"name", "forge", "project", "path", "prefix", "webhook_secret_file", "write_token_file"},
-			removed: removedPlanningKeys,
+			attrs: []string{"name", "forge", "project", "path", "prefix", "write_token_file"},
 		})
 		var spec RepoSpec
 		for _, k := range []string{"name", "forge", "project"} {
@@ -57,12 +43,6 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 			return ""
 		}
 		spec.Name, spec.Forge, spec.Project, spec.Path, spec.Prefix = get("name"), get("forge"), get("project"), get("path"), get("prefix")
-		if x, ok := r["webhook_secret_file"]; ok {
-			spec.WebhookSecretFile = d.path(x.value, "webhook_secret_file")
-			if spec.Forge == string(control.Dir) {
-				d.errorf(x.key, "repo %s: a local directory has no webhook; webhook_secret_file is for a repository at a forge", spec.Name)
-			}
-		}
 		if x, ok := r["write_token_file"]; ok {
 			spec.WriteTokenFile = d.path(x.value, "write_token_file")
 			if spec.Forge == string(control.Dir) {
@@ -86,7 +66,7 @@ func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) {
 		if !nameRE.MatchString(name) || name == string(control.Dir) {
 			d.errorf(key, "forge name %q must be lowercase letters, digits, _ and -, and not dir", name)
 		}
-		r := d.attrs(blk, "forge "+name, "kind", "url", "read_token_file", "ca_file", "app_id", "key_file", "write_token_file")
+		r := d.attrs(blk, "forge "+name, "kind", "url", "read_token_file", "ca_file", "write_token_file")
 		fg := Forge{Name: name}
 		var fk forgeKind
 		if k, ok := r["kind"]; ok {
@@ -124,11 +104,6 @@ func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) {
 		}
 		if w, ok := r["write_token_file"]; ok {
 			fg.WriteTokenFile = d.path(w.value, "write_token_file")
-		}
-		for _, k := range []string{"app_id", "key_file"} {
-			if x, ok := r[k]; ok {
-				d.errorf(x.key, "forge %s: %s is for a GitHub App, which is not built yet; a github forge reads with read_token_file", name, k)
-			}
 		}
 		cfg.Forges = append(cfg.Forges, fg)
 	}

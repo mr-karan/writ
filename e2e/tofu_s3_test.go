@@ -597,7 +597,7 @@ env "prod" {
 	// A plan reads no state and writes nothing to the bucket.
 	p := plan("add-app", v1)
 	want := map[string]string{"random_pet.name": "create", "terraform_data.secret": "create", "terraform_data.note": "create"}
-	if got := actions(p); p.Plan.Status != "ready" || p.Plan.Stacks[0].Changes != 3 || !maps.Equal(got, want) {
+	if got := actions(p); p.Plan.Status != "preview" || p.Plan.Stacks[0].Changes != 3 || !maps.Equal(got, want) {
 		t.Fatalf("the first plan: %+v, changes %v", p.Plan, got)
 	}
 	if objs := gw.objects(); len(objs) != 0 {
@@ -769,7 +769,7 @@ env "prod" {
 		t.Fatalf("the drift check after the adoption: %+v %+v", known, known.Check)
 	}
 	again := plan("after-adopt", v2)
-	if got := actions(again); again.Plan.Status != "ready" || again.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" {
+	if got := actions(again); again.Plan.Status != "preview" || again.Plan.Stacks[0].Changes != 1 || got["terraform_data.note"] != "update" {
 		t.Fatalf("the plan after the adoption: %+v, changes %v", again.Plan, got)
 	}
 	run = applied(v2)

@@ -74,7 +74,7 @@ The [glossary](../concepts/glossary.md) defines each term. Use the first column,
 | row | entry, record |
 | audit log | audit trail, journal, history |
 | lock | lease |
-| plan | preview, dry run |
+| plan | dry run, and preview except for the plan status `preview` |
 | masked plan | redacted plan, sanitized plan |
 | saved plan | plan file, planfile |
 | apply | deploy, up |

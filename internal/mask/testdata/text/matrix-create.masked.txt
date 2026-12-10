@@ -1,0 +1,804 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.json["ctl"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_ctl = (sensitive)
+          + stage   = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["html"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_html = (sensitive)
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["long"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_long = (sensitive)
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["multi"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_multi = (sensitive)
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["pct"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_pct = (sensitive)
+          + stage   = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["quote"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_quote = (sensitive)
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["slash"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_slash = (sensitive)
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["tmpl"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_tmpl = (sensitive)
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["(sensitive)"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["(sensitive)"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["ctl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_ctl = (sensitive)
+          + list_ctl   = (sensitive)
+          + map_ctl    = (sensitive)
+          + stage      = 1
+          + text_ctl   = (sensitive)
+          + whole_ctl  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["html"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_html = "before (sensitive) after"
+          + list_html   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_html    = {
+              + "(sensitive)" = "value"
+              + plain                    = "kept"
+            }
+          + stage       = 1
+          + text_html   = (sensitive)
+          + whole_html  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["long"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_long = "before (sensitive) after"
+          + list_long   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_long    = {
+              + (sensitive) = "value"
+              + plain                 = "kept"
+            }
+          + stage       = 1
+          + text_long   = (sensitive)
+          + whole_long  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["multi"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_multi = (sensitive)
+          + list_multi   = (sensitive)
+          + map_multi    = {
+              + "(sensitive)" = "value"
+              + plain                                                                      = "kept"
+            }
+          + stage        = 1
+          + text_multi   = (sensitive)
+          + whole_multi  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["pct"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_pct = "before (sensitive) after"
+          + list_pct   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_pct    = {
+              + "(sensitive)" = "value"
+              + plain                   = "kept"
+            }
+          + stage      = 1
+          + text_pct   = (sensitive)
+          + whole_pct  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["quote"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_quote = "before (sensitive) after"
+          + list_quote   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_quote    = {
+              + "(sensitive)" = "value"
+              + plain                 = "kept"
+            }
+          + stage        = 1
+          + text_quote   = (sensitive)
+          + whole_quote  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["sctl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_sctl = "before c\x01d after"
+          + list_sctl   = (sensitive)
+          + map_sctl    = (sensitive)
+          + stage       = 1
+          + text_sctl   = <<-EOT
+                first line
+                c\x01d
+                last line
+            EOT
+          + whole_sctl  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["short"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_short = "before zq7 after"
+          + list_short   = (sensitive)
+          + map_short    = (sensitive)
+          + stage        = 1
+          + text_short   = <<-EOT
+                first line
+                zq7
+                last line
+            EOT
+          + whole_short  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["shtml"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_shtml = "before a&b after"
+          + list_shtml   = (sensitive)
+          + map_shtml    = (sensitive)
+          + stage        = 1
+          + text_shtml   = <<-EOT
+                first line
+                a&b
+                last line
+            EOT
+          + whole_shtml  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["slash"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_slash = "before (sensitive) after"
+          + list_slash   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_slash    = {
+              + "(sensitive)" = "value"
+              + plain                      = "kept"
+            }
+          + stage        = 1
+          + text_slash   = (sensitive)
+          + whole_slash  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["spct"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_spct = "before c%{d after"
+          + list_spct   = (sensitive)
+          + map_spct    = (sensitive)
+          + stage       = 1
+          + text_spct   = <<-EOT
+                first line
+                c%{d
+                last line
+            EOT
+          + whole_spct  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["squote"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_squote = "before q\"r after"
+          + list_squote   = (sensitive)
+          + map_squote    = (sensitive)
+          + stage         = 1
+          + text_squote   = <<-EOT
+                first line
+                q"r
+                last line
+            EOT
+          + whole_squote  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["sslash"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_sslash = "before z\\q after"
+          + list_sslash   = (sensitive)
+          + map_sslash    = (sensitive)
+          + stage         = 1
+          + text_sslash   = <<-EOT
+                first line
+                z\q
+                last line
+            EOT
+          + whole_sslash  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["stmpl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_stmpl = "before a${b after"
+          + list_stmpl   = (sensitive)
+          + map_stmpl    = (sensitive)
+          + stage        = 1
+          + text_stmpl   = <<-EOT
+                first line
+                a${b
+                last line
+            EOT
+          + whole_stmpl  = (sensitive)
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["tmpl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_tmpl = "before (sensitive) after"
+          + list_tmpl   = [
+              + "(sensitive)",
+              + "plain",
+            ]
+          + map_tmpl    = {
+              + "(sensitive)" = "value"
+              + plain                    = "kept"
+            }
+          + stage       = 1
+          + text_tmpl   = (sensitive)
+          + whole_tmpl  = "(sensitive)"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["(sensitive)"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["(sensitive)"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+Plan: 83 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + inside = {
+      + ctl    = (sensitive)
+      + html   = "stage 1 holds (sensitive)"
+      + long   = "stage 1 holds (sensitive)"
+      + multi  = (sensitive)
+      + pct    = "stage 1 holds (sensitive)"
+      + quote  = "stage 1 holds (sensitive)"
+      + sctl   = "stage 1 holds c\x01d"
+      + short  = "stage 1 holds zq7"
+      + shtml  = "stage 1 holds a&b"
+      + slash  = "stage 1 holds (sensitive)"
+      + spct   = "stage 1 holds c%{d"
+      + squote = "stage 1 holds q\"r"
+      + sslash = "stage 1 holds z\\q"
+      + stmpl  = "stage 1 holds a${b"
+      + tmpl   = "stage 1 holds (sensitive)"
+    }

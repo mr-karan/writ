@@ -86,7 +86,7 @@ func TestNoChangePlanPage(t *testing.T) {
 	f.tofu.mu.Lock()
 	f.tofu.doc = nil
 	f.tofu.mu.Unlock()
-	f.plan(nil)
+	f.planMain()
 	if rows := stackRows(b.get("/ui/stacks").doc); !slices.ContainsFunc(rows, func(r string) bool { return strings.HasPrefix(r, "network ") && strings.Contains(r, "1 ready") }) {
 		t.Errorf("the Stacks page does not count the plan that waits: %q", rows)
 	}

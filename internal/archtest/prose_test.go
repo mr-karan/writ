@@ -32,7 +32,7 @@ var (
 // exclamation mark and no heading that ends in a period.
 func TestUserFacingProse(t *testing.T) {
 	var files []string
-	for _, root := range []string{"docs", "website/app", "website/components", "internal/ui/templates", "internal/agent/skill"} {
+	for _, root := range []string{"docs", "website/app", "website/components", "internal/ui/templates"} {
 		err := filepath.WalkDir(filepath.Join("../..", root), func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err

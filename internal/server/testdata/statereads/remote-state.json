@@ -1,0 +1,102 @@
+{
+  "version": 4,
+  "terraform_version": "1.13.11",
+  "serial": 2,
+  "lineage": "ce0acbb2-fad1-6d9a-d95e-257a0ea2b4e8",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "data",
+      "type": "terraform_remote_state",
+      "name": "b",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "backend": "local",
+            "config": {
+              "value": {
+                "path": "../b/terraform.tfstate"
+              },
+              "type": [
+                "object",
+                {
+                  "path": "string"
+                }
+              ]
+            },
+            "defaults": null,
+            "outputs": {
+              "value": {
+                "plain": "plainvalue",
+                "pw": "REMOTESECRET42xyz"
+              },
+              "type": [
+                "object",
+                {
+                  "plain": "string",
+                  "pw": "string"
+                }
+              ]
+            },
+            "workspace": null
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "x",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "98ea891f-8ef0-5608-a6d3-3ee0e0b97aea",
+            "input": {
+              "value": "hello",
+              "type": "string"
+            },
+            "output": {
+              "value": "hello",
+              "type": "string"
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "y",
+      "provider": "provider[\"terraform.io/builtin/terraform\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "28b2bf0f-42fb-bb3c-1c5f-91f26e0920c5",
+            "input": {
+              "value": "REMOTESECRET42xyz",
+              "type": "string"
+            },
+            "output": {
+              "value": "REMOTESECRET42xyz",
+              "type": "string"
+            },
+            "triggers_replace": null
+          },
+          "sensitive_attributes": [],
+          "dependencies": [
+            "data.terraform_remote_state.b"
+          ]
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

@@ -340,7 +340,10 @@ type PlanResult struct {
 	Changes   int
 	Document  json.RawMessage
 	Text      string
-	Saved     []byte
+	// TofuText is OpenTofu's own text of the plan, masked, "" when the
+	// plan has none, and TofuTextNote then says why.
+	TofuText, TofuTextNote string
+	Saved                  []byte
 	// SourceDigest replaces the plan's digest when set: a plan of a commit
 	// knows it only once the commit is read.
 	SourceDigest string
@@ -362,7 +365,7 @@ type PlanResult struct {
 // superseded by it and reads as it.
 func (s *Store) FinishPlan(ctx context.Context, ref string, r PlanResult, e Entry) error {
 	switch r.Status {
-	case Ready, NoChanges, RefusedPlan, Failed:
+	case Ready, Preview, NoChanges, RefusedPlan, Failed:
 	default:
 		return fmt.Errorf("a plan cannot end %s", r.Status)
 	}
@@ -451,12 +454,16 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 	if r.Tofu != nil {
 		tofuState = r.Tofu.StateVersion
 	}
+	var tofuText any
+	if r.TofuText != "" {
+		tofuText = r.TofuText
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE plans SET id = ?, made_at = ?, expires_at = ?, risks = ?, changes = ?,
 				document = ?, text = ?, saved = ?, source_digest = CASE WHEN ? = '' THEN source_digest ELSE ? END,
-				lock = ?, tofu_state = ?, policy = ?, network = ?
+				lock = ?, tofu_state = ?, policy = ?, network = ?, tofu_text = ?, tofu_text_note = ?
 			WHERE ref = ?`,
 		id, r.MadeAt.UnixMilli(), msOrNil(r.ExpiresAt), list(r.Risks), r.Changes, doc, r.Text, r.Saved, r.SourceDigest, r.SourceDigest,
-		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), ref)
+		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), tofuText, r.TofuTextNote, ref)
 	if err != nil {
 		return err
 	}
@@ -604,6 +611,18 @@ func readPlan(ctx context.Context, q rowQuerier, key string, now time.Time) (Pla
 		return Plan{}, ErrNotFound
 	}
 	return p, err
+}
+
+// PlanTofuText returns OpenTofu's own text of the plan that Plan read as
+// ref, masked, and, when it is "", why the plan has none: note is "" too
+// for a plan made before the text was kept. The lists of plans leave it
+// out, since it can be as large as the plan's document.
+func (s *Store) PlanTofuText(ctx context.Context, ref string) (text, note string, err error) {
+	err = s.db.QueryRowContext(ctx, "SELECT coalesce(tofu_text, ''), tofu_text_note FROM plans WHERE ref = ?", ref).Scan(&text, &note)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	return text, note, err
 }
 
 // SavedPlan returns the saved form of the plan with id, and the writ.lock
@@ -926,8 +945,6 @@ type Entry struct {
 	Summary string
 	// CITokenHash identifies the credential when the CI issuer has no job ID.
 	CITokenHash string
-	// HookProject is the Git host and project id of a webhook audit row.
-	HookProject string
 	// RunStatus is read by AuditRows for a request that started a run.
 	RunStatus string
 }
@@ -953,11 +970,11 @@ func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
 	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO audit (at, request, kind, method, route, status, remote, issuer, subject, person, principal,
-			principal_kind, via, teams, op, env, stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, config_id, elapsed_ms, hook_project, parent_request, summary, ci_token_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			principal_kind, via, teams, op, env, stacks, plan, run, addrs, risks, decision, check_failed, reason, grants, config_id, elapsed_ms, parent_request, summary, ci_token_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 		e.At.UnixMilli(), e.Request, e.Kind, e.Method, e.Route, e.Status, e.Remote, e.Issuer, e.Subject, e.Person, e.Principal,
 		e.PrincipalKind, e.Via, list(e.Teams), e.Op, e.Env, list(e.Stacks), e.Plan, e.Run, list(e.Addrs), list(e.Risks),
-		string(e.Decision), e.Check, e.Reason, list(e.Grants), cfg, e.Elapsed.Milliseconds(), e.HookProject, e.ParentRequest, e.Summary, e.CITokenHash).Scan(&id)
+		string(e.Decision), e.Check, e.Reason, list(e.Grants), cfg, e.Elapsed.Milliseconds(), e.ParentRequest, e.Summary, e.CITokenHash).Scan(&id)
 	if err != nil {
 		return fmt.Errorf("write audit row: %w", err)
 	}
@@ -974,21 +991,19 @@ type Retention struct {
 	// Audit is the age past which audit rows are deleted.
 	Audit time.Duration
 	// Plans is the age past which plans that can no longer be applied
-	// (no-changes, refused, failed, expired, superseded) are
-	// deleted, with
-	// their saved form.
+	// (no-changes, preview, refused, failed, expired, superseded,
+	// rejected) are deleted, with their saved form.
 	Plans time.Duration
 }
 
 // Pruned counts what Prune deleted.
 type Pruned struct {
-	Expired, Plans, Audit, Tokens, RoleSessions, Keys int64
+	Expired, Plans, Audit, Tokens, RoleSessions int64
 }
 
 // Prune marks live plans past their expiry as expired, deletes token
-// ids past their token's expiry, role sessions two weeks past theirs, and
-// the none rows of apply requests' keys an hour past their KeyLife, and
-// deletes what the retention says.
+// ids past their token's expiry and role sessions two weeks past theirs,
+// and deletes what the retention says.
 // Plans referenced by a run are kept.
 func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (Pruned, error) {
 	var out Pruned
@@ -1015,9 +1030,6 @@ func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (Pruned, 
 		if err := exec(&links, "DELETE FROM merge_request_plans WHERE plan_ref NOT IN (SELECT ref FROM plans)"); err != nil {
 			return out, err
 		}
-	}
-	if out.Keys, err = pruneKeys(ctx, s.db, now); err != nil {
-		return out, err
 	}
 	if err := exec(&out.RoleSessions, "DELETE FROM role_sessions WHERE expires_at < ?", now.Add(-roleSessionKeep).UnixMilli()); err != nil {
 		return out, err

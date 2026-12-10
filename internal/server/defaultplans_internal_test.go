@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -45,13 +46,22 @@ func (g defaultPlanGit) Blob(_ context.Context, _, id string, _ int64) ([]byte, 
 	return nil, forge.ErrNotFound
 }
 
+// overLockLimit is a tree with one lock file more than a snapshot takes.
+func overLockLimit() []forge.File {
+	tree := make([]forge.File, repo.DefaultLimits.Files+1)
+	for i := range tree {
+		tree[i] = forge.File{Path: fmt.Sprintf("s%d/.terraform.lock.hcl", i)}
+	}
+	return tree
+}
+
 func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		oldGit defaultPlanGit
 	}{
 		{"missing commit", defaultPlanGit{treeErr: forge.ErrNotFound}},
-		{"invalid snapshot", defaultPlanGit{tree: []forge.File{{Path: "old.writ"}}}},
+		{"invalid snapshot", defaultPlanGit{tree: overLockLimit()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, now := t.Context(), time.Now()

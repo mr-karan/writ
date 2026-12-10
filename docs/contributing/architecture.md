@@ -61,11 +61,9 @@ Four constraints shape the codebase:
 | `mask` | Single masking boundary for plan JSON, plan/apply text, events, diagnostics, state index, and egress hostnames | `value` |
 | `tfstate` | OpenTofu `http` backend (`/v1/tfstate/`), per-run hashed tokens, sealed state storage | `control` |
 | `policy` | Host-side Rego compilation against input schema and bounded child-process OPA evaluation (sole OPA importer) | none |
-| `server` | REST API, config parsing/validation, `--dev` mode, repo polling, webhooks, credential/state relay, OpenTofu plan/apply orchestration, drift checks, policy and notification wiring | `oidc`, `authz`, `awsrole`, `control`, `forge`, `repo`, `runas`, `runner`, `diag`, `egress`, `mask`, `notify`, `tfstate`, `tofu`, `policy` |
+| `server` | REST API, config parsing/validation, `--dev` mode, repo polling, credential/state relay, OpenTofu plan/apply orchestration, drift checks, policy and notification wiring | `oidc`, `authz`, `awsrole`, `control`, `forge`, `repo`, `runas`, `runner`, `diag`, `egress`, `mask`, `notify`, `tfstate`, `tofu`, `policy` |
 | `ui` | Server-rendered `/ui/` HTML pages delegating exclusively to `server` handlers | `mask`, `server` |
-| `agent` | Embedded skill files and marker-based `AGENTS.md` merge for `writ agent init` | none |
-| `mcp` | Stdio MCP server, tool schemas, response truncation bounds behind `Tools` interface | none |
-| `cli` | Subcommands, human/JSON formatting, `writ import`, `writ mcp` backend, `writ serve --dev`, remote client | all above |
+| `cli` | Subcommands, human/JSON formatting, `writ import`, `writ serve --dev`, remote client | all above |
 | `servetest` | In-process dev control plane (`httptest` + SQLite) for tests | `cli`, `control`, `server` |
 | `cmd/writ` | Flag dispatch, signal handling, exit codes | `cli` only |
 | `tfplugin5`, `tfplugin6` | Generated protobuf code (`just proto`) | none |
@@ -75,7 +73,7 @@ Four constraints shape the codebase:
 
 - Only `provider` imports `tfplugin5`, `tfplugin6`, gRPC, or protobuf, and only `importer` and `cli` import `provider`.
 - Only `provider`, `tfcode`, and `mask` import go-cty.
-- Only `sqldb` imports `database/sql`, pgx, or the SQLite driver; only `awsrole` imports the AWS SDK; only `mcp` imports the MCP SDK; only `oidc` imports go-oidc, go-jose, or `x/oauth2`.
+- Only `sqldb` imports `database/sql`, pgx, or the SQLite driver; only `awsrole` imports the AWS SDK; only `oidc` imports go-oidc, go-jose, or `x/oauth2`.
 - Only `policy` imports OPA, nothing imports `lestrrat-go/jwx`, and `policy` imports no Writ package.
 - The pure packages `addr`, `diag`, `schema`, `types`, and `value` import none of `os`, `os/exec`, `os/signal`, `net`, `net/http`, `io/fs`, `path/filepath`, `syscall`, `time`, `math/rand`, or `crypto/rand`.
 - `ui` imports neither `control` nor pgx.
@@ -93,8 +91,9 @@ commit ─ repo.TofuSources ─▶ stack files, lock file, backend block
                                  │
     tofu.Runner.Fill, as writ ───┤ providers of the lock file, into the plugin cache
                                  ▼
-    tofu init, plan, show -json, as a provider uid, with a state token that reads
-                                 │ raw plan JSON and plan file, which stay in the run
+    tofu init, plan, show -json, show, as a provider uid, with a state token that reads
+                                 │ raw plan JSON, text, and plan file, which stay in the run;
+                                 │ mask.PlanText gives the plan row OpenTofu's text, masked
                                  ▼
     mask.Plan ─▶ masked plan ─ policy, plan point ─▶ control: plan row, saved plan sealed
                                                           │
@@ -135,7 +134,7 @@ commit ─ repo.TofuSources ─▶ stack files, lock file, backend block
 | Provider UIDs and STS tokens | `runner.UIDs`, `awsrole.Broker` | Loopback credential endpoint |
 | Per-step network | `tofu` | `runner.Local` serves egress/install proxies; `server` relays state/creds |
 | Cached commit blobs | `control` (`blobs`) | `repo` fetches missing blobs |
-| Importer provider/schema cache | `provider` (`WRIT_CACHE_DIR`) | `importer`, `writ mcp` `schema` |
+| Importer provider/schema cache | `provider` (`WRIT_CACHE_DIR`) | `importer` |
 
 ## Testing
 
@@ -169,7 +168,6 @@ All dependencies are pinned to exact versions (tag date in parentheses):
 | `github.com/go-jose/go-jose/v4` | v4.1.6 (2026-10-14) | JWS/JWK parsing under `go-oidc` (includes GHSA-mgcc-cww5-fp2q fix) |
 | `github.com/open-policy-agent/opa` | v1.22.4 (2026-11-12) | Rego compilation and evaluation (`internal/policy` only) |
 | `golang.org/x/oauth2` | v0.37.0 (2026-08-25) | Device and PKCE code OAuth flows |
-| `github.com/modelcontextprotocol/go-sdk` | v1.8.0 (2026-09-04) | `writ mcp` stdio server |
 | `github.com/mattn/go-isatty` | v0.0.24 (2026-07-23) | TTY detection |
 | `golang.org/x/net` | v0.61.0 (2026-10-09) | `idna` host comparison and UI HTML tests |
 | `golang.org/x/sys` | v0.49.0 (2026-10-06) | Syscall helpers (`Fchmodat` without following symlinks) |

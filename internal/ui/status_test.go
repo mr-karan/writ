@@ -32,7 +32,7 @@ func TestStatusStamps(t *testing.T) {
 		"applied": "ok", "clean": "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 		"refused": "bad", "failed": "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
 		"expired": "void", "superseded": "void", "rejected": "void",
-		"no-changes": "none",
+		"no-changes": "none", "preview": "none",
 		"unheard-of": "",
 	}
 	for _, s := range server.PlanStatuses {
@@ -169,7 +169,7 @@ func TestPlanOfferPlanAgain(t *testing.T) {
 		{"a stale plan", server.PlanReady, "refs/heads/feat", strings.Repeat("b", 32), "", server.SourceCommit, true},
 		{"a plan of a commit with no branch that cannot apply", server.PlanReady, "", "", "plan aaaa is of a commit with no branch", server.SourceCommit, true},
 		{"a branch's plan that waits for its merge", server.PlanReady, "refs/heads/feat", "", "plan aaaa is of branch feat", server.SourceCommit, false},
-		{"a plan of files a client sent", server.PlanFailed, "", "", "", server.SourceSpeculative, false},
+		{"a plan of files a client sent", server.PlanFailed, "", "", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := server.PlanInfo{ID: strings.Repeat("a", 32), Env: "prod", Status: tc.status, Stacks: []server.PlanStack{{Stack: "app"}}, NewerPlan: tc.newer,

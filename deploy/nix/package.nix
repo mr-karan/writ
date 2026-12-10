@@ -34,7 +34,7 @@ buildGoModule {
     ];
   };
 
-  vendorHash = "sha256-XcDYVSThHNia3MhplwtjsIxL7udhQDii/kj5mj5Jn6U=";
+  vendorHash = "sha256-/hgf4wRhQXQmCn7Elnki7Hij9dRdAML4fVCE6blAwtI=";
   # The modules depend on go.sum alone, so their name leaves out the
   # version and a new commit reuses them instead of downloading again.
   overrideModAttrs = _: { name = "writ-go-modules"; };

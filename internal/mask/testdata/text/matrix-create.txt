@@ -1,0 +1,949 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.json["ctl"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_ctl = jsonencode(
+                {
+                  + k = "mx-canary\x01ctl-\ttab-8d"
+                  + n = 1
+                }
+            )
+          + stage   = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["html"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_html = jsonencode(
+                {
+                  + k = "mx-canary&amp<lt>gt-6e"
+                  + n = 1
+                }
+            )
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["long"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_long = jsonencode(
+                {
+                  + k = "mx-canary-long-5d1c0e"
+                  + n = 1
+                }
+            )
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["multi"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_multi = jsonencode(
+                {
+                  + k = <<-EOT
+                        mx-canary-multi-one-7f
+                        mx-canary-multi-two-3a
+                        mx-canary-multi-three-9c
+                    EOT
+                  + n = 1
+                }
+            )
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["pct"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_pct = jsonencode(
+                {
+                  + k = "mx-canary-%{pct}-55bb"
+                  + n = 1
+                }
+            )
+          + stage   = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["quote"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_quote = jsonencode(
+                {
+                  + k = "mx-canary\"quote-4f"
+                  + n = 1
+                }
+            )
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["slash"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_slash = jsonencode(
+                {
+                  + k = "mx-canary\\back-slash-2b"
+                  + n = 1
+                }
+            )
+          + stage     = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.json["tmpl"] will be created
+  + resource "terraform_data" "json" {
+      + id     = (known after apply)
+      + input  = {
+          + doc_tmpl = jsonencode(
+                {
+                  + k = "mx-canary-${tmpl}-77aa"
+                  + n = 1
+                }
+            )
+          + stage    = 1
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["a$${b"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["a&b"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["c\u0001d"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["c%%{d"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary\u0001ctl-\ttab-8d"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary\"quote-4f"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary&amp<lt>gt-6e"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary-$${tmpl}-77aa"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary-%%{pct}-55bb"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary-long-5d1c0e"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["mx-canary\\back-slash-2b"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["q\"r"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["z\\q"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.keyed["zq7"] will be created
+  + resource "terraform_data" "keyed" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["a$${b"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["a&b"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["c\u0001d"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["c%%{d"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary\u0001ctl-\ttab-8d"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary\"quote-4f"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary&amp<lt>gt-6e"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary-$${tmpl}-77aa"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary-%%{pct}-55bb"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary-long-5d1c0e"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["mx-canary\\back-slash-2b"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["q\"r"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["z\\q"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.old["zq7"] will be created
+  + resource "terraform_data" "old" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["ctl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_ctl = "before mx-canary\x01ctl-\ttab-8d after"
+          + list_ctl   = [
+              + "mx-canary\x01ctl-\ttab-8d",
+              + "plain",
+            ]
+          + map_ctl    = {
+              + "mx-canary\x01ctl-\ttab-8d" = "value"
+              + plain                       = "kept"
+            }
+          + stage      = 1
+          + text_ctl   = <<-EOT
+                first line
+                mx-canaryctl-	tab-8d
+                last line
+            EOT
+          + whole_ctl  = "mx-canary\x01ctl-\ttab-8d"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["html"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_html = "before mx-canary&amp<lt>gt-6e after"
+          + list_html   = [
+              + "mx-canary&amp<lt>gt-6e",
+              + "plain",
+            ]
+          + map_html    = {
+              + "mx-canary&amp<lt>gt-6e" = "value"
+              + plain                    = "kept"
+            }
+          + stage       = 1
+          + text_html   = <<-EOT
+                first line
+                mx-canary&amp<lt>gt-6e
+                last line
+            EOT
+          + whole_html  = "mx-canary&amp<lt>gt-6e"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["long"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_long = "before mx-canary-long-5d1c0e after"
+          + list_long   = [
+              + "mx-canary-long-5d1c0e",
+              + "plain",
+            ]
+          + map_long    = {
+              + mx-canary-long-5d1c0e = "value"
+              + plain                 = "kept"
+            }
+          + stage       = 1
+          + text_long   = <<-EOT
+                first line
+                mx-canary-long-5d1c0e
+                last line
+            EOT
+          + whole_long  = "mx-canary-long-5d1c0e"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["multi"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_multi = <<-EOT
+                before mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c after
+            EOT
+          + list_multi   = [
+              + <<-EOT
+                    mx-canary-multi-one-7f
+                    mx-canary-multi-two-3a
+                    mx-canary-multi-three-9c
+                EOT,
+              + "plain",
+            ]
+          + map_multi    = {
+              + "mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c" = "value"
+              + plain                                                                      = "kept"
+            }
+          + stage        = 1
+          + text_multi   = <<-EOT
+                first line
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+                last line
+            EOT
+          + whole_multi  = <<-EOT
+                mx-canary-multi-one-7f
+                mx-canary-multi-two-3a
+                mx-canary-multi-three-9c
+            EOT
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["pct"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_pct = "before mx-canary-%{pct}-55bb after"
+          + list_pct   = [
+              + "mx-canary-%{pct}-55bb",
+              + "plain",
+            ]
+          + map_pct    = {
+              + "mx-canary-%{pct}-55bb" = "value"
+              + plain                   = "kept"
+            }
+          + stage      = 1
+          + text_pct   = <<-EOT
+                first line
+                mx-canary-%{pct}-55bb
+                last line
+            EOT
+          + whole_pct  = "mx-canary-%{pct}-55bb"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["quote"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_quote = "before mx-canary\"quote-4f after"
+          + list_quote   = [
+              + "mx-canary\"quote-4f",
+              + "plain",
+            ]
+          + map_quote    = {
+              + "mx-canary\"quote-4f" = "value"
+              + plain                 = "kept"
+            }
+          + stage        = 1
+          + text_quote   = <<-EOT
+                first line
+                mx-canary"quote-4f
+                last line
+            EOT
+          + whole_quote  = "mx-canary\"quote-4f"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["sctl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_sctl = "before c\x01d after"
+          + list_sctl   = [
+              + "c\x01d",
+              + "plain",
+            ]
+          + map_sctl    = {
+              + "c\x01d" = "value"
+              + plain    = "kept"
+            }
+          + stage       = 1
+          + text_sctl   = <<-EOT
+                first line
+                cd
+                last line
+            EOT
+          + whole_sctl  = "c\x01d"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["short"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_short = "before zq7 after"
+          + list_short   = [
+              + "zq7",
+              + "plain",
+            ]
+          + map_short    = {
+              + plain = "kept"
+              + zq7   = "value"
+            }
+          + stage        = 1
+          + text_short   = <<-EOT
+                first line
+                zq7
+                last line
+            EOT
+          + whole_short  = "zq7"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["shtml"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_shtml = "before a&b after"
+          + list_shtml   = [
+              + "a&b",
+              + "plain",
+            ]
+          + map_shtml    = {
+              + "a&b" = "value"
+              + plain = "kept"
+            }
+          + stage        = 1
+          + text_shtml   = <<-EOT
+                first line
+                a&b
+                last line
+            EOT
+          + whole_shtml  = "a&b"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["slash"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_slash = "before mx-canary\\back-slash-2b after"
+          + list_slash   = [
+              + "mx-canary\\back-slash-2b",
+              + "plain",
+            ]
+          + map_slash    = {
+              + "mx-canary\\back-slash-2b" = "value"
+              + plain                      = "kept"
+            }
+          + stage        = 1
+          + text_slash   = <<-EOT
+                first line
+                mx-canary\back-slash-2b
+                last line
+            EOT
+          + whole_slash  = "mx-canary\\back-slash-2b"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["spct"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_spct = "before c%{d after"
+          + list_spct   = [
+              + "c%{d",
+              + "plain",
+            ]
+          + map_spct    = {
+              + "c%{d" = "value"
+              + plain  = "kept"
+            }
+          + stage       = 1
+          + text_spct   = <<-EOT
+                first line
+                c%{d
+                last line
+            EOT
+          + whole_spct  = "c%{d"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["squote"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_squote = "before q\"r after"
+          + list_squote   = [
+              + "q\"r",
+              + "plain",
+            ]
+          + map_squote    = {
+              + plain  = "kept"
+              + "q\"r" = "value"
+            }
+          + stage         = 1
+          + text_squote   = <<-EOT
+                first line
+                q"r
+                last line
+            EOT
+          + whole_squote  = "q\"r"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["sslash"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_sslash = "before z\\q after"
+          + list_sslash   = [
+              + "z\\q",
+              + "plain",
+            ]
+          + map_sslash    = {
+              + plain  = "kept"
+              + "z\\q" = "value"
+            }
+          + stage         = 1
+          + text_sslash   = <<-EOT
+                first line
+                z\q
+                last line
+            EOT
+          + whole_sslash  = "z\\q"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["stmpl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_stmpl = "before a${b after"
+          + list_stmpl   = [
+              + "a${b",
+              + "plain",
+            ]
+          + map_stmpl    = {
+              + "a${b" = "value"
+              + plain  = "kept"
+            }
+          + stage        = 1
+          + text_stmpl   = <<-EOT
+                first line
+                a${b
+                last line
+            EOT
+          + whole_stmpl  = "a${b"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["tmpl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_tmpl = "before mx-canary-${tmpl}-77aa after"
+          + list_tmpl   = [
+              + "mx-canary-${tmpl}-77aa",
+              + "plain",
+            ]
+          + map_tmpl    = {
+              + "mx-canary-${tmpl}-77aa" = "value"
+              + plain                    = "kept"
+            }
+          + stage       = 1
+          + text_tmpl   = <<-EOT
+                first line
+                mx-canary-${tmpl}-77aa
+                last line
+            EOT
+          + whole_tmpl  = "mx-canary-${tmpl}-77aa"
+        }
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["a$${b"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["a&b"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["c\u0001d"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["c%%{d"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary\u0001ctl-\ttab-8d"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary\"quote-4f"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary&amp<lt>gt-6e"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary-$${tmpl}-77aa"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary-%%{pct}-55bb"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary-long-5d1c0e"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["mx-canary\\back-slash-2b"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["q\"r"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["z\\q"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # terraform_data.still["zq7"] will be created
+  + resource "terraform_data" "still" {
+      + id     = (known after apply)
+      + input  = "kept"
+      + output = (known after apply)
+    }
+
+  # module.m["a$${b"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["a&b"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["c\u0001d"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["c%%{d"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary\u0001ctl-\ttab-8d"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary\"quote-4f"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary&amp<lt>gt-6e"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary-$${tmpl}-77aa"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary-%%{pct}-55bb"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary-long-5d1c0e"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary-multi-one-7f\nmx-canary-multi-two-3a\nmx-canary-multi-three-9c"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["mx-canary\\back-slash-2b"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["q\"r"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["z\\q"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+  # module.m["zq7"].terraform_data.in will be created
+  + resource "terraform_data" "in" {
+      + id     = (known after apply)
+      + input  = "stage 1"
+      + output = (known after apply)
+    }
+
+Plan: 83 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + inside = {
+      + ctl    = "stage 1 holds mx-canary\x01ctl-\ttab-8d"
+      + html   = "stage 1 holds mx-canary&amp<lt>gt-6e"
+      + long   = "stage 1 holds mx-canary-long-5d1c0e"
+      + multi  = <<-EOT
+            stage 1 holds mx-canary-multi-one-7f
+            mx-canary-multi-two-3a
+            mx-canary-multi-three-9c
+        EOT
+      + pct    = "stage 1 holds mx-canary-%{pct}-55bb"
+      + quote  = "stage 1 holds mx-canary\"quote-4f"
+      + sctl   = "stage 1 holds c\x01d"
+      + short  = "stage 1 holds zq7"
+      + shtml  = "stage 1 holds a&b"
+      + slash  = "stage 1 holds mx-canary\\back-slash-2b"
+      + spct   = "stage 1 holds c%{d"
+      + squote = "stage 1 holds q\"r"
+      + sslash = "stage 1 holds z\\q"
+      + stmpl  = "stage 1 holds a${b"
+      + tmpl   = "stage 1 holds mx-canary-${tmpl}-77aa"
+    }

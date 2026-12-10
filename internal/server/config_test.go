@@ -166,11 +166,6 @@ func TestParseConfigErrors(t *testing.T) {
 		{"two **", `stacks = ["*"]`, `stacks = ["a/**/b/**"]`, `grant 1: stack pattern "a/**/b/**" holds ** more than once`},
 		{"empty stack pattern", `stacks = ["*"]`, `stacks = [""]`, `grant 1: stack pattern "" is empty`},
 		{"stacks not a list", `stacks = ["*"]`, `stacks = "*"`, "stacks must be a list"},
-		{"env sets state", key, env(`state = "s3://b/p"`), "env prod: state was removed: a stack's backend block says where its state is; delete it"},
-		{"secret_env", key, env(`secret_env = { DB_PASSWORD = "/k" }`), "env prod: secret_env was removed: it gave values to secret_env() of the Writ language; give a provider a secret with provider_env; delete it"},
-		{"a provider list", "", "provider {\n  source = \"hashicorp/random\"\n  versions = [\"3.9.1\"]\n}", "the config: provider was removed: a stack runs the providers its .terraform.lock.hcl pins, and a policy can restrict them; delete it"},
-		{"providers_dir", "", `providers_dir = "/var/lib/writ-providers"`, "the config: providers_dir was removed: OpenTofu installs the providers each stack's .terraform.lock.hcl pins into tofu.plugin_cache; delete it"},
-		{"limits.files", "", `limits { files = 2000 }`, "limits: files was removed: it bounded the source files of a bundle of the Writ language, which writ serve no longer reads; delete it"},
 		{"interpolated string", `url = "http://127.0.0.1:8080"`, `url = "http://${x}"`, "plain string"},
 		{"a reference for a string", `url = "http://127.0.0.1:8080"`, `url = var.url`, "plain string"},
 		{"missing envs", "env \"prod\" {\n  key = \"keys/prod.key\"\n}\n", ``, "names no env, so nothing can be planned"},
@@ -217,8 +212,6 @@ func TestParseConfigErrors(t *testing.T) {
 		{"run pids zero", "", `limits { run_pids = 0 }`, "limits.run_pids must be a whole number"},
 		{"run cpus zero", "", `limits { run_cpus = 0 }`, "limits.run_cpus must be a number of CPUs from 0.1 to 1024, such as 2 or 0.5"},
 		{"run cpus a string", "", `limits { run_cpus = "2" }`, "limits.run_cpus must be a number of CPUs"},
-		{"removed approve grant", `can = ["plan"]`, `can = ["plan", "approve"]`, "approve was removed; delete it from can"},
-		{"removed approval block", "", `approval {}`, "approval was removed: review changes on the Git host; delete it"},
 		{"a repo with no forge", "", "repo {\n  name = \"infra\"\n  forge = \"gitlab\"\n  project = \"acme/infra\"\n}", "the config names no forge"},
 		{"tofu without a binary", "", "tofu {\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}", "tofu needs binary"},
 		{"tofu without provider_uids", "", "tofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}", "tofu needs provider_uids: a stack runs the code of any commit"},
@@ -487,8 +480,6 @@ func TestParseGitHubForge(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
 		{"plain http off loopback", "  url = \"http://ghe.example.com\"\n", "url must be https://HOST, or http:// on a loopback address"},
 		{"a path", "  url = \"https://github.com/acme\"\n", "url must be https://HOST"},
-		{"an app id", "  app_id = \"1\"\n", "app_id is for a GitHub App, which is not built yet"},
-		{"a key file", "  key_file = \"k.pem\"\n", "key_file is for a GitHub App, which is not built yet"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, diags := ParseConfig("/etc/writ/serve", []byte(forge(tc.body))); !strings.Contains(diagText(diags), tc.want) {
@@ -499,71 +490,6 @@ func TestParseGitHubForge(t *testing.T) {
 	src := minimal + "forge \"github\" {\n  kind = \"github\"\n}\n"
 	if _, diags := ParseConfig("/etc/writ/serve", []byte(src)); !strings.Contains(diagText(diags), "needs read_token_file, the file that holds a read-only token: a fine-grained token with Contents: read and Metadata: read") {
 		t.Fatalf("no read token: %v", diags)
-	}
-}
-
-// A pinned repository may name a webhook secret file, and a repository
-// with a hook is polled every poll_every_with_hook: 5m by default, never
-// more often than poll_every.
-func TestParseConfigWebhooks(t *testing.T) {
-	forge := `forge "gitlab" {
-  kind = "gitlab"
-  url = "https://gitlab.com"
-  read_token_file = "secrets/gitlab_read"
-}
-repo {
-  name = "infra"
-  forge = "gitlab"
-  project = "acme/infra"
-  webhook_secret_file = "secrets/infra_hook"
-}
-repo {
-  name = "apps"
-  forge = "gitlab"
-  project = "acme/apps"
-}
-`
-	for _, tt := range []struct {
-		name, extra string
-		want        time.Duration
-	}{
-		{"default", "", 5 * time.Minute},
-		{"set", `poll_every_with_hook = "15m"`, 15 * time.Minute},
-		{"poll_every longer than the default", `poll_every = "10m"`, 10 * time.Minute},
-		{"equal to poll_every", "poll_every = \"2m\"\npoll_every_with_hook = \"2m\"", 2 * time.Minute},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg, diags := ParseConfig("/etc/writ/serve", []byte(minimal+forge+tt.extra+"\n"))
-			if diags.HasErrors() {
-				t.Fatal(diags)
-			}
-			if cfg.Repos[0].WebhookSecretFile != "/etc/writ/secrets/infra_hook" || cfg.Repos[1].WebhookSecretFile != "" || cfg.PollEveryWithHook != tt.want {
-				t.Fatalf("repos %+v, poll_every_with_hook %s, want %s", cfg.Repos, cfg.PollEveryWithHook, tt.want)
-			}
-		})
-	}
-	if _, diags := ParseConfig("/etc/writ/serve", []byte(minimal+forge+"poll_every_with_hook = \"30s\"\n")); !strings.Contains(diagText(diags), "poll_every_with_hook must be at least poll_every") {
-		t.Errorf("poll_every_with_hook below poll_every: %v", diags)
-	}
-	if _, diags := ParseConfig("/etc/writ/serve", []byte(minimal+strings.Replace(forge, `"secrets/infra_hook"`, `""`, 1))); !strings.Contains(diagText(diags), "webhook_secret_file must not be empty") {
-		t.Errorf("an empty webhook_secret_file: %v", diags)
-	}
-	// The dev config takes both, and a local directory has no forge to
-	// send a hook.
-	dev := forge + "poll_every_with_hook = \"10m\"\n"
-	cfg, diags := ParseDevConfig("/home/u/.config/writ/dev", []byte(dev))
-	if diags.HasErrors() {
-		t.Fatal(diags)
-	}
-	if cfg.Repos[0].WebhookSecretFile != "/home/u/.config/writ/secrets/infra_hook" || cfg.PollEveryWithHook != 10*time.Minute {
-		t.Fatalf("dev config %+v, %s", cfg.Repos, cfg.PollEveryWithHook)
-	}
-	if got := DevConfig(DevOptions{URL: "http://127.0.0.1:7340", Data: "/var/lib/writ", Extra: cfg}); got.PollEveryWithHook != 10*time.Minute || got.Repos[0].WebhookSecretFile == "" {
-		t.Fatalf("the dev control plane's config %+v, %s", got.Repos, got.PollEveryWithHook)
-	}
-	local := "repo {\n  name = \"x\"\n  forge = \"dir\"\n  project = \"/srv/git/x\"\n  webhook_secret_file = \"hook\"\n}\n"
-	if _, diags := ParseDevConfig("/home/u/.config/writ/dev", []byte(local)); !strings.Contains(diagText(diags), "a local directory has no webhook") {
-		t.Errorf("a hook on a local directory: %v", diags)
 	}
 }
 
@@ -814,19 +740,6 @@ func TestParseConfigDefaults(t *testing.T) {
 				t.Fatalf("listen %s, retention %+v, drift %s", cfg.Listen, cfg.Retention, cfg.DriftEvery)
 			}
 		})
-	}
-}
-
-func TestRemovedPlanningConfig(t *testing.T) {
-	for _, key := range []string{"apply_from", "plan_default_branch"} {
-		field := key + " = true\n"
-		for _, config := range []string{field, "repo {\n" + field + "}\n"} {
-			_, diags := ParseConfig("serve.hcl", []byte(minimal+"\n"+config))
-			err := diagText(diags)
-			if !strings.Contains(err, key+" was removed") || !strings.Contains(err, "delete it") {
-				t.Fatalf("config with %s: %v", config, err)
-			}
-		}
 	}
 }
 

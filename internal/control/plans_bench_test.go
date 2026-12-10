@@ -29,7 +29,7 @@ func BenchmarkPlansKeepNone(b *testing.B) {
 				b.Fatal(err)
 			}
 			doc, _ := json.Marshal(map[string]string{"format": "writ.plan.json/v2", "pad": strings.Repeat("x", 32<<10)})
-			res := control.PlanResult{ID: "seed-id", Status: "pending", MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Changes: 1,
+			res := control.PlanResult{ID: "seed-id", Status: control.Ready, MadeAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Changes: 1,
 				Document: doc, Text: strings.Repeat("y", 8<<10), Saved: []byte("saved")}
 			if err := s.FinishPlan(ctx, "SEED", res, control.Entry{At: t0, Request: "seed", Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 				b.Fatal(err)

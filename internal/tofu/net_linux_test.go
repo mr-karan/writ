@@ -155,9 +155,9 @@ func TestRunNetwork(t *testing.T) {
 		if string(p.Log) != want {
 			t.Errorf("the plan step's probe reported\n%s\nwant\n%s", p.Log, want)
 		}
-		// init, plan, and show each got a namespace and the port.
-		if n := served.Load(); n != 3 {
-			t.Errorf("the bridged port served %d requests, want one for each of 3 steps", n)
+		// init, plan, and both shows each got a namespace and the port.
+		if n := served.Load(); n != 4 {
+			t.Errorf("the bridged port served %d requests, want one for each of 4 steps", n)
 		}
 	})
 
@@ -251,16 +251,17 @@ func TestRunNetworkHidesTheHost(t *testing.T) {
 	}
 }
 
-// shippedNamespaces is the NixOS module's RestrictNamespaces, which `just
-// check-nixos` checks the unit sets.
+// shippedNamespaces is the RestrictNamespaces a systemd unit of writ
+// serve needs: user, mount, pid, and IPC for each step's view, and net for
+// egress_mode report or enforce.
 const shippedNamespaces = "RestrictNamespaces=user mnt pid ipc net"
 
 // TestRunNetworkUnderTheShippedUnit runs a step with Net in a delegated
-// service confined as the NixOS module confines writ serve: the step
-// starts in its network namespace and reaches the port writ serves there.
-// Under a RestrictNamespaces without net, as the module set before,
-// CheckNetwork, which writ serve --check runs under egress_mode report or
-// enforce, fails and names the network namespace.
+// service confined by shippedNamespaces: the step starts in its network
+// namespace and reaches the port writ serves there. Under a
+// RestrictNamespaces without net, CheckNetwork, which writ serve --check
+// runs under egress_mode report or enforce, fails and names the network
+// namespace.
 func TestRunNetworkUnderTheShippedUnit(t *testing.T) {
 	switch os.Getenv(limitsStageEnv) {
 	case "netns":

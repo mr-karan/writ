@@ -40,25 +40,21 @@ func (r *remote) waitRetry(ctx context.Context, method, path string, try int) bo
 	}
 }
 
-// traceRoute omits every query and parameter. Paths can carry apply keys
-// and arguments typed by the user, so only fixed API route segments are safe.
+// traceRoute omits every query and parameter. Paths can carry arguments
+// typed by the user, so only fixed API route segments are safe.
 func traceRoute(path string) string {
 	path, _, _ = strings.Cut(path, "?")
-	for _, prefix := range []string{"/v1/plans/", "/v1/runs/", "/v1/repos/", "/v1/apply-requests/", "/v1/drift/"} {
+	for _, prefix := range []string{"/v1/plans/", "/v1/runs/", "/v1/repos/", "/v1/drift/"} {
 		rest, ok := strings.CutPrefix(path, prefix)
 		if !ok {
 			continue
 		}
-		param := "{id}"
-		if prefix == "/v1/apply-requests/" {
-			param = "{key}"
-		}
 		_, tail, _ := strings.Cut(rest, "/")
 		switch tail {
-		case "log", "outcome":
-			return prefix + param + "/" + tail
+		case "log":
+			return prefix + "{id}/" + tail
 		default:
-			return prefix + param
+			return prefix + "{id}"
 		}
 	}
 	return path

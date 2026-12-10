@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"slices"
 	"text/tabwriter"
 
@@ -38,13 +37,18 @@ func (a *App) Status(ctx context.Context) (err error) {
 	if json.Unmarshal(doc, &overview) != nil || overview.Format != server.FormatOverview || !overview.OK {
 		return fmt.Errorf("writ serve sent a body that is not %s", server.FormatOverview)
 	}
+	pending := make(map[statusTarget]*server.PlanInfo, len(overview.Pending))
+	for i, p := range overview.Pending {
+		if len(p.Stacks) == 1 {
+			pending[statusTarget{p.Env, p.Stacks[0].Stack}] = &overview.Pending[i]
+		}
+	}
 	rows := make([]stackStatus, 0, len(overview.Stacks))
-	ready := 0
 	for _, st := range overview.Stacks {
 		if a.opts.Env != "" && st.Env != a.opts.Env {
 			continue
 		}
-		row := stackStatus{target: statusTarget{st.Env, st.Stack}, plans: st.Plans}
+		row := stackStatus{target: statusTarget{st.Env, st.Stack}, plans: st.Plans, defaultPlan: pending[statusTarget{st.Env, st.Stack}]}
 		if st.Drift != nil {
 			switch {
 			case st.Drift.Check != nil:
@@ -56,60 +60,22 @@ func (a *App) Status(ctx context.Context) (err error) {
 			}
 		}
 		rows = append(rows, row)
-		ready += st.Plans.Ready
 	}
-	more := overview.StacksMore
-	var plans []server.PlanInfo
-	if ready > 0 {
-		q := url.Values{"status": {server.PlanReady}, "limit": {"200"}}
-		if a.opts.Env != "" {
-			q.Set("env", a.opts.Env)
-		}
-		page, err := r.planPage(ctx, q)
-		if err != nil {
-			return err
-		}
-		plans = append(plans, page.Plans...)
-		more = more || page.Next != ""
-	}
-	if len(plans) > 0 {
-		repos, err := r.repositories(ctx)
-		if err != nil {
-			return err
-		}
-		branches := make(map[string]string, len(repos))
-		for _, repo := range repos {
-			branches[repo.Name] = "refs/heads/" + repo.DefaultBranch
-		}
-		defaultPlans := make(map[statusTarget]*server.PlanInfo)
-		for _, p := range plans {
-			if p.ID == "" || p.NewerPlan != "" || p.Source.Ref == "" || branches[p.Source.Repo] != p.Source.Ref || len(p.Stacks) != 1 {
-				continue
-			}
-			key := statusTarget{p.Env, p.Stacks[0].Stack}
-			if older := defaultPlans[key]; older == nil || p.RequestedAt > older.RequestedAt {
-				defaultPlans[key] = &p
-			}
-		}
-		for i := range rows {
-			rows[i].defaultPlan = defaultPlans[rows[i].target]
-		}
-	}
-	return a.printStatus(rows, more)
+	return a.printStatus(rows, overview.StacksMore)
 }
 
 func (a *App) printStatus(rows []stackStatus, more bool) error {
 	out := a.humanOutput()
 	var needsApply, drifted int
 	for _, row := range rows {
-		if row.defaultPlan != nil && row.defaultPlan.Status == server.PlanReady {
+		if row.defaultPlan != nil {
 			needsApply++
 		}
 		if row.drift == server.DriftDrifted {
 			drifted++
 		}
 	}
-	fmt.Fprintf(out, "%s, %d ready to apply, %d with drift.\n", plural(len(rows), "stack"), needsApply, drifted)
+	fmt.Fprintf(out, "%s, %d waiting to apply, %d with drift.\n", plural(len(rows), "stack"), needsApply, drifted)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -133,7 +99,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 	for _, row := range rows {
 		branch := "-"
 		if p := row.defaultPlan; p != nil {
-			branch = "Needs apply " + p.ID
+			branch = p.Status + " " + cmp.Or(p.ID, p.Ref)
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", row.target.stack, row.target.env, row.plans.Ready, branch, dash(row.drift))
 	}
@@ -141,7 +107,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 		return err
 	}
 	if more {
-		fmt.Fprintln(out, "More stacks or plans are available. Try narrowing the environment with writ status --env ENV.")
+		fmt.Fprintln(out, "More stacks are available. Try narrowing the environment with writ status --env ENV.")
 	}
 	return nil
 }

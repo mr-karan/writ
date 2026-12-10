@@ -337,12 +337,13 @@ func TestPruneLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		expired := l.plan("database", t0, control.Ready)
+		preview := l.plan("web", t0, control.Preview)
 		live := l.plan("app", t0.Add(47*time.Hour), control.Ready)
 		got, err := s.Prune(ctx, t0.Add(48*time.Hour), control.Retention{Plans: 24 * time.Hour})
-		if err != nil || got.Expired != 1 || got.Plans != 2 {
+		if err != nil || got.Expired != 1 || got.Plans != 3 {
 			t.Fatalf("pruned %+v, %v", got, err)
 		}
-		for _, id := range []string{superseded, expired} {
+		for _, id := range []string{superseded, expired, preview} {
 			if _, err := s.Plan(ctx, id, t0); !errors.Is(err, control.ErrNotFound) {
 				t.Errorf("plan %s stayed: %v", id, err)
 			}
@@ -447,32 +448,24 @@ func TestNetworkRecord(t *testing.T) {
 	})
 }
 
+// A plan a person rejected before Writ removed plan review stays
+// rejected and never applies, and a ready plan's timeline keeps the event
+// of its past approval as it was.
 func TestHistoricalPlanStatuses(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
 		raw := controltest.Raw(t, loc)
-		for _, status := range []string{"pending", "approved", "rejected"} {
-			id := l.plan(status, t0, control.Ready)
+		for _, status := range []control.PlanStatus{control.Ready, control.Rejected} {
+			id := l.plan(string(status), t0, control.Ready)
 			if _, err := raw.ExecContext(ctx, "UPDATE plans SET status = ?, need = 10 WHERE id = ?", status, id); err != nil {
 				t.Fatal(err)
 			}
 			p, err := s.Plan(ctx, id, t0)
-			want := control.Ready
-			if status == "rejected" {
-				want = control.Rejected
+			if err != nil || p.Status != status {
+				t.Fatalf("stored %q reads as %q: %v", status, p.Status, err)
 			}
-			if err != nil || p.Status != want {
-				t.Fatalf("stored %q reads as %q, want %q: %v", status, p.Status, want, err)
-			}
-			var stored string
-			if err := raw.QueryRowContext(ctx, "SELECT status FROM plans WHERE id = ?", id).Scan(&stored); err != nil || stored != status {
-				t.Fatalf("read changed stored status from %q to %q: %v", status, stored, err)
-			}
-			if status == "approved" {
-				if _, err := raw.ExecContext(ctx, "UPDATE plan_events SET to_status = 'pending' WHERE plan_ref = ? AND to_status = 'ready'", p.Ref); err != nil {
-					t.Fatal(err)
-				}
+			if status == control.Ready {
 				if _, err := raw.ExecContext(ctx, `INSERT INTO plan_events (plan_ref, at, from_status, to_status, person, display, run, reason)
 					VALUES (?, ?, 'pending', 'approved', 'bob', 'Bob', '', '')`, p.Ref, t0.UnixMilli()); err != nil {
 					t.Fatal(err)
@@ -483,14 +476,14 @@ func TestHistoricalPlanStatuses(t *testing.T) {
 					t.Fatalf("want a ready plan with its past approval event: %+v, %v", history, err)
 				}
 			}
-			_, err = l.begin(id, "run-"+status, "", t0)
-			if status == "rejected" {
+			_, err = l.begin(id, "run-"+string(status), "", t0)
+			if status == control.Rejected {
 				var refused *control.NotApplicableError
 				if !errors.As(err, &refused) || refused.Status != control.Rejected {
 					t.Fatalf("applying a rejected plan: %v", err)
 				}
 			} else if err != nil {
-				t.Fatalf("apply the previously %s plan: %v", status, err)
+				t.Fatalf("apply the ready plan: %v", err)
 			}
 		}
 	})

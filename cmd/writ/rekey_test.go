@@ -174,7 +174,7 @@ func TestServeRekey(t *testing.T) {
 				VALUES (?, ?, ?, ?, ?, '', '', '', '', '{}', '[]', '{}', 0, '', ?, ?, ?)`, id, id, status, env, stack, configID, tofuState, saved)
 		}
 		saved := []byte("saved plan")
-		addPlan("ready", "prod", "pending", 0, prod.SealPlan(saved, "ready", "prod", stack))
+		addPlan("ready", "prod", "ready", 0, prod.SealPlan(saved, "ready", "prod", stack))
 		addPlan("failed", "staging", "failed", 0, staging.SealPlan(saved, "failed", "staging", stack))
 		legacy := []byte("archived Writ-language plan")
 		addPlan("legacy", "prod", "expired", nil, legacy)

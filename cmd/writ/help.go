@@ -24,8 +24,8 @@ var helpEntries = map[string]helpEntry{
 	"whoami":        {"Show your identity, teams, and grants.", "[options]", [2]string{"whoami", "whoami --json"}},
 	"plan":          {"Plan an OpenTofu stack on the control plane.", "[options]", [2]string{"plan", "plan --default-branch --env prod"}},
 	"apply":         {"Apply a saved plan and follow the run.", "PLAN_ID [options]", [2]string{"apply --remote " + examplePlan, "apply --remote " + examplePlan + " --json"}},
-	"show":          {"Read a masked plan, an apply run, or an apply request.", "ID [options] | --request KEY", [2]string{"show " + examplePlan, "show " + examplePlan + " --json"}},
-	"status":        {"Show stacks with pending plans, plans ready to apply, or drift.", "[options]", [2]string{"status", "status --env prod"}},
+	"show":          {"Read a masked plan or an apply run.", "ID [options]", [2]string{"show " + examplePlan, "show " + examplePlan + " --json"}},
+	"status":        {"Show stacks with plans waiting to apply, or drift.", "[options]", [2]string{"status", "status --env prod"}},
 	"plans":         {"List saved plans and their status.", "[options]", [2]string{"plans --env prod", "plans --repo infra --mr 42"}},
 	"runs":          {"List apply runs and their status.", "[options]", [2]string{"runs --env prod", "runs --env prod --stack app --limit 10"}},
 	"audit":         {"Read the control plane's audit log.", "[options]", [2]string{"audit --changes", "audit --env prod --stack app"}},
@@ -37,7 +37,10 @@ var helpEntries = map[string]helpEntry{
 	"ci gitlab":     {"Print a GitLab CI configuration.", "--repo NAME [options]", [2]string{"ci gitlab --repo infra", "ci gitlab --repo infra --envs prod,staging"}},
 	"ci github":     {"Print a GitHub Actions workflow.", "--repo NAME [options]", [2]string{"ci github --repo infra", "ci github --repo infra --envs prod,staging"}},
 	"ui":            {"Print the address of the control UI.", "[options]", [2]string{"ui", "ui --server dev"}},
-	"state":         {"Adopt, migrate, move, or export a stack's state.", "adopt | migrate | move | pull", [2]string{`state adopt app --env prod --version 1 --reason "Adopt the imported state"`, `state pull app --env prod --reason "Inspect state after a failed run" --out app.tfstate`}},
+	"state":         {"Read, adopt, migrate, move, or export a stack's state.", "list | show | adopt | migrate | move | pull", [2]string{"state list --stack app --env prod", `state adopt app --env prod --version 1 --reason "Adopt the imported state"`}},
+	"state list":    {"List the resource instances in a stack's state.", "[options]", [2]string{"state list", "state list --stack app --env prod --json"}},
+	"state show":    {"Show one resource instance's attributes, with secrets hidden.", "ADDRESS [options]", [2]string{"state show random_pet.name", `state show 'module.net.aws_subnet.a["eu"]' --stack app --env prod`}},
+	"output":        {"Show a stack's outputs, with secrets hidden.", "[NAME] [options]", [2]string{"output", "output db_endpoint --stack app --env prod --json"}},
 	"state adopt":   {"Allow Writ to use a state version written outside Writ.", "STACK --env ENV (--version N | --serial N) --reason TEXT [options]", [2]string{`state adopt app --env prod --version 1 --reason "Adopt the imported state"`, `state adopt app --env prod --serial 12 --reason "Adopt the state written by OpenTofu"`}},
 	"state migrate": {"Copy a stack's state from S3 to Writ's HTTP backend.", "STACK --env ENV --reason TEXT [options]", [2]string{`state migrate app --env prod --reason "Move state to Writ"`, `state migrate app --env prod --reason "Move state to Writ" --json`}},
 	"state move":    {"Move state between stack names on Writ's HTTP backend.", "FROM TO --env ENV --reason TEXT [options]", [2]string{`state move infra/app platform/app --env prod --reason "Move app to the platform repository"`, `state move infra/app infra/service --env prod --reason "Rename the app directory" --json`}},
@@ -47,9 +50,6 @@ var helpEntries = map[string]helpEntry{
 	"import":        {"Generate import code or check an import plan.", "bulk | accept", [2]string{"import bulk selection.json", "import accept --imports writ.imports.json plan.bin"}},
 	"import bulk":   {"Generate OpenTofu code for existing objects.", "SELECTION.json [options] | --type TYPE --id ID [options]", [2]string{"import bulk selection.json", "import bulk --type random_pet --id existing-pet --out pets.tf"}},
 	"import accept": {"Check that a plan imports the expected objects without changing them.", "--imports FILE PLAN [options]", [2]string{"import accept --imports writ.imports.json plan.bin", "import accept --imports writ.imports.json plan.bin --json"}},
-	"agent":         {"Set up Writ instructions for coding agents.", "init [options]", [2]string{"agent init", "agent init --print"}},
-	"agent init":    {"Install the Writ skill and agent instructions.", "[options]", [2]string{"agent init", "agent init --print"}},
-	"mcp":           {"Serve Writ tools over MCP on standard input and output.", "[options]", [2]string{"mcp", "mcp --dir ./infra"}},
 }
 
 const shortHelp = `Usage: writ [global options] COMMAND [options]

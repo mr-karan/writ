@@ -51,19 +51,6 @@ func rowOf(p page, id string) string {
 	return ""
 }
 
-// planOf is the row of plan id in page p's view by stack, "" when it
-// lists no such plan. A row begins with its plan's record, and may link
-// another plan: the one that replaced it.
-func planOf(p page, id string) string {
-	for _, row := range strings.Split(p.body, `<div class="pl" `)[1:] {
-		if row, ok := strings.CutPrefix(row, `data-record="id=`+id+`"`); ok {
-			row, _, _ = strings.Cut(row, "</div>\n</div>")
-			return row
-		}
-	}
-	return ""
-}
-
 // Each list of plans marks what started a plan, a person or a CI job,
 // with an icon and words for a screen reader; the plans list filters on
 // it with a picker that works with no script; and a plan's page says it.
@@ -84,7 +71,7 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 		path  string
 		shown []string
 	}{
-		{"/ui/plans?env=prod&view=all", []string{ci, person}},
+		{"/ui/plans?env=prod", []string{ci, person}},
 		{"/ui/plans?env=prod&started_by=ci", []string{ci}},
 		{"/ui/plans?env=prod&started_by=person", []string{person}},
 		{"/ui/plans?env=prod&started_by=person&status=ready", []string{person}},
@@ -112,28 +99,14 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 	for _, want := range []string{
 		`<summary>Started by <b>ci</b></summary>`,
 		`<input type="hidden" name="started_by" value="ci">`,
-		`<a href="/ui/plans?env=prod&amp;started_by=person&amp;status=ready&amp;view=all">person</a>`,
-		`<a href="/ui/plans?env=prod&amp;status=ready&amp;view=all">all</a>`,
-		`<a href="/ui/plans?env=prod&amp;started_by=ci&amp;status=applied&amp;view=all">applied</a>`,
+		`<a href="/ui/plans?env=prod&amp;started_by=person&amp;status=ready">person</a>`,
+		`<a href="/ui/plans?env=prod&amp;status=ready">all</a>`,
+		`<a href="/ui/plans?env=prod&amp;started_by=ci&amp;status=applied">applied</a>`,
 	} {
 		if !strings.Contains(p.body, want) {
 			t.Errorf("the plans filtered by a CI job lack %s", want)
 		}
 	}
-	// The view by stack marks each plan too, and its Source picker lists
-	// the plans a person started as those of the CLI.
-	by := b.get("/ui/plans?env=prod")
-	for id, mark := range marks {
-		if row := planOf(by, id); !strings.Contains(row, mark) {
-			t.Errorf("the view by stack's plan %s lacks %s: %s", short(id), mark, row)
-		}
-	}
-	checkPage(t, by, cookie)
-	cli := b.get("/ui/plans?env=prod&source=cli")
-	if planOf(cli, person) == "" || planOf(cli, ci) != "" {
-		t.Errorf("the plans of source CLI are not the person's alone: %s", text(cli.doc))
-	}
-	checkPage(t, cli, cookie)
 	if p := b.get("/ui/plans?env=prod&started_by=drift"); p.status != 400 || !strings.Contains(text(p.doc), "GET /v1/drift lists the drift checks") {
 		t.Errorf("plans started by drift: %d %s", p.status, text(p.doc))
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mr-karan/writ/internal/server"
@@ -238,6 +239,36 @@ type overviewData struct {
 	Steady     figure
 	// The overview's lists, one row a plan.
 	ApplyingRows, PlanningRows []listRow
+	// Pending are the plans of the default branch that wait for an apply,
+	// one a stack@env.
+	Pending []pendingRow
+}
+
+// pendingRow is a plan of the default branch that waits for an apply: the
+// plan, its stack@env, the merge request it stands for, and its page.
+type pendingRow struct {
+	Plan  server.PlanInfo
+	Where string
+	Merge string
+	Href  string
+}
+
+func pendingRows(plans []server.PlanInfo, in func(env string) bool) []pendingRow {
+	var out []pendingRow
+	for _, p := range plans {
+		if !in(p.Env) {
+			continue
+		}
+		row := pendingRow{Plan: p, Where: planWhere(p), Href: "/ui/plans/" + planName(&p)}
+		if m := p.Merge; m != nil {
+			row.Merge = "!" + strconv.FormatInt(m.Number, 10)
+			if strings.Contains(m.URL, "/pull/") {
+				row.Merge = "#" + strconv.FormatInt(m.Number, 10)
+			}
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // listRow is one row of a list on the overview: a dot, the stack@env, the
@@ -347,6 +378,7 @@ func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 			}
 		}
 	}
+	d.Pending = pendingRows(a.Pending, in)
 	d.AlertCount = figure{len(d.Alerts), d.AlertsMore || more}
 	d.Steady.Floor = d.AlertsMore
 	return d

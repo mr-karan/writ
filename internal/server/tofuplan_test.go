@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -365,6 +366,14 @@ func tofuFiles() map[string]forgetest.File {
 	}
 }
 
+// branchFiles is tofuFiles with a file of a merge request's own in app,
+// so the merge gate lets the merge request's job plan app.
+func branchFiles() map[string]forgetest.File {
+	files := tofuFiles()
+	files["infra/app/branch.tf"] = forgetest.File{Content: "# the merge request's change\n"}
+	return files
+}
+
 // tofuFixture is a control plane with the forge, a provider_env file that
 // holds tofuEnvSecret, provider_uids, and the stand-in for OpenTofu, or
 // none when runner is nil.
@@ -422,9 +431,15 @@ func (f *fixture) planCommit(files map[string]forgetest.File, branch string) (se
 	return f.planCommitStack(files, branch, "app")
 }
 
-// planCommitStack is planCommit of another stack.
+// planCommitStack is planCommit of another stack. A branch other than
+// main gets a file of its own in the stack, as a merge request's change,
+// so the merge gate lets its job plan.
 func (f *fixture) planCommitStack(files map[string]forgetest.File, branch, stack string) (server.RemotePlan, string) {
 	f.t.Helper()
+	if branch != "main" {
+		files = maps.Clone(files)
+		files["infra/"+stack+"/branch.tf"] = branchFiles()["infra/app/branch.tf"]
+	}
 	sha := f.gitlab.Commit(4242, branch, files)
 	tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/" + branch})
 	r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
@@ -452,7 +467,7 @@ func TestTofuCommitPlan(t *testing.T) {
 		t.Fatalf("discovery did not find the OpenTofu stack served in prod: %+v", repo.Stacks)
 	}
 	p, _ := f.planCommit(files, "add-cert")
-	if p.Plan.Status != "ready" || p.Plan.ID == "" || p.Plan.Stacks[0].Changes != 2 || !slices.Equal(p.Plan.Risks, []string{"create", "replace"}) {
+	if p.Plan.Status != "preview" || p.Plan.ID == "" || p.Plan.Stacks[0].Changes != 2 || !slices.Equal(p.Plan.Risks, []string{"create", "replace"}) {
 		t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 	}
 	for _, want := range []string{
@@ -481,7 +496,7 @@ func TestTofuCommitPlan(t *testing.T) {
 		t.Fatalf("the plugin cache was filled with %q, want the stack's lock file", runner.fills)
 	}
 	s := runner.stacks[0]
-	if s.Dir != "app" || s.User == nil || s.User.UID < 61000 || s.User.UID > 61063 || s.User.GID != s.User.UID || !slices.Equal(runner.files[0], []string{"app/.terraform.lock.hcl", "app/main.tf", "modules/cert/main.tf"}) {
+	if s.Dir != "app" || s.User == nil || s.User.UID < 61000 || s.User.UID > 61063 || s.User.GID != s.User.UID || !slices.Equal(runner.files[0], []string{"app/.terraform.lock.hcl", "app/branch.tf", "app/main.tf", "modules/cert/main.tf"}) {
 		t.Fatalf("the run got dir %q, user %v, files %v", s.Dir, s.User, runner.files[0])
 	}
 	if envValue(s.Creds, "TF_VAR_extra") != tofuEnvSecret || envValue(s.Env, "TF_VAR_extra") != "" || envValue(s.Env, "HOME") != "" || envValue(s.Env, "TF_HTTP_USERNAME") != "writ" {
@@ -718,7 +733,7 @@ func TestTofuLargeArtifact(t *testing.T) {
 			if r.status != http.StatusCreated || !strings.Contains(string(r.body), `"stack":"app"`) || !strings.Contains(string(r.body), `"stack":"web"`) {
 				t.Fatalf("add: %d %s", r.status, r.body)
 			}
-			if p, _ := f.planCommitStack(files, "zip", "web"); p.Plan.Status != "ready" {
+			if p, _ := f.planCommitStack(files, "zip", "web"); p.Plan.Status != "preview" {
 				t.Fatalf("plan of web %s:\n%s", p.Plan.Status, p.Text)
 			}
 			p, _ := f.planCommit(files, "zip")
@@ -731,7 +746,7 @@ func TestTofuLargeArtifact(t *testing.T) {
 				}
 				return
 			}
-			if p.Plan.Status != "ready" || !slices.Contains(runner.files[1], "app/dist/function.zip") {
+			if p.Plan.Status != "preview" || !slices.Contains(runner.files[1], "app/dist/function.zip") {
 				t.Fatalf("plan of app %s with files %v:\n%s", p.Plan.Status, runner.files, p.Text)
 			}
 		})

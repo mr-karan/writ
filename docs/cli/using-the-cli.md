@@ -45,6 +45,8 @@ writ plan
 
 Writ uses the Git remote and current directory to find the stack. It picks the environment when exactly one has state you can read for that stack. If there is no state or you see several environments, pass `--env prod` with the target environment.
 
+No file under the repository's `path` can differ from `HEAD`, and a remote branch in your clone must contain the commit, so push or `git fetch` first. Don't pass `--repo` or `--commit` here: they select a commit to plan, which only CI can do. A plan of a branch is a preview; Writ applies only plans of the default branch. See [Plan a commit](../use/plan-and-apply.md#1-plan-a-commit) for the checks and the errors they print.
+
 Run `writ plan --default-branch` to plan the newest commit of the default branch. In CI, pass `--repo`, `--commit`, `--env`, and `--stack` explicitly.
 
 ### 2. Apply a default-branch plan
@@ -58,12 +60,12 @@ writ apply --remote PLAN_ID
 If a run fails, plan the default branch again and apply the new plan.
 
 Press Ctrl-C while following a run to detach. Inspect the run later with `writ show RUN_ID`.
-If the network drops the reply to the apply request, use the `writ show --request KEY` command that Writ prints to check whether a run started before you retry.
+If the network drops the reply to the apply request, run the same command again. It starts no second run and follows the plan's run.
 See [Plan and apply](../use/plan-and-apply.md) for apply grants and policy checks.
 
 ### 4. List plans, runs, and audit rows
 
-Run `writ status` to see which stacks have plans in progress, a saved default-branch plan, or drift.
+Run `writ status` to see which stacks have plans in progress, a default-branch plan that waits for its apply, or drift.
 
 ```sh
 writ plans --env prod
@@ -75,16 +77,66 @@ writ audit --changes
 
 Each command's filters and paging flags are in [Commands](commands.md#flags). Reading the audit log is covered in [Audit log](../use/audit-log.md).
 
-### 5. Inspect a plan, run, or apply request
+### 5. Inspect a plan or run
 
 ```sh
 writ show ID
-writ show --request KEY
 ```
 
-`writ show ID` prints a stored plan (by plan ID or ref) or apply run (by run ID). `writ show --request KEY` queries whether an interrupted apply request started a run and closes an unused key.
+`writ show ID` prints a stored plan (by plan ID or ref) or apply run (by run ID).
 
-### 6. Open the control UI
+### 6. Read a stack's state and outputs
+
+Run these from the stack directory, or pass the stack with `--stack` and the environment with `--env`:
+
+```sh
+writ state list
+writ state show ADDRESS
+writ output [NAME]
+```
+
+They read the newest state version on Writ's `http` backend, with the `read` grant that `writ status` needs. A CI job can list and read outputs, but only a person can run `writ state show`. `writ serve` hides secrets before it sends the state: a value OpenTofu marks sensitive, a sensitive output, and a secret Writ's [mask](../concepts/glossary.md) knows all print `(sensitive value)`. A value OpenTofu doesn't mark shows, as it would to anyone holding the state:
+
+```text
+$ writ state list
+local_file.motd
+random_password.db
+random_pet.name
+$ writ state show random_password.db
+# random_password.db:
+resource "random_password" "db" {
+    bcrypt_hash = (sensitive value)
+    id          = "none"
+    length      = 20
+    lower       = true
+    min_lower   = 0
+    min_numeric = 0
+    min_special = 0
+    min_upper   = 0
+    number      = true
+    numeric     = true
+    result      = (sensitive value)
+    special     = true
+    upper       = true
+}
+$ writ output
+db_password = (sensitive value)
+name = "concrete-ostrich"
+$ writ output name
+"concrete-ostrich"
+```
+
+Real run against `writ serve --dev` with a stack of `random_pet`, `random_password`, and `local_file`, 2026-12-10.
+
+`writ state show` prints attributes as `tofu state show` does, with these differences:
+
+- A write-only attribute is left out, because the state keeps no value for it.
+- A key of a map that OpenTofu keys by a secret prints as `["(sensitive)"]` in the address, so pass the address as `writ state list` prints it.
+- A data source is listed, but `writ state show` refuses its address, because OpenTofu marks nothing it read.
+
+A stack whose state is in S3, and a state version with no [secret set](../concepts/glossary.md), print nothing. For the second, run the `writ state adopt` command the error prints. To get the state with its secrets, a person with `admin` runs `writ state pull` ([Get the state back out](../use/migrate-state.md#get-the-state-back-out)).
+
+### 7. Open the control UI
 
 ```sh
 writ ui
@@ -96,9 +148,63 @@ Prints the control UI URL (and a one-time 10-minute sign-in link under `writ ser
 
 In human output, `writ plan` and `writ apply` print the control plane's masked results. Writ uses color on a terminal, and plain text in a pipe or when `NO_COLOR` is set.
 
-Plan output prints one line per changed resource (`+` create, `~` update, `-` delete, `-/+` replace with replace paths, `<-` import), followed by summary counts, changed outputs, the policy decision, and warnings. Apply output prints per-resource outcomes and a completion summary, which you can reprint with `writ show RUN`.
+- **Plans:** `writ plan --remote` and `writ show ID` print OpenTofu's own text of the plan, complete, after [the mask](../server/secrets.md#opentofus-plan-text) replaced every secret it knows with `(sensitive)`. On a terminal each line takes the color of its symbol: `+` create, `~` update in place, `-` destroy, `-/+` replace. The policy decision and warnings follow.
+- **Applies:** per-resource outcomes and summary on completion, re-printable with `writ show RUN`.
 
-Pass `--json` on any command except `serve`, `mcp`, `ci`, `status`, and `help` to get one JSON document on stdout on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
+A plan that moves one CIDR between two rules of a security group, with the middle of the change left out here:
+
+```text
+OpenTofu 1.13.9 plan of app@dev
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place (current -> planned)
+
+OpenTofu will perform the following actions:
+
+  # aws_security_group.edge will be updated in-place
+  ~ resource "aws_security_group" "edge" {
+        id                     = "sg-0123456789abcdef0"
+      ~ ingress                = [
+          - {
+              - cidr_blocks      = [
+                  - "198.51.100.75/32",
+                  - "203.0.113.118/32",
+                ]
+              - description      = "Allow HTTPS from the deploy hosts"
+```
+
+```text
+            # (2 unchanged elements hidden)
+        ]
+        name                   = "edge"
+        tags                   = {}
+        # (8 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+Two excerpts from `writ show` in `TestTofuPlanOwnText`, 2026-12-10. [Control UI](../use/control-ui.md#plans) shows the whole change.
+
+A plan without OpenTofu's text prints a diff that Writ builds from the [masked plan](../concepts/glossary.md) in the same form, under a line that says so:
+
+```text
+OpenTofu 1.13.9 plan of app@dev
+
+Writ wrote this diff from the masked plan. OpenTofu printed no text of this plan.
+
+  # local_file.note will be created
+  + resource "local_file" "note" {
+      + content              = (sensitive value)
+      + content_base64sha256 = (known after apply)
+```
+
+The first lines of the plan's text from `writ show` in `TestTofuPlanWithoutOwnText`, 2026-12-10.
+
+That diff has no provider schema, so it infers one from each value: a list of objects in a resource is a list of nested blocks, and an object of plain values is a map. A set of objects reads as a list there, which OpenTofu's own text doesn't do.
+
+Pass `--json` on any command except `serve`, `ci`, `status`, and `help` to get one JSON document on stdout on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
 
 ## How the CLI picks a server and token
 
@@ -143,14 +249,14 @@ Output of real runs, 2026-11-16. `writ whoami` shows which server and token `wri
 | `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` | Set by GitHub Actions in a job with `permissions: id-token: write`. With `WRIT_ID_TOKEN` unset, `writ` asks this URL for an ID token whose audience is the server URL, before `writ login` sessions. The URL must be `https://`, or `http://` on loopback. |
 | `XDG_CONFIG_HOME` | Base directory for `writ/sessions.json` (default `~/.config`). |
 | `XDG_DATA_HOME` | Base directory for `writ/dev` and `client.json` (default `~/.local/share`). |
-| `WRIT_CACHE_DIR` | Provider binary and schema cache used by `writ import bulk` and `writ mcp` `schema`. Default `$XDG_CACHE_HOME/writ` (`~/.cache/writ` on Linux; `/var/lib/writ/cache` in the container image). |
+| `WRIT_CACHE_DIR` | Provider binary and schema cache used by `writ import bulk`. Default `$XDG_CACHE_HOME/writ` (`~/.cache/writ` on Linux; `/var/lib/writ/cache` in the container image). |
 | `WRIT_CPUPROFILE` | Write a Go pprof CPU profile to this path on exit. |
 | `PGPASSFILE` | Postgres password file read by `writ serve` (default `~/.pgpass`). |
 | `DISPLAY`, `WAYLAND_DISPLAY` | Checked by `writ login` on Linux before calling `xdg-open`. |
 | `USER` | Local display name under `writ serve --dev` (`dev/USER`, fallback `local`). |
 | `NO_COLOR` | Non-empty disables terminal color. |
 
-`writ import bulk` and `writ mcp`'s `import_bulk` pass the caller's environment to providers, so `AWS_PROFILE` and similar provider variables work.
+`writ import bulk` passes the caller's environment to providers, so `AWS_PROFILE` and similar provider variables work.
 
 ## Version skew
 

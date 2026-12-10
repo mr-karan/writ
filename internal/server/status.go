@@ -7,6 +7,7 @@ import "github.com/mr-karan/writ/internal/control"
 const (
 	PlanPlanning   = string(control.Planning)
 	PlanReady      = string(control.Ready)
+	PlanPreview    = string(control.Preview)
 	PlanApplying   = string(control.Applying)
 	PlanApplied    = string(control.Applied)
 	PlanNoChanges  = string(control.NoChanges)
@@ -39,7 +40,7 @@ const (
 var PlanStartedBy = []string{StartedByPerson, StartedByCI, StartedByWrit}
 
 // PlanStatuses are the statuses of a plan in the order of its lifecycle.
-var PlanStatuses = []string{PlanPlanning, PlanReady, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
+var PlanStatuses = []string{PlanPlanning, PlanReady, PlanPreview, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
 
 // PlanLive reports whether a plan of status is ready for the apply checks.
 func PlanLive(status string) bool { return control.PlanStatus(status).Live() }

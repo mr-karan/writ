@@ -1,0 +1,31 @@
+  # terraform_data.ct[1] will be destroyed
+  # (because index [1] is out of range for count)
+  - resource "terraform_data" "ct" {
+      - id     = "96c82064-1ecd-207d-90b4-7951698d8fb8" -> null
+      - input  = 1 -> null
+      - output = 1 -> null
+    }
+
+  # terraform_data.fe["y"] will be destroyed
+  # (because key ["y"] is not in for_each map)
+  - resource "terraform_data" "fe" {
+      - id     = "61e6d7ca-0095-dc8e-1ef4-ea90c51de2f1" -> null
+      - input  = "y" -> null
+      - output = "y" -> null
+    }
+
+  # terraform_data.src will be updated in-place
+  ~ resource "terraform_data" "src" {
+        id     = "b380f097-4291-4836-eadc-7d28bef680fe"
+      ~ input  = 1 -> "2"
+      ~ output = 1 -> (known after apply)
+    }
+
+  # terraform_data.t will be replaced due to changes in replace_triggered_by
+-/+ resource "terraform_data" "t" {
+      ~ id     = "4f4d012a-09e7-71ab-5022-b72896742e32" -> (known after apply)
+      ~ output = "same" -> (known after apply)
+        # (1 unchanged attribute hidden)
+    }
+
+Plan: 1 to add, 1 to change, 3 to destroy.

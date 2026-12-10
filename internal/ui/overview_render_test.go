@@ -46,7 +46,7 @@ var guards = map[string]func(c sayCtx) bool{
 	"no-poll":   func(c sayCtx) bool { return c.w.repos > 0 && c.w.polled == 0 },
 
 	"no-plan":       func(c sayCtx) bool { return c.zero("plans") },
-	"no-apply":      func(c sayCtx) bool { return c.zero("needs-apply") },
+	"no-apply":      func(c sayCtx) bool { return c.view.pending == 0 },
 	"no-run":        func(c sayCtx) bool { return c.zero("runs") },
 	"no-stack-plan": func(c sayCtx) bool { return c.zero("plans") },
 	"no-state":      func(c sayCtx) bool { return c.zero("state") },
@@ -211,7 +211,9 @@ func (r *reading) figures() {
 				r.errorf("a number checkRender has no rule for: %s in %q", f, folded(n.Parent))
 				continue
 			}
-			r.holds(what, f, want)
+			if want != field {
+				r.holds(what, f, want)
+			}
 		}
 	}
 }
@@ -243,6 +245,8 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 	if h := up(n, isTag("h2")); h != nil {
 		id, _ := attr(h, "id")
 		switch id {
+		case "h-pending":
+			return "plans waiting to apply", v.pending, true
 		case "h-alerts":
 			return "active alerts", v.driftAlerts + v.failed + v.expiring + w.pollsFailed, true
 		case "h-applying":
@@ -253,6 +257,9 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 			return "Stacks with state", v.stacks, true
 		}
 		return "", 0, false
+	}
+	if up(n, classed("pending")) != nil && up(n, classed("pl-changes")) != nil {
+		return "a plan's changes", field, true
 	}
 	if tr := up(n, isTag("tr")); tr != nil && up(tr, isTag("tbody")) != nil {
 		k := stackKey{folded(first(tr, isTag("td"))), folded(first(tr, isTag("th")))}
@@ -593,6 +600,13 @@ func (r *reading) dots() {
 			}
 			got := toneOf(d)
 			switch {
+			case up(d, classed("stamp")) != nil:
+			case up(d, classed("pending")) != nil:
+				// A plan that waits for its apply wears its status's tone.
+				status := strings.TrimPrefix(folded(first(up(d, classed("row")), classed("stamp"))), " ")
+				if want := map[string]string{"ready": "wait", "planning": "run", "applying": "run"}[status]; got != want {
+					r.errorf("a plan of status %q waiting to apply has a dot %s, want %s", status, got, want)
+				}
 			case up(d, classed("rows")) != nil:
 				sec, _ := attr(up(d, isTag("section")), "aria-labelledby")
 				if want := map[string]string{"h-applying": "run", "h-planning": "run"}[sec]; got != want {
@@ -626,7 +640,7 @@ func (r *reading) dots() {
 // lists holds each list of the overview to the number above it, and the
 // table of stacks with state to the stacks writ serve lists.
 func (r *reading) lists() {
-	for _, id := range []string{"h-alerts", "h-applying", "h-planning"} {
+	for _, id := range []string{"h-pending", "h-alerts", "h-applying", "h-planning"} {
 		sec := first(r.main, labelledBy(id))
 		if sec == nil {
 			continue

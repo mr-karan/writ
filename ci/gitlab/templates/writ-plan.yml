@@ -1,8 +1,7 @@
 # GitLab CI/CD component: plan one Writ stack in one environment in each
 # merge request with writ serve. The job sends no source: it names the
 # pipeline's commit, which writ serve fetches from the project with its
-# read-only token, so the job needs no checkout. A sketch: no GitLab
-# pipeline has run it. See ci/gitlab/README.md for what is not verified.
+# read-only token, so the job needs no checkout.
 spec:
   inputs:
     server:
@@ -26,7 +25,14 @@ spec:
   variables:
     GIT_STRATEGY: none
     WRIT_SERVER: $[[ inputs.server ]]
+    WRIT_GATE: ""
   rules:
+    # The label writ-merge-anyway skips the merge gate, which holds the
+    # plan while the default branch has merged changes to the stack that
+    # are not applied. Writ records the skip on the plan.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)writ-merge-anyway(,|$)/
+      variables:
+        WRIT_GATE: "--skip-merge-gate"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     # writ serve takes the project and the commit from the job's token,
@@ -37,3 +43,4 @@ spec:
       --stack "$[[ inputs.stack ]]"
       --commit "$CI_COMMIT_SHA"
       --hint-merge-request "$CI_MERGE_REQUEST_IID"
+      $WRIT_GATE

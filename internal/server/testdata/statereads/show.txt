@@ -1,0 +1,205 @@
+# data.local_file.plain:
+data "local_file" "plain" {
+    content              = jsonencode(
+        {
+            a = 1
+            b = [
+                1,
+                2,
+            ]
+        }
+    )
+    content_base64       = "eyJhIjoxLCJiIjpbMSwyXX0="
+    content_base64sha256 = "i6pzGYRwx7tMPOFCqP1lGv/AMQ2Hi7m9FZ43pXP7SHQ="
+    content_base64sha512 = "iqn7EQJQ0WKIx4Te0hTrfglRtT5vkxRTFFJv/l5FcvPEZpsY5/o1QuOpOydGeJQ1LjVW7VW5I/dFdnxubDfxOQ=="
+    content_md5          = "888b3f60c76285b53b3cf2d23f9a98b8"
+    content_sha1         = "bcf221bfadd4155feea1f993f73c7612b35dced2"
+    content_sha256       = "8baa73198470c7bb4c3ce142a8fd651affc0310d878bb9bd159e37a573fb4874"
+    content_sha512       = "8aa9fb110250d16288c784ded214eb7e0951b53e6f93145314526ffe5e4572f3c4669b18e7fa3542e3a93b27467894352e3556ed55b923f745767c6e6c37f139"
+    filename             = "./out/plain.json"
+    id                   = "bcf221bfadd4155feea1f993f73c7612b35dced2"
+}
+# local_file.multi:
+resource "local_file" "multi" {
+    content              = <<-EOT
+        line one
+        line two
+    EOT
+    content_base64sha256 = "6QJPGgfSnVKtOqXhoY6U2x86n9MrieOdR8RyzZkHHhM="
+    content_base64sha512 = "i7IeurhkipvaNIlYCghEsF/CsVUNNnJGO47KPwH8aXUOQmS5mVZ2rJztf5A45ppVvg6oFDJgwbgiex4/XVYhjw=="
+    content_md5          = "987929d61c9b69f0c6406b840aa77fd8"
+    content_sha1         = "97059669371ed42a72435dc0266a432db4348ccc"
+    content_sha256       = "e9024f1a07d29d52ad3aa5e1a18e94db1f3a9fd32b89e39d47c472cd99071e13"
+    content_sha512       = "8bb21ebab8648a9bda3489580a0844b05fc2b1550d3672463b8eca3f01fc69750e4264b9995676ac9ced7f9038e69a55be0ea8143260c1b8227b1e3f5d56218f"
+    directory_permission = "0777"
+    file_permission      = "0777"
+    filename             = "./out/multi.txt"
+    id                   = "97059669371ed42a72435dc0266a432db4348ccc"
+}
+# local_file.plain:
+resource "local_file" "plain" {
+    content              = jsonencode(
+        {
+            a = 1
+            b = [
+                1,
+                2,
+            ]
+        }
+    )
+    content_base64sha256 = "i6pzGYRwx7tMPOFCqP1lGv/AMQ2Hi7m9FZ43pXP7SHQ="
+    content_base64sha512 = "iqn7EQJQ0WKIx4Te0hTrfglRtT5vkxRTFFJv/l5FcvPEZpsY5/o1QuOpOydGeJQ1LjVW7VW5I/dFdnxubDfxOQ=="
+    content_md5          = "888b3f60c76285b53b3cf2d23f9a98b8"
+    content_sha1         = "bcf221bfadd4155feea1f993f73c7612b35dced2"
+    content_sha256       = "8baa73198470c7bb4c3ce142a8fd651affc0310d878bb9bd159e37a573fb4874"
+    content_sha512       = "8aa9fb110250d16288c784ded214eb7e0951b53e6f93145314526ffe5e4572f3c4669b18e7fa3542e3a93b27467894352e3556ed55b923f745767c6e6c37f139"
+    directory_permission = "0777"
+    file_permission      = "0777"
+    filename             = "./out/plain.json"
+    id                   = "bcf221bfadd4155feea1f993f73c7612b35dced2"
+}
+# local_sensitive_file.cfg:
+resource "local_sensitive_file" "cfg" {
+    content              = (sensitive value)
+    content_base64sha256 = "f4u0Q5DaFGgLd29zzMZzcSaHkzMVjJv+HJ1uCCfOuhA="
+    content_base64sha512 = "bbxZqekU8YS+E+rZRlGHvEChfwT5bFQCNlLEYyKFqjR9nEACWR0EZFh/7KCqayZUfILnoVzb/98hFtL/gv0XfA=="
+    content_md5          = "072c7bdd710305f2eb2c773617869be3"
+    content_sha1         = "f1deba1d478222c7024ec4059a20b442e5179524"
+    content_sha256       = "7f8bb44390da14680b776f73ccc6737126879333158c9bfe1c9d6e0827ceba10"
+    content_sha512       = "6dbc59a9e914f184be13ead9465187bc40a17f04f96c54023652c4632285aa347d9c4002591d0464587feca0aa6b26547c82e7a15cdbffdf2116d2ff82fd177c"
+    directory_permission = "0700"
+    file_permission      = "0700"
+    filename             = "./out/cfg.txt"
+    id                   = "f1deba1d478222c7024ec4059a20b442e5179524"
+}
+# random_password.db:
+resource "random_password" "db" {
+    bcrypt_hash = (sensitive value)
+    id          = "none"
+    keepers     = {
+        "a" = "b"
+    }
+    length      = 20
+    lower       = true
+    min_lower   = 0
+    min_numeric = 0
+    min_special = 0
+    min_upper   = 0
+    number      = true
+    numeric     = true
+    result      = (sensitive value)
+    special     = false
+    upper       = true
+}
+# random_pet.name["eu"]:
+resource "random_pet" "name" {
+    id        = "eu-capable-bluejay"
+    length    = 2
+    prefix    = "eu"
+    separator = "-"
+}
+# random_pet.name["us"]:
+resource "random_pet" "name" {
+    id        = "us-clever-ape"
+    length    = 2
+    prefix    = "us"
+    separator = "-"
+}
+# random_string.c[0]:
+resource "random_string" "c" {
+    id          = "*{>a1Zii"
+    length      = 8
+    lower       = true
+    min_lower   = 0
+    min_numeric = 0
+    min_special = 0
+    min_upper   = 0
+    number      = true
+    numeric     = true
+    result      = "*{>a1Zii"
+    special     = true
+    upper       = true
+}
+# random_string.c[1]: (tainted)
+resource "random_string" "c" {
+    id          = "gU#l#h[:"
+    length      = 8
+    lower       = true
+    min_lower   = 0
+    min_numeric = 0
+    min_special = 0
+    min_upper   = 0
+    number      = true
+    numeric     = true
+    result      = "gU#l#h[:"
+    special     = true
+    upper       = true
+}
+# tls_private_key.k:
+resource "tls_private_key" "k" {
+    algorithm                     = "ED25519"
+    ecdsa_curve                   = "P224"
+    id                            = "ee3a869c9518de5b9ccd69a1f73699c1457ed9ad"
+    private_key_openssh           = (sensitive value)
+    private_key_pem               = (sensitive value)
+    private_key_pem_pkcs8         = (sensitive value)
+    public_key_fingerprint_md5    = "52:3f:b0:9b:33:fb:ed:9e:05:6a:9c:fe:64:6c:43:e0"
+    public_key_fingerprint_sha256 = "SHA256:Ipdt4VoCC2AqlA9+kx8KhqH664iJWGCIat3EtMUONRU"
+    public_key_openssh            = <<-EOT
+        ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOvvRgbLH9r7VPHKa+qZv5yPpqy3r2t6LU0BjfvnQDq6
+    EOT
+    public_key_pem                = <<-EOT
+        -----BEGIN PUBLIC KEY-----
+        MCowBQYDK2VwAyEA6+9GBssf2vtU8cpr6pm/nI+mrLeva3otTQGN++dAOro=
+        -----END PUBLIC KEY-----
+    EOT
+    rsa_bits                      = 2048
+}
+# tls_self_signed_cert.c:
+resource "tls_self_signed_cert" "c" {
+    allowed_uses          = [
+        "digital_signature",
+        "server_auth",
+    ]
+    cert_pem              = <<-EOT
+        -----BEGIN CERTIFICATE-----
+        MIIBRDCB96ADAgECAhBuyWiemKExlAdt05+cbb+DMAUGAytlcDApMRAwDgYDVQQK
+        EwdFeGFtcGxlMRUwEwYDVQQDEwxleGFtcGxlLnRlc3QwHhcNMjYxMjEwMDk1ODI1
+        WhcNMjYxMjExMDk1ODI1WjApMRAwDgYDVQQKEwdFeGFtcGxlMRUwEwYDVQQDEwxl
+        eGFtcGxlLnRlc3QwKjAFBgMrZXADIQDr70YGyx/a+1Txymvqmb+cj6ast69rei1N
+        AY3750A6uqM1MDMwDgYDVR0PAQH/BAQDAgeAMBMGA1UdJQQMMAoGCCsGAQUFBwMB
+        MAwGA1UdEwEB/wQCMAAwBQYDK2VwA0EAAxaaev9gGFlfQp/UX58EW4RkN783o6T4
+        f95XfsY4FcVQ+4kRoRG2q9E3C2Mj3wAEfdPGpmPPxL3VeLTAu5+6Cw==
+        -----END CERTIFICATE-----
+    EOT
+    early_renewal_hours   = 0
+    id                    = "147260853140791296076656342565217222531"
+    is_ca_certificate     = false
+    key_algorithm         = "ED25519"
+    private_key_pem       = (sensitive value)
+    private_key_pem_wo    = (write-only attribute)
+    ready_for_renewal     = false
+    set_authority_key_id  = false
+    set_subject_key_id    = false
+    validity_end_time     = "2026-12-11T15:28:25.804161127+05:30"
+    validity_period_hours = 24
+    validity_start_time   = "2026-12-10T15:28:25.804161127+05:30"
+
+    subject {
+        common_name  = "example.test"
+        organization = "Example"
+    }
+}
+# module.m.random_id.x:
+resource "random_id" "x" {
+    b64_std     = "ofoOwA=="
+    b64_url     = "ofoOwA"
+    byte_length = 4
+    dec         = "2717519552"
+    hex         = "a1fa0ec0"
+    id          = "ofoOwA"
+    keepers     = {
+        "p" = "plain"
+        "s" = (sensitive value)
+    }
+}

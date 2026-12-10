@@ -1,19 +1,9 @@
-# .gitlab-ci.yml of a project that previews changes to its stacks
-# with writ serve, as writ ci gitlab --repo infra prints it. A sketch, as
-# the components it includes are.
-stages: [check, writ-plan]
-
-check:
-  stage: check
-  image: registry.example.com/writ:0.4.0
-  script:
-    - writ --dir infra/network init
-    - writ --dir infra/network check
-
+# .gitlab-ci.yml of a project that previews changes to its stacks with
+# writ serve, in the shape writ ci gitlab --repo infra prints.
 include:
   - component: $CI_SERVER_FQDN/platform/writ-ci/writ-plan@0.1.0
     inputs:
       server: https://writ.example.com
       env: prod
       stack: network
-      image: registry.example.com/writ:0.4.0
+      image: registry.example.com/writ:0.1.35

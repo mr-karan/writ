@@ -527,7 +527,9 @@ func TestDriftLeavesAPlanSlot(t *testing.T) {
 	}()
 	post := func(person, branch string) (int, string, string) {
 		t.Helper()
-		sha := f.gitlab.Commit(4242, branch, tofuFiles())
+		files := tofuFiles()
+		files["infra/app/"+branch+".tf"] = forgetest.File{Content: "# " + person + "'s change\n"}
+		sha := f.gitlab.Commit(4242, branch, files)
 		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/" + branch, "user_id": person, "user_login": person})
 		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
 			delete(m, "bundle")

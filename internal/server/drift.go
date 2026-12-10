@@ -251,7 +251,7 @@ func (s *Server) driftRepo(ctx context.Context, env, stack string) (control.Repo
 		if err != nil {
 			return control.Repo{}, "", fmt.Errorf("commit %s of repository %s: %w", forge.Short(rp.Head), rp.Name, err)
 		}
-		if slices.ContainsFunc(stacksOf(head), func(d discovered) bool { return d.Dir == dir && d.Tofu }) {
+		if slices.ContainsFunc(stacksOf(head), func(d discovered) bool { return d.Dir == dir }) {
 			found = append(found, rp)
 		}
 	}
@@ -346,7 +346,7 @@ func (s *Server) driftRepoHead(ctx context.Context, rp control.Repo, dir string)
 	if err != nil {
 		return control.Repo{}, fmt.Errorf("read commit %s of %s: %w", forge.Short(head), rp.Name, err)
 	}
-	if !slices.ContainsFunc(stacksOf(commit), func(d discovered) bool { return d.Dir == dir && d.Tofu }) {
+	if !slices.ContainsFunc(stacksOf(commit), func(d discovered) bool { return d.Dir == dir }) {
 		return control.Repo{}, nil
 	}
 	rp.Head = head

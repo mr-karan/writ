@@ -1,0 +1,73 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place (current -> planned)
+
+OpenTofu will perform the following actions:
+
+  # aws_security_group.edge will be updated in-place
+  ~ resource "aws_security_group" "edge" {
+        id                     = "sg-0123456789abcdef0"
+      ~ ingress                = [
+          - {
+              - cidr_blocks      = [
+                  - "198.51.100.75/32",
+                  - "203.0.113.118/32",
+                ]
+              - description      = "Allow HTTPS from the deploy hosts"
+              - from_port        = 443
+              - ipv6_cidr_blocks = []
+              - prefix_list_ids  = []
+              - protocol         = "tcp"
+              - security_groups  = []
+              - self             = false
+              - to_port          = 443
+            },
+          - {
+              - cidr_blocks      = [
+                  - "198.51.100.75/32",
+                ]
+              - description      = "Allow SSH from the deploy hosts"
+              - from_port        = 22
+              - ipv6_cidr_blocks = []
+              - prefix_list_ids  = []
+              - protocol         = "tcp"
+              - security_groups  = []
+              - self             = false
+              - to_port          = 22
+            },
+          + {
+              + cidr_blocks      = [
+                  + "198.51.100.75/32",
+                  + "203.0.113.118/32",
+                ]
+              + description      = "Allow SSH from the deploy hosts"
+              + from_port        = 22
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "tcp"
+              + security_groups  = []
+              + self             = false
+              + to_port          = 22
+            },
+          + {
+              + cidr_blocks      = [
+                  + "198.51.100.75/32",
+                ]
+              + description      = "Allow HTTPS from the deploy hosts"
+              + from_port        = 443
+              + ipv6_cidr_blocks = []
+              + prefix_list_ids  = []
+              + protocol         = "tcp"
+              + security_groups  = []
+              + self             = false
+              + to_port          = 443
+            },
+            # (2 unchanged elements hidden)
+        ]
+        name                   = "edge"
+        tags                   = {}
+        # (8 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.

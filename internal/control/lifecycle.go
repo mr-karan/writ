@@ -11,8 +11,13 @@ type PlanStatus string
 const (
 	// Planning: the control plane is making the plan.
 	Planning PlanStatus = "planning"
-	// Ready: a plan with changes is saved. Apply checks its source and policy.
+	// Ready: a default-branch plan with changes is saved. Apply checks its
+	// source and policy.
 	Ready PlanStatus = "ready"
+	// Preview: a plan with changes of any ref but the repository's default
+	// branch, or of no ref. It shows what a change would do and is never
+	// saved, so it never applies.
+	Preview PlanStatus = "preview"
 	// Applying: a run applies the plan.
 	Applying PlanStatus = "applying"
 	// Applied: the run finished with every change applied.
@@ -37,29 +42,15 @@ const (
 // every write of a status goes through move, which refuses any other. A
 // status with no entry is final.
 var transitions = map[PlanStatus][]PlanStatus{
-	Planning: {Ready, NoChanges, RefusedPlan, Failed, Superseded},
+	Planning: {Ready, Preview, NoChanges, RefusedPlan, Failed, Superseded},
 	Ready:    {Applying, Expired, Superseded},
 	Applying: {Applied, Failed},
 }
 
 func (s PlanStatus) Live() bool { return s == Ready }
 
-// The database keeps its existing status constraint and live-plan indexes.
-const storedLive = "status IN ('pending', 'approved')"
-
-func (s PlanStatus) stored() string {
-	if s == Ready {
-		return "pending"
-	}
-	return string(s)
-}
-
-func (s PlanStatus) current() PlanStatus {
-	if s == "pending" || s == "approved" {
-		return Ready
-	}
-	return s
-}
+// storedLive is the SQL condition that a plan is ready, expired or not.
+const storedLive = "status = 'ready'"
 
 // TransitionError is a status change the lifecycle refuses, or one that
 // lost a race: the plan is no longer in a status it may move from.

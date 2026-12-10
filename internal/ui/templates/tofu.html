@@ -10,11 +10,21 @@
 </ul>
 {{end}}
 
+{{define "diff-lines"}}{{range .}}{{if .Kind}}<span class="d-{{.Kind}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}
+{{end}}{{end}}
+
 {{define "tofu-plan"}}{{$t := .Tofu}}{{$filtered := or .Filter.Action .Filter.Risk}}
 <section class="card" aria-labelledby="h-changes">
 <div class="card-head"><h2 id="h-changes">Changes <span class="count">{{template "n" (exact $t.Total)}}</span></h2>
 {{template "tally" $t}}
 </div>
+{{with .RawDiff}}
+<details class="fold raw"{{if not (or $filtered (gt $.Page 1))}} open{{end}}>
+<summary><span>Raw diff</span></summary>
+<pre class="diff" data-copy="the raw diff">{{template "diff-lines" .}}</pre>
+<p class="card-foot"><span><span class="msg">{{$.RawDiffWhy}}</span>{{if $.RawDiffCut}} It stops here, at the most this part shows: Plan as text has all of it.{{end}}</span></p>
+</details>
+{{end}}
 {{if $t.Total}}
 <div class="bar">
 {{template "pick" .ActionPick}}
@@ -48,6 +58,10 @@
 {{if $t.Outputs}}
 <section class="card" aria-labelledby="h-outputs">
 <div class="card-head"><h2 id="h-outputs">Outputs <span class="count">{{template "n" (exact (len $t.Outputs))}}</span></h2></div>
+{{if $t.OutputText}}
+<div class="own"><pre class="diff" data-copy="the changes to outputs">{{template "diff-lines" $t.OutputText}}</pre></div>
+<details class="same as-table"><summary><span>Outputs as a table</span></summary>
+{{end}}
 <div class="scroll">
 <table class="attrs">
 <caption class="sr-only">Outputs this plan changes</caption>
@@ -59,6 +73,7 @@
 </tbody>
 </table>
 </div>
+{{if $t.OutputText}}</details>{{end}}
 {{if $t.UnchangedOutputs}}<p class="card-foot"><span>{{template "counted" (of (exact $t.UnchangedOutputs) "output stays" "outputs stay")}} the same.</span></p>{{end}}
 </section>
 {{end}}
@@ -66,12 +81,23 @@
 
 {{define "tofu-change-head"}}<span class="sign sign-{{.Kind}}">{{.Sign}}</span> <code class="addr">{{.Addr}}</code> <span class="change-end"><span class="action">{{.Kind}}</span>{{if and .Importing (ne .Kind "import")}} <span class="chip">import</span>{{end}}{{range .Risk}}{{if ne . $.Kind}} <span class="chip risk-{{.}}">{{.}}</span>{{end}}{{end}}{{if .Secret}} <span class="chip chip-secret">sensitive value changes</span>{{end}}{{if .Drift}} <span class="change-attrs">{{range $i, $a := .Attrs}}{{if $i}}, {{end}}<code>{{$a.Name}}</code>{{end}}</span>{{end}}</span>{{end}}
 
-{{define "value"}}{{if .V}}{{if .Long}}<details class="v"><summary><code class="val {{vclass .V}}">{{.V}}</code>{{if .Pretty}}<span class="v-open">formatted</span>{{end}}</summary>{{if .Pretty}}<pre>{{.Pretty}}</pre>{{end}}</details>{{else}}<code class="val {{vclass .V}}">{{.V}}</code>{{end}}{{end}}{{end}}
+{{define "value"}}{{if .V}}{{if .Long}}<details class="v"{{if .Pretty}} open{{end}}><summary><code class="val {{vclass .V}}">{{.V}}</code>{{if .Pretty}}<span class="v-open">formatted</span>{{end}}</summary>{{if .Pretty}}<pre>{{.Pretty}}</pre>{{end}}</details>{{else}}<code class="val {{vclass .V}}">{{.V}}</code>{{end}}{{end}}{{end}}
 
 {{define "tofu-change"}}
 <details class="change" id="{{.Anchor}}" data-kind="{{.Kind}}"{{if .Open}} open{{end}}>
 <summary>{{if .Drift}}<h3 id="{{.Anchor}}-h">{{template "tofu-change-head" .}}</h3>{{else}}<h4 id="{{.Anchor}}-h">{{template "tofu-change-head" .}}</h4>{{end}}</summary>
 <div class="change-body">
+{{- if .Block}}
+<div class="own"><pre class="diff" data-copy="the change to {{.Addr}}">{{template "diff-lines" .Block}}</pre></div>
+<details class="same as-table"><summary><span>Attributes as a table</span></summary>
+<div class="change-body">{{template "tofu-change-attrs" .}}</div>
+</details>
+{{- else}}{{template "tofu-change-attrs" .}}{{end}}
+</div>
+</details>
+{{end}}
+
+{{define "tofu-change-attrs"}}
 {{- if or .ActionLine .ReasonText .Reason}}
 <p>{{.ActionLine}}{{if and .ActionLine (or .ReasonText .Reason)}} · {{end}}{{.ReasonText}}{{with .Reason}} <code>{{.}}</code>{{end}}</p>
 {{- end}}
@@ -130,6 +156,4 @@
 </div>
 </details>
 {{- end}}
-</div>
-</details>
 {{end}}

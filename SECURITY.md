@@ -26,7 +26,7 @@ Security fixes land on `main` and ship in the next release. Older releases do no
 - The mask: a secret that reaches anything Writ stores or shows, in a case that [Secrets and the mask](docs/server/secrets.md) does not list as one the mask cannot catch.
 - The run's view: a way for a stack's code, a module, or a provider to read the control plane's database, keys, or another run's files, or to get the apply role without an allowed apply.
 - A run's egress under `egress_mode` `report` or `enforce`: a way for a run's code to connect outside its own network namespace, or through Writ's egress proxy to a loopback, link-local, or metadata address, to a private address through a wildcard, or under `enforce` to a destination its env's egress list doesn't allow.
-- The CLI, `writ mcp`, the control UI, the install script, the release artifacts, the container image, and the NixOS module.
+- The CLI, the control UI, the install script, the release artifacts, and the container image.
 
 ## Out of scope
 

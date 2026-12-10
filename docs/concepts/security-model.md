@@ -23,7 +23,6 @@ Cloud credentials and state encryption keys stay on `writ serve`, never in CI pi
 Other boundaries:
 
 - Browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
-- Webhook deliveries are verified with the pinned repository's secret in constant time (or a `whsec_` signature with a 5-minute replay window), their bodies are ignored, and every failure returns the same `401` ([API](../server/api.md)).
 - HTTP state, saved plans, and secret sets are encrypted at rest with AES-256-GCM using keys derived from the shared `state_key` or an environment's own `key`, with associated data binding each blob to its environment and stack. Every apply seals its mask's known secrets with the state; adopt a state without a secret set before applying ([Adopt existing state](../use/adopt-state.md)).
 - Notifications carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and `writ serve` checks that `url_file` and `secret_file` are unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
 
@@ -45,7 +44,7 @@ Protect the default branch, block direct pushes and bypasses, and require review
 
 ## Rate limits and execution bounds
 
-Per-IP, per-principal, webhook, concurrency, and timeout defaults live in [API](../server/api.md). Per-step cgroup, scratch, and stdout/stderr caps (`64 MiB`) live in [Run isolation and egress](../server/run-isolation.md), and pending `writ login` handle limits live in [Sign-in and access](../server/sign-in-and-access.md).
+Per-IP, per-principal, concurrency, and timeout defaults live in [API](../server/api.md). Per-step cgroup, scratch, and stdout/stderr caps (`64 MiB`) live in [Run isolation and egress](../server/run-isolation.md), and pending `writ login` handle limits live in [Sign-in and access](../server/sign-in-and-access.md).
 
 ## Known limits and assumptions
 

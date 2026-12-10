@@ -25,15 +25,15 @@ func TestDebugTracesHTTPAndRetriesWithoutRequestValues(t *testing.T) {
 	r := a.newRemote(s.URL)
 	r.token = secret
 	r.explain("Repo", secret, "test")
-	path := "/v1/apply-requests/" + secret + "/outcome?key=" + secret
-	status, _, err := r.call(t.Context(), http.MethodPost, path, []byte(secret), remoteTimeout)
+	path := "/v1/runs/" + secret + "/log?after=" + secret
+	status, _, err := r.call(t.Context(), http.MethodGet, path, nil, remoteTimeout)
 	if err != nil || status != http.StatusOK || requests.Load() != 2 {
 		t.Fatalf("status %d, requests %d, error %v", status, requests.Load(), err)
 	}
 	for _, want := range []string{
-		"HTTP POST /v1/apply-requests/{key}/outcome 503 (",
-		"Retry POST /v1/apply-requests/{key}/outcome in 2s",
-		"HTTP POST /v1/apply-requests/{key}/outcome 200 (",
+		"HTTP GET /v1/runs/{id}/log 503 (",
+		"Retry GET /v1/runs/{id}/log in 2s",
+		"HTTP GET /v1/runs/{id}/log 200 (",
 		"Repo [redacted]",
 	} {
 		if !strings.Contains(stderr.String(), want) {

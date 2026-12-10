@@ -3,10 +3,6 @@
 package e2e
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,8 +29,6 @@ const (
 	// actionsRequestToken is the token a GitHub Actions job holds to ask
 	// for its ID token. No output may hold it.
 	actionsRequestToken = "actions-E2E-request-token-4b1d"
-	// githubHookSecret is the repository's webhook secret.
-	githubHookSecret = "github-E2E-hook-secret-9a7e"
 )
 
 // TestTofuGitHub runs a team's writ serve against a GitHub Enterprise
@@ -43,8 +37,8 @@ const (
 // and real OpenTofu. writ ci github writes the workflow; a workflow job
 // with no WRIT_ID_TOKEN asks its Actions endpoint for an ID token and
 // plans stack app of the pinned GitHub repository by commit; a job of
-// another repository is refused; bob, signed in as a person, applies the saved plan it after the merge; and a signed push webhook makes
-// writ serve read the new head of the default branch at once.
+// another repository is refused; and bob, signed in as a person, applies
+// the saved plan it makes after the merge.
 func TestTofuGitHub(t *testing.T) {
 	if os.Getenv(tofuChildEnv) != "" {
 		tofuGitHubChild(t)
@@ -142,7 +136,6 @@ func tofuGitHubChild(t *testing.T) {
 	ca := write("issuer.pem", string(is.CAPEM()))
 	gheCA := write("ghe.pem", string(ghe.CAPEM()))
 	tokenFile := write("secrets/github_read", githubForgeToken+"\n")
-	hookFile := write("secrets/web_hook", githubHookSecret+"\n")
 	canaryFile := filepath.Join(t.TempDir(), "canary")
 	if err := os.WriteFile(canaryFile, []byte(tofuCanary+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -205,11 +198,10 @@ forge "ghe" {
 }
 
 repo {
-  name                = "web"
-  forge               = "ghe"
-  project             = "acme/web"
-  path                = "infra"
-  webhook_secret_file = %[15]q
+  name    = "web"
+  forge   = "ghe"
+  project = "acme/web"
+  path    = "infra"
 }
 
 # Any repository of the owner may plan, so the control plane's own check
@@ -241,9 +233,9 @@ grant {
 
 env "prod" {
   key          = "keys/prod.key"
-  provider_env = { TF_VAR_canary = %[16]q }
+  provider_env = { TF_VAR_canary = %[15]q }
 }
-`, srvURL, port, db, data, bin, cache, scratch, actionsIssuer, gheCA, is.URL, ca, clientSecretFile, ghe.URL, tokenFile, hookFile, canaryFile))
+`, srvURL, port, db, data, bin, cache, scratch, actionsIssuer, gheCA, is.URL, ca, clientSecretFile, ghe.URL, tokenFile, canaryFile))
 	gh.AddProject(777001, "acme/web", "main")
 	gh.Commit(777001, "main", tofuAppFiles(lock, "v1"))
 	jobDir := filepath.Join(t.TempDir(), "app")
@@ -322,7 +314,7 @@ env "prod" {
 	claims := map[string]any{"repository_id": "777001", "repository": "acme/web", "sha": pr, "ref": "refs/pull/7/merge", "event_name": "pull_request"}
 	var p tofuPlanDoc
 	r := job(0, claims, "plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--repo", "web", "--commit", pr)
-	if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.Status != "ready" || p.Plan.Source.Commit != pr || p.Plan.Stacks[0].Changes != 4 {
+	if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.Status != "preview" || p.Plan.Source.Commit != pr || p.Plan.Stacks[0].Changes != 4 {
 		t.Fatalf("the workflow's plan: %v\n%s", err, r)
 	}
 	t.Logf("writ plan --remote in a GitHub Actions job:\n%s", p.Text)
@@ -352,41 +344,10 @@ env "prod" {
 	}
 	t.Logf("writ apply --remote by bob:\n%s", run.Text)
 
-	// A push to main: GitHub's signed delivery makes writ serve read the
-	// new head now, though it polls once an hour.
-	next := gh.Commit(777001, "main", tofuAppFiles(lock, "v2"))
-	body := []byte(`{"ref":"refs/heads/evil","after":"` + strings.Repeat("e", 40) + `","repository":{"id":999,"full_name":"mallory/evil"}}`)
-	mac := hmac.New(sha256.New, []byte(githubHookSecret))
-	mac.Write(body)
-	deliver := func(sig string) int {
-		req, _ := http.NewRequest("POST", srvURL+"/v1/hooks/ghe/web", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-GitHub-Event", "push")
-		req.Header.Set("X-GitHub-Delivery", "6b5f3e2a-0000-4000-8000-00000000e2e0")
-		req.Header.Set("X-Hub-Signature-256", sig)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-	if code := deliver("sha256=" + strings.Repeat("0", 64)); code != http.StatusUnauthorized {
-		t.Fatalf("a delivery with a wrong signature: %d", code)
-	}
-	if code := deliver("sha256=" + hex.EncodeToString(mac.Sum(nil))); code != http.StatusAccepted {
-		t.Fatalf("a signed delivery: %d\n%s", code, s.log.String())
-	}
-	for deadline := time.Now().Add(30 * time.Second); head() != next; time.Sleep(100 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the webhook did not read %s:\n%s", next, s.log.String())
-		}
-	}
-
 	s.outsMu.Lock()
 	outs := strings.Join(s.outs, "\n")
 	s.outsMu.Unlock()
-	for _, secret := range []string{githubForgeToken, actionsRequestToken, githubHookSecret, servedClientSecret, tofuCanary} {
+	for _, secret := range []string{githubForgeToken, actionsRequestToken, servedClientSecret, tofuCanary} {
 		if strings.Contains(outs, secret) || strings.Contains(s.log.String(), secret) {
 			t.Errorf("an output or the serve log holds a secret %.12s...", secret)
 		}

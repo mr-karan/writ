@@ -84,7 +84,11 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f, _ := applyFromFixture(t, "")
 			p := f.mrPlan(f.gitlab.Commit(4242, c.branch, c.files), c.branch, "network", "20")
-			if p.Plan.Status != "ready" {
+			want := server.PlanReady
+			if c.branch != "main" {
+				want = server.PlanPreview
+			}
+			if p.Plan.Status != want {
 				t.Fatalf("plan %+v", p.Plan)
 			}
 			if c.then != nil {
@@ -102,7 +106,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 			}
 			// The plan page says why, and offers no apply.
 			got := f.waitPlan(f.person("2002", "infra_mr"), p.Plan.ID)
-			if got.Plan.Status != "ready" || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
+			if got.Plan.Status != want || !strings.Contains(got.Plan.ApplyBlocked, c.want) || decodeApplyVerdict(t, r.body).Reason != got.Plan.ApplyVerdict.Reason {
 				t.Fatalf("the plan says it may apply: %+v", got.Plan)
 			}
 			if n := len(f.tofu.appliedSoFar()); n != 0 {
@@ -207,11 +211,15 @@ func TestApplyFromStaleness(t *testing.T) {
 			f, _ := applyFromFixture(t, "")
 			// A plan of main comes from no merge request, and the branch's
 			// from another one, so no plan supersedes another by its
-			// merge request.
+			// merge request. The branch's job skips the merge gate, which
+			// would hold it until main's plan applies.
 			plan := func(sha, branch, pipeline string, mr int) server.RemotePlan {
 				t.Helper()
 				tok := f.token(map[string]any{"sha": sha, "pipeline_id": pipeline, "ref": branch, "ref_path": "refs/heads/" + branch})
-				r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) { m["hints"] = map[string]any{"merge_request": mr} }))
+				r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
+					m["hints"] = map[string]any{"merge_request": mr}
+					m["skip_merge_gate"] = branch != "main"
+				}))
 				if r.status != http.StatusAccepted {
 					t.Fatalf("plan: %d %s", r.status, r.body)
 				}
@@ -263,7 +271,7 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 		b, _ := io.ReadAll(body)
 		return f.srv.Post(httptest.NewRequest("POST", "/ui/", nil), sess, path, b)
 	}
-	plan := func(source map[string]any) *server.PlanInfo {
+	plan := func(source map[string]any, want string) *server.PlanInfo {
 		t.Helper()
 		status, out := post("/v1/plans", planRequest(func(m map[string]any) {
 			m["source"] = source
@@ -274,14 +282,14 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 			t.Fatalf("carol's plan of %v: %d %s", source, status, out)
 		}
 		p := f.waitPlan(f.token(nil), started.Plan.Ref)
-		if p.Plan.Status != "ready" {
-			t.Fatalf("carol's plan of %v is %s: %s", source, p.Plan.Status, p.Text)
+		if p.Plan.Status != want {
+			t.Fatalf("carol's plan of %v is %s, want %s: %s", source, p.Plan.Status, want, p.Text)
 		}
 		return p.Plan
 	}
 
 	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"one\" {}\n"))
-	named := plan(map[string]any{"repo": "infra", "commit": head})
+	named := plan(map[string]any{"repo": "infra", "commit": head}, server.PlanPreview)
 	if named.Source.Ref != "" || named.Source.Commit != head {
 		t.Fatalf("the plan of a commit carol named is of %+v", named.Source)
 	}
@@ -292,7 +300,7 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 
 	// The default branch moves on, which no poll has read.
 	next := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"two\" {}\n"))
-	branch := plan(map[string]any{"repo": "infra", "default_branch": true})
+	branch := plan(map[string]any{"repo": "infra", "default_branch": true}, server.PlanReady)
 	if want := (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/main", Commit: next, RefCheck: "on-ref"}); branch.Source != want {
 		t.Fatalf("carol's plan of the default branch is of %+v, want %+v", branch.Source, want)
 	}

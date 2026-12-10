@@ -71,7 +71,7 @@
 {{- range $i, $r := .Rows}}{{$rec := auditRecord $r.AuditRow}}{{$l := $r.Line}}
 <tr{{if $r.Request}} id="row-{{$i}}-{{$r.Request}}"{{end}}{{if $rec}} data-record="{{$rec}}"{{end}}{{if $l.Refused}} class="audit-refused"{{end}}>
 <th scope="row" class="c-main audit-what">{{if or $l.Request $r.Person $r.Plan $r.Run $r.Reason}}{{template "audit-details" $r}}{{else}}<p class="audit-line">{{template "audit-sentence" $r}}</p>{{end}}</th>
-<td data-label="Target">{{if $r.Stacks}}{{range $j, $st := $r.Stacks}}{{if $j}}, {{end}}<span><a class="stack" href="{{link "/ui/stack" "stack" $st "env" $r.Env}}">{{$st}}</a>{{if $r.Env}}<span class="env-token">@{{$r.Env}}</span>{{end}}</span>{{end}}{{else if hookRepo $r.AuditRow}}repository <a href="/ui/repos/{{hookRepo $r.AuditRow}}">{{hookRepo $r.AuditRow}}</a>{{else if $r.Env}}{{if eq $r.Env "*"}}<code>*</code>{{else}}<span class="env-token">{{$r.Env}}</span>{{end}}{{end}}</td>
+<td data-label="Target">{{if $r.Stacks}}{{range $j, $st := $r.Stacks}}{{if $j}}, {{end}}<span><a class="stack" href="{{link "/ui/stack" "stack" $st "env" $r.Env}}">{{$st}}</a>{{if $r.Env}}<span class="env-token">@{{$r.Env}}</span>{{end}}</span>{{end}}{{else if $r.Env}}{{if eq $r.Env "*"}}<code>*</code>{{else}}<span class="env-token">{{$r.Env}}</span>{{end}}{{end}}</td>
 <td class="end" data-label="When">{{if $r.Request}}<a href="#row-{{$i}}-{{$r.Request}}">{{template "when" $r.At}}</a>{{else}}{{template "when" $r.At}}{{end}}</td>
 </tr>
 {{- end}}

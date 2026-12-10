@@ -428,16 +428,43 @@ table.list .c-wide { white-space: nowrap; }
 
 /* Disclosure: one chevron for everything that opens. */
 details > summary { cursor: pointer; }
-.group > summary, .change > summary, .res > summary, .rule > summary, .pg > summary, .fold > summary, .same > summary, .foot summary { list-style: none; }
+.group > summary, .change > summary, .res > summary, .rule > summary, .fold > summary, .same > summary, .foot summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
-.group > summary::before, .change > summary::before, .res > summary::before, .rule > summary::before, .pg > summary::before, .fold > summary::before, .same > summary::before, .foot summary::before { content: ""; flex: none; width: 0.375rem; height: 0.375rem; margin: 0 0.25rem 0 0.125rem; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform var(--ease); }
-.group[open] > summary::before, .change[open] > summary::before, .res[open] > summary::before, .rule[open] > summary::before, .pg[open] > summary::before, .fold[open] > summary::before, .same[open] > summary::before, .foot [open] > summary::before { transform: rotate(45deg); }
+.group > summary::before, .change > summary::before, .res > summary::before, .rule > summary::before, .fold > summary::before, .same > summary::before, .foot summary::before { content: ""; flex: none; width: 0.375rem; height: 0.375rem; margin: 0 0.25rem 0 0.125rem; border-right: 1.5px solid var(--muted-foreground); border-bottom: 1.5px solid var(--muted-foreground); transform: rotate(-45deg); transition: transform var(--ease); }
+.group[open] > summary::before, .change[open] > summary::before, .res[open] > summary::before, .rule[open] > summary::before, .fold[open] > summary::before, .same[open] > summary::before, .foot [open] > summary::before { transform: rotate(45deg); }
 .same > summary::before, .foot summary::before { display: inline-block; margin: 0 0.5rem 0.125rem 0.125rem; }
 .fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 2.875rem; padding: var(--space-2) var(--inset); font-size: var(--fs-3); font-weight: 600; transition: background-color var(--ease); }
-.fold > summary:hover, .group > summary:hover, .change > summary:hover, .res > summary:hover, .rule > summary:hover, .pg > summary:hover { background: var(--faint); }
+.fold > summary:hover, .group > summary:hover, .change > summary:hover, .res > summary:hover, .rule > summary:hover { background: var(--faint); }
 .fold > summary h2 { font-size: inherit; }
 .fold[open] > summary { border-bottom: 1px solid var(--border); }
 .fold > pre { margin: 0; padding: var(--space-4) var(--inset); max-height: 32rem; overflow: auto; background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
+
+/* A plan's diff as tofu show prints it: each line in the color of its
+   change, with the copy button at the end of the fold's row, or in the
+   corner of one change's block. */
+.raw, .as-text, .own { position: relative; }
+.raw { border-bottom: 1px solid var(--border); }
+.raw > .copy, .as-text > .copy { position: absolute; top: 0.625rem; right: var(--inset); }
+.raw[open] > pre, .as-text[open] > pre { max-height: 40rem; }
+/* One change as OpenTofu prints it, whole: a reader scrolls the page, not
+   a box, to read a long one. */
+.own > pre { margin: 0; padding: var(--space-3) var(--space-4); overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
+.card > .own { margin: var(--space-3) var(--inset); }
+.own > .copy { position: absolute; top: var(--space-2); right: var(--space-2); }
+.as-table > .change-body { padding: var(--space-2) 0 0; }
+.card > .as-table { padding: 0 var(--inset) var(--space-3); }
+/* A resource's attributes, as tofu state show prints them: the lines
+   scroll inside the card, and the copy button sits at the end of its
+   head. */
+.state-show { position: relative; }
+.state-show > .copy { position: absolute; top: 0.625rem; right: var(--inset); }
+.state-show > pre.diff { margin: 0; padding: var(--space-4) var(--inset); overflow: auto; background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
+pre.diff .d-create { color: var(--add); }
+pre.diff .d-delete, pre.diff .d-replace { color: var(--del); }
+pre.diff .d-update, pre.diff .d-forget { color: var(--chg); }
+pre.diff .d-read { color: var(--mov); }
+pre.diff .d-head { font-weight: 650; }
+pre.diff .d-note { color: var(--muted-foreground); }
 
 /* A label over a group of rows inside one card. */
 .sub { display: flex; align-items: baseline; gap: var(--space-2); padding: 0.5rem var(--inset); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--faint); font-size: var(--fs-1); font-weight: 600; color: var(--muted-foreground); }
@@ -483,15 +510,15 @@ code.unknown { color: var(--muted-foreground); font-style: italic; }
 .same > summary { padding: var(--space-1) 0; color: var(--muted-foreground); font-size: var(--fs-2); transition: color var(--ease); }
 .same > summary:hover { color: var(--foreground); }
 .same > .scroll { margin-top: var(--space-2); }
-/* A long value: one line until a reader opens it, then all of it, set
-   over lines when it formats so. */
+/* A long value: one line until a reader opens it, then all of it. A value
+   that formats over lines starts open, at full height. */
 .v > summary { display: flex; align-items: baseline; gap: var(--space-2); }
 .v > summary > .val { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .v[open] > summary > .val { overflow: visible; white-space: pre-wrap; }
 .v-open { display: none; color: var(--muted-foreground); font-size: var(--fs-1); }
 .v[open]:has(> pre) > summary > .val { display: none; }
 .v[open]:has(> pre) .v-open { display: inline; }
-.v > pre { margin-top: var(--space-1); padding: var(--space-2) var(--space-3); max-height: 30rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--card); }
+.v > pre { margin-top: var(--space-1); padding: var(--space-2) var(--space-3); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--card); }
 td.notes .chip { margin-bottom: 0.125rem; }
 .fix { display: block; flex-basis: 100%; color: var(--muted-foreground); }
 
@@ -715,38 +742,7 @@ pre.rego .ln { display: inline-block; min-width: 2rem; padding-right: var(--spac
   .rule-body { padding-left: var(--inset); }
 }
 
-/* The Plans page by stack: one row a stack@env, which says where its
-   default branch's plan stands and names its other sources, and opens to
-   one lane a source, the newest plan of each over its older ones. */
-.seg .count { margin-left: 0.375rem; }
-.pg-head, .pg > summary { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) 13rem; gap: var(--space-1) var(--space-3); align-items: center; padding: 0.5625rem var(--inset); }
-.pg-head { padding-block: 0.5rem; border-bottom: 1px solid var(--border); background: var(--faint); color: var(--muted-foreground); font-size: var(--fs-1); font-weight: 500; }
-.pg-head > :last-child { text-align: right; }
-.pg + .pg { border-top: 1px solid var(--border); }
-.pg > summary { min-height: 3rem; transition: background-color var(--ease); }
-.pg > summary::before { justify-self: center; margin: 0; }
-.pg-main, .pg-others, .pg-when, .pl-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
-.pg-others { column-gap: var(--space-4); }
-.pg-when { justify-content: flex-end; }
-.pl-when { margin-left: auto; }
-.pg-when, .pl-when { color: var(--muted-foreground); font-size: var(--fs-1); white-space: nowrap; }
-.pg a.id { text-decoration: none; }
-.pg a.id:hover, .pg a.id:focus-visible { text-decoration: underline; }
-.pg-stack, .pg-links { min-width: 0; overflow-wrap: break-word; }
-.pg .stack { white-space: normal; }
-.pg-links { padding: 0 var(--inset) var(--space-2) 3.125rem; font-size: var(--fs-2); }
-.lane { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: 0.6875rem var(--inset) 0.6875rem 3.125rem; border-top: 1px dashed var(--border); }
-.lane-src { overflow-wrap: anywhere; }
-.lane-plans, .lane-plans .same { display: grid; gap: var(--space-2); }
-.lane-plans .same[open] { padding-left: var(--space-3); border-left: 2px solid var(--border); }
-.pl-by, .pl-changes, .pl-why { font-size: var(--fs-2); }
-.pl-by, .pl-changes { color: var(--muted-foreground); }
-.pl-by .by { color: var(--foreground); }
-@media (max-width: 40rem) {
-  .pg-head { display: none; }
-  .pg > summary { grid-template-columns: 1.25rem minmax(0, 1fr); }
-  .pg > summary > :not(.pg-stack) { grid-column: 2; }
-  .pg-when { justify-content: flex-start; }
-  .lane { grid-template-columns: minmax(0, 1fr); padding-left: var(--inset); }
-  .pg-links { padding-left: var(--inset); }
-}
+/* The plans that wait for an apply: one row a stack@env, its change
+   count beside its status. */
+.pl-changes { color: var(--muted-foreground); font-size: var(--fs-2); }
+.pending .button { flex: none; }

@@ -1,0 +1,46 @@
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place (current -> planned)
+
+OpenTofu will perform the following actions:
+
+  # terraform_data.imported["ctl"] will be updated in-place
+  # (imported from "mx-canaryctl-	tab-8d")
+  ~ resource "terraform_data" "imported" {
+        id     = "mx-canary\x01ctl-\ttab-8d"
+      + input  = "imported ctl"
+      + output = (known after apply)
+    }
+
+  # terraform_data.place["ctl"] will be created
+  + resource "terraform_data" "place" {
+      + id     = (known after apply)
+      + input  = {
+          + inside_ctl = "before mx-canary\x01ctl-\ttab-8d after"
+          + list_ctl   = [
+              + "mx-canary\x01ctl-\ttab-8d",
+              + "plain",
+            ]
+          + map_ctl    = {
+              + "mx-canary\x01ctl-\ttab-8d" = "value"
+              + plain                       = "kept"
+            }
+          + stage      = 1
+          + text_ctl   = <<-EOT
+                first line
+                mx-canaryctl-	tab-8d
+                last line
+            EOT
+          + whole_ctl  = "mx-canary\x01ctl-\ttab-8d"
+        }
+      + output = (known after apply)
+    }
+
+Plan: 1 to import, 1 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  + inside = {
+      + ctl = "stage 1 holds mx-canary\x01ctl-\ttab-8d"
+    }

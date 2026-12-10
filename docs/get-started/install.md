@@ -8,7 +8,7 @@ Releases include static binaries for Linux and macOS (`amd64` and `arm64`), a mu
 | --- | --- |
 | [The install script](#the-install-script) | Local CLI on a laptop |
 | [The container image](#the-container-image) | Team `writ serve` and CI jobs |
-| [Nix](#nix) | Nix users and NixOS servers |
+| [Nix](#nix) | Nix users |
 | [Build from source](#build-from-source) | Contributors |
 
 **Limits.** macOS binaries are cross-built on Linux and haven't been tested on macOS. The `arm64` binary carries Go's ad hoc signature; `amd64` has none. Neither is notarized, so browser downloads trigger macOS quarantine (downloading with `curl` or the install script doesn't).
@@ -104,7 +104,7 @@ nix profile install github:mr-karan/writ
 
 The flake supports `x86_64-linux`, `aarch64-linux`, and `aarch64-darwin`. Use the release binary on Intel Macs. The package ships a static Writ binary and adds `gitMinimal` as a fallback when your `PATH` has no `git`.
 
-In your own flake, add `inputs.writ.url = "github:mr-karan/writ";` and use `writ.packages.${system}.writ`. To use `pkgs.writ`, add `writ.overlays.default` to your nixpkgs overlays. For the control plane, see [Run on NixOS](../server/deploy.md#run-on-nixos).
+In your own flake, add `inputs.writ.url = "github:mr-karan/writ";` and use `writ.packages.${system}.writ`. To use `pkgs.writ`, add `writ.overlays.default` to your nixpkgs overlays.
 
 ## Build from source
 
@@ -148,4 +148,4 @@ Output of a real run, 2026-11-10.
 
 - [Quick start](quick-start.md): run `writ serve --dev` and apply your first stack.
 - [Use the CLI](../cli/using-the-cli.md): sign in and run everyday commands.
-- [Deploy a server](../server/deploy.md): run a team server with Postgres or NixOS.
+- [Deploy a server](../server/deploy.md): run a team server with Postgres.

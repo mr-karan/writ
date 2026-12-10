@@ -238,6 +238,13 @@ func gateChild(t *testing.T) {
 				if len(p.File) == 0 || !bytes.Contains(p.Log, []byte(`"type":"change_summary"`)) {
 					t.Fatalf("the plan returned a %d-byte saved plan and this event stream:\n%s", len(p.File), p.Log)
 				}
+				// The second show prints the plan as OpenTofu prints it for a
+				// person, in the run's view and without the run's credentials.
+				for _, line := range []string{"OpenTofu will perform the following actions:\n", "  # random_pet.p will be created\n  + resource \"random_pet\" \"p\" {\n", "Plan: 3 to add, 0 to change, 0 to destroy.\n"} {
+					if p.TextErr != nil || !bytes.Contains(p.Text, []byte(line)) || bytes.Contains(p.Text, []byte("\x1b[")) {
+						t.Fatalf("the plan's text, %v, lacks %q or has color:\n%s", p.TextErr, line, p.Text)
+					}
+				}
 				a, err := r.Apply(ctx, s, p.File)
 				if err != nil {
 					t.Fatalf("apply: %v", stepText(err))

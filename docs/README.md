@@ -34,11 +34,6 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 - [Move a stack's state from S3 to Writ](use/migrate-state.md): copy an S3 state into Writ's `http` backend with `writ state migrate`, and get it back out with `writ state pull`.
 - [Import existing objects](use/import.md): generate `resource` and `import` blocks with `writ import bulk` and verify plans with `writ import accept`.
 
-## Coding agents
-
-- [Use Writ with a coding agent](agents/agents.md): set up a repository with `writ agent init` and run the read-only `writ mcp` server.
-- [MCP reference](agents/mcp-reference.md): tool names, parameters, outputs, and limits for `writ mcp`.
-
 ## Policies
 
 - [Write and test policies](policies/write-a-policy.md): write OPA Rego policy sets, test them with `conftest`, and load them on `writ serve`.
@@ -49,13 +44,12 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 
 - [Set up GitHub Actions](ci/github-actions.md): plan pull requests and pushes from GitHub Actions with OIDC tokens and `writ ci github`.
 - [Set up GitLab CI](ci/gitlab-ci.md): preview changes with GitLab CI components and `writ ci gitlab`.
-- [Webhooks](ci/webhooks.md): receive verified push webhooks from GitHub and GitLab for immediate default-branch reads.
 - [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit and a commit status for each apply.
 - [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and ready-to-apply events to Slack or HMAC-signed webhooks.
 
 ## Run a server
 
-- [Deploy a server](server/deploy.md): run `writ serve` with Postgres, a container image, or NixOS, and back up or upgrade.
+- [Deploy a server](server/deploy.md): run `writ serve` with Postgres or a container image, and back up or upgrade.
 - [Sign-in and access](server/sign-in-and-access.md): configure OIDC issuers, browser and device login, sessions, teams, grants, and `admin`.
 - [Repositories](server/repositories.md): connect GitHub, GitLab, or local repositories and configure stack discovery rules.
 - [AWS roles and credentials](server/aws-credentials.md): configure `plan_role`, `apply_role`, S3 state backends, and `provider_env`.

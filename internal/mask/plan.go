@@ -10,7 +10,6 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/mr-karan/writ/internal/value"
 )
 
 // Plan is the masked plan document. It keeps the key names of `tofu show
@@ -150,8 +149,8 @@ type rawModule struct {
 
 // Plan masks the output of `tofu show -json PLAN`. It learns the plan's
 // secrets: the values under OpenTofu's marks, before and after, and the
-// variables declared sensitive. It masks values under secret names before
-// the sweep, which may rewrite a key.
+// variables declared sensitive. It hides what OpenTofu marks and sweeps
+// what the mask knows, whatever an attribute is named.
 func (m *Mask) Plan(raw []byte) (*Plan, error) {
 	var in rawPlan
 	if err := decode(raw, &in); err != nil {
@@ -179,17 +178,11 @@ func (m *Mask) Plan(raw []byte) (*Plan, error) {
 			if err := m.applyMarks(c); err != nil {
 				return nil, fmt.Errorf("%s[%d]: %w", list.name, i, err)
 			}
-			c.Before, c.After = byName(c.Before), byName(c.After)
 		}
 	}
 	for name, c := range in.OutputChanges {
 		if err := m.applyMarks(&c); err != nil {
 			return nil, fmt.Errorf("output_changes: %w", err)
-		}
-		if value.DeniedName(name) {
-			c.Before, c.After = named(c.Before), named(c.After)
-		} else {
-			c.Before, c.After = byName(c.Before), byName(c.After)
 		}
 		in.OutputChanges[name] = c
 	}
@@ -318,33 +311,6 @@ func changedPaths(before, after, bm, am any, path []any, out *[][]any) {
 	for i := range max(len(bl), len(al)) {
 		changedPaths(at(bv, i), at(av, i), at(bl, i), at(al, i), append(path, i), out)
 	}
-}
-
-// byName replaces the value of every attribute or key whose name holds a
-// word of value.AlwaysSecret, at any depth, whatever its marks say.
-func byName(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		for k, x := range v {
-			if value.DeniedName(k) {
-				v[k] = named(x)
-			} else {
-				v[k] = byName(x)
-			}
-		}
-	case []any:
-		for i, x := range v {
-			v[i] = byName(x)
-		}
-	}
-	return v
-}
-
-func named(v any) any {
-	if v == nil {
-		return nil
-	}
-	return Sensitive
 }
 
 // modules lists every module call under mod, depth first, by address.

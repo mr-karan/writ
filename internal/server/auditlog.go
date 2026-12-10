@@ -176,16 +176,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 	var rows []control.Entry
 	var next string
 	if readable {
-		// A hook row has no environment, so a filter of one leaves it out.
-		var hooks map[string]string
-		if !every && f.Env == "" {
-			var err error
-			if hooks, err = s.readableHookRepos(r.Context(), teams); err != nil {
-				s.dbFailed(w, r, FormatAudit, err)
-				return
-			}
-		}
-		f.Keep = func(e control.Entry) bool { return s.auditVisible(teams, every, hooks, e) }
+		f.Keep = func(e control.Entry) bool { return s.auditVisible(teams, every, e) }
 		var err error
 		rows, next, err = s.store.AuditRows(r.Context(), f)
 		if errors.Is(err, control.ErrBadCursor) {
@@ -254,15 +245,10 @@ func (s *Server) openCursor(sealed string) (string, bool) {
 // auditVisible reports whether a principal in teams may see e. A row of a
 // stack@env needs read on every stack it names there, and a row of an
 // environment and no stack, read on some stack there, as an
-// environment's other records do. A webhook delivery's row that names its
-// repository needs read on some stack of that repository and the same
-// project identity as the current repository in hooks. A row of no
-// environment, or of every one, otherwise needs admin on every stack in
-// every environment. The every decision also covers all other rows.
-func (s *Server) auditVisible(teams []string, every bool, hooks map[string]string, e control.Entry) bool {
-	if repo, ok := hookRepo(e); ok && !every {
-		return e.HookProject != "" && hooks[repo] == e.HookProject
-	}
+// environment's other records do. A row of no environment, or of every
+// one, needs admin on every stack in every environment. The every
+// decision also covers all other rows.
+func (s *Server) auditVisible(teams []string, every bool, e control.Entry) bool {
 	switch {
 	case every:
 		return true
@@ -276,8 +262,8 @@ func (s *Server) auditVisible(teams []string, every bool, hooks map[string]strin
 
 // AuditOps are the operations an audit row can record: those of the
 // grants, those of the state backend's rows, which internal/tfstate
-// writes, and hook, a forge's webhook delivery. GET /v1/audit takes only these, so no op filter reads the whole
-// log for a value no row holds.
+// writes, and those older rows used. GET /v1/audit takes only these, so no
+// op filter reads the whole log for a value no row holds.
 var AuditOps = auditOps()
 
 func auditOps() []string {
@@ -285,7 +271,8 @@ func auditOps() []string {
 	for _, op := range authz.Ops {
 		ops = append(ops, string(op))
 	}
-	// Older approval and rejection rows used this operation.
+	// Older approval and rejection rows used approve, and older webhook
+	// deliveries' rows hook.
 	return append(ops, "approve", "state-read", "state-write", "state-lock", "state-unlock", "hook")
 }
 

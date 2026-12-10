@@ -58,7 +58,7 @@ func (a *App) RepoAdd(ctx context.Context, o RepoAddOptions) (err error) {
 			return err
 		}
 		if err != nil {
-			return usagef("%s is not in a Git work tree: writ repo add reads commits, so commit the stacks first", dir)
+			return usagef("%s: writ repo add reads commits, so commit the stacks first", notWorkTree(dir, err))
 		}
 		top = canonical(top)
 		if req.Path == "" {

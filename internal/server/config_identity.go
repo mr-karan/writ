@@ -162,10 +162,6 @@ func (d *decoder) grants(bs []*hclsyntax.Block, cfg *Config) {
 			}
 		}
 		for _, c := range get("can") {
-			if c == "approve" {
-				d.errorf(r["can"].value, "grant %d: approve was removed; delete it from can", i+1)
-				continue
-			}
 			op, err := authz.ParseOp(c)
 			if err != nil {
 				d.errorf(r["can"].value, "grant %d: %v", i+1, err)

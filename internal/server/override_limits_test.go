@@ -56,8 +56,8 @@ grant {
 				return text
 			})
 			p, _ := f.planCommit(tofuFiles(), "maintenance")
-			if p.Plan.Status != server.PlanReady {
-				t.Fatalf("plan status %s, want ready", p.Plan.Status)
+			if p.Plan.Status != server.PlanPreview {
+				t.Fatalf("plan status %s, want preview", p.Plan.Status)
 			}
 			sess := &server.Session{ID: "session", Display: "operator", Person: "sso/user/3003", Issuer: "sso", Subject: "3003", Teams: []string{"ops"}, EndsAt: time.Now().Add(time.Hour)}
 			body, _ := json.Marshal(server.RunRequest{Format: server.FormatRunRequest, Plan: p.Plan.ID, Override: reason})

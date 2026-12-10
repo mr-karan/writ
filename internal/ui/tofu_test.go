@@ -38,6 +38,8 @@ const (
 // and for its apply.
 type tofuRecording struct {
 	plan, apply string
+	// text, when set, is `tofu show -no-color` of the saved plan.
+	text string
 	// failed is set when the recorded apply failed.
 	failed bool
 }
@@ -108,7 +110,11 @@ func (r *recordedTofu) Plan(ctx context.Context, s tofu.Stack) (tofu.Plan, error
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return tofu.Plan{File: []byte("saved " + r.rec.plan), JSON: r.read(r.rec.plan)}, nil
+	p := tofu.Plan{File: []byte("saved " + r.rec.plan), JSON: r.read(r.rec.plan)}
+	if r.rec.text != "" {
+		p.Text = r.read(r.rec.text)
+	}
+	return p, nil
 }
 
 func (r *recordedTofu) Apply(ctx context.Context, s tofu.Stack, _ []byte) (tofu.Applied, error) {
@@ -647,7 +653,7 @@ func TestTofuRunPages(t *testing.T) {
 			}
 		}
 	}
-	_, doc = x.page("/ui/plans?env=dev&view=all")
+	_, doc = x.page("/ui/plans?env=dev")
 	if body := words(doc); !strings.Contains(body, p3.Plan.ID[:8]+" app") {
 		t.Errorf("the plans list of dev lacks the OpenTofu plan with its stack:\n%s", body)
 	}
@@ -790,7 +796,7 @@ func TestTofuAdoptHint(t *testing.T) {
 	if p.Plan.Status != "failed" {
 		t.Fatalf("the plan of a state with no secret set: %+v\n%s", p.Plan, p.Text)
 	}
-	_, list := x.page("/ui/plans?view=all&env=" + server.DevEnv)
+	_, list := x.page("/ui/plans?env=" + server.DevEnv)
 	if got := classTexts(byID(t, list, "main"), "c-wide"); !slices.Equal(got, []string{""}) {
 		t.Errorf("Changes for the plan that failed before producing a plan: %q, want a blank cell", got)
 	}

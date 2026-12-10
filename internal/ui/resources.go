@@ -97,6 +97,9 @@ type resourceRow struct {
 	// of the resource. outside wins over code. DriftHref links the drift
 	// view when Drift is set.
 	Drift, DriftHref string
+	// StateHref links the page of the resource's attributes, for a stack
+	// whose state is on writ serve's http backend.
+	StateHref string
 }
 
 type resourceSub struct {
@@ -422,6 +425,18 @@ func labelOf(typ string) string {
 }
 
 // linkDrift sets the link to the drift view on each marked row.
+// linkState links each row to the page of its attributes in the state of
+// stack@env.
+func (v *resourcesView) linkState(stack, env string) {
+	for _, g := range v.Groups {
+		for _, s := range g.Subs {
+			for i := range s.Rows {
+				s.Rows[i].StateHref = link("/ui/stack/resource", "stack", stack, "env", env, "address", s.Rows[i].Address)
+			}
+		}
+	}
+}
+
 func (v *resourcesView) linkDrift(href string) {
 	for _, g := range v.Groups {
 		for _, s := range g.Subs {

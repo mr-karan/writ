@@ -90,9 +90,6 @@ func (f field) block() *hclsyntax.Block { return f.value.(*hclsyntax.Block) }
 // that no other block of the type has.
 type shape struct {
 	attrs, blocks, lists, named []string
-	// removed names the settings Writ no longer has, each with why, so an
-	// old config is refused with the setting named.
-	removed map[string]string
 }
 
 // body reads b as s allows. Attributes and single blocks come back by
@@ -101,10 +98,6 @@ func (d *decoder) body(b *hclsyntax.Body, what string, s shape) (map[string]fiel
 	one := map[string]field{}
 	many := map[string][]*hclsyntax.Block{}
 	unknown := func(r hcl.Range, name string) {
-		if why, ok := s.removed[name]; ok {
-			d.errorf(r, "%s: %s was removed: %s; delete it", what, name, why)
-			return
-		}
 		all := slices.Sorted(slices.Values(slices.Concat(s.attrs, s.blocks, s.lists, s.named)))
 		d.errorf(r, "%s has no field %s; it has %s", what, name, strings.Join(all, ", "))
 	}

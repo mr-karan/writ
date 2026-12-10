@@ -6,7 +6,7 @@ Isolate every `tofu` step on a team's `writ serve` from its OS user, keys, datab
 
 - A Linux host. Namespaces and `provider_uids` require Linux.
 - An unused numeric UID range at least as large as `limits.plans` (for example `61000-61063`). It needs no `/etc/passwd` entries.
-- `CAP_SETUID`, `CAP_SETGID`, and `CAP_KILL` on the `writ serve` service. The [NixOS module](deploy.md#run-on-nixos) sets them.
+- `CAP_SETUID`, `CAP_SETGID`, and `CAP_KILL` on the `writ serve` service.
 - `nftables` (or an equivalent firewall) on hosts with a cloud metadata service.
 - For Writ's seccomp filter: Linux 4.14+ on amd64 or arm64. Elsewhere runs proceed without it, and `writ serve --check` and the startup log say so.
 - For per-step memory, PID, and CPU limits: cgroup v2, Linux 5.14+, and `writ serve` alone in a delegated cgroup (`Delegate=yes`).
@@ -37,7 +37,7 @@ Lock down host files so no provider UID can read them:
 | Path | Mode |
 | --- | --- |
 | `data` (`/var/lib/writ`) | `0700`, owned by `writ` |
-| State keys (`keys/*.key`), TLS private key, OIDC client secrets, Git host read tokens, webhook secrets, notifier secrets, `provider_env` files | `0600` or `0400`, owned by `writ` |
+| State keys (`keys/*.key`), TLS private key, OIDC client secrets, Git host read tokens, notifier secrets, `provider_env` files | `0600` or `0400`, owned by `writ` |
 | Postgres | Unix-socket peer auth or a `0600` passfile |
 
 With `provider_uids` set, `writ serve` marks itself non-dumpable at startup so no same-UID process can trace it or read its memory, and crashes write no core dump (only the Go traceback on stderr).
@@ -54,7 +54,7 @@ table inet writ {
 }
 ```
 
-The [NixOS module](deploy.md#run-on-nixos) installs this rule when `providerUids` is set. Writ also sets `AWS_EC2_METADATA_DISABLED=true` in every run.
+Writ also sets `AWS_EC2_METADATA_DISABLED=true` in every run.
 
 ### 3. Verify isolation with `writ serve --check`
 
@@ -267,6 +267,6 @@ For stricter network control, add VPC firewalls or `nftables` `meta skuid` rules
 ## Next steps
 
 - [AWS roles, credentials, and S3 state](aws-credentials.md): pair isolation with short-lived STS roles.
-- [Deploy and operate writ serve](deploy.md): systemd and NixOS deployment.
+- [Deploy and operate writ serve](deploy.md): binary and container deployment.
 - [Secrets and the mask](secrets.md): how run outputs are masked.
 - [Server config](config.md): `provider_uids`, `limits`, `tofu`, and `egress_mode` keys.

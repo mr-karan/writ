@@ -669,10 +669,10 @@ func TestRenderCheckVouchesByField(t *testing.T) {
 	f.plan(map[string]any{"pipeline_id": "12345"})
 	b := f.browser()
 	b.signIn("/ui/")
-	if !strings.Contains(string(b.read("/ui/plans?view=all&as=json")), `"12345"`) {
+	if !strings.Contains(string(b.read("/ui/plans?as=json")), `"12345"`) {
 		t.Fatal("the plans page holds no string 12345, so this test would prove nothing")
 	}
-	real := b.get("/ui/plans?view=all")
+	real := b.get("/ui/plans")
 	for _, c := range []struct {
 		name, main string
 		caught     bool
@@ -688,7 +688,7 @@ func TestRenderCheckVouchesByField(t *testing.T) {
 				t.Fatal(err)
 			}
 			var r reports
-			checkWords(&r, "/ui/plans?view=all", doc, real.served, nil, nil)
+			checkWords(&r, "/ui/plans", doc, real.served, nil, nil)
 			if caught := len(r.errs) > 0; caught != c.caught {
 				t.Errorf("caught %v, want %v: %q", caught, c.caught, r.errs)
 			}

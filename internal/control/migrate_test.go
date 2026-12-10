@@ -168,15 +168,9 @@ func TestMigrateApplyRequests(t *testing.T) {
 		if run, err := s.GetRun(ctx, "RUN1"); err != nil || run.Status != control.RunApplying || run.PlanID != plan {
 			t.Fatalf("the run from before: %+v, %v", run, err)
 		}
-		if _, err := s.Key(ctx, "1794000000-AAAAAAAAAAAAAAAAAAAAAAAAAA"); !errors.Is(err, control.ErrNotFound) {
-			t.Fatalf("a key after the migration: %v", err)
-		}
 		ended, err := s.FailApplying(ctx, t0, "P1", func(string) bool { return true })
 		if err != nil || len(ended) != 1 || ended[0] != "RUN1" {
 			t.Fatalf("the first sweep ended %v, %v", ended, err)
-		}
-		if k, err := s.CloseKey(ctx, "1794000000-AAAAAAAAAAAAAAAAAAAAAAAAAA", t0, t0); err != nil || k.Outcome != control.KeyNone {
-			t.Fatalf("close a key: %+v, %v", k, err)
 		}
 	})
 }
@@ -498,6 +492,113 @@ func TestOpenForRekeyRequiresMatchingMigrations(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+}
+
+// Migration 35 lets a plan end preview. A live plan of a repository's
+// branch other than its default branch, which could never apply, becomes
+// a preview with no saved plan; a live plan of the default branch and a
+// plan of no repository are stored ready in place of pending or approved,
+// and a rejected plan stays rejected. A plan event takes ready in place of
+// pending or approved, except an approval's, which keeps both.
+func TestMigratePlanPreview(t *testing.T) {
+	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		ctx := context.Background()
+		loc := e.New(t)
+		files := fstest.MapFS{}
+		names, err := filepath.Glob("migrations/*.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if strings.HasPrefix(filepath.Base(name), "0035_") {
+				break
+			}
+			b, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[name] = &fstest.MapFile{Data: b}
+		}
+		raw := controltest.Raw(t, loc)
+		if err := raw.Migrate(ctx, sqldb.Migrations{Files: files, Dir: "migrations", Schema: control.Schema, What: "database before migration 35", Now: time.Now}); err != nil {
+			t.Fatal(err)
+		}
+		var cfg int64
+		if err := raw.QueryRowContext(ctx, `INSERT INTO configs (digest, url, text, first_loaded, last_loaded, loaded_by)
+			VALUES ('digest', 'https://writ.example.com', '{}', ?, ?, 'test') RETURNING id`, t0.UnixMilli(), t0.UnixMilli()).Scan(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(ctx, `INSERT INTO repos (name, forge, kind, forge_url, project, project_id, path, prefix, default_branch, web_url, origin, added_by, added_at)
+			VALUES ('infra', 'gitlab', 'gitlab', 'https://gitlab.example.com', 'acme/infra', '42', '', '', 'main', 'https://gitlab.example.com/acme/infra', 'config', 'config', ?)`, t0.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		seq := 0
+		insert := func(ref, id, status, repo, sourceRef string) {
+			t.Helper()
+			seq++
+			if _, err := raw.ExecContext(ctx, `INSERT INTO plans (ref, id, status, env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
+				requested_at, made_at, expires_at, source_digest, config_id, seq, repo, source_ref, source_commit, source_ref_check, saved)
+				VALUES (?, ?, ?, 'prod', 'network', 'gitlab', '1001', 'gitlab/user/1001', 'alice', '{}', '[]', '{}', ?, ?, ?, 'digest', ?, ?, ?, ?, 'c0ffee', 'on-ref', ?)`,
+				ref, id, status, t0.UnixMilli(), t0.UnixMilli(), t0.Add(time.Hour).UnixMilli(), cfg, seq, repo, sourceRef, []byte("saved")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const branch, onDefault, noRepo, applied = "11111111111111111111111111111111", "22222222222222222222222222222222", "33333333333333333333333333333333", "44444444444444444444444444444444"
+		insert("REF1", branch, "pending", "infra", "refs/heads/feat")
+		insert("REF2", onDefault, "pending", "infra", "refs/heads/main")
+		insert("REF3", noRepo, "approved", "", "")
+		insert("REF4", applied, "applied", "infra", "refs/heads/feat")
+		insert("REF5", strings.Repeat("5", 32), "rejected", "infra", "refs/heads/main")
+		for _, ev := range [][2]string{{"planning", "pending"}, {"pending", "approved"}, {"approved", "applying"}} {
+			if _, err := raw.ExecContext(ctx, `INSERT INTO plan_events (plan_ref, at, from_status, to_status, person, display, reason)
+				VALUES ('REF2', ?, ?, ?, '', '', '')`, t0.UnixMilli(), ev[0], ev[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		s, err := control.Open(ctx, control.Options{Location: loc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		for id, want := range map[string]control.PlanStatus{branch: control.Preview, onDefault: control.Ready, noRepo: control.Ready, applied: control.Applied} {
+			if p, err := s.Plan(ctx, id, t0); err != nil || p.Status != want {
+				t.Errorf("plan %s: %s, %v; want %s", id, p.Status, err, want)
+			}
+		}
+		if saved, err := s.SavedPlan(ctx, branch); err != nil || saved != nil {
+			t.Errorf("the preview's saved plan: %q, %v; want none", saved, err)
+		}
+		if saved, err := s.SavedPlan(ctx, onDefault); err != nil || string(saved) != "saved" {
+			t.Errorf("the default-branch plan's saved plan: %q, %v; want it kept", saved, err)
+		}
+		evs, err := s.PlanEvents(ctx, "REF1")
+		if err != nil || len(evs) != 1 || evs[0].From != control.Ready || evs[0].To != control.Preview {
+			t.Errorf("the preview's events: %+v, %v; want ready to preview", evs, err)
+		}
+		for ref, want := range map[string]string{"REF2": "ready", "REF3": "ready", "REF5": "rejected"} {
+			var stored string
+			if err := raw.QueryRowContext(ctx, "SELECT status FROM plans WHERE ref = ?", ref).Scan(&stored); err != nil || stored != want {
+				t.Errorf("plan %s is stored %q, %v; want %q", ref, stored, err, want)
+			}
+		}
+		evs2, err := s.PlanEvents(ctx, "REF2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []string
+		for _, ev := range evs2 {
+			events = append(events, string(ev.From)+" "+string(ev.To))
+		}
+		if want := []string{"planning ready", "pending approved", "ready applying"}; !slices.Equal(events, want) {
+			t.Errorf("the default-branch plan's events: %q, want %q", events, want)
+		}
+		for _, status := range []string{"unknown", "pending", "approved"} {
+			if _, err := raw.ExecContext(ctx, "UPDATE plans SET status = ? WHERE ref = 'REF4'", status); err == nil {
+				t.Errorf("the CHECK took the status %q", status)
+			}
 		}
 	})
 }

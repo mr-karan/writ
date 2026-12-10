@@ -22,7 +22,8 @@ import (
 type Kind string
 
 const (
-	// Plan runs init, plan, and show of the saved plan.
+	// Plan runs init, plan, and show of the saved plan, as JSON and as
+	// text.
 	Plan Kind = "plan"
 	// Apply runs init, show of the job's saved plan, and its apply.
 	Apply Kind = "apply"
@@ -128,8 +129,8 @@ type Tofu interface {
 	// network namespace of its own whose ports net serves, with env; a
 	// nil net keeps writ serve's own network.
 	Fill(ctx context.Context, lock []byte, net *tofu.Net, env []string) ([]byte, error)
-	// Plan runs init, plan, and show of one stack and returns the raw
-	// result, which only the mask may read.
+	// Plan runs init, plan, and both shows of one stack and returns the
+	// raw result, which only the mask may read.
 	Plan(ctx context.Context, s tofu.Stack) (tofu.Plan, error)
 	// Apply runs init, show of a saved plan, and apply, and returns the
 	// raw show and `tofu apply -json` event stream, which only the mask

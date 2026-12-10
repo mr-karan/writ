@@ -62,6 +62,8 @@ type stackView struct {
 	// Compare, on a plan of the merge commit, says how its changes
 	// differ from the newest plan of its stack@env in the merge request.
 	Compare string
+	// SkippedGate is set when the plan's job skipped the merge gate.
+	SkippedGate bool
 }
 
 // runView is the run of a plan.
@@ -93,6 +95,9 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	runs, err := s.store.PlanRuns(ctx, ids)
 	if err != nil {
 		return "", err
+	}
+	if commit == "" {
+		plans = keepRunOutcomes(plans, runs)
 	}
 	views, older, err := s.newestViews(ctx, plans, runs)
 	if err != nil {
@@ -132,6 +137,27 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	return renderComment(v), nil
 }
 
+// keepRunOutcomes drops from plans, which are newest first, each plan the
+// default branch planner made that has no run while an older plan of its
+// stack@env has one. The planner plans the merged commit again when an
+// apply ends, and that plan would otherwise hide how the apply went.
+func keepRunOutcomes(plans []control.Plan, runs map[string]control.Run) []control.Plan {
+	ran := map[[2]string]bool{}
+	var keep []control.Plan
+	for _, p := range slices.Backward(plans) {
+		k := [2]string{p.Stack, p.Env}
+		_, hasRun := runs[p.ID]
+		hasRun = hasRun && p.ID != ""
+		if !hasRun && ran[k] && p.Author.Person == control.DefaultPlanPerson {
+			continue
+		}
+		ran[k] = ran[k] || hasRun
+		keep = append(keep, p)
+	}
+	slices.Reverse(keep)
+	return keep
+}
+
 // newestViews is the newest of plans, which are newest first, for each
 // stack@env, in the order the plans were made, and how many it left out.
 func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map[string]control.Run) ([]stackView, int, error) {
@@ -146,7 +172,7 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 		}
 		seen[k] = true
 		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, ID: p.ID, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
-			Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss)}
+			Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss), SkippedGate: skippedGate(p.Origin)}
 		if p.Tofu != nil {
 			v.Resources = planResources(p.Document)
 			if doc, ok := readPlanGuidance(p.Document); ok {
@@ -289,6 +315,9 @@ func renderComment(v commentView) string {
 			plan += "."
 		}
 		b.WriteString(plan + "\n\n")
+		if st.SkippedGate {
+			b.WriteString("Planned with `--skip-merge-gate`: the plan may include changes merged to the default branch that are not applied yet.\n\n")
+		}
 		if r := st.Resources; r != nil && len(r.Changes) > 0 {
 			extra := r.More - len(st.Removals.Changes)
 			for _, c := range r.Changes {
@@ -380,7 +409,7 @@ func statusWords(st stackView) string {
 		return runWords(*st.Run)
 	case st.Status == control.Planning:
 		return "planning: this comment updates when the plan ends"
-	case st.Status == control.Ready && (st.Verdict.Allowed() || st.Verdict.Reason == ApplyNotDefaultBranch):
+	case st.Status == control.Preview, st.Status == control.Ready && (st.Verdict.Allowed() || st.Verdict.Reason == ApplyNotDefaultBranch):
 		return "Preview only. Merge on the Git host, then apply the default-branch plan."
 	default:
 		return blockedWords(st)

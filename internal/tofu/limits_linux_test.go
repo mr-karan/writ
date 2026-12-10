@@ -393,7 +393,7 @@ func TestScratchCountsEachInode(t *testing.T) {
 }
 
 // TestRunLimitsUnderTheShippedUnit plans in a delegated service confined
-// as the NixOS module confines writ serve: its RestrictNamespaces, under
+// as a systemd unit can confine writ serve: its RestrictNamespaces, under
 // which the kernel answers clone3 with ENOSYS, and
 // NoNewPrivileges. --check must report what a step then gets, and a step
 // must start in its cgroup.

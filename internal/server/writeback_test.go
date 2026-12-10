@@ -213,8 +213,16 @@ func TestWriteBack(t *testing.T) {
 			t.FailNow()
 		}
 	}
-	if n := f.gitlab.Notes(4242, 42); len(n) != 3 {
-		t.Errorf("merge request 42 has %d notes, want 3", len(n))
+	notes := f.gitlab.Notes(4242, 42)
+	if len(notes) != 3 {
+		t.Errorf("merge request 42 has %d notes, want 3", len(notes))
+	}
+	// The default branch planner planned main again when each apply
+	// ended. Its plan does not hide the apply in the merged note.
+	if !slices.ContainsFunc(notes, func(n forgetest.Note) bool {
+		return strings.HasPrefix(n.Body, mergedNote) && strings.Contains(n.Body, "- `app` in `prod`: applied by `bob` at ")
+	}) {
+		t.Errorf("merge request 42's merged note no longer says the apply: %+v", notes)
 	}
 }
 
@@ -226,7 +234,16 @@ func TestMergeRequestPlanPointsToItsMerge(t *testing.T) {
 	main := f.planAt(merged, "main", 0)
 	f.waitNote(t, 42, "<!-- writ:merged -->", main.Plan.ID)
 
-	other, _ := f.mrPlanOf("other", "unrelated", 43)
+	// The merge gate would hold another merge request's plan of app until
+	// main's plan applies, so its job skips the gate.
+	tok := f.token(map[string]any{"sha": f.commitNote("other", "unrelated"), "ref": "other", "ref_path": "refs/heads/other"})
+	posted := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) {
+		m["source"], m["stacks"], m["hints"], m["skip_merge_gate"] = map[string]any{}, []string{"app"}, map[string]any{"merge_request": 43}, true
+	}))
+	if posted.status != http.StatusAccepted {
+		t.Fatalf("plan: %d %s", posted.status, posted.body)
+	}
+	other := f.waitPlan(tok, posted.doc["plan"].(map[string]any)["ref"].(string))
 	f.waitNote(t, 43, other.Plan.ID)
 
 	r := f.do("GET", "/v1/plans/"+review.Plan.ID, f.token(nil), nil)
@@ -267,7 +284,7 @@ func TestWriteBackFailures(t *testing.T) {
 			f.gitlab.Calls()
 			start := time.Now()
 			p, _ := f.mrPlanOf("broken", "broken forge", 42)
-			if p.Plan.Status != "ready" || time.Since(start) > 5*time.Second {
+			if p.Plan.Status != "preview" || time.Since(start) > 5*time.Second {
 				t.Fatalf("plan is %s after %v", p.Plan.Status, time.Since(start))
 			}
 			var fi server.ForgeInfo

@@ -60,10 +60,8 @@ proto:
 # the stacks take through a sensitive variable, and for both keys.
 # TestTofuGitHub runs a team's writ serve against a GitHub Enterprise
 # Server stand-in: a workflow job asks its Actions endpoint for an ID
-# token and plans by commit, a person applies, and a signed
-# push webhook reads the new head.
-# TestTofuMCP drives writ mcp against writ serve --dev. TestTofuEgress
-# runs a team's writ serve under egress_mode enforce: a module from the
+# token and plans by commit, and a person applies.
+# TestTofuEgress runs a team's writ serve under egress_mode enforce: a module from the
 # listed host comes through writ's egress proxy, one from an unlisted
 # host is refused with a diagnostic that names it. OpenTofu, which
 # must be 1.13.9, and Postgres come from the flake's nixpkgs. Fills
@@ -71,7 +69,7 @@ proto:
 # then runs in user, network, mount, and pid namespaces with only
 # loopback. Needs unshare with subordinate uids, and ip.
 e2e:
-	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuMCP|TestTofuEgress)$' ./e2e
+	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuEgress)$' ./e2e
 
 # The test of stacks on S3:
 # TestTofuS3 runs a team's writ serve on an OpenTofu stack whose state is
@@ -264,46 +262,6 @@ check-nix-package:
 update-nix-hash:
 	deploy/nix/vendor-hash.sh update
 
-# Evaluate the NixOS module of the flake against its pinned nixpkgs, print
-# its unit, check that the unit's PATH has Nix's git, build the writ
-# package the module uses and the OpenTofu of the sample config's tofu
-# block, and check the sample config with that writ serve --check, which
-# must find OpenTofu 1.13.9 there and so plan stacks of .tf files, and,
-# under the sample's egress_mode, start a run in a network namespace of
-# its own, which the unit's RestrictNamespaces must allow.
-check-nixos:
-	#!/usr/bin/env bash
-	set -euo pipefail
-	dir="$(mktemp -d)"
-	trap 'rm -rf "$dir"' EXIT
-	nix eval --impure --raw --file deploy/nixos/check.nix unit
-	nix eval --impure --raw --file deploy/nixos/check.nix firewall
-	nix eval --impure --json --file deploy/nixos/check.nix tmpfiles
-	echo
-	nix eval --impure --json --file deploy/nixos/check.nix postgres
-	echo
-	nix eval --impure --raw --file deploy/nixos/check.nix config > "$dir/serve"
-	writ="$(nix build --impure --no-link --print-out-paths --file deploy/nixos/check.nix writ)"
-	grep -qF "ExecStart=$writ/bin/writ serve" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
-	grep -qF "$(nix eval --impure --raw --file deploy/nixos/check.nix git)/bin" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
-	# Each OpenTofu step's cgroup needs the unit's cgroup delegated and
-	# writable.
-	grep -qxF "Delegate=true" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
-	! grep -qxF "ProtectControlGroups=true" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
-	# Each tofu process's view needs the user, mount, pid, and IPC
-	# namespaces, and egress_mode report or enforce the network one.
-	grep -qxF "RestrictNamespaces=user mnt pid ipc net" <(nix eval --impure --raw --file deploy/nixos/check.nix unit)
-	tofu="$(nix build --impure --no-link --print-out-paths --file deploy/nixos/check.nix tofu)"
-	"$writ/bin/writ" serve --config "$dir/serve" --check | tee "$dir/check"
-	if ! grep -qxF "tofu: $tofu/bin/tofu is OpenTofu 1.13.9: ok" "$dir/check"; then
-		echo "check-nixos: the sample config runs no OpenTofu 1.13.9, so writ serve would refuse every stack of .tf files" >&2
-		exit 1
-	fi
-	if ! grep -qxF "tofu: own network: ok" "$dir/check"; then
-		echo "check-nixos: under the sample config's egress_mode, --check started no run in a network namespace of its own" >&2
-		exit 1
-	fi
-
 # Run every local gate in order, stop at the first that fails, and print
 # each gate's time. TMPDIR is a new directory under /var/tmp unless it is
 # already set; ci removes a directory it made when every gate passes.
@@ -320,7 +278,7 @@ ci:
 	fi
 	echo "ci: TMPDIR=$TMPDIR"
 	summary=()
-	for gate in check e2e e2e-import e2e-import-hcl e2e-aws-emulator e2e-tofu-s3 verify-mask policy-parity test-serve test-tfstate test-tofu website check-nix-package check-nixos; do
+	for gate in check e2e e2e-import e2e-import-hcl e2e-aws-emulator e2e-tofu-s3 verify-mask policy-parity test-serve test-tfstate test-tofu website check-nix-package; do
 		start=$SECONDS
 		if ! {{ quote(just_executable()) }} --justfile {{ quote(justfile()) }} "$gate"; then
 			summary+=("ci: $gate failed after $((SECONDS - start))s")

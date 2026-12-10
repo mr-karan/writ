@@ -38,7 +38,7 @@ func TestOverviewByGrant(t *testing.T) {
 		if failed.Run.Status != "failed" {
 			t.Fatalf("run %+v", failed.Run)
 		}
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
+		waiting, _ := f.planCommit(driftFiles(), "main")
 		if waiting.Plan.Status != "ready" {
 			t.Fatalf("plan %+v", waiting.Plan)
 		}
@@ -212,7 +212,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 		if failed.Run.Status != "failed" {
 			t.Fatalf("run %+v", failed.Run)
 		}
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
+		waiting, _ := f.planCommit(tofuFiles(), "main")
 		if waiting.Plan.Status != "ready" {
 			t.Fatalf("plan %+v", waiting.Plan)
 		}
@@ -359,7 +359,7 @@ func (f *fixture) restart(edit func(string) string) {
 func TestPlansPageOnlyReadable(t *testing.T) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
-		waiting, _ := f.planCommit(tofuFiles(), "waits")
+		waiting, _ := f.planCommit(tofuFiles(), "main")
 		copyRows(t, f.loc, "plans", waiting.Plan.ID, 60, func(i int, col string, v any) any {
 			switch col {
 			case "ref":

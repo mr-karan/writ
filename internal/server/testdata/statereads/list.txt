@@ -1,0 +1,12 @@
+data.local_file.plain
+local_file.multi
+local_file.plain
+local_sensitive_file.cfg
+random_password.db
+random_pet.name["eu"]
+random_pet.name["us"]
+random_string.c[0]
+random_string.c[1]
+tls_private_key.k
+tls_self_signed_cert.c
+module.m.random_id.x

@@ -94,7 +94,6 @@ func TestNoScriptWalk(t *testing.T) {
 
 	// The forms, and the pages only a form, a run, a drift check, a state
 	// with no secret set, or a failure reaches.
-	run := f.apply(id)
 	// No grant lets bob apply, so writ serve refuses the apply form and the
 	// page says why.
 	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "You may not apply to network@prod") {
@@ -102,6 +101,7 @@ func TestNoScriptWalk(t *testing.T) {
 	} else {
 		checkPage(t, p, cookieValue)
 	}
+	run := f.apply(id)
 	// No grant lets bob plan either, so writ serve refuses the Plan again
 	// form of a stack's page the same way.
 	if p := b.post("/ui/stack/plan", url.Values{"stack": {"network"}, "env": {"prod"}}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "bob may not plan network@prod") {
@@ -116,7 +116,9 @@ func TestNoScriptWalk(t *testing.T) {
 	}
 	driftRef := driftStacks[0].Last.Ref
 	f.noSecretSet("prod")
-	unsealed := f.planEnded(nil)
+	// A plan of the default branch, which the merge gate never holds: Writ's
+	// own plan of the default branch may be ready by now.
+	unsealed := f.planEnded(map[string]any{"ref": "main", "ref_path": "refs/heads/main"})
 	if unsealed.Status != "failed" {
 		t.Fatalf("the plan of a state with no secret set: %+v", unsealed)
 	}
@@ -159,6 +161,16 @@ func TestNoScriptWalk(t *testing.T) {
 	if _, err := raw.ExecContext(context.Background(), "ALTER TABLE gone_drift_checks RENAME TO drift_checks"); err != nil {
 		t.Fatal(err)
 	}
+	// A newer state version of network, with the provider_env value where
+	// nothing marks it, which the mask knows and sweeps.
+	sealState(t, f.opts.Config, f.loc, "prod", "network", 2, `{"version":4,"serial":5,"lineage":"lineage-1","resources":[{"mode":"managed","type":"tls_private_key","name":"ca_key",
+	 "provider":"provider[\"registry.opentofu.org/hashicorp/tls\"]","instances":[{"attributes":{"id":"ca-key","algorithm":"ED25519","comment":"`+envSecret+`","private_key_pem":"`+paramSecret+`"},
+	 "sensitive_attributes":[[{"type":"get_attr","value":"private_key_pem"}]]}]}]}`, nil)
+	if p := b.get("/ui/stack/resource?stack=network&env=prod&address=tls_private_key.ca_key"); p.status != 200 || !strings.Contains(text(p.doc), "private_key_pem = (sensitive value)") {
+		t.Errorf("the attributes of tls_private_key.ca_key: %d %s", p.status, text(p.doc))
+	} else {
+		checkPage(t, p, cookieValue)
+	}
 	for _, path := range staticLinks(b.get("/ui/").doc) {
 		if p := b.get(path); p.status != 200 {
 			t.Errorf("%s: %d", path, p.status)
@@ -195,7 +207,7 @@ func TestNoScriptWalk(t *testing.T) {
 	}
 	f.traffic.covered(t)
 	for i, body := range f.traffic.bodies() {
-		for _, secret := range []string{paramSecret, envSecret, clientSec, forgeToken, hookSecret, cookieValue, "writs_"} {
+		for _, secret := range []string{paramSecret, envSecret, clientSec, forgeToken, cookieValue, "writs_"} {
 			if strings.Contains(body, secret) {
 				t.Errorf("answer %d holds the secret %q: %s", i, secret, excerpt(body, secret))
 			}
@@ -364,8 +376,8 @@ func TestPlanReview(t *testing.T) {
 
 func TestSupersededAndPlanning(t *testing.T) {
 	f := newFixture(t)
-	old := f.plan(nil)
-	newer := f.plan(nil)
+	old := f.planMain()
+	newer := f.planMain()
 	b := f.browser()
 	p := b.signIn("/ui/plans/" + old)
 	if !strings.Contains(text(p.doc), "Newer plan") || !strings.Contains(p.body, `href="/ui/plans/`+newer+`"`) || !strings.Contains(p.body, "status-stale") {

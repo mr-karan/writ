@@ -1,0 +1,189 @@
+
+Note: Objects have changed outside of OpenTofu
+
+OpenTofu detected the following changes made outside of OpenTofu since the
+last "tofu apply" which may have affected this plan:
+
+  # local_file.motd has been deleted
+  - resource "local_file" "motd" {
+      - id                   = "d7d981c73ae1f1d96453d29867e5ea0ae9d86052" -> null
+        # (10 unchanged attributes hidden)
+    }
+
+
+Unless you have made equivalent changes to your configuration, or ignored the
+relevant attributes using ignore_changes, the following plan may include
+actions to undo or respond to these changes.
+
+─────────────────────────────────────────────────────────────────────────────
+
+OpenTofu used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place (current -> planned)
+  - destroy
+-/+ destroy and then create replacement
+
+OpenTofu will perform the following actions:
+
+  # local_file.motd will be created
+  + resource "local_file" "motd" {
+      + content              = <<-EOT
+            Welcome.
+        EOT
+      + content_base64sha256 = (known after apply)
+      + content_base64sha512 = (known after apply)
+      + content_md5          = (known after apply)
+      + content_sha1         = (known after apply)
+      + content_sha256       = (known after apply)
+      + content_sha512       = (known after apply)
+      + directory_permission = "0777"
+      + file_permission      = "0777"
+      + filename             = "./motd.txt"
+      + id                   = (known after apply)
+    }
+
+  # local_sensitive_file.credentials must be replaced
+-/+ resource "local_sensitive_file" "credentials" {
+      ~ content              = (sensitive value) # forces replacement
+      ~ content_base64sha256 = "AibDFvtYfW68Le0SGE2sb9+mwc/Ib+qVdy8rm/ojqqs=" -> (known after apply)
+      ~ content_base64sha512 = "kpMX4oaukMO+fmat7vbUUsALGhvSQNBI8l4FVo2o8c6lYvblzArsOe//fAhA+MQrBg5DAKrC7ar0yJYQpy06PA==" -> (known after apply)
+      ~ content_md5          = "9b531c1f0572bb4b0a2ca80fe1f91291" -> (known after apply)
+      ~ content_sha1         = "0202bc49a577aa6300746f04d981ce59e73a381a" -> (known after apply)
+      ~ content_sha256       = "0226c316fb587d6ebc2ded12184dac6fdfa6c1cfc86fea95772f2b9bfa23aaab" -> (known after apply)
+      ~ content_sha512       = "929317e286ae90c3be7e66adeef6d452c00b1a1bd240d048f25e05568da8f1cea562f6e5cc0aec39efff7c0840f8c42b060e4300aac2edaaf4c89610a72d3a3c" -> (known after apply)
+      ~ id                   = "0202bc49a577aa6300746f04d981ce59e73a381a" -> (known after apply)
+        # (3 unchanged attributes hidden)
+    }
+
+  # random_pet.name must be replaced
+-/+ resource "random_pet" "name" {
+      ~ id        = "current-chamois" -> (known after apply)
+      ~ keepers   = { # forces replacement
+          ~ "release" = "2026.11" -> "2026.12"
+        }
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.added[0] will be created
+  + resource "terraform_data" "added" {
+      + id     = (known after apply)
+      + input  = "added in the second stage"
+      + output = (known after apply)
+    }
+
+  # terraform_data.config will be updated in-place
+  ~ resource "terraform_data" "config" {
+        id     = "9516626b-599a-363d-979c-7304240e2d08"
+      ~ input  = {
+          ~ policy = jsonencode(
+              ~ {
+                  ~ Statement = [
+                      ~ {
+                          ~ Action   = [
+                                "s3:GetObject",
+                              + "s3:ListBucket",
+                            ]
+                            # (2 unchanged attributes hidden)
+                        },
+                    ]
+                    # (1 unchanged attribute hidden)
+                }
+            )
+          ~ script = <<-EOT
+                #!/bin/sh
+                set -eu
+              - exec serve --port 8080
+              + exec serve --port 8443
+            EOT
+        }
+      ~ output = {
+          - policy = jsonencode(
+                {
+                  - Statement = [
+                      - {
+                          - Action   = [
+                              - "s3:GetObject",
+                            ]
+                          - Effect   = "Allow"
+                          - Resource = "*"
+                        },
+                    ]
+                  - Version   = "2012-10-17"
+                }
+            )
+          - script = <<-EOT
+                #!/bin/sh
+                set -eu
+                exec serve --port 8080
+            EOT
+        } -> (known after apply)
+    }
+
+  # terraform_data.motd will be updated in-place
+  ~ resource "terraform_data" "motd" {
+        id     = "f80715af-52b4-a958-6b6e-32702f3682c3"
+      ~ input  = "d7d981c73ae1f1d96453d29867e5ea0ae9d86052" -> (known after apply)
+      ~ output = "d7d981c73ae1f1d96453d29867e5ea0ae9d86052" -> (known after apply)
+    }
+
+  # terraform_data.retired[0] will be destroyed
+  # (because index [0] is out of range for count)
+  - resource "terraform_data" "retired" {
+      - id     = "255eb3c3-81d7-b143-9739-6ecb7411af8b" -> null
+      - input  = "retired in the second stage" -> null
+      - output = "retired in the second stage" -> null
+    }
+
+  # terraform_data.tags will be updated in-place
+  ~ resource "terraform_data" "tags" {
+        id     = "388b4377-9623-945c-4853-067d087e7757"
+      ~ input  = {
+          - cost  = "shared"
+          ~ env   = "staging" -> "production"
+          + tier  = "edge"
+            # (1 unchanged attribute hidden)
+        }
+      ~ output = {
+          - cost  = "shared"
+          - env   = "staging"
+          - owner = "platform"
+        } -> (known after apply)
+    }
+
+  # tls_self_signed_cert.ca must be replaced
+-/+ resource "tls_self_signed_cert" "ca" {
+      ~ allowed_uses          = [ # forces replacement
+            "cert_signing",
+          + "crl_signing",
+        ]
+      ~ cert_pem              = <<-EOT
+            -----BEGIN CERTIFICATE-----
+            MIIBMDCB46ADAgECAhEA12OFLhTpC7GBpNBNQeAmEDAFBgMrZXAwKTEQMA4GA1UE
+            ChMHRXhhbXBsZTEVMBMGA1UEAxMMZXhhbXBsZS50ZXN0MB4XDTI2MTIxMDExMDQ0
+            NFoXDTI2MTIxMTExMDQ0NFowKTEQMA4GA1UEChMHRXhhbXBsZTEVMBMGA1UEAxMM
+            ZXhhbXBsZS50ZXN0MCowBQYDK2VwAyEA1wIWzSpdymzw9MVMNvjVd+n3h3oKROsj
+            dpYaJ+VxRyajIDAeMA4GA1UdDwEB/wQEAwICBDAMBgNVHRMBAf8EAjAAMAUGAytl
+            cANBACLAf8BCtarK+7xrRg83mJCRSJQQFePN9+OqBHrmlL04MgFoUHaWxp/M3ssL
+            /zVA8+z0hud6qLj7ATGoOAkoews=
+            -----END CERTIFICATE-----
+        EOT -> (known after apply)
+      ~ id                    = "286300757694196057070712894526509295120" -> (known after apply)
+      ~ key_algorithm         = "ED25519" -> (known after apply)
+      + max_path_length       = (known after apply)
+      ~ private_key_pem_wo    = (write-only attribute)
+      ~ validity_end_time     = "2026-12-11T11:04:44.898391232Z" -> (known after apply)
+      ~ validity_start_time   = "2026-12-10T11:04:44.898391232Z" -> (known after apply)
+        # (7 unchanged attributes hidden)
+
+      ~ subject { # forces replacement
+          ~ organization = "Example" -> "Example Platform" # forces replacement
+            # (1 unchanged attribute hidden)
+        }
+    }
+
+Plan: 5 to add, 3 to change, 4 to destroy.
+
+Changes to Outputs:
+  ~ db_password = (sensitive value)
+  ~ pet         = "current-chamois" -> (known after apply)

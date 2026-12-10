@@ -268,9 +268,6 @@ func TestApplyRoutesRefuseBadInput(t *testing.T) {
 	}{
 		{"an unknown field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","force":true}`), 400, "writ.remote-run/v0", "unknown field"},
 		{"another format", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v0","plan":"` + id + `"}`), 400, "writ.remote-run/v0", "not writ.run-request/v1"},
-		{"removed merged field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + id + `","merged":{}}`), 400, "writ.remote-run/v0", `field \"merged\" was removed. Remove it and set plan`},
-		{"removed env field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","env":"dev"}`), 400, "writ.remote-run/v0", `field \"env\" was removed. Remove it and set plan`},
-		{"removed stacks field", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","stacks":["app"]}`), 400, "writ.remote-run/v0", `field \"stacks\" was removed. Remove it and set plan`},
 		{"neither", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1"}`), 400, "writ.remote-run/v0", "a run needs plan"},
 		{"a path in the plan id", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"../../etc/passwd"}`), 404, "writ.remote-run/v0", "not a plan id"},
 		{"an unknown plan", "POST", "/v1/runs", []byte(`{"format":"writ.run-request/v1","plan":"` + strings.Repeat("0", 32) + `"}`), 404, "writ.remote-run/v0", "no plan"},

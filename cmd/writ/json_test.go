@@ -64,7 +64,8 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 
 	formats := map[string]string{
 		"plan": "writ.remote-plan/v0", "apply": "writ.remote-run/v0", "state": "writ.state-adopt/v0", "state-migrate": "writ.state-migrate/v0", "state-pull": "writ.state-pull/v0",
-		"plans": "writ.remote-plans/v0", "runs": "writ.remote-runs/v0", "audit": "writ.audit/v0", "import-bulk": "writ.import-bulk/v0", "import-accept": "writ.import-accept/v0", "agent": "writ.agent-init/v0",
+		"state-list": "writ.state-resources/v0", "state-show": "writ.state-resource/v0", "output": "writ.state-outputs/v0",
+		"plans": "writ.remote-plans/v0", "runs": "writ.remote-runs/v0", "audit": "writ.audit/v0", "import-bulk": "writ.import-bulk/v0", "import-accept": "writ.import-accept/v0",
 		"login": "writ.login/v0", "logout": "writ.logout/v0", "": "writ.error/v0",
 	}
 	type failure struct {
@@ -95,6 +96,12 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	add("state migrate: no --reason", "state-migrate", 2, "usage", "--dir", good, "state", "migrate", "app", "--env", "prod")
 	add("state pull: --serial", "state-pull", 2, "usage", "--dir", good, "state", "pull", "app", "--env", "prod", "--reason", "incident OPS-413", "--serial", "3")
 	add("state pull: no --env", "state-pull", 2, "usage", "--dir", good, "state", "pull", "app", "--reason", "incident OPS-413")
+	add("state list: an argument", "state-list", 2, "usage", "--dir", good, "state", "list", "extra")
+	add("state show: no address", "state-show", 2, "usage", "--dir", good, "state", "show")
+	add("state show: --reason", "state-show", 2, "usage", "--dir", good, "state", "show", "random_pet.p", "--reason", "incident OPS-413")
+	add("state pull: --stack", "state-pull", 2, "usage", "--dir", good, "state", "pull", "app", "--env", "prod", "--reason", "incident OPS-413", "--stack", "app")
+	add("output: two names", "output", 2, "usage", "--dir", good, "output", "a", "b")
+	add("output: remote disabled", "output", 2, "usage", "--dir", good, "output", "--remote=false")
 	add("plan: an argument it does not take", "plan", 2, "usage", "--dir", good, "plan", "--remote", "extra")
 	add("import bulk: a stack with no lock file", "import-bulk", 2, "usage", "--dir", good, "import", "bulk", "--type", "random_id", "--id", "x")
 	add("import accept: a plan without --imports", "import-accept", 2, "usage", "--dir", good, "import", "accept", "plan.json")
@@ -102,9 +109,6 @@ func TestEveryFailureIsOneJSONDocument(t *testing.T) {
 	add("import accept: imports that do not exist", "import-accept", 1, "internal", "--dir", good, "import", "accept", "plan.json", "--imports", filepath.Join(root, "no.imports.json"))
 	add("import: no subcommand", "", 2, "usage", "--dir", good, "import")
 	add("import: a local import of one object", "", 2, "usage", "--dir", good, "import", "f", "an-id")
-	add("agent: no subcommand", "agent", 2, "usage", "--dir", good, "agent")
-	add("agent init: an unknown flag", "agent", 2, "usage", "--dir", good, "agent", "init", "--no-such-flag")
-	add("agent init: --print with --json", "agent", 2, "usage", "--dir", good, "agent", "init", "--print")
 	add("login: an unknown flag", "login", 2, "usage", "--dir", good, "login", "--no-such-flag")
 	add("logout: an unknown flag", "logout", 2, "usage", "--dir", good, "logout", "--no-such-flag")
 	add("a command that does not exist", "", 2, "usage", "frobnicate")

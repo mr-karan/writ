@@ -1,7 +1,6 @@
 // Package repo turns one commit of a repository into what the control
-// plane plans. Read lists the commit's tree under the repository's path,
-// refuses a commit that holds .writ files, the code of Writ's retired
-// language, and reads every .terraform.lock.hcl. It fetches from the forge
+// plane plans. Read lists the commit's tree under the repository's path
+// and reads every .terraform.lock.hcl. It fetches from the forge
 // only the blobs the store lacks, and refuses a blob whose content does
 // not hash to its id.
 //
@@ -20,7 +19,6 @@ import (
 	"maps"
 	"path"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/diag"
@@ -98,17 +96,9 @@ func (s *Snapshot) Keep(ctx context.Context, st Store, now time.Time) error {
 	return nil
 }
 
-// writExt is the extension of the code of Writ's retired language.
-const writExt = ".writ"
-
-// maxNamed bounds the .writ files a refusal names.
-const maxNamed = 5
-
 // Read reads the lock files of commit sha under dir in a project. tree,
 // when not nil, is the commit's tree that was read before, so the forge is
-// not asked for it again. A commit that holds a .writ file is refused,
-// with the files named: writ serve plans OpenTofu stacks only. Read writes
-// nothing to the store; Keep does.
+// not asked for it again. Read writes nothing to the store; Keep does.
 func Read(ctx context.Context, c forge.Client, projectID, sha, dir string, tree []forge.File, st Store, lim Limits) (*Snapshot, error) {
 	if tree == nil {
 		var err error
@@ -118,18 +108,10 @@ func Read(ctx context.Context, c forge.Client, projectID, sha, dir string, tree 
 	}
 	snap := &Snapshot{Commit: sha, Tree: tree, Files: map[string][]byte{}, fresh: map[string][]byte{}, tooLarge: map[string]int64{}}
 	var locks []forge.File
-	var writ []string
 	for _, f := range tree {
-		switch {
-		case path.Ext(f.Path) == writExt:
-			writ = append(writ, f.Path)
-		case path.Base(f.Path) == tofu.LockFile:
+		if path.Base(f.Path) == tofu.LockFile {
 			locks = append(locks, f)
 		}
-	}
-	if len(writ) > 0 {
-		slices.Sort(writ)
-		return nil, &SnapshotError{Err: &WritFilesError{Commit: sha, Names: writ}}
 	}
 	// A lock file over the limit on one is left out, so it refuses only its
 	// stack. A stack's code is read by TofuSources.
@@ -157,21 +139,6 @@ type SourceReadError struct{ Err error }
 
 func (e *SourceReadError) Error() string { return e.Err.Error() }
 func (e *SourceReadError) Unwrap() error { return e.Err }
-
-// WritFilesError refuses a commit that holds .writ files, the code of
-// Writ's retired language: Names lists them, sorted.
-type WritFilesError struct {
-	Commit string
-	Names  []string
-}
-
-func (e *WritFilesError) Error() string {
-	listed, more := e.Names, ""
-	if len(listed) > maxNamed {
-		listed, more = listed[:maxNamed], fmt.Sprintf(" and %d more", len(e.Names)-maxNamed)
-	}
-	return fmt.Sprintf("commit %s holds .writ files, the code of Writ's retired language, which writ serve no longer plans: %s%s; move those stacks to OpenTofu, or out of the repository's path", forge.Short(e.Commit), strings.Join(listed, ", "), more)
-}
 
 // count refuses files that would take the snapshot over its limit on
 // files.

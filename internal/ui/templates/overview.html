@@ -13,6 +13,11 @@
 <div class="card"><p class="empty">{{.}}<br><a class="button primary" href="/ui/start">Getting started</a></p></div>
 {{end}}
 
+<section class="card" aria-labelledby="h-pending">
+<div class="card-head"><h2 id="h-pending">Waiting to apply <span class="count">{{template "n" (exact (len .Pending))}}</span></h2></div>
+{{if .Pending}}{{template "pending" .Pending}}{{else}}<p class="empty">{{none "no-apply"}}</p>{{end}}
+</section>
+
 <section class="card" aria-labelledby="h-alerts">
 <div class="card-head"><h2 id="h-alerts">Alerts <span class="count">{{template "n" .AlertCount}}</span></h2></div>
 {{if .Alerts}}

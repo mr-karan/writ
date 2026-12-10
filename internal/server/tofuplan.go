@@ -98,8 +98,9 @@ func tofuRefused(format string, args ...any) error {
 // it gathers the stack's files, gives the run a token that reads the
 // stack's state on the http backend, or, for a stack on S3, the plan role
 // for its backend's init too, fills the plugin cache, runs tofu as the
-// run's uid, and masks the plan. Only the masked document and the text
-// made from it leave the run, and only past planMask. A plan that tofu
+// run's uid, and masks the plan. Only the masked document, the text made
+// from it, and OpenTofu's own text as the mask's PlanText left it leave
+// the run, and only past planMask. A plan that tofu
 // refuses comes back refused, with what planMask lets it keep.
 func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planInput, snap *repo.Snapshot, p *principal) (control.PlanResult, error) {
 	ts, err := repo.TofuSources(ctx, in.client, in.repo.ProjectID, snap, in.dir, s.store, repo.DefaultLimits)
@@ -197,22 +198,33 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 		return res, tofuRefused("stack %s: %w; plan with a version of writ serve that knows it", stack, err)
 	}
 	res.Document, res.Text = body, tofuText(stack, env, doc, append(movedNotes(ts.Moved), tofuEvents(m, raw.Log, "warning")...))
+	if res.TofuText, res.TofuTextNote = ownText(m, raw, doc); res.TofuTextNote != "" {
+		s.log.Warn("a plan keeps no text of OpenTofu's", "plan", ref, "stack", stack, "env", env, "why", res.TofuTextNote)
+	}
 	if slices.Contains(res.Risks, authz.RiskDataLoss) {
 		res.Text += "\nRisk: data-loss. This plan deletes or replaces a stateful resource.\n"
 	}
 	res.Status = control.RefusedPlan
+	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && in.source.RefCheck == control.OnRef
 	if !doc.Errored {
 		var requestRef string
-		if in.source.Ref == "refs/heads/"+in.repo.DefaultBranch {
+		if onDefault {
 			requestRef = ref
 		}
 		res.ID, res.Status = tofuPlanID(body, raw.File, in.source.Commit, stack, env, planBindings(requestRef, res.Risks)...), control.Ready
-		res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 		res.Tofu = &control.TofuPlan{StateVersion: version}
 	}
 	s.judgeTofuPlan(ctx, &res, body, m, env, stack, p)
-	if res.Status == control.Ready && !tofuApplyable(doc) {
-		res.Status, res.Saved = control.NoChanges, nil
+	switch {
+	case res.Status != control.Ready:
+	case !tofuApplyable(doc):
+		res.Status = control.NoChanges
+	case !onDefault:
+		// Only a plan of the default branch applies, so a preview keeps
+		// no saved plan.
+		res.Status = control.Preview
+	default:
+		res.Saved = key.SealPlan(raw.File, res.ID, env, stack)
 	}
 	return res, nil
 }
@@ -748,12 +760,23 @@ var changeMarks = map[string]string{"create": "+", "update": "~", "delete": "-",
 // kind, as TofuChange names it, "" for a kind that changes nothing.
 func ChangeSign(kind string) string { return changeMarks[kind] }
 
-// tofuText is the plan as writ plan --remote prints it: each change, the
-// summary OpenTofu prints, the outputs that change, and the warnings. The
-// plan's changes passed tofuChanges.
+// tofuText is the plan as writ plan --remote prints it: a heading,
+// TofuSummary, and the warnings. The plan's changes passed tofuChanges.
 func tofuText(stack, env string, p *mask.Plan, warnings []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "OpenTofu %s plan of %s@%s\n\n", printable(p.TerraformVersion), stack, env)
+	b.WriteString(TofuSummary(p))
+	for _, w := range warnings {
+		fmt.Fprintf(&b, "Warning: %s\n", w)
+	}
+	return b.String()
+}
+
+// TofuSummary is the part of a plan's text that lists its changes: a line
+// a change, the summary OpenTofu prints, and the outputs that change. The
+// CLI prints TofuDiff in its place.
+func TofuSummary(p *mask.Plan) string {
+	var b strings.Builder
 	var add, change, destroy, forget, imports int
 	for _, c := range p.ResourceChanges {
 		k, _, err := TofuChange(c)
@@ -796,9 +819,6 @@ func tofuText(stack, env string, p *mask.Plan, warnings []string) string {
 	}
 	if len(outputs) > 0 {
 		fmt.Fprintf(&b, "Outputs that change: %s.\n", strings.Join(outputs, ", "))
-	}
-	for _, w := range warnings {
-		fmt.Fprintf(&b, "Warning: %s\n", w)
 	}
 	return b.String()
 }

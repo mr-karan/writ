@@ -1,0 +1,317 @@
+{
+ "format_version": "1.2",
+ "terraform_version": "1.13.9",
+ "variables": {
+  "db_password": {
+   "value": "rawdiff-canary-token-5c1e9a"
+  },
+  "region": {
+   "value": "eu-west-1"
+  }
+ },
+ "configuration": {
+  "provider_config": {
+   "aws": {
+    "name": "aws",
+    "full_name": "registry.opentofu.org/hashicorp/aws"
+   }
+  },
+  "root_module": {
+   "variables": {
+    "db_password": {
+     "sensitive": true
+    },
+    "region": {}
+   },
+   "resources": []
+  }
+ },
+ "resource_changes": [
+  {
+   "address": "aws_db_instance.main",
+   "mode": "managed",
+   "type": "aws_db_instance",
+   "name": "main",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "action_reason": "replace_because_cannot_update",
+   "change": {
+    "actions": [
+     "delete",
+     "create"
+    ],
+    "before": {
+     "id": "db-main",
+     "engine": "postgres",
+     "engine_version": "15.4",
+     "instance_class": "db.t3.medium",
+     "password": "rawdiff-canary-token-5c1e9a",
+     "allocated_storage": 50,
+     "endpoint": "db-main.example.net:5432",
+     "tags": {
+      "team": "data"
+     }
+    },
+    "after": {
+     "engine": "postgres",
+     "engine_version": "16.2",
+     "instance_class": "db.t3.medium",
+     "password": "rawdiff-canary-second-8d2f4b",
+     "allocated_storage": 50,
+     "tags": {
+      "team": "data"
+     }
+    },
+    "after_unknown": {
+     "id": true,
+     "endpoint": true
+    },
+    "before_sensitive": {
+     "password": true,
+     "tags": {}
+    },
+    "after_sensitive": {
+     "password": true,
+     "tags": {}
+    },
+    "replace_paths": [
+     [
+      "engine_version"
+     ]
+    ]
+   }
+  },
+  {
+   "address": "aws_instance.app",
+   "mode": "managed",
+   "type": "aws_instance",
+   "name": "app",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "change": {
+    "actions": [
+     "update"
+    ],
+    "before": {
+     "id": "i-0abc",
+     "ami": "ami-111",
+     "instance_type": "t3.small",
+     "monitoring": false,
+     "user_data": "#!/bin/sh\nexport DB_PASSWORD=rawdiff-canary-token-5c1e9a\nexec app --port 8080\n",
+     "security_groups": [
+      "sg-1",
+      "sg-2"
+     ],
+     "tags": {
+      "Name": "app",
+      "env": "staging"
+     },
+     "root_block_device": [
+      {
+       "volume_size": 20,
+       "volume_type": "gp2",
+       "encrypted": true,
+       "iops": 100
+      }
+     ],
+     "ebs_block_device": [
+      {
+       "device_name": "/dev/sdf",
+       "volume_size": 100
+      },
+      {
+       "device_name": "/dev/sdg",
+       "volume_size": 200
+      }
+     ],
+     "network_interface": [
+      {
+       "device_index": 0,
+       "network_interface_id": "eni-1"
+      }
+     ],
+     "auth_token": "plain-looking-but-named-secret"
+    },
+    "after": {
+     "id": "i-0abc",
+     "ami": "ami-111",
+     "instance_type": "t3.medium",
+     "monitoring": false,
+     "user_data": "#!/bin/sh\nexport DB_PASSWORD=rawdiff-canary-token-5c1e9a\nexec app --port 9090\n",
+     "security_groups": [
+      "sg-1",
+      "sg-3"
+     ],
+     "tags": {
+      "Name": "app",
+      "env": "production"
+     },
+     "root_block_device": [
+      {
+       "volume_size": 40,
+       "volume_type": "gp3",
+       "encrypted": true,
+       "iops": 100
+      }
+     ],
+     "ebs_block_device": [
+      {
+       "device_name": "/dev/sdf",
+       "volume_size": 100
+      },
+      {
+       "device_name": "/dev/sdg",
+       "volume_size": 200
+      }
+     ],
+     "network_interface": [
+      {
+       "device_index": 0,
+       "network_interface_id": "eni-1"
+      }
+     ],
+     "auth_token": "plain-looking-but-named-secret-2"
+    },
+    "after_unknown": {
+     "root_block_device": [
+      {}
+     ],
+     "ebs_block_device": [
+      {},
+      {}
+     ],
+     "network_interface": [
+      {}
+     ],
+     "security_groups": [
+      false,
+      false
+     ],
+     "tags": {}
+    },
+    "before_sensitive": {
+     "root_block_device": [
+      {}
+     ],
+     "ebs_block_device": [
+      {},
+      {}
+     ],
+     "network_interface": [
+      {}
+     ],
+     "security_groups": [
+      false,
+      false
+     ],
+     "tags": {}
+    },
+    "after_sensitive": {
+     "root_block_device": [
+      {}
+     ],
+     "ebs_block_device": [
+      {},
+      {}
+     ],
+     "network_interface": [
+      {}
+     ],
+     "security_groups": [
+      false,
+      false
+     ],
+     "tags": {}
+    }
+   }
+  },
+  {
+   "address": "aws_s3_bucket.logs",
+   "mode": "managed",
+   "type": "aws_s3_bucket",
+   "name": "logs",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "change": {
+    "actions": [
+     "create"
+    ],
+    "before": null,
+    "after": {
+     "bucket": "app-logs",
+     "force_destroy": false,
+     "tags": {
+      "team": "platform",
+      "note": "rotated with rawdiff-canary-token-5c1e9a"
+     },
+     "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"*\"}]}",
+     "versioning": [
+      {
+       "enabled": true,
+       "mfa_delete": false
+      }
+     ]
+    },
+    "after_unknown": {
+     "id": true,
+     "arn": true,
+     "tags": {},
+     "versioning": [
+      {}
+     ]
+    },
+    "before_sensitive": false,
+    "after_sensitive": {
+     "tags": {},
+     "versioning": [
+      {}
+     ]
+    }
+   }
+  },
+  {
+   "address": "aws_s3_bucket.old",
+   "mode": "managed",
+   "type": "aws_s3_bucket",
+   "name": "old",
+   "provider_name": "registry.opentofu.org/hashicorp/aws",
+   "action_reason": "delete_because_no_resource_config",
+   "change": {
+    "actions": [
+     "delete"
+    ],
+    "before": {
+     "id": "app-old",
+     "bucket": "app-old",
+     "force_destroy": false,
+     "tags": {}
+    },
+    "after": null,
+    "after_unknown": {},
+    "before_sensitive": {
+     "tags": {}
+    },
+    "after_sensitive": false
+   }
+  }
+ ],
+ "output_changes": {
+  "db_endpoint": {
+   "actions": [
+    "update"
+   ],
+   "before": "db-main.example.net:5432",
+   "after": null,
+   "after_unknown": true,
+   "before_sensitive": false,
+   "after_sensitive": false
+  },
+  "db_password": {
+   "actions": [
+    "no-op"
+   ],
+   "before": "rawdiff-canary-token-5c1e9a",
+   "after": "rawdiff-canary-token-5c1e9a",
+   "after_unknown": false,
+   "before_sensitive": true,
+   "after_sensitive": true
+  }
+ }
+}

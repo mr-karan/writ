@@ -36,7 +36,6 @@ var owned = []struct {
 	{"github.com/jackc/pgx", []string{"internal/sqldb"}},
 	{"github.com/aws/aws-sdk-go-v2", []string{"internal/awsrole"}},
 	{"github.com/aws/smithy-go", []string{"internal/awsrole"}},
-	{"github.com/modelcontextprotocol/go-sdk", []string{"internal/mcp"}},
 	// Authentication protocols live behind internal/oidc, which adds Writ's
 	// policy around them; nothing else speaks OAuth or OIDC.
 	{"github.com/coreos/go-oidc", []string{"internal/oidc"}},
@@ -62,7 +61,7 @@ var exact = []struct {
 	why    string
 }{
 	{"C", nil, "writ is one static binary, built with CGO_ENABLED=0"},
-	{"log", []string{"internal/egress", "internal/tofu", "bench/skilleval"}, "Writ logs through log/slog; a log.Logger is only what silences an http.Server's ErrorLog"},
+	{"log", []string{"internal/egress", "internal/tofu"}, "Writ logs through log/slog; a log.Logger is only what silences an http.Server's ErrorLog"},
 	{"math/rand", nil, "a token or an id comes from crypto/rand"},
 	{"math/rand/v2", []string{"internal/cli"}, "a token or an id comes from crypto/rand; only the jitter of a retry may be guessable"},
 }

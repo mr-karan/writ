@@ -1,0 +1,177 @@
+# terraform_data.coll:
+resource "terraform_data" "coll" {
+    id     = "bd9a88c0-5f66-3a5a-758f-3615e1046d57"
+    input  = {
+        empty = {}
+        list  = [
+            "p",
+            "q",
+        ]
+        none  = null
+        set   = [
+            "a",
+            "b",
+        ]
+        tuple = [
+            "x",
+            1,
+            true,
+        ]
+    }
+    output = {
+        empty = {}
+        list  = [
+            "p",
+            "q",
+        ]
+        none  = null
+        set   = [
+            "a",
+            "b",
+        ]
+        tuple = [
+            "x",
+            1,
+            true,
+        ]
+    }
+}
+
+# terraform_data.db:
+resource "terraform_data" "db" {
+    id     = "843acb2a-396e-5e1b-db8f-7c7d945bf895"
+    input  = {
+        password = (sensitive value)
+        pool     = 10
+        user     = "app"
+    }
+    output = {
+        password = "dyn-secret-pw-7f3a"
+        pool     = 10
+        user     = "app"
+    }
+}
+
+# terraform_data.labels:
+resource "terraform_data" "labels" {
+    id     = "63b4b980-0aa5-3712-c1ea-6ec036da10fc"
+    input  = {
+        app                  = "web"
+        "kubernetes.io/name" = "web"
+    }
+    output = {
+        app                  = "web"
+        "kubernetes.io/name" = "web"
+    }
+}
+
+# terraform_data.odd:
+resource "terraform_data" "odd" {
+    id     = "8ac72fc0-2f4a-ba26-ac1b-47b61d00efbf"
+    input  = {
+        kind   = "object"
+        my-key = "a"
+        nested = {
+            inner = {
+                k = 1
+            }
+        }
+        str    = "string"
+        type   = "t"
+        value  = "v"
+    }
+    output = {
+        kind   = "object"
+        my-key = "a"
+        nested = {
+            inner = {
+                k = 1
+            }
+        }
+        str    = "string"
+        type   = "t"
+        value  = "v"
+    }
+}
+
+# terraform_data.pools:
+resource "terraform_data" "pools" {
+    id     = "a4bd62a1-5e79-9456-944b-11dc4370701b"
+    input  = [
+        {
+            name = "pool-0"
+            size = 0
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-1"
+            size = 2
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-2"
+            size = 4
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-3"
+            size = 6
+            tags = {
+                team = "core"
+            }
+        },
+    ]
+    output = [
+        {
+            name = "pool-0"
+            size = 0
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-1"
+            size = 2
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-2"
+            size = 4
+            tags = {
+                team = "core"
+            }
+        },
+        {
+            name = "pool-3"
+            size = 6
+            tags = {
+                team = "core"
+            }
+        },
+    ]
+}
+
+# terraform_data.str:
+resource "terraform_data" "str" {
+    id     = "626bf881-36da-46b1-5f9f-6fcc0fd82338"
+    input  = "plain"
+    output = "plain"
+}
+
+# terraform_data.whole:
+resource "terraform_data" "whole" {
+    id     = "15e246b4-867b-7ad7-bc2c-8fef82bbc78c"
+    input  = (sensitive value)
+    output = {
+        zq = "dyn-secret-whole-2c9e"
+    }
+}
+

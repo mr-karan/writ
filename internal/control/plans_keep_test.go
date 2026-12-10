@@ -64,9 +64,9 @@ func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		raw := seedKeepPlans(t, s, loc, []keepRow{
-			{ref: "P1", env: "prod", stack: "web", status: "pending", at: 1},
-			{ref: "P2", env: "prod", stack: "web", status: "pending", at: 2},
-			{ref: "P3", env: "prod", stack: "web", status: "pending", at: 3},
+			{ref: "P1", env: "prod", stack: "web", status: "ready", at: 1},
+			{ref: "P2", env: "prod", stack: "web", status: "ready", at: 2},
+			{ref: "P3", env: "prod", stack: "web", status: "ready", at: 3},
 		})
 		calls := 0
 		keep := func(string, string) bool {
@@ -109,7 +109,7 @@ func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
 // of the list with no keep, which reads in one pass.
 func TestPlansKeepPagesAsTheModel(t *testing.T) {
 	var rows []keepRow
-	statuses := []string{"pending", "approved", "planning", "applying", "failed", "applied", "refused", "superseded"}
+	statuses := []string{"ready", "preview", "planning", "applying", "failed", "applied", "refused", "superseded"}
 	for i := range 60 {
 		rows = append(rows, keepRow{
 			ref:     fmt.Sprintf("R%02d", i),
@@ -127,7 +127,7 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		seedKeepPlans(t, s, loc, rows)
-		rows := append(rows, keepRow{ref: "SEED", env: "seed", stack: "seed", status: "pending"})
+		rows := append(rows, keepRow{ref: "SEED", env: "seed", stack: "seed", status: "ready"})
 		all, _, err := s.Plans(ctx, control.PlanFilter{Limit: 1000}, t0)
 		if err != nil {
 			t.Fatal(err)
@@ -191,16 +191,13 @@ func TestPlansKeepPagesAsTheModel(t *testing.T) {
 
 // modelPlans is the refs a list must page through: the rows of env, stack,
 // and status of now that keep holds, newest first and by ref on a tie. A
-// legacy pending or approved plan reads as ready until it expires.
+// ready plan reads as expired once it expires.
 func modelPlans(rows []keepRow, env, stack, status string, keep func(env, stack string) bool) []string {
 	var match []keepRow
 	for _, r := range rows {
 		live := r.status
-		if live == "pending" || live == "approved" {
-			live = "ready"
-			if r.expired {
-				live = "expired"
-			}
+		if live == "ready" && r.expired {
+			live = "expired"
 		}
 		if (env == "" || r.env == env) && (stack == "" || r.stack == stack) && (status == "" || live == status) && keep(r.env, r.stack) {
 			match = append(match, r)

@@ -573,10 +573,6 @@ func TestAuditPageSentences(t *testing.T) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Decision = "state-adopt", "POST", "/v1/state/adopt", 200, "adopt", control.Allowed
 			e.Reason = "adopted serial 568 of lineage " + lineage + " of the state of network@prod on S3: state from before writ, OPS-311"
 		}), "alice adopted serial 568"},
-		{"SENHOOK0000000000000000005", control.Entry{
-			Kind: "request", Method: "POST", Route: "/v1/hooks/{forge}/{repo}", Status: 202, Op: "hook", Principal: "forge gitlab",
-			Via: "webhook of repository demo", Decision: control.Allowed, Reason: "repository demo: a read of the default branch's head is queued",
-		}, "GitLab push queued a read of the default branch"},
 		{"SENDENY0000000000000000006", with(alice, func(e *control.Entry) {
 			e.Principal, e.PrincipalKind, e.Person = "gitlab example/demo #9001 (carol)", "ci-job", "gitlab/user/3003"
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied
@@ -586,6 +582,10 @@ func TestAuditPageSentences(t *testing.T) {
 			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Decision = "request", "POST", "/v1/runs", 403, "apply", plan, control.Denied
 			e.Summary = "approvals missing: 0 of 1"
 		}), "alice could not apply plan b0d1a40a: approvals missing: 0 of 1"},
+		{"SENRPET0000000000000000016", with(alice, func(e *control.Entry) {
+			e.Kind, e.Method, e.Route, e.Status, e.Op, e.Plan, e.Run, e.Decision = "request", "POST", "/v1/runs", 202, "apply", plan, run, control.Allowed
+			e.Reason = "plan " + plan + " already has run " + run + "; no run started"
+		}), "alice retrieved run 7a11c0de of plan b0d1a40a"},
 		{"SENRUNF0000000000000000007", with(alice, func(e *control.Entry) {
 			e.Kind, e.Op, e.Plan, e.Run, e.Decision, e.Reason = "apply-finished", "apply", plan, run, control.NoDecision, "applied"
 		}), "run 7a11c0de of plan b0d1a40a succeeded"},
@@ -664,9 +664,6 @@ func TestAuditPageSentences(t *testing.T) {
 	if _, more := line("SENMOVE0000000000000000015"); !strings.Contains(more, "serial 568 of lineage "+lineage) ||
 		!strings.Contains(more, "move the directory") {
 		t.Errorf("the move's details: %q", more)
-	}
-	if _, more := line("SENHOOK0000000000000000005"); !strings.Contains(more, "Request POST /v1/hooks/gitlab/demo 202") {
-		t.Errorf("the webhook's details: %q", more)
 	}
 	if _, more := line("SENDENY0000000000000000006"); !strings.Contains(more, "no grant gives the release team the data-loss risk") {
 		t.Errorf("the admin's refusal details: %q", more)

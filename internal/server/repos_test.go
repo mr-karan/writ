@@ -200,10 +200,6 @@ func TestRepoAdd(t *testing.T) {
 	// Refusals.
 	f.gitlab.AddProject(77, "acme/payments", "main")
 	f.gitlab.Commit(77, "main", tofuStack("network"))
-	f.gitlab.AddProject(76, "acme/legacy", "main")
-	legacy := tofuStack("web")
-	legacy["web/main.writ"], legacy["db/main.writ"] = forgetest.File{Content: "let x = 1\n"}, forgetest.File{Content: "let y = 2\n"}
-	f.gitlab.Commit(76, "main", legacy)
 	for _, tc := range []struct {
 		name   string
 		edit   func(map[string]any)
@@ -218,7 +214,6 @@ func TestRepoAdd(t *testing.T) {
 		{"no such forge", func(m map[string]any) { m["forge"] = "github" }, 400, `no forge is named`},
 		{"no such project", func(m map[string]any) { m["project"] = "acme/nope" }, 404, "read project acme/nope: the forge answered 404"},
 		{"no stack at the path", func(m map[string]any) { m["name"] = "other"; m["path"] = "infra/platform" }, 400, "holds no OpenTofu stack"},
-		{"code of Writ's retired language", func(m map[string]any) { m["name"] = "legacy"; m["project"] = "acme/legacy"; m["path"] = "" }, 400, "holds .writ files, the code of Writ's retired language, which writ serve no longer plans: db/main.writ, web/main.writ"},
 		{"a token in the request", func(m map[string]any) { m["token"] = "glpat-x" }, 400, `unknown field`},
 		{"a path that leaves", func(m map[string]any) { m["path"] = "../x" }, 400, "clean relative path"},
 		{"a dir repository", func(m map[string]any) { m["forge"] = "dir"; m["project"] = "/srv/infra" }, 400, "only writ serve --dev reads"},
@@ -350,14 +345,16 @@ func TestCommitPlan(t *testing.T) {
 	p := f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
 	// The fixture's config has no approval rule, and the fixture makes a
 	// plan that no rule matches need none.
-	if p.Plan.Status != "ready" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/add-subnet-d", Commit: mr, RefCheck: "on-ref"}) {
+	if p.Plan.Status != "preview" || p.Plan.Source != (server.PlanSourceInfo{Kind: "commit", Repo: "infra", Ref: "refs/heads/add-subnet-d", Commit: mr, RefCheck: "on-ref"}) {
 		t.Fatalf("plan %+v: %s", p.Plan, p.Text)
 	}
 	if p.Plan.Stacks[0].SourceDigest == "" {
 		t.Fatal("a commit plan has no source digest")
 	}
-	if n := blobCalls(f.gitlab.Calls()); n != 2 {
-		t.Fatalf("the merge request's commit fetched %d blobs, want the stack's changed file and its module's", n)
+	// The merge gate reads the stack at the default branch's head too,
+	// whose main.tf the merge request changed.
+	if n := blobCalls(f.gitlab.Calls()); n != 3 {
+		t.Fatalf("the merge request's commit fetched %d blobs, want the stack's changed file, its module's, and the head's main.tf", n)
 	}
 	if got := f.tofu.files[len(f.tofu.files)-1]; !slices.Equal(got, []string{"network/.terraform.lock.hcl", "network/main.tf", "platform/main.tf"}) {
 		t.Fatalf("OpenTofu got the files %v", got)

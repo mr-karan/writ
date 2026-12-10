@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,7 +41,7 @@ func (a *App) RemoteApply(ctx context.Context, o RemoteApplyOptions) (err error)
 	if err != nil {
 		return err
 	}
-	run, err := a.startRemoteRun(ctx, r, body, server.NewApplyKey(a.opts.Now()), o.JSON)
+	run, err := a.startRemoteRun(ctx, r, body, o.JSON)
 	if err != nil {
 		return err
 	}
@@ -70,170 +71,50 @@ func overrideWords(run *server.RunInfo) string {
 	return ", override: " + escapeHuman(run.Override, false)
 }
 
-// startRemoteRun sends POST /v1/runs with the command's key, and sends it again
-// after an answer that shows the request started no run: 429, or 503 with
-// outcome none. After a 503 with outcome none or a 409 that says the key is
-// closed with no run, it sends the request again with a new key, because
-// no request with the closed key starts a run. After an answer that does
-// not decide, a transport error, a timeout, or a 503 without outcome none,
-// it asks the outcome route. The key makes each request of the command
-// start one run at most.
-func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, key string, asJSON bool) (*server.RunInfo, error) {
-	hdr := http.Header{server.ApplyKeyHeader: {key}}
+// startRemoteRun sends POST /v1/runs, and sends it again after an answer
+// that does not decide: a transport error, a timeout, 429, or 503. A plan
+// applies at most once, and writ serve answers a request for a plan that
+// has a run with that run, so a request sent again starts no second run.
+func (a *App) startRemoteRun(ctx context.Context, r *remote, body []byte, asJSON bool) (*server.RunInfo, error) {
 	var last []byte
+	var lastErr error
 	for try := range remoteTries {
 		if try > 0 && !r.waitRetry(ctx, http.MethodPost, "/v1/runs", try) {
-			return a.askOutcome(ctx, r, key, asJSON)
+			return nil, cmp.Or(ctx.Err(), lastErr)
 		}
-		status, b, err := r.once(ctx, http.MethodPost, "/v1/runs", body, remoteTimeout, hdr)
-		if _, redirected := errors.AsType[*redirectError](err); redirected {
-			return nil, err
+		status, b, err := r.once(ctx, http.MethodPost, "/v1/runs", body, remoteTimeout, nil)
+		if _, redirected := errors.AsType[*redirectError](err); redirected || ctx.Err() != nil {
+			return nil, cmp.Or(ctx.Err(), err)
 		}
-		last = b
 		switch {
 		case err != nil:
+			lastErr, last = err, nil
 			if !asJSON {
-				fmt.Fprintf(a.humanOutput(), "The apply request got no answer: %v\nAsking writ serve whether it started a run.\n", escapeHuman(err.Error(), false))
+				fmt.Fprintf(a.humanOutput(), "The apply request got no answer: %v\nSending it again, which starts no second run.\n", escapeHuman(err.Error(), false))
 			}
-			return a.askOutcome(ctx, r, key, asJSON)
+			continue
 		case status == http.StatusAccepted:
 			var started server.RemoteRun
 			if err := json.Unmarshal(b, &started); err != nil || !validRunAnswer(started) {
 				return nil, a.unusable("a 202 answer without a usable " + server.FormatRemoteRun + " run" + formatWords(b))
 			}
+			if !asJSON {
+				for _, d := range started.Diagnostics {
+					fmt.Fprintf(a.humanOutput(), "%s: %s: %s\n", d.Severity, d.Class, escapeHuman(d.Message, false))
+				}
+			}
 			return started.Run, nil
-		case keyClosed(status, b):
-			if !asJSON {
-				fmt.Fprintf(a.humanOutput(), "writ serve closed the key %s with no run. Sending the request again with a new key.\n", key)
-			}
-			key = server.NewApplyKey(a.opts.Now())
-			hdr.Set(server.ApplyKeyHeader, key)
+		case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable:
+			lastErr, last = fmt.Errorf("writ serve answered %d", status), b
 			continue
-		case status == http.StatusTooManyRequests || status == http.StatusServiceUnavailable && outcomeOf(b) == server.OutcomeNone:
-			continue
-		case status == http.StatusServiceUnavailable:
-			if !asJSON {
-				fmt.Fprintln(a.humanOutput(), "writ serve answered 503 and did not say that no run started. Asking it whether one did.")
-			}
-			return a.askOutcome(ctx, r, key, asJSON)
 		default:
 			return nil, a.remoteFailed(asJSON, b)
 		}
 	}
-	return nil, a.remoteFailed(asJSON, last)
-}
-
-// outcomeOf is the outcome field of a refusal, "" for none.
-func outcomeOf(doc []byte) string {
-	var head struct {
-		Outcome string `json:"outcome"`
+	if last != nil {
+		return nil, a.remoteFailed(asJSON, last)
 	}
-	_ = json.Unmarshal(doc, &head)
-	return head.Outcome
-}
-
-// keyClosed reports whether an answer of POST /v1/runs says that its key
-// is closed with no run: a 409, or a 503 with outcome none, with
-// key_closed. A 503 with outcome unknown never replaces the key.
-func keyClosed(status int, doc []byte) bool {
-	var head struct {
-		Outcome   string `json:"outcome"`
-		KeyClosed bool   `json:"key_closed"`
-	}
-	if json.Unmarshal(doc, &head) != nil || !head.KeyClosed {
-		return false
-	}
-	return status == http.StatusConflict || status == http.StatusServiceUnavailable && head.Outcome == server.OutcomeNone
-}
-
-// askOutcome asks the outcome route whether a key started a run, and asks
-// again after a transport error, a 503, or a 429, up to remoteTries times.
-// started returns the run. none prints that no run started. When the route
-// does not answer, it prints the key and the command that asks later.
-func (a *App) askOutcome(ctx context.Context, r *remote, key string, asJSON bool) (*server.RunInfo, error) {
-	path := "/v1/apply-requests/" + url.PathEscape(key) + "/outcome"
-	for try := range remoteTries {
-		if try > 0 && !r.waitRetry(ctx, http.MethodPost, path, try) {
-			break
-		}
-		status, b, err := r.once(ctx, http.MethodPost, path, nil, remoteTimeout, nil)
-		if err != nil || status == http.StatusServiceUnavailable || status == http.StatusTooManyRequests {
-			continue
-		}
-		if status != http.StatusOK {
-			if !asJSON {
-				_ = a.remoteFailed(false, b)
-			}
-			break
-		}
-		var doc server.ApplyOutcome
-		if json.Unmarshal(b, &doc) != nil || doc.Format != server.FormatOutcome || !validOutcome(doc) {
-			return nil, fmt.Errorf("%w. Check whether a run started with writ show --remote --request %s",
-				a.unusable("an answer without a usable "+server.FormatOutcome+formatWords(b)), key)
-		}
-		switch doc.Outcome {
-		case server.OutcomeStarted:
-			return doc.Run, nil
-		case server.OutcomeNone:
-			if asJSON {
-				a.opts.Stdout.Write(b)
-				return nil, ErrFailed
-			}
-			fmt.Fprintf(a.humanOutput(), "error: state-io: no run started: writ serve closed the key %s of this command's requests with no run; run the command again\n", key)
-			return nil, ErrFailed
-		}
-	}
-	msg := fmt.Sprintf("writ serve did not say whether the apply request with the key %s started a run; ask later with: writ show --remote --request %s", key, key)
-	if asJSON {
-		doc, _ := json.Marshal(server.ApplyOutcome{Format: server.FormatOutcome, Key: key, Outcome: server.OutcomeUnknown,
-			Diagnostics: []server.Diagnostic{{Severity: "error", Class: "state-io", Message: msg}}})
-		a.opts.Stdout.Write(append(doc, '\n'))
-	} else {
-		fmt.Fprintf(a.humanOutput(), "error: state-io: %s\n", msg)
-	}
-	return nil, ErrFailed
-}
-
-// showRequest is writ show --remote --request KEY: the run an apply
-// request started, or that none did. The question closes a key with no
-// run. It exits 0 only for a run that started and applied.
-func (a *App) showRequest(ctx context.Context, r *remote, o ShowOptions) error {
-	if _, err := server.ParseApplyKey(o.Request); err != nil {
-		return usagef("--request: %v", err)
-	}
-	status, b, err := r.call(ctx, http.MethodPost, "/v1/apply-requests/"+url.PathEscape(o.Request)+"/outcome", nil, remoteTimeout)
-	if err != nil {
-		return err
-	}
-	var doc server.ApplyOutcome
-	if status != http.StatusOK {
-		return a.remoteFailed(o.JSON, b)
-	}
-	if err := json.Unmarshal(b, &doc); err != nil || doc.Format != server.FormatOutcome || !validOutcome(doc) {
-		return a.unusable("an answer without a usable " + server.FormatOutcome + formatWords(b))
-	}
-	if o.JSON {
-		if _, err := a.opts.Stdout.Write(b); err != nil {
-			return err
-		}
-		if doc.Run == nil || doc.Run.Status != "applied" {
-			return ErrFailed
-		}
-		return nil
-	}
-	if doc.Outcome != server.OutcomeStarted || doc.Run == nil {
-		fmt.Fprintf(a.humanOutput(), "No run started for the apply request with the key %s. The key is closed, so no request with it starts one.\n", o.Request)
-		return ErrFailed
-	}
-	fmt.Fprintf(a.humanOutput(), "The apply request with the key %s started run %s.\n", o.Request, doc.Run.ID)
-	run, err := r.get(ctx, "/v1/runs/"+url.PathEscape(doc.Run.ID), remoteTimeout)
-	if re, ok := errors.AsType[*remoteError](err); ok {
-		return a.remoteFailed(false, re.doc)
-	}
-	if err != nil {
-		return err
-	}
-	return a.printRemoteRun(false, run)
+	return nil, fmt.Errorf("the apply request got no answer after %d tries: %w; run the command again, which starts no second run", remoteTries, lastErr)
 }
 
 // errDetached means the first interrupt stopped the client following a
@@ -434,11 +315,6 @@ func (a *App) printRemoteRun(asJSON bool, doc []byte) error {
 
 func validRunAnswer(doc server.RemoteRun) bool {
 	return doc.Format == server.FormatRemoteRun && validRun(doc.Run)
-}
-
-func validOutcome(doc server.ApplyOutcome) bool {
-	return doc.Outcome == server.OutcomeNone && doc.Run == nil ||
-		doc.Outcome == server.OutcomeStarted && validRun(doc.Run)
 }
 
 func validRun(run *server.RunInfo) bool {

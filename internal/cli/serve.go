@@ -193,16 +193,6 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		}
 		fmt.Fprintf(w, "egress: providers install only from %s\n", registries)
 	}
-	for _, r := range cfg.Repos {
-		if r.WebhookSecretFile == "" {
-			continue
-		}
-		if err := server.CheckHookSecret(r.WebhookSecretFile); err != nil {
-			fmt.Fprintf(w, "webhook: repo %s: %v\n", r.Name, err)
-			continue
-		}
-		fmt.Fprintf(w, "webhook: repo %s: secret file readable\n", r.Name)
-	}
 	if a := cfg.AWS; a != nil {
 		sts := a.STSEndpoint
 		if sts == "" {
@@ -340,7 +330,7 @@ func cgroupLimitsLine(l tofu.Limits, e tofu.Enforcement) string {
 // the limits of writ serve's cgroup less what writ serve keeps. Steps then
 // fail to start processes, or the kernel kills one, before any reaches
 // its own limit. It also says where nothing but the host bounds the
-// steps' memory together, as under the NixOS module, which sets no
+// steps' memory together, as under a systemd unit that sets no
 // MemoryMax.
 func sharedLimitWarnings(l tofu.Limits, slots int, e tofu.Enforcement) []string {
 	var out []string

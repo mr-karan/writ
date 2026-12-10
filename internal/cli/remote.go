@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/forge"
+	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/server"
 )
 
@@ -93,7 +96,7 @@ func formatWords(doc []byte) string {
 }
 
 func (a *App) tofuStack() bool {
-	ents, err := a.opts.Files.ReadDir(a.opts.Dir)
+	ents, err := os.ReadDir(a.opts.Dir)
 	if err != nil {
 		return false
 	}
@@ -127,8 +130,10 @@ type RemotePlanOptions struct {
 	// plan with 429 because its plan slots are busy; 0 asks as a command
 	// always does, a few times over about 30 seconds.
 	SlotWait time.Duration
-	// MCP accepts an explicit commit for a preview.
-	commitPreview bool
+	// SkipMergeGate plans a merge request's commit that the merge gate
+	// would hold, as when the merge request has the label
+	// writ-merge-anyway.
+	SkipMergeGate bool
 }
 
 // RemotePlan sends a plan to writ serve, waits for it, and prints it. The
@@ -140,7 +145,7 @@ func (a *App) RemotePlan(ctx context.Context, o RemotePlanOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(ctx, r, o.JSON, doc, true)
+	return a.printRemotePlan(ctx, r, o.JSON, doc)
 }
 
 // sendRemotePlan sends a plan to writ serve and waits for it to end. A
@@ -169,7 +174,7 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 	if err != nil {
 		return nil, nil, err
 	}
-	req := server.PlanRequest{Format: server.FormatPlanRequest, Env: a.opts.Env, Hints: server.Hints{MergeRequest: o.HintMergeRequest}}
+	req := server.PlanRequest{Format: server.FormatPlanRequest, Env: a.opts.Env, Hints: server.Hints{MergeRequest: o.HintMergeRequest}, SkipMergeGate: o.SkipMergeGate}
 	var source string
 	switch {
 	case o.DefaultBranch:
@@ -196,7 +201,7 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 		source = "the newest commit of the default branch of " + of
 	case o.Commit != "" || o.Repo != "":
 		ci := (r.tokenFrom == tokenCI || r.tokenFrom == tokenActions) && !strings.HasPrefix(r.token, server.SessionPrefix)
-		if !ci && !o.commitPreview {
+		if !ci {
 			return nil, nil, usageHintf("writ plan --remote --default-branch --repo REPO --stack STACK", "--commit is for CI jobs")
 		}
 		if o.Stack == "" {
@@ -249,8 +254,14 @@ func (a *App) sendRemotePlan(ctx context.Context, o RemotePlanOptions) (*remote,
 		fmt.Fprintf(humanOut(a.opts.Stderr), "commit plan of %s@%s: %s, sent to %s\n", stack, cmp.Or(req.Env, server.DevEnv), source, r.base)
 	}
 	status, resp, err := a.postPlan(ctx, r, body, o.SlotWait, deadline)
+	if err == nil && status == http.StatusConflict {
+		status, resp, err = a.waitMergeGate(ctx, r, body, resp)
+	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if status == http.StatusOK {
+		return r, resp, nil
 	}
 	if status != http.StatusAccepted {
 		return nil, nil, a.remoteFailed(o.JSON, resp)
@@ -295,11 +306,20 @@ func (a *App) waitPlan(ctx context.Context, r *remote, ref string) ([]byte, erro
 }
 
 // printRemotePlan prints a writ.remote-plan/v0 document: as is with --json,
-// else the plan's text and a line that names the plan.
-func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc []byte, summaryFirst bool) error {
+// else a line that names the plan and the plan's text, with its changes
+// as printPlanText shows them.
+func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc []byte) error {
 	var p server.RemotePlan
 	if err := json.Unmarshal(doc, &p); err != nil {
 		return fmt.Errorf("writ serve sent a plan that is not %s", server.FormatRemotePlan)
+	}
+	if g := p.MergeGate; p.OK && p.Plan == nil && g != nil && g.Outcome == server.GateUnchanged {
+		if asJSON {
+			_, err := a.opts.Stdout.Write(doc)
+			return err
+		}
+		fmt.Fprintf(a.humanOutput(), "This merge request leaves %s@%s as it is at %s, the head of the default branch, so Writ made no plan.\n", g.Stack, g.Env, forge.Short(g.Head))
+		return nil
 	}
 	if _, refused := refusalDiags(doc); !refused && (p.Format != server.FormatRemotePlan || p.Plan == nil) {
 		return a.unusable("a body that is not " + server.FormatRemotePlan + " with a plan" + formatWords(doc))
@@ -310,19 +330,16 @@ func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc [
 		}
 	} else {
 		out := a.humanOutput()
-		if summaryFirst && p.Plan != nil {
+		if p.Plan != nil {
 			printPlanLine(out, p.Plan)
 		}
 		for _, d := range p.Diagnostics {
 			fmt.Fprintf(out, "%s: %s: %s\n", d.Severity, d.Class, escapeHuman(d.Message, false))
 		}
-		io.WriteString(out, p.Text)
-		if !summaryFirst && p.Plan != nil {
-			printPlanLine(out, p.Plan)
-		}
+		printPlanText(out, p)
 	}
 	if !p.OK || p.Plan == nil || p.Plan.Status == server.PlanRefused || p.Plan.Status == server.PlanFailed {
-		if !asJSON && summaryFirst && p.Plan != nil && len(p.Plan.Stacks) == 1 {
+		if !asJSON && p.Plan != nil && len(p.Plan.Stacks) == 1 {
 			plan := p.Plan
 			command := fmt.Sprintf("writ plan --remote --env %s --stack %s", plan.Env, plan.Stacks[0].Stack)
 			if r != nil && r.onDefaultBranch(ctx, plan.Source) {
@@ -333,6 +350,41 @@ func (a *App) printRemotePlan(ctx context.Context, r *remote, asJSON bool, doc [
 		return ErrFailed
 	}
 	return nil
+}
+
+// diffStyles color the lines of server.TofuDiff by their kind.
+var diffStyles = map[string]style{
+	"create": green, "delete": red, "replace": red, "update": yellow,
+	"forget": yellow, "read": cyan, "head": bold, "note": dim,
+}
+
+// printPlanText prints a plan's text. An OpenTofu plan's list of changes
+// gives way to OpenTofu's own text of the plan, as writ serve masked it,
+// in color on a terminal. A plan that keeps no such text prints
+// server.TofuDiff of its masked document in its place, under a line that
+// says so.
+func printPlanText(o out, p server.RemotePlan) {
+	doc := tofuDocument(p.Document)
+	if doc == nil {
+		io.WriteString(o, p.Text)
+		return
+	}
+	for _, l := range server.PlanAsText(p.Text, p.TofuText, p.TofuTextNote, doc) {
+		o.line(diffStyles[l.Kind].of(l.Text))
+	}
+}
+
+// tofuDocument reads a plan's document as the masked document of an
+// OpenTofu plan, which has a format_version, nil for any other document.
+// Numbers stay as written.
+func tofuDocument(raw json.RawMessage) *mask.Plan {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var p mask.Plan
+	if dec.Decode(&p) != nil || p.FormatVersion == "" {
+		return nil
+	}
+	return &p
 }
 
 func (r *remote) onDefaultBranch(ctx context.Context, source server.PlanSourceInfo) bool {
@@ -370,6 +422,15 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 				fmt.Fprintln(w, escapeHuman(v.Fix, false))
 			}
 		}
+	case server.PlanPreview:
+		fmt.Fprintf(w, "Plan %s for %s (%s) is a preview.\nMade by %s, %s.\n", p.ID, p.Env, strings.Join(stacks, ", "), who, from)
+		// A preview's verdict for a CI job or a person without apply says
+		// why they cannot apply, which no one can do for a preview.
+		if v := p.ApplyVerdict; v != nil && v.Reason == server.ApplyNotDefaultBranch && v.Fix != "" {
+			fmt.Fprintln(w, escapeHuman(v.Fix, false))
+		} else {
+			fmt.Fprintln(w, "Merge the change, then apply the default-branch plan.")
+		}
 	case "planning":
 		fmt.Fprintf(w, "Plan %s for %s (%s), by %s, is still planning.\n", p.Ref, p.Env, strings.Join(stacks, ", "), who)
 	case "no-changes":
@@ -387,35 +448,21 @@ func printPlanLine(w io.Writer, p *server.PlanInfo) {
 			fmt.Fprintf(w, "Run %s applied it: writ show --remote %s\n", p.Run, p.Run)
 		}
 	}
-	for _, event := range p.History {
-		if event.To == server.PlanRejected {
-			fmt.Fprintf(w, "Rejected by %s: %s\n", escapeHuman(cmp.Or(event.By, event.Person), false), escapeHuman(event.Reason, false))
-		}
-	}
-	for _, approval := range p.RecordedApprovals {
-		fmt.Fprintf(w, "Past approval by %s on %s.\n", escapeHuman(cmp.Or(approval.Display, approval.Person), false), escapeHuman(approval.At, false))
-	}
 }
 
 // ShowOptions are the flags of `writ show --remote ID`: a plan's id or
-// ref, or a run's id. Request, in place of ID, is the key of an apply
-// request.
+// ref, or a run's id.
 type ShowOptions struct {
-	JSON    bool
-	ID      string
-	Request string
+	JSON bool
+	ID   string
 }
 
-// Show prints a plan writ serve keeps, by its id or its ref, or a run, or
-// the outcome of an apply request by its key.
+// Show prints a plan writ serve keeps, by its id or its ref, or a run.
 func (a *App) Show(ctx context.Context, o ShowOptions) (err error) {
 	defer escapeError(&err, o.JSON)
 	r, err := a.remote(ctx)
 	if err != nil {
 		return err
-	}
-	if o.Request != "" {
-		return a.showRequest(ctx, r, o)
 	}
 	doc, err := r.get(ctx, "/v1/plans/"+url.PathEscape(o.ID), remoteTimeout)
 	// A plan's ref and a run's id look alike: an id that names no plan
@@ -435,7 +482,7 @@ func (a *App) Show(ctx context.Context, o ShowOptions) (err error) {
 	if err != nil {
 		return err
 	}
-	return a.printRemotePlan(ctx, r, o.JSON, doc, true)
+	return a.printRemotePlan(ctx, r, o.JSON, doc)
 }
 
 // RemoteRuns is `writ runs --remote`: the runs writ serve started in

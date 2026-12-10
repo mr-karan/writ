@@ -64,6 +64,16 @@
 {{- end}}
 {{end}}
 
+{{define "plan-changes"}}{{if .ID}}{{range .Stacks}} <span class="pl-changes">{{template "n" (exact .Changes)}} {{noun (exact .Changes) "change" "changes"}}</span>{{end}} {{template "risks" .Risks}}{{end}}{{end}}
+
+{{define "pending"}}
+<ul class="rows pending">
+{{- range .}}{{$r := .}}{{$p := .Plan}}
+<li><a class="row" href="{{.Href}}" data-record="{{planRecord $p}}"><span class="dot dot-{{tone $p.Status}}" aria-hidden="true"></span><span class="row-main"><span class="row-title">{{.Where}} {{template "status" $p.Status}}{{template "plan-changes" $p}}</span><span class="row-sub">{{with $p.Merge}}<code>{{$r.Merge}}</code>{{with .Title}} <span class="msg" data-field="merge.title">{{.}}</span>{{end}}{{with .Display}}, merged by <span class="ref" data-field="merge.display">{{.}}</span>{{end}}{{else}}{{template "started-by" $p}}{{if ne $p.StartedBy "writ"}}<span class="ref" data-field="author.display">{{$p.Author.Display}}</span>{{end}}{{end}}{{with $p.Source.Commit}} · commit <code>{{short .}}</code>{{end}}</span></span>{{if eq $p.Status "ready"}}<span class="button primary small">Review and apply</span>{{end}}<span class="row-time"><span class="sr-only">{{if eq $p.Status "planning"}}asked{{else}}made{{end}} </span>{{template "when" (or $p.MadeAt $p.RequestedAt)}}</span></a></li>
+{{- end}}
+</ul>
+{{end}}
+
 {{define "rows"}}
 <ul class="rows">
 {{- range .}}

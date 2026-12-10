@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"path"
@@ -28,13 +29,10 @@ const addTimeout = 2 * time.Minute
 const commitReadTimeout = 2 * time.Minute
 
 // discovered is one stack as the control database keeps a commit's
-// discovery. Tofu is set on every stack: a commit read before writ serve
-// refused Writ's retired language may hold stacks without it, which
-// stacksOf leaves out.
+// discovery.
 type discovered struct {
 	Dir       string          `json:"dir"`
 	Providers []repo.Provider `json:"providers"`
-	Tofu      bool            `json:"tofu,omitempty"`
 }
 
 // forgeClient is a forge of the config with its client.
@@ -141,7 +139,7 @@ func (s *Server) discover(snap *repo.Snapshot, name string) (control.Commit, err
 	}
 	stacks := make([]discovered, len(found))
 	for i, f := range found {
-		stacks[i] = discovered{Dir: f.Dir, Providers: f.Providers, Tofu: true}
+		stacks[i] = discovered{Dir: f.Dir, Providers: f.Providers}
 	}
 	ds := []Diagnostic{}
 	for _, d := range diags {
@@ -192,9 +190,6 @@ func refusedRepo(status int, format string, args ...any) *repoError {
 func forgeRefusal(err error) *repoError {
 	if rl, ok := errors.AsType[*forge.RateLimitError](err); ok {
 		return &repoError{status: http.StatusServiceUnavailable, class: diag.Provider, msg: err.Error(), retryAfter: max(time.Until(rl.Until), time.Second)}
-	}
-	if _, ok := errors.AsType[*repo.WritFilesError](err); ok {
-		return &repoError{status: http.StatusBadRequest, class: diag.Usage, msg: err.Error()}
 	}
 	if errors.Is(err, forge.ErrNotFound) {
 		return &repoError{status: http.StatusNotFound, class: diag.Usage, msg: err.Error()}
@@ -389,17 +384,15 @@ func longestPrefix(repos []control.Repo, name string) (control.Repo, bool) {
 func stacksOf(c control.Commit) []discovered {
 	var all []discovered
 	_ = json.Unmarshal(c.Stacks, &all)
-	return slices.DeleteFunc(all, func(d discovered) bool { return !d.Tofu })
+	return all
 }
 
-// repoInfo is a repository as the API shows it. It holds no credential,
-// nor the name of its webhook secret file.
+// repoInfo is a repository as the API shows it. It holds no credential.
 func (s *Server) repoInfo(r control.Repo) RepoInfo {
 	return RepoInfo{
 		Name: r.Name, Forge: r.Forge, Kind: string(r.Kind), ForgeURL: r.ForgeURL, Project: r.Project, ProjectID: r.ProjectID,
 		Path: r.Path, Prefix: r.Prefix, DefaultBranch: r.DefaultBranch, WebURL: r.WebURL, Origin: r.Origin, AddedBy: r.AddedBy,
 		AddedAt: stamp(r.AddedAt), Head: r.Head, HeadReadAt: stamp(r.HeadReadAt), PolledAt: stamp(r.PolledAt), Error: r.Error, ErrorAt: stamp(r.ErrorAt),
-		Hook: s.hasHook(r), HookAt: stamp(r.HookAt),
 	}
 }
 
@@ -546,7 +539,7 @@ func (s *Server) getRepo(w http.ResponseWriter, r *http.Request) {
 }
 
 // poll polls each repository's default branch every PollEvery, when it is
-// set, and reads each repository a webhook queued as it is queued, until
+// set, and reads each repository queuePoll queued as it is queued, until
 // ctx ends. Close waits for it.
 func (s *Server) poll(ctx context.Context) {
 	sourceFailures := make(map[string]pollSourceFailures)
@@ -563,8 +556,8 @@ func (s *Server) poll(ctx context.Context) {
 			return
 		case <-tick:
 			s.pollOnce(ctx, sourceFailures)
-		case <-s.hooks.wake:
-			s.pollHooked(ctx, sourceFailures)
+		case <-s.pollWake:
+			s.pollQueued(ctx, sourceFailures)
 		}
 	}
 }
@@ -587,33 +580,35 @@ func (s *Server) pollOnce(ctx context.Context, sourceFailures map[string]pollSou
 		if ctx.Err() != nil {
 			return
 		}
-		if s.pollDue(r) {
-			s.pollRepo(ctx, r, sourceFailures)
-		}
+		s.pollRepo(ctx, r, sourceFailures)
 	}
 }
 
-// pollDue reports whether the poll reads r now. A repository without a
-// webhook is read at each poll; one with a webhook only once
-// PollEveryWithHook passed since its last read, within half a poll, so a
-// read the tick runs a moment early is not put off a whole poll.
-func (s *Server) pollDue(r control.Repo) bool {
-	if !s.hasHook(r) || r.PolledAt.IsZero() {
-		return true
+// queuePoll asks the poll to read the repository named name now.
+func (s *Server) queuePoll(name string) {
+	s.pollMu.Lock()
+	s.pollQueue[name] = true
+	s.pollMu.Unlock()
+	select {
+	case s.pollWake <- struct{}{}:
+	default:
 	}
-	return s.now().Sub(r.PolledAt) >= s.cfg.PollEveryWithHook-s.cfg.PollEvery/2
 }
 
-// pollHooked reads the head of each repository a webhook queued.
-func (s *Server) pollHooked(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
-	for _, name := range s.hooks.take() {
+// pollQueued reads the head of each repository queuePoll queued.
+func (s *Server) pollQueued(ctx context.Context, sourceFailures map[string]pollSourceFailures) {
+	s.pollMu.Lock()
+	names := slices.Collect(maps.Keys(s.pollQueue))
+	clear(s.pollQueue)
+	s.pollMu.Unlock()
+	for _, name := range names {
 		if ctx.Err() != nil {
 			return
 		}
 		r, err := s.store.Repo(ctx, name)
 		if err != nil {
 			if !errors.Is(err, control.ErrNotFound) && ctx.Err() == nil {
-				s.log.Error("read a repository a webhook queued", "repo", name, "err", err)
+				s.log.Error("read a queued repository", "repo", name, "err", err)
 			}
 			continue
 		}

@@ -87,7 +87,7 @@ func TestPlanRole(t *testing.T) {
 	tok := f.mrToken(nil, nil)
 	r := f.do("POST", "/v1/plans", tok, planRequest(nil))
 	ref := r.doc["plan"].(map[string]any)["ref"].(string)
-	if got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil); got.doc["plan"].(map[string]any)["status"] != "ready" {
+	if got := f.do("GET", "/v1/plans/"+ref+"?wait=10s", tok, nil); got.doc["plan"].(map[string]any)["status"] != "preview" {
 		t.Fatalf("the plan: %s", got.body)
 	}
 

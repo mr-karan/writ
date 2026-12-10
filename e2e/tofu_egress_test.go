@@ -274,7 +274,7 @@ output "from_module" {
 
 	listed := plan("listed", "192.0.2.10:8080")
 	// The plan creates random_pet.name, so the plan has one change.
-	if status := listed["plan"].(map[string]any)["status"]; status != "ready" {
+	if status := listed["plan"].(map[string]any)["status"]; status != "preview" {
 		t.Fatalf("the plan of a module on the listed host is %v:\n%s\n%s", status, listed["text"], s.log.String())
 	}
 	if !strings.Contains(listed["text"].(string), "from_module") {

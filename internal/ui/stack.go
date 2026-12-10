@@ -34,6 +34,9 @@ type stackData struct {
 	Query, GroupBy string
 	Applies        *appliesTable
 	Plans          *server.RemotePlans
+	// Pending is the plan of the stack@env's default branch that waits
+	// for an apply, which the page shows above its tabs.
+	Pending []pendingRow
 }
 
 // driftBox is the drift view of a stack: its drift and how often writ
@@ -45,7 +48,9 @@ type driftBox struct {
 }
 
 // stack shows one stack@env: its resources, its drift, its runs, or its
-// plans. It never shows a state value, because the state index keeps none.
+// plans. It shows no state value, because the state index keeps none; each
+// resource of a stack on the http backend links stackResource, which shows
+// its attributes from writ serve's masked state.
 func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
@@ -82,6 +87,10 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	if !d.DriftFailed {
 		d.DriftLabel, d.DriftTone = "not checked", "none"
+	}
+	var pending server.RemotePlans
+	if f.also(link("/v1/plans", "pending", "true", "env", d.Env, "stack", d.Stack), &pending) {
+		d.Pending = pendingRows(pending.Plans, func(string) bool { return true })
 	}
 	if every, err := time.ParseDuration(drift.Every); err == nil && every > 0 {
 		d.DriftEvery = span{drift.Every, fmt.Sprintf("PT%dS", int(every.Seconds()))}
@@ -135,6 +144,9 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		}
 		v := groupResources(index.Resources, check, d.Query, d.GroupBy)
 		v.linkDrift(link("/ui/stack", "stack", d.Stack, "env", d.Env, "view", "drift"))
+		if index.Backend == "http" {
+			v.linkState(d.Stack, d.Env)
+		}
 		d.Resources = &v
 	}
 	p.Data = d

@@ -78,7 +78,6 @@ func TestApplyGateVerdicts(t *testing.T) {
 		{"no changes", ApplyNoChanges, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Status = control.NoChanges }},
 		{"already applied", ApplyPlanStatus, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Status = control.Applied }},
 		{"environment removed", ApplyNoEnvironment, func(c *Config, _ *control.Plan, _ *principal, _ *applyOptions) { c.Envs = nil }},
-		{"speculative", ApplySpeculative, func(_ *Config, p *control.Plan, _ *principal, _ *applyOptions) { p.Source.Commit = "" }},
 		{"CI job", ApplyPersonRequired, func(_ *Config, _ *control.Plan, pr *principal, _ *applyOptions) {
 			*pr = principal{tok: &oidc.Token{}, info: Principal{Kind: control.CIJob}, teams: pr.teams}
 		}},
@@ -111,6 +110,7 @@ func TestApplyConflictRefusalVerdicts(t *testing.T) {
 		want ApplyReason
 	}{
 		{"busy", control.ErrBusy, ApplyBusy},
+		{"stack moved", &control.MovedStateError{Env: "prod", From: "app", To: "web"}, ApplyStackMoved},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Server{}

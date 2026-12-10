@@ -211,7 +211,7 @@ func TestTofuEgressOff(t *testing.T) {
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	p, _ := f.planCommit(tofuFiles(), "off")
-	if p.Plan.Status != "ready" || string(p.Network) != "null" {
+	if p.Plan.Status != "preview" || string(p.Network) != "null" {
 		t.Fatalf("plan %+v, network %s", p.Plan, p.Network)
 	}
 	if runner.fillNets[0] != nil || runner.fillEnvs[0] != nil {
@@ -327,7 +327,7 @@ func TestTofuEgressPlanMarks(t *testing.T) {
 		return tofu.Plan{File: []byte("saved"), JSON: []byte(tofuPlanJSON)}, nil
 	}
 	p, _ := f.planCommit(tofuFiles(), "egress-mask")
-	if p.Plan.Status != "ready" {
+	if p.Plan.Status != "preview" {
 		t.Fatalf("plan %+v\n%s", p.Plan, p.Text)
 	}
 	want := []server.NetworkDestination{{Host: "(sensitive).example.org", Port: 443, Verdict: "refused", Reason: "not in the list", Count: 1}}
@@ -494,7 +494,7 @@ func TestTofuEgressProviderRegistries(t *testing.T) {
 			fills := len(runner.fills)
 			runner.mu.Unlock()
 			if tt.want == "" {
-				if p.Plan.Status != "ready" || fills != 1 {
+				if p.Plan.Status != "preview" || fills != 1 {
 					t.Fatalf("plan %+v after %d installs\n%s", p.Plan, fills, p.Text)
 				}
 				return

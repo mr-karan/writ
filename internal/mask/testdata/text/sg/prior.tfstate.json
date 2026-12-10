@@ -1,0 +1,94 @@
+{
+  "version": 4,
+  "terraform_version": "1.13.9",
+  "serial": 1,
+  "lineage": "7d0a4c0e-6f6b-4d0c-9a53-2f6f5f1c9a10",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_security_group",
+      "name": "edge",
+      "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 1,
+          "attributes": {
+            "arn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-0123456789abcdef0",
+            "description": "Edge load balancer",
+            "egress": [],
+            "id": "sg-0123456789abcdef0",
+            "ingress": [
+              {
+                "cidr_blocks": [
+                  "198.51.100.75/32",
+                  "203.0.113.118/32"
+                ],
+                "description": "Allow HTTPS from the deploy hosts",
+                "from_port": 443,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 443
+              },
+              {
+                "cidr_blocks": [
+                  "198.51.100.75/32"
+                ],
+                "description": "Allow SSH from the deploy hosts",
+                "from_port": 22,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 22
+              },
+              {
+                "cidr_blocks": [
+                  "192.0.2.0/24"
+                ],
+                "description": "Allow HTTP from the office",
+                "from_port": 80,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 80
+              },
+              {
+                "cidr_blocks": [
+                  "192.0.2.0/24",
+                  "198.51.100.0/24"
+                ],
+                "description": "Allow metrics from the monitors",
+                "from_port": 9100,
+                "ipv6_cidr_blocks": [],
+                "prefix_list_ids": [],
+                "protocol": "tcp",
+                "security_groups": [],
+                "self": false,
+                "to_port": 9100
+              }
+            ],
+            "name": "edge",
+            "name_prefix": "",
+            "owner_id": "123456789012",
+            "region": "us-east-1",
+            "revoke_rules_on_delete": false,
+            "tags": {},
+            "tags_all": {},
+            "timeouts": null,
+            "vpc_id": "vpc-0a1b2c3d4e5f67890"
+          },
+          "sensitive_attributes": [],
+          "private": ""
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

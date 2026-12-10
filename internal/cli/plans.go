@@ -132,15 +132,3 @@ func (a *App) RemotePlans(ctx context.Context, o PlansOptions) (err error) {
 	}
 	return nil
 }
-
-func (r *remote) planPage(ctx context.Context, q url.Values) (server.RemotePlans, error) {
-	doc, err := r.get(ctx, "/v1/plans?"+q.Encode(), remoteTimeout)
-	if err != nil {
-		return server.RemotePlans{}, err
-	}
-	var page server.RemotePlans
-	if json.Unmarshal(doc, &page) != nil || page.Format != server.FormatRemotePlans || !page.OK {
-		return server.RemotePlans{}, fmt.Errorf("writ serve sent a body that is not %s", server.FormatRemotePlans)
-	}
-	return page, nil
-}

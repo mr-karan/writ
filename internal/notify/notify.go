@@ -74,10 +74,6 @@ var Events = []EventKind{
 
 // ParseEvent parses a configurable event kind.
 func ParseEvent(s string) (EventKind, error) {
-	switch s {
-	case "approval-needed", "rejected":
-		return "", fmt.Errorf("notification event %q was removed; delete it", s)
-	}
 	if slices.Contains(Events, EventKind(s)) {
 		return EventKind(s), nil
 	}

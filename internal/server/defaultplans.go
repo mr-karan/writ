@@ -276,6 +276,6 @@ func (s *Server) headIsLive(ctx context.Context, r control.Repo, client forge.Cl
 		return true
 	}
 	s.log.Info("wait for the poll to read the default branch head", "repo", r.Name, "read", r.Head, "head", head)
-	s.hooks.queue(r.Name)
+	s.queuePoll(r.Name)
 	return false
 }

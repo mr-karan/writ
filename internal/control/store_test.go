@@ -183,6 +183,11 @@ func testPlanLifecycle(t *testing.T, s *control.Store, loc string) {
 	res := control.PlanResult{
 		ID: "3f9c2a7e5b1d48c09e6a2f71b4d8c5e0", Status: "ready", MadeAt: t0.Add(time.Second), ExpiresAt: t0.Add(24 * time.Hour),
 		Risks: []string{"create"}, Changes: 1, Document: json.RawMessage(`{"format":"writ.plan.json/v2"}`), Text: "Plan: 1 create.", Saved: []byte("saved"),
+		TofuText: "\n  # random_pet.a will be created\n",
+	}
+	// A plan that has not ended has no text of OpenTofu's.
+	if text, note, err := s.PlanTofuText(ctx, "REF1"); err != nil || text != "" || note != "" {
+		t.Fatalf("the text of a plan that has not ended: %q, %q, %v", text, note, err)
 	}
 	if err := s.FinishPlan(ctx, "REF1", res, control.Entry{At: t0, Request: "r1", Kind: "plan-finished", Decision: control.NoDecision, Plan: res.ID}); err != nil {
 		t.Fatal(err)
@@ -193,6 +198,13 @@ func testPlanLifecycle(t *testing.T, s *control.Store, loc string) {
 	byID, err := s.Plan(ctx, res.ID, t0.Add(time.Hour))
 	if err != nil || byID.Ref != "REF1" || byID.Status != "ready" || byID.Changes != 1 {
 		t.Fatalf("got %+v, %v", byID, err)
+	}
+	// The plan keeps OpenTofu's text as it was given, by the plan's ref.
+	if text, note, err := s.PlanTofuText(ctx, "REF1"); err != nil || text != res.TofuText || note != "" {
+		t.Fatalf("the plan's text of OpenTofu's: %q, %q, %v", text, note, err)
+	}
+	if _, _, err := s.PlanTofuText(ctx, "REF9"); !errors.Is(err, control.ErrNotFound) {
+		t.Fatalf("the text of no plan: %v", err)
 	}
 	if saved, err := s.SavedPlan(ctx, res.ID); err != nil || string(saved) != "saved" {
 		t.Fatalf("saved %q, %v", saved, err)

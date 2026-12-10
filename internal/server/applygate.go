@@ -31,7 +31,6 @@ const (
 	ApplyNoChanges         ApplyReason = "no-changes"
 	ApplyPlanStatus        ApplyReason = "plan-status"
 	ApplyNoEnvironment     ApplyReason = "no-environment"
-	ApplySpeculative       ApplyReason = "speculative"
 	ApplyNoSavedPlan       ApplyReason = "no-saved-plan"
 	ApplySourceChanged     ApplyReason = "source-changed"
 	ApplySourceUnavailable ApplyReason = "source-unavailable"
@@ -122,10 +121,6 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, o
 		}
 		opts.override = strings.TrimSpace(opts.override)
 	}
-	if (p.Status.Live() || p.Status == control.NoChanges) && p.Source.Commit == "" && !s.cfg.Dev {
-		return blockApply(ApplySpeculative, diag.SavedPlan, http.StatusConflict,
-			"This speculative plan is of files a client sent", "Push the commit and plan it."), nil
-	}
 	if p.Status == control.NoChanges {
 		if opts.override != "" {
 			return unusedOverrideVerdict(), nil
@@ -133,6 +128,18 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, o
 		c := planStatusVerdict(p)
 		c.grants = check.grants
 		return c, nil
+	}
+	if p.Status == control.Preview {
+		// A preview says what a plan of the default branch would need,
+		// as a ready plan of another ref does.
+		c, err := s.applyDefaultBranch(ctx, p)
+		if re, ok := errors.AsType[*repoError](err); ok {
+			return sourceUnavailableVerdict(re), nil
+		}
+		if err != nil || !c.Allowed() {
+			return c, err
+		}
+		return planStatusVerdict(p), nil
 	}
 	if !p.Status.Live() {
 		c := planStatusVerdict(p)
@@ -254,8 +261,9 @@ func planStatusVerdict(p control.Plan) applyCheck {
 		return c
 	case control.NoChanges:
 		return blockApply(ApplyNoChanges, diag.State, http.StatusConflict, "This plan changes no resource", "")
-	case control.Rejected:
-		return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, "This plan was rejected", "Plan again.")
+	case control.Preview:
+		return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict, "This plan is a preview of "+refWords(p.Source.Ref),
+			"Merge the change, then apply the default-branch plan.")
 	case control.RefusedPlan:
 		var d policy.Decision
 		if json.Unmarshal(p.Policy, &d) == nil && d.Outcome.Denies() {

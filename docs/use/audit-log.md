@@ -8,8 +8,7 @@ Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or 
 - Grants matching the rows you want to read:
   - Rows listing stacks require `read` on every stack in the row.
   - Environment-only rows require `read` on at least one stack in that environment.
-  - [Webhook](../ci/webhooks.md) delivery rows require `read` on at least one stack of that pinned repository's current default branch (matching Git host and project ID).
-  - Server-wide rows (server starts, sign-ins and sign-outs, `GET /v1/whoami`, failed auth, repository additions, and unmatched webhooks) require global `admin` (`envs = ["*"]`, `stacks = ["**"]`).
+  - Server-wide rows (server starts, sign-ins and sign-outs, `GET /v1/whoami`, failed auth, repository additions, and older webhook deliveries) require global `admin` (`envs = ["*"]`, `stacks = ["**"]`).
 
 ## 1. List the newest audit rows
 

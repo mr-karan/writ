@@ -1,6 +1,6 @@
 # Supported platforms and limits
 
-Writ plans and applies OpenTofu 1.13.9 stacks on your own Linux server, with Rego policy enforcement, Linux run isolation, scheduled drift checks, Slack and webhook notifications, a synchronous audit log, bulk imports, and an MCP server for coding agents.
+Writ plans and applies OpenTofu 1.13.9 stacks on your own Linux server, with Rego policy enforcement, Linux run isolation, scheduled drift checks, Slack and webhook notifications, a synchronous audit log, and bulk imports.
 
 ## What ships today
 
@@ -10,10 +10,10 @@ Writ plans and applies OpenTofu 1.13.9 stacks on your own Linux server, with Reg
 - Each run is isolated with a dedicated `provider_uids` UID, Linux user/mount/PID/IPC namespaces, cgroup v2 resource limits, a seccomp filter, `nftables` EC2 metadata blocking, module-source allow-listing, and an opt-in per-run egress proxy ([Run isolation and egress](../server/run-isolation.md)).
 - OPA Rego policies run at plan and apply time with `conftest` parity and no override for mandatory denials ([Write and test policies](../policies/write-a-policy.md)).
 - Scheduled drift checks (`drift` block) and asynchronous Slack or HMAC-signed JSON webhook notifications (`notify` block) report drift, failures, applies, outside writes, and ready plans ([Drift checks](../use/drift.md), [Notifications](../ci/notifications.md)).
-- Writ polls GitHub repositories (github.com or GitHub Enterprise Server, with a fine-grained read token) and GitLab projects, accepts verified push webhooks (`POST /v1/hooks/{forge}/{repo}`) to trigger immediate default-branch reads with periodic polling as a backstop, generates CI config with `writ ci github` and `writ ci gitlab`, and fetches GitHub Actions ID tokens in the CLI ([Repositories](../server/repositories.md), [Webhooks](../ci/webhooks.md), [Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
+- Writ polls GitHub repositories (github.com or GitHub Enterprise Server, with a fine-grained read token) and GitLab projects, generates CI config with `writ ci github` and `writ ci gitlab`, and fetches GitHub Actions ID tokens in the CLI ([Repositories](../server/repositories.md), [Set up GitHub Actions](../ci/github-actions.md), [Set up GitLab CI](../ci/gitlab-ci.md)).
 - The built-in control UI at `/ui/` (overview, stacks, plan review, stack resources and drift, runs, repos, access, settings, and `/ui/audit`) is backed by a synchronous audit log ([Control UI](../use/control-ui.md), [Audit log](../use/audit-log.md)).
-- `writ import bulk` and `writ import accept` import existing objects, and `writ mcp` and `writ agent init` connect coding agents ([Import existing objects](../use/import.md), [Use Writ with a coding agent](../agents/agents.md)).
-- Every command except `serve`, `mcp`, `ci`, and `help` supports `--json` output ([Commands](../cli/commands.md), [JSON output](../cli/json-output.md)).
+- `writ import bulk` and `writ import accept` import existing objects ([Import existing objects](../use/import.md)).
+- Every command except `serve`, `ci`, and `help` supports `--json` output ([Commands](../cli/commands.md), [JSON output](../cli/json-output.md)).
 
 ## How it's tested
 
@@ -30,11 +30,11 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state (no `tofu workspace`).
 - Team `writ serve` instances require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. The CLI builds for Linux and macOS (`amd64`, `arm64`), though macOS binaries are cross-built on Linux and haven't been tested on macOS.
 - Run one `writ serve` process per Postgres database. A second process marks the first process's in-flight runs as `failed` and releases their locks.
-- GitHub and GitLab are the remote Git hosts Writ polls and accepts webhooks from (`writ serve --dev` also reads local Git repos). On both hosts, a person applies the default-branch plan in Writ.
+- GitHub and GitLab are the remote Git hosts Writ polls (`writ serve --dev` also reads local Git repos). On both hosts, a person applies the default-branch plan in Writ.
 - Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles via STS only. Other cloud providers read credentials from `provider_env` secret files.
 - At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
 - Merge request comments show up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops aren't sent ([Merge request comments](../ci/merge-request-comments.md)).
-- S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, webhooks, and bulk imports are verified against local stand-ins, without contacting live cloud, GitHub, or GitLab accounts.
+- S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, and bulk imports are verified against local stand-ins, without contacting live cloud, GitHub, or GitLab accounts.
 - `writ import bulk` covers the AWS and Nomad patterns it has been tested against; see [Import existing objects](../use/import.md).
 
 ## Not built yet
@@ -43,6 +43,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 
 - Multi-node active-active `writ serve`.
 - A GitHub App for repository reads (a `github` forge reads with a fine-grained token).
+- The [merge gate](../ci/gitlab-ci.md#the-merge-gate) for GitHub pull requests. It checks GitLab merge request pipelines only.
 - Built-in STS role brokers for clouds other than AWS.
 - Multi-stack atomic plans and `--changed` stack detection on the server.
 - `writ login --print-token` and `writ serve --init`.

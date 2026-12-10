@@ -47,7 +47,7 @@ export const sprawl = {
   eyebrow: 'Already in core',
   title: 'CI glue and a SaaS bill. Or one Go binary.',
   subhead:
-    'Role separation, sealed state, OPA Rego policy, secret masking, drift checks, audit logs, and an MCP server ship in one binary and run next to Postgres.',
+    'Role separation, sealed state, OPA Rego policy, secret masking, drift checks, and audit logs ship in one binary and run next to Postgres.',
   beforeLabel: 'Typical OpenTofu stack',
   beforeFoot: 'scattered keys · fragile scripts · metered tiers',
   beforeItems: [
@@ -73,7 +73,7 @@ export const sprawl = {
     'control UI',
     'audit log',
     'Linux isolation',
-    'writ mcp',
+    'PR & MR comments',
     'bulk import',
     'Slack & webhooks',
   ],
@@ -122,12 +122,6 @@ export const compare = {
       ciMark: 'partial' as const,
       ciText: 'Scattered across CI job histories and retention limits.',
       writText: 'Synchronous Postgres audit row committed before each response, queryable in the UI, CLI, and API.',
-    },
-    {
-      topic: 'Coding agents',
-      ciMark: 'no' as const,
-      ciText: 'No boundary between agent plans and cloud write access.',
-      writText: 'Built-in writ mcp gives agents read and plan access with zero cloud credentials or apply rights.',
     },
   ],
   linkText: 'See the full comparison (CI, Atlantis, OTF, Terrakube, Spacelift, HCP Terraform)',
@@ -215,12 +209,12 @@ export const features = {
       href: '/docs/use/audit-log',
     },
     {
-      id: 'mcp',
+      id: 'comments',
       num: '05',
-      title: 'MCP server for agents',
-      text: 'Connect coding agents via writ mcp to inspect state and request plans, while applies stay with signed-in teammates.',
-      tag: 'writ mcp · plan only',
-      href: '/docs/agents/agents',
+      title: 'Plans on the pull request',
+      text: 'Writ posts each plan as a comment on the pull request or merge request, then updates the comment after merge with the apply results.',
+      tag: 'GitHub · GitLab',
+      href: '/docs/ci/merge-request-comments',
     },
     {
       id: 'import',
@@ -246,7 +240,7 @@ export const commitments = [
   {
     eyebrow: 'Zero lock-in',
     title: 'Keep S3 or move anytime',
-    text: "Use Writ's sealed Postgres HTTP backend or keep your existing S3 state buckets. Migrate state in either direction when you want.",
+    text: "Use Writ's sealed Postgres HTTP backend or keep your existing S3 state buckets. Move a stack from S3 to Writ when you want.",
   },
   {
     eyebrow: 'Small footprint',
@@ -261,5 +255,5 @@ export const tryIt = {
   primaryCta: { text: 'Read the quick start', href: '/docs/get-started/quick-start' },
   secondaryLink: { text: 'Install options', href: '/docs/get-started/install' },
   agentPrompt:
-    'Install Writ and set up a local OpenTofu control plane on this machine. Follow https://writ.mrkaran.dev/raw/get-started/quick-start.md, install writ with the signed install script, start writ serve --dev, and connect writ mcp so you can plan stacks without cloud credentials.',
+    'Install Writ and set up a local OpenTofu control plane on this machine. Follow https://writ.mrkaran.dev/raw/get-started/quick-start.md, install writ with the signed install script, start writ serve --dev, and plan the example stack from the quick start.',
 } as const;

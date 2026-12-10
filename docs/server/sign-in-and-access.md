@@ -188,7 +188,7 @@ To find a person's `sub`, read it in your IdP or have them run `writ login URL` 
 
 `admin` has two scopes depending on the grant's `stacks` and `envs`:
 
-- **Any `admin` grant** (any `stacks` and `envs`): list and revoke sessions (`GET /v1/sessions`, `DELETE /v1/sessions/{id}`), view `limits` and `retention` in `GET /v1/config`, read `GET /v1/policy`, and read `started` apply outcomes for other principals (`POST /v1/apply-requests/{key}/outcome`).
+- **Any `admin` grant** (any `stacks` and `envs`): list and revoke sessions (`GET /v1/sessions`, `DELETE /v1/sessions/{id}`), view `limits` and `retention` in `GET /v1/config`, and read `GET /v1/policy`.
 - **Global `admin`** (`envs = ["*"]` and `stacks` covering every depth up to 64 parts, such as `stacks = ["**"]`): add repositories via `POST /v1/repos` (`writ repo add`) and read server-wide or unmatched audit rows in `GET /v1/audit`.
 
 ## Troubleshooting

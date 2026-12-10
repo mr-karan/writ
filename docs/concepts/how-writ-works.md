@@ -27,8 +27,8 @@ Planning starts from `writ plan --remote` in a clean Git working tree, or from a
 1. Install lock-file providers into `tofu.plugin_cache` from a synthetic config. Stack code never gets write access to the cache.
 2. Take a free `provider_uids` UID and start Linux user, mount, PID, and IPC namespaces with a read-only filesystem view, the seccomp filter, and per-step cgroup limits ([Run isolation and egress](../server/run-isolation.md)).
 3. Run `tofu init -lockfile=readonly` with no cloud credentials.
-4. Assume `plan_role` through STS and run `tofu plan -lock=false`, with a read-only state token on the HTTP backend or a read-only role on S3. Copy the saved plan at once into a sealed in-memory file and run `tofu show -json` on that copy, so the plan document, policy input, plan ID, and sealed plan share the same bytes.
-5. Pass the plan JSON through Writ's mask: sensitive marks, learned values and their encodings, secret-named keys, `provider_env`, the assumed STS credentials, and the prior state's sealed [secret set](glossary.md).
+4. Assume `plan_role` through STS and run `tofu plan -lock=false`, with a read-only state token on the HTTP backend or a read-only role on S3. Copy the saved plan at once into a sealed in-memory file and run `tofu show -json` on that copy, so the plan document, policy input, plan ID, and sealed plan share the same bytes. A second `tofu show` on the same copy, without the run's cloud credentials, prints the plan's text for people.
+5. Pass the plan JSON and [the plan's text](../server/secrets.md#opentofus-plan-text) through Writ's mask: sensitive marks, learned values and their encodings, `provider_env`, the assumed STS credentials, and the prior state's sealed [secret set](glossary.md).
 
 ### 3. Policy evaluation and sealing
 
@@ -36,6 +36,7 @@ If `policy` is configured, Writ evaluates every Rego set in a bounded child proc
 
 - A mandatory deny sets `refused` and discards the saved plan.
 - A plan that changes nothing becomes [`no-changes`](#a-plan-that-changes-nothing): no saved plan, nothing to apply.
+- A plan with changes of any ref but the default branch becomes `preview`: no saved plan, nothing to apply.
 - Otherwise Writ computes the [plan ID](#what-the-plan-id-covers) and seals the saved plan, bound to the plan ID, stack, and env.
 
 ## Plan statuses
@@ -45,7 +46,8 @@ Read lifecycle transitions in `history` on `GET /v1/plans/{id}`.
 | Status | Meaning |
 | --- | --- |
 | `planning` | `writ serve` is running `tofu plan`. |
-| `ready` | Saved plan with changes. The apply checks still enforce the source, grants, freshness, and policy. |
+| `ready` | Saved plan with changes of the default branch. The apply checks still enforce the source, grants, freshness, and policy. |
+| `preview` | Plan with changes of a merge request, another branch, or a commit with no branch. Not saved, never applies. |
 | `applying` | A run is applying the plan. |
 | `applied` | The run succeeded. |
 | `no-changes` | Nothing to change or apply. |
@@ -55,13 +57,13 @@ Read lifecycle transitions in `history` on `GET /v1/plans/{id}`.
 | `superseded` | State, a newer plan, or the source branch moved (`superseded_why` explains). |
 | `rejected` | A plan rejected in an older version. Open the plan timeline to see its history. |
 
-`applied`, `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` are terminal.
+`applied`, `preview`, `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` are terminal.
 
-Stored live plans from older versions read as `ready` until they expire. The plan timeline shows the original audit rows.
+Stored live plans from older versions read as `ready` until they expire. An upgrade moves a live plan of a branch other than the default branch to `preview`, and the plan timeline shows that move with the original audit rows.
 
 | From | To | When |
 | --- | --- | --- |
-| `planning` | `ready`, `no-changes`, `refused`, `failed` | The plan finishes. |
+| `planning` | `ready`, `preview`, `no-changes`, `refused`, `failed` | The plan finishes. |
 | `planning` | `superseded` | Another apply ran on the same `stack@env` during planning. |
 | `ready` | `applying` | A person starts a run after the apply checks pass. |
 | `ready` | `expired` | `plan_ttl` elapsed. |
@@ -70,7 +72,7 @@ Stored live plans from older versions read as `ready` until they expire. The pla
 
 ### A plan that changes nothing
 
-A plan is `no-changes` only when every resource change is a no-op with no move or import, no output changes, and no drift from outside OpenTofu. A plan that changes an output, moves a resource, reads an apply-time data source, or reconciles drift still writes state and ends `ready`.
+A plan is `no-changes` only when every resource change is a no-op with no move or import, no output changes, and no drift from outside OpenTofu. A plan that changes an output, moves a resource, reads an apply-time data source, or reconciles drift still writes state and ends `ready`, or `preview` when it is not of the default branch.
 
 A `no-changes` plan:
 
@@ -120,7 +122,7 @@ Starting a run is atomic. Writ checks status, expiry, state, and active runs bef
 1. Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
 2. Check the plan's expiry, newer default-branch plans, and state changes.
 3. Re-evaluate each Rego set with `input.writ.decision == "apply"` and the person applying. A deny returns `403 policy` and leaves the saved plan ready for review. A person with an override grant can give a reason for applying despite an overridable deny.
-4. In one transaction, record the `Idempotency-Key`, enforce one active apply per `stack@env`, set the plan to `applying`, and insert the run.
+4. In one transaction, enforce one run per plan and one active apply per `stack@env`, set the plan to `applying`, and insert the run.
 5. Run OpenTofu:
    1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.
    2. Decrypt the sealed saved plan into a sealed in-memory file.

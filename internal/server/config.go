@@ -54,17 +54,10 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 		Envs: map[string]Env{},
 	}
 	s := shape{
-		attrs:  []string{"url", "listen", "database", "data", "state_key", "previous_state_keys", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "poll_every_with_hook", "trusted_proxies", "egress_mode", "provider_registries"},
+		attrs:  []string{"url", "listen", "database", "data", "state_key", "previous_state_keys", "provider_uids", "plan_ttl", "data_loss_types", "session_ttl", "poll_every", "trusted_proxies", "egress_mode", "provider_registries"},
 		blocks: []string{"tls", "limits", "retention", "ui", "aws", "tofu", "drift", "policy"},
 		lists:  []string{"grant", "repo"},
 		named:  []string{"issuer", "team", "env", "forge", "notify"},
-		removed: map[string]string{
-			"approval":            "review changes on the Git host",
-			"apply_from":          removedPlanningKeys["apply_from"],
-			"plan_default_branch": removedPlanningKeys["plan_default_branch"],
-			"providers_dir":       "OpenTofu installs the providers each stack's .terraform.lock.hcl pins into tofu.plugin_cache",
-			"provider":            "a stack runs the providers its .terraform.lock.hcl pins, and a policy can restrict them",
-		},
 	}
 	top, many := d.body(b, "the config", s)
 	need := func(name string) (field, bool) {
@@ -116,8 +109,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	}
 	if f, ok := top["limits"]; ok {
 		r, _ := d.body(f.block().Body, "limits", shape{
-			attrs:   []string{"requests_per_second", "requests_per_address", "plans_per_principal", "plans", "applies", "body", "plan_timeout", "apply_start_timeout", "apply_timeout", "run_memory", "run_pids", "run_cpus", "run_scratch"},
-			removed: map[string]string{"files": "it bounded the source files of a bundle of the Writ language, which writ serve no longer reads"},
+			attrs: []string{"requests_per_second", "requests_per_address", "plans_per_principal", "plans", "applies", "body", "plan_timeout", "apply_start_timeout", "apply_timeout", "run_memory", "run_pids", "run_cpus", "run_scratch"},
 		})
 		for name, lf := range r {
 			switch name {
@@ -322,10 +314,6 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 		r, many := d.body(blk.Body, "env "+name, shape{
 			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "egress"},
 			lists: []string{"stack_roles"},
-			removed: map[string]string{
-				"secret_env": "it gave values to secret_env() of the Writ language; give a provider a secret with provider_env",
-				"state":      "a stack's backend block says where its state is",
-			},
 		})
 		env := Env{Name: name}
 		if k, ok := r["key"]; ok {

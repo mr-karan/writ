@@ -29,11 +29,11 @@ func move(ctx context.Context, tx *sqldb.Tx, ref string, from, to PlanStatus, ev
 		return err
 	}
 	where := "status = ?"
-	args := []any{to.stored(), ref}
+	args := []any{string(to), ref}
 	if from.Live() {
 		where = storedLive
 	} else {
-		args = append(args, from.stored())
+		args = append(args, string(from))
 	}
 	res, err := tx.ExecContext(ctx, "UPDATE plans SET status = ? WHERE ref = ? AND "+where, args...)
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *Store) expire(ctx context.Context, now time.Time) (int64, error) {
 // before cutoff when no run references them. Historical approvals expire
 // with the plan they name.
 func (s *Store) deletePlans(ctx context.Context, cutoff time.Time) (int64, error) {
-	const gone = `status IN ('no-changes', 'refused', 'failed', 'expired', 'superseded', 'rejected') AND requested_at < ?
+	const gone = `status IN ('no-changes', 'preview', 'refused', 'failed', 'expired', 'superseded', 'rejected') AND requested_at < ?
 		AND NOT EXISTS (SELECT 1 FROM runs WHERE runs.plan_id = plans.id)`
 	var n int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
@@ -216,45 +216,15 @@ func (s *Store) PlanEvents(ctx context.Context, ref string) ([]PlanEvent, error)
 		if err := rows.Scan(&at, &ev.From, &ev.To, &ev.Person, &ev.Display, &ev.Run, &ev.Reason); err != nil {
 			return nil, err
 		}
+		// An event of an approval, from pending to approved, keeps the
+		// statuses of plan review, as migration 35 left it.
 		if ev.From == ev.To {
 			continue
-		}
-		// Keep the original approval and withdrawal transitions. Their two
-		// statuses now both read as ready on the plan itself.
-		if from, to := ev.From.current(), ev.To.current(); from != to {
-			ev.From, ev.To = from, to
 		}
 		ev.At = fromMS(at)
 		out = append(out, ev)
 	}
 	return out, rows.Err()
-}
-
-// RecordedApproval is an approval from before Writ removed plan review.
-type RecordedApproval struct {
-	Person, Display string
-	At              time.Time
-}
-
-// RecordedApprovals reads a plan's approvals that had not been withdrawn.
-func (s *Store) RecordedApprovals(ctx context.Context, id string) ([]RecordedApproval, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT person, display, approved_at FROM approvals
-		WHERE plan_id = ? AND withdrawn_at IS NULL ORDER BY approved_at, id`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var approvals []RecordedApproval
-	for rows.Next() {
-		var approval RecordedApproval
-		var at int64
-		if err := rows.Scan(&approval.Person, &approval.Display, &at); err != nil {
-			return nil, err
-		}
-		approval.At = fromMS(at)
-		approvals = append(approvals, approval)
-	}
-	return approvals, rows.Err()
 }
 
 // LastApplied returns the newest plan of stack@env whose run applied it,
@@ -322,9 +292,6 @@ type ApplyRequest struct {
 	RoleSession string
 	Now         time.Time
 	Audit       Entry
-	// Key is the request's key, whose started row commits with the run.
-	// A key with a row already ends the transaction with ErrKeyUsed.
-	Key RequestKey
 	// Owner is the id of the process that begins the run, which does its
 	// work.
 	Owner string
@@ -364,7 +331,7 @@ func (e *NotApplicableError) Error() string { return e.Msg }
 var ErrBusy = errors.New("another run is applying to this stack@env")
 
 // ErrCommitUnknown means the commit of BeginApply returned an error, so
-// the run may have begun or not. CloseKey on the request's key tells.
+// the run may have begun or not. GetRun of the run's id tells.
 var ErrCommitUnknown = errors.New("the commit of the run's start returned an error")
 
 // MaxReason is the longest reason an override takes.
@@ -381,15 +348,8 @@ const MaxReason = 500
 // and MoveState do, so it waits for an adoption or a move that holds it.
 //
 // A plan found stale is moved to expired or superseded, that move is
-// committed, and the error is a *StaleError. The key's row is deleted
-// before that commit, so the key can start a run later. Every other
-// refusal rolls back.
-//
-// The key's insert is the first statement, so a request whose key has a
-// row checks nothing and returns ErrKeyUsed. On
-// Postgres the insert waits for a transaction that inserted the same key
-// and has not ended, and on SQLite the write lock does the same.
-// A key at or below the floor of pruned keys ends it with ErrKeyClosed.
+// committed, and the error is a *StaleError. Every other refusal rolls
+// back.
 //
 // When the commit returns an error, the error wraps ErrCommitUnknown, and
 // the Run is the one the transaction began if it committed.
@@ -408,9 +368,6 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		step = sqldb.CommitStep(r.Commit)
 	}
 	err := s.db.WriteCommit(ctx, func(tx *sqldb.Tx) error {
-		if err := insertKey(ctx, tx, r); err != nil {
-			return err
-		}
 		p, err := lockPlanOnTurn(ctx, tx, r.PlanID, r.Now)
 		if err != nil {
 			return err
@@ -425,7 +382,7 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 				return err
 			}
 			stale = &StaleError{Plan: p.ID, Status: Expired, Reason: fmt.Sprintf("plan %s expired at %s: plan again", p.ID, p.ExpiresAt.Format(time.RFC3339))}
-			return spendNothing(ctx, tx, r)
+			return nil
 		}
 		if !p.Status.Live() {
 			return &NotApplicableError{Plan: p.ID, Status: p.Status, Msg: fmt.Sprintf("plan %s is %s", p.ID, p.Status)}
@@ -440,7 +397,7 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 				return err
 			}
 			stale = &StaleError{Plan: p.ID, Status: Superseded, Reason: staleReason(p.ID, ev.Reason), Conflict: conflict}
-			return spendNothing(ctx, tx, r)
+			return nil
 		}
 		if r.Override != "" {
 			ev.Reason = "override: " + r.Override
@@ -613,11 +570,6 @@ func newerPlan(p Plan, id string) string {
 // staleReason is the refusal of plan id, stale for why.
 func staleReason(id, why string) string {
 	return fmt.Sprintf("plan %s is stale: %s; plan again", id, why)
-}
-
-// spendNothing removes the key because the request started no run.
-func spendNothing(ctx context.Context, tx *sqldb.Tx, r ApplyRequest) error {
-	return dropKey(ctx, tx, r.Key.Key)
 }
 
 // MinOverride is the shortest reason an override takes.

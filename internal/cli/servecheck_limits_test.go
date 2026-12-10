@@ -9,8 +9,8 @@ import (
 
 // writ serve --check warns when the steps that may run at once, each at
 // its limits, can need more than writ serve's cgroup leaves them together,
-// or when nothing but the host bounds their memory together, as under the
-// NixOS module, which sets no MemoryMax.
+// or when nothing but the host bounds their memory together, as under a
+// systemd unit that sets no MemoryMax.
 func TestSharedLimitWarnings(t *testing.T) {
 	l := tofu.Limits{Memory: 1 << 30, Pids: 64}
 	for _, c := range []struct {

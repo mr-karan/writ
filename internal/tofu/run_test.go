@@ -312,6 +312,29 @@ func fakeTofuMain(behaviour string, args []string) int {
 		case "show":
 			fmt.Println("{}")
 		}
+	case "no-text":
+		// The show that prints the plan for a person fails, and says a
+		// secret as it does.
+		switch {
+		case cmd == "plan":
+			err = os.WriteFile(planFile, []byte("saved"), 0o600)
+		case cmd == "show" && args[1] == "-json":
+			fmt.Println("{}")
+		case cmd == "show":
+			fmt.Println("half a text with token-7f3a")
+			fmt.Fprintln(os.Stderr, "token-7f3a")
+			return 1
+		}
+	case "slow-text":
+		// The show that prints the plan for a person never ends.
+		switch {
+		case cmd == "plan":
+			err = os.WriteFile(planFile, []byte("saved"), 0o600)
+		case cmd == "show" && args[1] == "-json":
+			fmt.Println("{}")
+		case cmd == "show":
+			time.Sleep(time.Hour)
+		}
 	case "swap-plan":
 		// show, as a provider it starts may, writes over the saved plan it
 		// was given and over the one in the stack's directory. Each step
@@ -741,9 +764,10 @@ func TestApplyProgress(t *testing.T) {
 	}
 }
 
-// The run's credentials reach plan, its show, and apply, and never init,
-// which runs every module source and provider download of the commit,
-// nor the show of the saved plan an apply runs, which needs none.
+// The run's credentials reach plan, its show -json, and apply, and never
+// init, which runs every module source and provider download of the
+// commit, nor the show that prints a plan's text, nor the show of the
+// saved plan an apply runs, which need none.
 func TestInitGetsNoCredentials(t *testing.T) {
 	r := fakeRunner(t, fakeTofu(t, "creds"), time.Minute, 1<<20)
 	const addr = "http://127.0.0.1/v1/tfstate/app"
@@ -765,6 +789,7 @@ func TestInitGetsNoCredentials(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{string(p.Log), "plan role-secret " + addr},
 		{string(p.JSON), "show role-secret " + addr},
+		{string(p.Text), "show  " + addr},
 		{string(a.Plan), "show  " + addr},
 		{string(a.Log), "apply role-secret " + addr},
 	} {
@@ -821,6 +846,11 @@ func TestShowCannotSwapTheSavedPlan(t *testing.T) {
 	if string(p.JSON) != "show read reviewed\n" || string(p.File) != "reviewed" {
 		t.Errorf("Plan returned the saved plan %q for a show that printed %q, want the plan show read", p.File, p.JSON)
 	}
+	// The show that prints the text runs after the first wrote over what
+	// it could, and reads the plan the first read.
+	if string(p.Text) != "show read reviewed\n" || p.TextErr != nil {
+		t.Errorf("Plan's text is %q, %v, want the text of the plan Plan returns", p.Text, p.TextErr)
+	}
 	a, err := r.Apply(context.Background(), fakeStack(), []byte("reviewed"))
 	if err != nil {
 		t.Fatalf("apply: %v", err)
@@ -828,6 +858,45 @@ func TestShowCannotSwapTheSavedPlan(t *testing.T) {
 	if string(a.Plan) != "show read reviewed\n" || string(a.Log) != "apply read reviewed\n" {
 		t.Errorf("Apply's show printed %q and its apply %q, want both to read the plan Apply was given", a.Plan, a.Log)
 	}
+}
+
+// A plan whose text OpenTofu fails to print is still a plan: it has its
+// saved plan and its JSON, no text, not the half one the step wrote, and
+// the step's error in Writ's words, without what tofu wrote.
+func TestPlanWithoutItsText(t *testing.T) {
+	r := fakeRunner(t, fakeTofu(t, "no-text"), time.Minute, 1<<20)
+	p, err := r.Plan(context.Background(), fakeStack())
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if string(p.File) != "saved" || string(p.JSON) != "{}\n" {
+		t.Errorf("Plan returned the saved plan %q and the JSON %q", p.File, p.JSON)
+	}
+	if p.Text != nil || p.TextErr == nil || strings.Contains(p.TextErr.Error(), "token-7f3a") {
+		t.Errorf("Plan's text is %q, %v, want no text and an error that quotes nothing of tofu's", p.Text, p.TextErr)
+	}
+}
+
+// The show that prints a plan's text has a short time of its own, so one
+// that hangs costs the plan its text and not the plan's whole timeout.
+func TestPlanTextStepHasItsOwnTimeout(t *testing.T) {
+	floor := textShowFloor
+	textShowFloor = 2 * time.Second
+	t.Cleanup(func() { textShowFloor = floor })
+	bin := fakeTofu(t, "slow-text")
+	r := fakeRunner(t, bin, 10*time.Minute, 1<<20)
+	began := time.Now()
+	p, err := r.Plan(context.Background(), fakeStack())
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if took := time.Since(began); took > time.Minute {
+		t.Errorf("the plan took %s, the time of a show that never ends", took)
+	}
+	if string(p.File) != "saved" || string(p.JSON) != "{}\n" || p.Text != nil || !errors.Is(p.TextErr, errTextShowTimeout) {
+		t.Errorf("Plan returned the saved plan %q, the JSON %q, the text %q, and %v", p.File, p.JSON, p.Text, p.TextErr)
+	}
+	requireNoneLeft(t, bin)
 }
 
 // A git without the https transport, as a git built without curl is, is

@@ -134,7 +134,7 @@ After merge, Writ plans the default branch. Open that plan in Writ and choose **
 
 To run a team `writ serve` with Postgres and OIDC sign-in:
 
-1. [Deploy a server](../server/deploy.md) on Linux with Postgres, a container image, or NixOS.
+1. [Deploy a server](../server/deploy.md) on Linux with Postgres or a container image.
 2. [Configure sign-in and access](../server/sign-in-and-access.md) for OIDC issuers, `writ login`, the control UI, teams, and grants.
 3. Connect [GitHub Actions](../ci/github-actions.md) or [GitLab CI](../ci/gitlab-ci.md) to preview changes before merge.
 

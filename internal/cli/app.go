@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/addr"
-	"github.com/mr-karan/writ/internal/confine"
 	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/provider"
 )
@@ -24,16 +23,10 @@ var ErrFailed = errors.New("command failed")
 // Options configures an App. main fills it once.
 type Options struct {
 	Dir string // stack directory, from --dir; default "."
-	// Files reads the stack's files and writes what writ import and writ
-	// agent init write. writ mcp confines them to the directory it serves.
-	// The zero value reaches any path.
-	Files confine.Files
 	// CacheDir holds provider binaries and schemas. Empty means
 	// WRIT_CACHE_DIR, else os.UserCacheDir()/writ.
 	CacheDir string
-	// Stdin is what writ mcp reads requests from.
-	Stdin  io.Reader
-	Stdout io.Writer
+	Stdout   io.Writer
 	// Stderr takes what a command says about its output when stdout is the
 	// output itself, as for the code writ import --type prints.
 	Stderr    io.Writer
@@ -70,9 +63,6 @@ type App struct {
 func New(opts Options) *App {
 	if opts.Dir == "" {
 		opts.Dir = "."
-	}
-	if opts.Stdin == nil {
-		opts.Stdin = os.Stdin
 	}
 	if opts.Stdout == nil {
 		opts.Stdout = os.Stdout

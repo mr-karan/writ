@@ -96,6 +96,8 @@ type Server struct {
 	configID    int64
 	// dev is the one identity of a Config.Dev server.
 	dev devIdentity
+	// reads bounds and caches the masked states that state reads show.
+	reads *stateReads
 
 	// limiter counts each principal's requests, and clients each client
 	// address's; shed counts what clients refused.
@@ -123,8 +125,10 @@ type Server struct {
 	// forges are the config's forges with their clients, by name.
 	forges          map[string]forgeClient
 	defaultPlanWake chan struct{}
-	// hooks is what the webhook route keeps between deliveries.
-	hooks             *hookState
+	// pollWake asks the poll to read the repositories in pollQueue.
+	pollWake          chan struct{}
+	pollMu            sync.Mutex
+	pollQueue         map[string]bool
 	tfstate           *tfstate.Backend
 	previousStateKeys []*tfstate.Key
 	keyMu             sync.Mutex
@@ -152,13 +156,9 @@ type Server struct {
 	// boot is this process's id, which each run it begins records as its
 	// owner.
 	boot string
-	// closeKey settles a key, and applyCommit, when set, wraps the commit
-	// of a run's start. settleEvery and settleFor pace the settle after
-	// a failed commit. Tests change them.
-	closeKey    func(ctx context.Context, key string, issued, now time.Time) (control.KeyRow, error)
+	// applyCommit, when set, wraps the commit of a run's start. Tests set
+	// it.
 	applyCommit func(commit func() error) error
-	settleEvery time.Duration
-	settleFor   time.Duration
 	// devCodes are the dev sign-in codes not spent yet, with when each
 	// expires.
 	devCodes map[string]time.Time
@@ -201,10 +201,9 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		limiter: newLimiter(cfg.Limits.RequestsPerSecond, maxBuckets, opts.Now),
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
 		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, runLogs: map[string]*runLog{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
-		pending: map[string]struct{}{}, boot: newID(), settleEvery: settleEvery, settleFor: settleFor,
-		hooks: newHookState(opts.Now), defaultPlanWake: make(chan struct{}, 1),
+		pending: map[string]struct{}{}, boot: newID(),
+		defaultPlanWake: make(chan struct{}, 1), pollWake: make(chan struct{}, 1), pollQueue: map[string]bool{}, reads: newStateReads(),
 	}
-	s.closeKey = s.store.CloseKey
 	var err error
 	if s.cursorKey, err = newCursorKey(); err != nil {
 		return nil, err
@@ -311,12 +310,6 @@ type request struct {
 	// it goes then.
 	rec *recorder
 	out http.ResponseWriter
-	// outcome is what a 503 of an apply request's route says of a run:
-	// OutcomeNone or OutcomeUnknown. Other routes leave it "".
-	outcome string
-	// keyClosed is set on a refusal of POST /v1/runs whose key is closed
-	// with no run, so a client sends a new key.
-	keyClosed bool
 	// sessionHash is the SHA-256 of the session token the request sent as
 	// its bearer token, so DELETE /v1/auth/session can end it. The token
 	// itself is kept nowhere.
@@ -532,10 +525,6 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/whoami", true, map[string]http.HandlerFunc{"GET": s.whoami}},
 		{"/v1/plans", true, map[string]http.HandlerFunc{"GET": s.listPlans, "POST": s.createPlan}},
 		{"/v1/plans/{id}", true, map[string]http.HandlerFunc{"GET": s.getPlan}},
-		{"/v1/approvals", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
-		{"/v1/plans/{id}/approvals", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
-		{"/v1/plans/{id}/approvals/mine", false, map[string]http.HandlerFunc{"DELETE": s.removedPlanReview}},
-		{"/v1/plans/{id}/reject", false, map[string]http.HandlerFunc{"POST": s.removedPlanReview}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
 		{"/v1/runs/{id}/log", true, map[string]http.HandlerFunc{"GET": s.getRunLog}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
@@ -547,14 +536,14 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/state/move", true, map[string]http.HandlerFunc{"POST": s.moveState}},
 		{"/v1/state/pull", true, map[string]http.HandlerFunc{"POST": s.pullState}},
 		{"/v1/runs", true, map[string]http.HandlerFunc{"POST": s.createRun}},
-		{outcomeRoute, true, map[string]http.HandlerFunc{"POST": s.applyOutcome}},
 		{"/v1/repos", true, map[string]http.HandlerFunc{"GET": s.listRepos, "POST": s.createRepo}},
 		{"/v1/repos/{name}", true, map[string]http.HandlerFunc{"GET": s.getRepo}},
-		{"/v1/hooks/{forge}/{repo}", false, map[string]http.HandlerFunc{"POST": s.receiveHook}},
 		{"/v1/dev/ui-link", true, map[string]http.HandlerFunc{"POST": s.uiLink}},
 		{"/v1/drift", true, map[string]http.HandlerFunc{"GET": s.listDrift}},
 		{"/v1/drift/{id}", true, map[string]http.HandlerFunc{"GET": s.getDrift}},
 		{"/v1/index", true, map[string]http.HandlerFunc{"GET": s.stateIndex}},
+		{"/v1/state/resources", true, map[string]http.HandlerFunc{"GET": s.stateResources}},
+		{"/v1/state/outputs", true, map[string]http.HandlerFunc{"GET": s.stateOutputs}},
 		{"/v1/overview", true, map[string]http.HandlerFunc{"GET": s.overview}},
 		{"/v1/audit", true, map[string]http.HandlerFunc{"GET": s.listAudit}},
 		{"/", false, map[string]http.HandlerFunc{}},
@@ -619,12 +608,6 @@ func (s *Server) wrap(pattern string, auth bool, methods map[string]http.Handler
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := reqOf(r)
 		req.route, req.entry.Route = pattern, pattern
-		switch {
-		case pattern == "/v1/runs" && r.Method == http.MethodPost:
-			req.outcome = OutcomeNone
-		case pattern == outcomeRoute:
-			req.outcome = OutcomeUnknown
-		}
 		h, ok := methods[r.Method]
 		if !ok {
 			if len(methods) == 0 {
@@ -840,8 +823,6 @@ func formatOf(route, method string) string {
 		return FormatRunLog
 	case route == "/v1/applies":
 		return FormatRemoteRuns
-	case route == outcomeRoute:
-		return FormatOutcome
 	case route == "/v1/config":
 		return FormatConfig
 	case route == "/v1/drift":
@@ -864,14 +845,16 @@ func formatOf(route, method string) string {
 		return FormatStateMove
 	case route == "/v1/state/pull":
 		return FormatStatePull
+	case route == "/v1/state/resources":
+		return FormatStateResources
+	case route == "/v1/state/outputs":
+		return FormatStateOutputs
 	case route == "/v1/dev/ui-link":
 		return FormatUILink
 	case route == "/v1/repos" && method == http.MethodGet:
 		return FormatRepos
 	case strings.HasPrefix(route, "/v1/repos"):
 		return FormatRepo
-	case strings.HasPrefix(route, "/v1/hooks/"):
-		return FormatHook
 	}
 	return FormatError
 }
@@ -880,13 +863,8 @@ func formatOf(route, method string) string {
 // false, and one diagnostic. Readers of the route's document read the same
 // fields they always do.
 type refusal struct {
-	Format string `json:"format"`
-	OK     bool   `json:"ok"`
-	// Outcome is set on a 503 of an apply request's route.
-	Outcome string `json:"outcome,omitempty"`
-	// KeyClosed is true on a refusal of POST /v1/runs whose key is closed
-	// with no run: no request with the key starts a run.
-	KeyClosed    bool          `json:"key_closed,omitempty"`
+	Format       string        `json:"format"`
+	OK           bool          `json:"ok"`
 	Diagnostics  []Diagnostic  `json:"diagnostics"`
 	ApplyVerdict *ApplyVerdict `json:"apply_verdict,omitempty"`
 }
@@ -912,13 +890,10 @@ func (s *Server) refuse(w http.ResponseWriter, r *http.Request, format string, c
 	if class == diag.Denied {
 		s.log.Warn("denied", "request", req.id, "op", req.entry.Op, "env", req.entry.Env, "stacks", req.entry.Stacks, "person", req.entry.Person, "reason", text)
 	}
-	doc := refusal{Format: format, KeyClosed: req.keyClosed, Diagnostics: []Diagnostic{{"error", string(class), text}}}
+	doc := refusal{Format: format, Diagnostics: []Diagnostic{{"error", string(class), text}}}
 	if req.applyVerdict != nil {
 		doc.ApplyVerdict = req.applyVerdict
 		doc.Diagnostics = append(doc.Diagnostics, req.applyVerdict.Diagnostics...)
-	}
-	if status == http.StatusServiceUnavailable {
-		doc.Outcome = req.outcome
 	}
 	s.reply(w, status, doc)
 }
@@ -1106,6 +1081,3 @@ func (e errTooLarge) Error() string {
 }
 
 func newID() string { return strings.ToUpper(rand.Text()) }
-
-// outcomeRoute settles an apply request's key.
-const outcomeRoute = "/v1/apply-requests/{key}/outcome"

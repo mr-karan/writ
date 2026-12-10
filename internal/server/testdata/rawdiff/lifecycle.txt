@@ -1,0 +1,53 @@
+  # data.local_file.r will be read during apply
+  # (config refers to values not yet known)
+ <= data "local_file" "r" {
+      + content              = (known after apply)
+      + content_base64       = (known after apply)
+      + content_base64sha256 = (known after apply)
+      + content_base64sha512 = (known after apply)
+      + content_md5          = (known after apply)
+      + content_sha1         = (known after apply)
+      + content_sha256       = (known after apply)
+      + content_sha512       = (known after apply)
+      + filename             = (known after apply)
+      + id                   = (known after apply)
+    }
+
+  # terraform_data.keep will be removed from the OpenTofu state but will not be destroyed
+  . resource "terraform_data" "keep" {
+    id     = "622617a1-d636-f9f7-b84a-c4a06be6a917"
+    input  = "forget me"
+    output = "forget me"
+}
+
+  # terraform_data.old_name has moved to terraform_data.new_name
+    resource "terraform_data" "new_name" {
+        id     = "3e03cde0-b90a-b1e3-3309-72e8ef1bb129"
+        # (2 unchanged attributes hidden)
+    }
+
+  # terraform_data.req will be replaced, as requested
+-/+ resource "terraform_data" "req" {
+      ~ id     = "197eaa19-25a6-dc67-587c-10acf529c51d" -> (known after apply)
+      ~ output = "r" -> (known after apply)
+        # (1 unchanged attribute hidden)
+    }
+
+  # terraform_data.taint is tainted, so it must be replaced
+-/+ resource "terraform_data" "taint" {
+      ~ id     = "a8787249-075a-0307-eb2a-32b16679b5cd" -> (known after apply)
+      ~ output = "t" -> (known after apply)
+        # (1 unchanged attribute hidden)
+    }
+
+  # terraform_data.trig will be created
+  + resource "terraform_data" "trig" {
+      + id               = (known after apply)
+      + input            = "x"
+      + output           = (known after apply)
+      + triggers_replace = [
+          + (known after apply),
+        ]
+    }
+
+Plan: 3 to add, 0 to change, 2 to destroy, 1 to forget.

@@ -2,9 +2,9 @@
 // each time in the reader's own zone as the time's title, keeps the
 // footer saying how long ago the page loaded, opens the sidebar's menu on
 // a wide screen, adds a copy button beside each command a reader runs
-// next, adds a button that opens or folds all the changes of a plan,
-// follows the log of a run that applies, and closes an open picker on
-// Escape or a click outside it.
+// next and on a plan's raw diff, adds a button that opens or folds all
+// the changes of a plan, follows the log of a run that applies, and
+// closes an open picker on Escape or a click outside it.
 const local = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 for (const el of document.querySelectorAll("time[datetime]")) {
   const at = new Date(el.dateTime);
@@ -26,29 +26,38 @@ const icon = (name) => {
   return el;
 };
 
+// copyButton is a button that copies what text returns.
+const copyButton = (label, text) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ghost small icon-only";
+  button.setAttribute("aria-label", label);
+  button.append(icon("copy"));
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text());
+      button.replaceChildren(icon("check"));
+      button.setAttribute("aria-label", "Copied");
+    } catch {
+      button.setAttribute("aria-label", "Copy failed");
+    }
+    setTimeout(() => {
+      button.replaceChildren(icon("copy"));
+      button.setAttribute("aria-label", label);
+    }, 2000);
+  });
+  return button;
+};
+
 // The clipboard exists only on a secure origin or loopback.
 if (navigator.clipboard) {
   for (const code of document.querySelectorAll("code.cmd")) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "ghost small icon-only";
-    const label = "Copy the command " + code.textContent;
-    button.setAttribute("aria-label", label);
-    button.append(icon("copy"));
-    button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        button.replaceChildren(icon("check"));
-        button.setAttribute("aria-label", "Copied");
-      } catch {
-        button.setAttribute("aria-label", "Copy failed");
-      }
-      setTimeout(() => {
-        button.replaceChildren(icon("copy"));
-        button.setAttribute("aria-label", label);
-      }, 2000);
-    });
-    code.after(" ", button);
+    code.after(" ", copyButton("Copy the command " + code.textContent, () => code.textContent));
+  }
+  for (const pre of document.querySelectorAll("pre[data-copy]")) {
+    const button = copyButton("Copy " + pre.dataset.copy, () => pre.textContent);
+    button.classList.add("copy");
+    pre.before(button);
   }
 }
 
