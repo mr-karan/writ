@@ -1,6 +1,6 @@
 # Post plans to merge requests and pull requests
 
-With a write token, Writ posts one plan comment per reviewed commit on a merge request or pull request. After merge, Writ posts a comment with the default branch's plans and updates it with the apply results. Writ also sets a commit status for each apply.
+With a write token, Writ posts one plan comment per reviewed commit on a merge request or pull request. After merge, Writ posts a comment with the default branch's plans and updates it with the apply results. Writ also sets a commit status for each apply and, if you turn them on, [labels](#labels) that sum up the plans.
 
 ## Before you begin
 
@@ -116,6 +116,42 @@ The statuses of two merged commits, from a second run of the same test, as commi
 32877b09 failed "writ/apply: app@prod" "Apply failed" http://127.0.0.1:8080/ui/runs/436T6GVTRUNQ3EIXXL5LEBZ4U6
 ```
 
+## Labels
+
+With `merge_request_labels = true` in the `forge` block, Writ also labels each merge request or pull request with what its plans do. Reviewers and label filters see a plan's kind and risk without opening the comment.
+
+```hcl
+forge "github" {
+  kind                 = "github"
+  read_token_file      = "/etc/writ/github-read.token"
+  write_token_file     = "/etc/writ/github-write.token"
+  merge_request_labels = true
+}
+```
+
+When a plan of a merge request ends, Writ reads the plans of the commit it planned last for that merge request. It takes the newest plan of each stack and environment and sets a label for each of these that holds for at least one of them:
+
+| Label | When | Color |
+| --- | --- | --- |
+| `writ: no-changes` | Every stack's plan changes nothing. | `#0e8a16` |
+| `writ: changes` | A plan creates, updates, or replaces a resource. | `#1d76db` |
+| `writ: import` | A plan imports a resource. | `#5319e7` |
+| `writ: destroy` | A plan deletes or replaces a resource. A replace destroys the old object. | `#d93f0b` |
+| `writ: forget` | A plan removes a resource from state and leaves its object, as `removed { lifecycle { destroy = false } }` does. | `#006b75` |
+| `writ: data-loss` | A plan has the `data-loss` [risk class](../concepts/glossary.md). | `#b60205` |
+| `writ: policy-denied` | A policy denies a plan, whether or not the deny can be overridden. | `#fbca04` |
+| `writ: plan-failed` | A stack's plan failed, or OpenTofu refused it. | `#6a737d` |
+
+Writ adds the labels that hold and removes its own labels that no longer do. It only changes labels that start with `writ: `, so `writ-merge-anyway` and your own labels stay. While a plan of that commit for the merge request is still planning, Writ leaves the labels as they are until the plan ends. A stack whose CI job hasn't sent its plan yet doesn't count until the plan arrives. A plan of the merged commit doesn't change them.
+
+Before it adds a label the project or repository doesn't have, Writ creates it with the color above and a short description. On GitLab, a group label of the same name counts as one the project has. Writ finds a label by its name, so you can change its color or description afterward.
+
+Labels need no other token scope on GitLab: the `api` scope and the Developer role cover them. On GitHub, Writ reads, creates, adds, and removes labels through the issues API, which takes **Pull requests: write** or **Issues: write**.
+
+A label write that fails doesn't fail the plan or the comment. Writ retries it like any other write, as [When a write fails](#when-a-write-fails) describes, and Settings records it with the event `labels`.
+
+`GET /v1/config` shows each forge's setting as its `merge_request_labels`.
+
 ## When a write fails
 
 A write never fails a plan or an apply. Each write token has its own queue, so plans and applies never wait on the Git host. A write that fails with a 5xx, a 429, a rate limit, or no answer retries after 1s, 4s, 16s, 1m, and 3m. A 4xx such as 403 isn't retried. Writ logs each failure, without the token.
@@ -129,4 +165,5 @@ The **Settings** page shows each forge with a write token as "posts plans back",
 - Writ looks for its own comment among the first 2,000 comments of a merge request.
 - Each write token queues up to 256 writes. A full queue drops a write, and Settings counts it as failed. Writes still queued when `writ serve` stops aren't sent.
 - Writ posts or updates a comment when a plan or run ends. A plan that expires shows as expired on the next update.
-- Comments and statuses are verified against local GitLab and GitHub stand-ins, not live instances.
+- Writ reads up to 1,000 labels of a GitHub pull request when it sets its own.
+- Comments, statuses, and labels are verified against local GitLab and GitHub stand-ins, not live instances.

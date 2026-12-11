@@ -51,6 +51,9 @@ type ForgeInfo struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	URL  string `json:"url"`
+	// MergeRequestLabels is the forge's merge_request_labels: whether Writ
+	// labels its merge requests and pull requests with what their plans do.
+	MergeRequestLabels bool `json:"merge_request_labels"`
 	// WriteBack is how posting plans back to the forge went, null when
 	// neither the forge nor a repo of it has a write_token_file.
 	WriteBack *WriteBackInfo `json:"write_back"`
@@ -172,7 +175,7 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, f := range cfg.Forges {
-		fi := ForgeInfo{Name: f.Name, Kind: string(f.Kind), URL: f.URL}
+		fi := ForgeInfo{Name: f.Name, Kind: string(f.Kind), URL: f.URL, MergeRequestLabels: f.MergeRequestLabels}
 		if s.writes(f.Name) {
 			st := statuses[writeBackName(f.Name)]
 			fi.WriteBack = &WriteBackInfo{Delivered: int(st.Delivered), Failed: int(st.Failed), LastEvent: st.LastEvent,

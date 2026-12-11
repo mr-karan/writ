@@ -44,7 +44,7 @@ Writ ships as one Go binary under the Apache 2.0 license, with no limits on user
 
 - [Set up GitHub Actions](ci/github-actions.md): plan pull requests and pushes from GitHub Actions with OIDC tokens and `writ ci github`.
 - [Set up GitLab CI](ci/gitlab-ci.md): preview changes with GitLab CI components and `writ ci gitlab`.
-- [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit and a commit status for each apply.
+- [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit, a commit status for each apply, and optional labels that sum up the plans.
 - [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and ready-to-apply events to Slack or HMAC-signed webhooks.
 
 ## Run a server

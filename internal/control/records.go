@@ -530,6 +530,11 @@ const planColumns = `ref, coalesce(id, ''),
 	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, superseded_why, tofu_state,
 	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info`
 
+// planListColumns are planColumns without the document and the text,
+// which are most of a plan's row and which no list shows: a list reads a
+// page of plans to show a line for each.
+var planListColumns = strings.Replace(planColumns, "coalesce(document, 'null'), coalesce(text, '')", "'null', ''", 1)
+
 // liveStatus is a plan's status as a reader sees it: a live plan past its
 // expiry reads as expired before Prune marks it. Its parameter is the time.
 const liveStatus = `CASE WHEN ` + storedLive + ` THEN CASE WHEN expires_at <= ? THEN 'expired' ELSE 'ready' END ELSE status END`
@@ -702,8 +707,9 @@ func authorKind(pg bool) string {
 	return "COALESCE(json_extract(plans.author, '$.kind'), '')"
 }
 
-// Plans lists plans newest first, without their saved form. next is the
-// cursor of the following page, "" on the last.
+// Plans lists plans newest first, without their saved form, document, or
+// text, which Plan reads. next is the cursor of the following page, "" on
+// the last.
 func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans []Plan, next string, err error) {
 	var where []string
 	var args []any
@@ -762,7 +768,7 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	if after != nil {
 		add(afterPlan, after.at, after.at, after.ref)
 	}
-	q := "SELECT " + planColumns + " FROM plans WHERE " + strings.Join(where, " AND ") + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
+	q := "SELECT " + planListColumns + " FROM plans WHERE " + strings.Join(where, " AND ") + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	plans, err = s.scanPlans(ctx, q, append(append([]any{now.UnixMilli()}, args...), f.Limit+1)...)
 	if err != nil {
 		return nil, "", err
@@ -845,12 +851,12 @@ func (s *Store) planPass(ctx context.Context, where string, args []any, n int) (
 	return out, rows.Err()
 }
 
-// plansByRef reads the plans of refs whole, newest first.
+// plansByRef reads the plans of refs as a list shows them, newest first.
 func (s *Store) plansByRef(ctx context.Context, refs []any, next string, now time.Time) ([]Plan, string, error) {
 	if len(refs) == 0 {
 		return nil, next, nil
 	}
-	q := "SELECT " + planColumns + " FROM plans WHERE ref IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(refs)), ", ") + ") ORDER BY requested_at DESC, ref DESC"
+	q := "SELECT " + planListColumns + " FROM plans WHERE ref IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(refs)), ", ") + ") ORDER BY requested_at DESC, ref DESC"
 	plans, err := s.scanPlans(ctx, q, append([]any{now.UnixMilli()}, refs...)...)
 	return plans, next, err
 }
@@ -978,13 +984,28 @@ func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
 	if err != nil {
 		return fmt.Errorf("write audit row: %w", err)
 	}
-	for _, st := range uniq(e.Stacks) {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO audit_stacks (audit_id, stack) VALUES (?, ?)", id, st); err != nil {
+	// One statement writes a batch of the row's stacks. The row of a
+	// request that lists stacks names each one it read, hundreds for the
+	// overview, and a statement for each was a round trip for each.
+	stacks := uniq(e.Stacks)
+	for len(stacks) > 0 {
+		batch := stacks[:min(len(stacks), auditStacksBatch)]
+		stacks = stacks[len(batch):]
+		args := make([]any, 0, 2*len(batch))
+		for _, st := range batch {
+			args = append(args, id, st)
+		}
+		q := "INSERT INTO audit_stacks (audit_id, stack) VALUES " + strings.TrimSuffix(strings.Repeat("(?, ?), ", len(batch)), ", ")
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 			return fmt.Errorf("write audit row: %w", err)
 		}
 	}
 	return nil
 }
+
+// auditStacksBatch is how many stacks of an audit row one statement
+// writes: two parameters each, far below the limit of either engine.
+const auditStacksBatch = 500
 
 // Retention says how long rows are kept. Zero keeps them forever.
 type Retention struct {

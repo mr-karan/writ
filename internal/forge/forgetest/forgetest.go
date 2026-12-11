@@ -222,16 +222,30 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 	case len(rest) == 0:
 		g.project(w, p)
 	case len(rest) == 2 && rest[0] == "merge_requests":
+		number, err := strconv.ParseInt(rest[1], 10, 64)
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "404 Not Found"})
+			return
+		}
+		labels := orEmpty(g.requestLabels[strconv.Itoa(p.id)+"/"+rest[1]])
 		for _, m := range g.merges[strconv.Itoa(p.id)] {
-			if strconv.FormatInt(m.number, 10) == rest[1] {
+			if m.number == number {
 				writeJSON(w, http.StatusOK, map[string]any{
-					"iid": m.number, "state": "merged",
+					"iid": m.number, "state": "merged", "labels": labels,
 					"merge_user": map[string]any{"id": 2002, "name": "Carol", "username": "carol"},
 				})
 				return
 			}
 		}
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "404 Not Found"})
+		writeJSON(w, http.StatusOK, map[string]any{"iid": number, "state": "opened", "labels": labels})
+	case len(rest) == 2 && rest[0] == "labels":
+		name, _ := url.PathUnescape(rest[1])
+		l, ok := g.label(strconv.Itoa(p.id), name)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "404 Label Not Found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": 1, "name": l.Name, "color": l.Color, "description": l.Description, "is_project_label": true})
 	case len(rest) == 3 && rest[0] == "repository" && rest[1] == "branches":
 		name, _ := url.PathUnescape(rest[2])
 		sha, ok := p.branches[name]
@@ -440,6 +454,50 @@ func (g *GitLab) write(w http.ResponseWriter, r *http.Request, p *project, rest 
 			return
 		}
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "404 Note Not Found"})
+	case len(rest) == 1 && rest[0] == "labels" && r.Method == http.MethodPost:
+		if g.failLabelWrite(w) {
+			return
+		}
+		var body Label
+		if !readBody(r, &body) || body.Name == "" || body.Color == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "400 Bad request - name or color is missing"})
+			return
+		}
+		if _, ok := g.label(key, body.Name); ok {
+			writeJSON(w, http.StatusConflict, map[string]string{"message": "Label already exists"})
+			return
+		}
+		g.addLabel(key, body)
+		writeJSON(w, http.StatusCreated, map[string]any{"id": 1, "name": body.Name, "color": body.Color, "description": body.Description})
+	case len(rest) == 2 && rest[0] == "merge_requests" && r.Method == http.MethodPut:
+		if g.failLabelWrite(w) {
+			return
+		}
+		var body struct {
+			Add    string `json:"add_labels"`
+			Remove string `json:"remove_labels"`
+		}
+		if !readBody(r, &body) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "400 Bad request"})
+			return
+		}
+		k := key + "/" + rest[1]
+		var add []string
+		for n := range strings.SplitSeq(body.Add, ",") {
+			if n = strings.TrimSpace(n); n == "" {
+				continue
+			}
+			// GitLab creates a label that add_labels names and the project lacks.
+			if _, ok := g.label(key, n); !ok {
+				g.addLabel(key, Label{Name: n, Color: "#6699cc"})
+			}
+			add = append(add, n)
+		}
+		g.addRequestLabels(k, add)
+		for n := range strings.SplitSeq(body.Remove, ",") {
+			g.requestLabels[k] = slices.DeleteFunc(g.requestLabels[k], func(l string) bool { return l == strings.TrimSpace(n) })
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"iid": rest[1], "state": "opened", "labels": orEmpty(g.requestLabels[k])})
 	case len(rest) == 2 && rest[0] == "statuses" && r.Method == http.MethodPost:
 		if _, ok := p.commits[rest[1]]; !ok {
 			writeJSON(w, http.StatusNotFound, map[string]string{"message": "404 Commit Not Found"})

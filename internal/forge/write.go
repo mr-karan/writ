@@ -12,7 +12,8 @@ import (
 )
 
 // Writer posts back to a forge with a write token: one comment on a merge
-// request or pull request, kept up to date, and a commit status. A GitLab
+// request or pull request, kept up to date, its labels, and a commit
+// status. A GitLab
 // or GitHub client made by NewGitLabWriter or NewGitHubWriter is one.
 type Writer interface {
 	// MergedRequest returns the number of the merged merge request or
@@ -25,6 +26,12 @@ type Writer interface {
 	Comment(ctx context.Context, projectID string, number int64, marker, body string) error
 	// SetStatus sets a commit status on sha.
 	SetStatus(ctx context.Context, projectID, sha string, st Status) error
+	// SetLabels makes the labels of merge request or pull request number
+	// that start with prefix match want: it adds those it lacks, creating
+	// a label the project lacks with its color and description, and
+	// removes the rest that start with prefix. It never touches a label
+	// without prefix.
+	SetLabels(ctx context.Context, projectID string, number int64, prefix string, want []Label) error
 }
 
 // StatusState is a commit status's state, in Writ's words.

@@ -23,6 +23,13 @@ const gitlabWriteToken = "glpat-SERVERTEST-write-0123456789"
 // apply. write sets the forge's write_token_file.
 func writeBackFixture(t *testing.T, runner *fakeTofu, write bool, extra string, setup ...func(*server.Options)) *fixture {
 	t.Helper()
+	return writeBackFixtureLabels(t, runner, write, false, extra, setup...)
+}
+
+// writeBackFixtureLabels is writeBackFixture, with merge_request_labels
+// on the forge when labels is set.
+func writeBackFixtureLabels(t *testing.T, runner *fakeTofu, write, labels bool, extra string, setup ...func(*server.Options)) *fixture {
+	t.Helper()
 	tokFile := writeSecretFile(t, "gitlab_write", gitlabWriteToken+"\n")
 	forge := withForge(t, `team "infra_main" {
   issuer = "gitlab"
@@ -40,6 +47,9 @@ grant {
 		text = forge(text)
 		if write {
 			text = strings.Replace(text, "  read_token_file = ", fmt.Sprintf("  write_token_file = %q\n  read_token_file = ", tokFile), 1)
+		}
+		if labels {
+			text = strings.Replace(text, "  read_token_file = ", "  merge_request_labels = true\n  read_token_file = ", 1)
 		}
 		return withReviewers(text) + peopleUI(t) + extra
 	}, setup...)
@@ -347,8 +357,9 @@ func TestWriteBackNoToken(t *testing.T) {
 }
 
 // TestWriteBackGitHub posts a pull request's plan back to GitHub as a
-// comment on the pull request, and the plan of the
-// merge commit on main as ready to apply.
+// comment on the pull request, with labels that Writ creates in the
+// repository first, and the plan of the merge commit on main as ready to
+// apply.
 func TestWriteBackGitHub(t *testing.T) {
 	const writeTok = "github_pat_SERVERTEST_write_0123456789"
 	ghe := oidctest.New(t)
@@ -372,6 +383,7 @@ forge "ghe" {
   read_token_file = %q
   write_token_file = %q
   ca_file = %q
+  merge_request_labels = true
 }
 
 team "web_ci" {
@@ -431,8 +443,14 @@ grant {
 		}
 	}
 
+	gh.LabelRequest(777001, 42, "writ-merge-anyway", "writ: plan-failed")
 	p := plan(merge, "refs/pull/42/merge", "pull_request")
 	wait("the pull request's comment", note("/ui/plans/"+p.Plan.ID+") of `"+merge[:8]+"`"))
+	wantLabels := []string{"writ-merge-anyway", "writ: changes"}
+	wait("the pull request's labels", func() bool { return slices.Equal(gh.RequestLabels(777001, 42), wantLabels) })
+	if want := (forgetest.Label{Name: "writ: changes", Color: "1d76db", Description: "Writ: a plan creates, updates, or replaces a resource"}); !slices.Contains(gh.Labels(777001), want) {
+		t.Errorf("repository labels %+v lack %+v", gh.Labels(777001), want)
+	}
 	main := gh.Commit(777001, "main", files)
 	gh.Merge(777001, 42, main, head)
 	m := plan(main, "refs/heads/main", "push")

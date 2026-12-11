@@ -200,7 +200,7 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	if len(res.Plan) > 0 && !withheld {
 		s.keepIndexSecrets(readCtx, run, plan, key, m)
 	}
-	latest, err := s.store.LatestState(readCtx, plan.Env, plan.Stack)
+	latest, err := s.store.LatestStateHead(readCtx, plan.Env, plan.Stack)
 	switch {
 	case err == nil:
 		doc.StateVersion = latest.Version

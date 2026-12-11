@@ -2,6 +2,22 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.37 - 2026-12-11
+
+### Added
+
+- Labels on merge requests and pull requests. With `merge_request_labels = true` in a `forge` block, Writ sets labels that sum up the newest plan of each stack of the commit it planned last, once none of that commit's plans for the merge request is still planning: `writ: no-changes`, `writ: changes`, `writ: import`, `writ: destroy`, `writ: forget`, `writ: data-loss`, `writ: policy-denied`, and `writ: plan-failed`. `writ: forget` marks a plan that removes a resource from state and leaves its object, as `removed { lifecycle { destroy = false } }` does. Writ creates a missing label with a fixed color and description, removes its own labels that no longer hold, and never changes a label without the `writ: ` prefix. A label write that fails doesn't fail the plan or the comment, and Settings records it. The write token needs no other scope. `GET /v1/config` shows the key as each forge's `merge_request_labels`. See [Labels](docs/ci/merge-request-comments.md#labels).
+- A command palette in the control UI. Press `Ctrl K` (`Cmd K` on macOS), press `/` outside a text field, or click the shortcut button in the sidebar header to search pages, the `stack@env` pairs you can read, and recent plans and runs. It lists the stacks the Overview lists, at most 200, plus those of recent plans and runs; past that, it links to the Stacks page. Paste a plan ID, plan ref, or run ID to open it. `GET /ui/palette` serves the list through your browser session, limited by your `read` grants. See [Control UI](docs/use/control-ui.md#navigation-and-pages).
+
+### Changed
+
+- Control UI pages and `GET /v1/overview` send fewer database statements. Writ writes the stacks of an audit row in one statement, where it wrote one for each stack, and reads drift for every environment in one query, where it read each environment apart. Plan lists no longer read plan documents or plan text, and plans, applies, and drift checks read a stack's state version without its sealed state.
+- On narrow screens, the control UI's sidebar opens as a drawer over the page with a backdrop, in place of pushing the page down. `Esc` or a click on the backdrop closes it, and it closes when the window narrows from desktop width.
+
+### Fixed
+
+- Stack pages (`/ui/stack`), resource pages (`/ui/stack/resource`), and drift check pages (`/ui/drift/{id}`) highlight **Stacks** in the sidebar. Before, they highlighted **Overview**.
+
 ## 0.1.36 - 2026-12-10
 
 ### Added

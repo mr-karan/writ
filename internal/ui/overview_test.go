@@ -2,6 +2,7 @@ package ui_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -137,6 +138,13 @@ func TestOverviewPastTheList(t *testing.T) {
 	}
 	if got := strings.Join(classTexts(q.doc, "card-foot"), " | "); !strings.Contains(got, "so 1 more in prod is not listed") || !strings.Contains(got, "newest 200 plans of each status in prod") {
 		t.Errorf("the Stacks page's foot with 201 plans that wait: %q", got)
+	}
+	// The palette lists the same stacks, so it says the list is cut.
+	var pal struct {
+		StacksMore bool `json:"stacks_more"`
+	}
+	if p := b.get("/ui/palette"); p.status != 200 || json.Unmarshal([]byte(p.body), &pal) != nil || !pal.StacksMore {
+		t.Errorf("GET /ui/palette with 201 stacks: %d stacks_more %v", p.status, pal.StacksMore)
 	}
 }
 

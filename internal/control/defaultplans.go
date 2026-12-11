@@ -367,6 +367,8 @@ const laterCommit = `EXISTS (SELECT 1 FROM repo_commits nc JOIN repo_commits pc 
 // that ended any other way, such as applied, no-changes, failed, or
 // expired, leaves its stack@env out. env and stack narrow the list when
 // set, and keep, when set, drops each stack@env it reports false for.
+// As Plans does, it reads the plans without their saved form, document,
+// or text.
 func (s *Store) PendingApplies(ctx context.Context, env, stack string, keep func(env, stack string) bool, now time.Time) ([]Plan, error) {
 	where := pendingCandidate("p") + " AND " + newestDefault() + `
 		AND (p.status IN ('planning', 'applying') OR p.` + storedLive + ` AND p.expires_at > ?)`
@@ -379,7 +381,7 @@ func (s *Store) PendingApplies(ctx context.Context, env, stack string, keep func
 		where += " AND p.stack = ?"
 		args = append(args, stack)
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+planColumns+" FROM plans p WHERE "+where+" ORDER BY p.env, p.stack", args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+planListColumns+" FROM plans p WHERE "+where+" ORDER BY p.env, p.stack", args...)
 	if err != nil {
 		return nil, err
 	}

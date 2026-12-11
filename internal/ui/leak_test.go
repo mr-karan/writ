@@ -846,7 +846,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	}
 	for _, path := range []string{
 		"/ui/plans/" + p.Plan.ID + "?as=json", "/ui/runs/" + run.Run.ID + "?as=json", "/ui/runs/" + failed.Run.ID + "?as=json", "/ui/runs/" + run.Run.ID + "/log", "/ui/runs/" + failed.Run.ID + "/log?after=1",
-		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/policies?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/stack/resource?stack=app&env=dev&address=random_pet.kept&as=json", "/ui/?as=json", "/ui/no-such-page", "/",
+		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/policies?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/stack/resource?stack=app&env=dev&address=random_pet.kept&as=json", "/ui/?as=json", "/ui/palette", "/ui/no-such-page", "/",
 		"/ui/login/start?issuer=sso", "/ui/callback?state=s&code=c",
 	} {
 		visit(t, x.c, "GET", x.base+path, nil)

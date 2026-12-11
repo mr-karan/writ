@@ -190,7 +190,7 @@ func TestRepoAdd(t *testing.T) {
 	if r := do("GET", "/v1/repos/infra", f.token(nil), nil); r.status != 200 || !strings.Contains(string(r.body), `"stack":"network"`) {
 		t.Fatalf("get: %d %s", r.status, r.body)
 	}
-	if r := do("GET", "/v1/config", f.token(nil), nil); r.status != 200 || !strings.Contains(string(r.body), `"forges":[{"name":"gitlab","kind":"gitlab","url":"`+f.is.URL+`","write_back":null}]`) || strings.Contains(string(r.body), "gitlab_read") {
+	if r := do("GET", "/v1/config", f.token(nil), nil); r.status != 200 || !strings.Contains(string(r.body), `"forges":[{"name":"gitlab","kind":"gitlab","url":"`+f.is.URL+`","merge_request_labels":false,"write_back":null}]`) || strings.Contains(string(r.body), "gitlab_read") {
 		t.Fatalf("the config document's forges: %d %s", r.status, r.body)
 	}
 	if r := do("GET", "/v1/repos/nope", f.token(nil), nil); r.status != http.StatusNotFound {

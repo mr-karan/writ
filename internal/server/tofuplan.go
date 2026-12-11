@@ -150,7 +150,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	if onS3 {
 		read.s3 = ts.Backend
 	} else {
-		v, err := s.store.LatestState(ctx, env, stack)
+		v, err := s.store.LatestStateHead(ctx, env, stack)
 		if err != nil && !errors.Is(err, control.ErrNotFound) {
 			return res, fmt.Errorf("read the state version of %s@%s: %w", stack, env, err)
 		}
@@ -335,7 +335,7 @@ func (s *Server) planMask(ctx context.Context, r planRead, saved []byte, refused
 	var v tofu.Serial
 	switch {
 	case r.s3 == nil:
-		now, err := s.store.LatestState(ctx, r.env, r.stack)
+		now, err := s.store.LatestStateHead(ctx, r.env, r.stack)
 		if err != nil && !errors.Is(err, control.ErrNotFound) {
 			return nil, 0, fmt.Errorf("read the state version of %s@%s: %w", r.stack, r.env, err)
 		}

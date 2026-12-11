@@ -78,7 +78,7 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	bad := func(msg string) { s.refuse(w, r, FormatAudit, diag.Usage, http.StatusBadRequest, "%s", msg) }
 	f := control.AuditFilter{Plan: q.Get("plan"), Run: q.Get("run"), Env: q.Get("env"), Stack: q.Get("stack"),
-		Person: q.Get("person"), Op: q.Get("op"), Cursor: q.Get("cursor"), Limit: 50}
+		Person: q.Get("person"), Op: q.Get("op"), Cursor: q.Get("cursor"), Limit: control.AuditLimit}
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)
 		if err != nil || n < 1 || n > 200 {

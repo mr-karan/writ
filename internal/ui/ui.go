@@ -123,6 +123,7 @@ func (u *UI) routes() []route {
 		{"GET /ui/login/dev", u.devLogin},
 		{"POST /ui/logout", u.authed(u.logout)},
 		{"GET /ui/{$}", u.authed(u.overview)},
+		{"GET /ui/palette", u.authed(u.palette)},
 		{"GET /ui/stacks", u.authed(u.stacks)},
 		{"GET /ui/stack", u.authed(u.stack)},
 		{"POST /ui/stack/plan", u.authed(u.planAgain)},

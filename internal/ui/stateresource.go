@@ -29,7 +29,7 @@ func (u *UI) stackResource(w http.ResponseWriter, r *http.Request, s *server.Ses
 		f.badRequest("a resource's page needs ?stack=, ?env=, and ?address=")
 		return
 	}
-	p := &page{Title: d.Address + " in " + d.Stack, Section: "overview"}
+	p := &page{Title: d.Address + " in " + d.Stack, Section: "stacks"}
 	p.Here.Env, p.Here.Stack = d.Env, d.Stack
 	p.Access = u.srv.BrowserStackAccess(s, d.Stack, d.Env)
 	p.Crumbs = []crumb{{d.Env, link("/ui/", "env", d.Env)}, {d.Stack, link("/ui/stack", "stack", d.Stack, "env", d.Env)}, {d.Address, ""}}

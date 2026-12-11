@@ -155,6 +155,9 @@ type Forge struct {
 	// back with: a comment on each merge request or pull request and a
 	// commit status for each stack. "" posts nothing.
 	WriteTokenFile string
+	// MergeRequestLabels sets labels that sum up each merge request's or
+	// pull request's plans, with the write token.
+	MergeRequestLabels bool
 }
 
 // RepoSpec is a repository as a request or the config names it.

@@ -413,9 +413,37 @@ poll_every = "2m"
 	if len(cfg.Forges) != 1 || cfg.Forges[0].ReadTokenFile != "/etc/writ/secrets/gitlab_read" || len(cfg.Repos) != 2 || cfg.Repos[1].Name != "apps" || !cfg.PinRepos || cfg.PollEvery != 2*time.Minute {
 		t.Fatalf("forges %+v, repos %+v, pinned %v, poll_every %s", cfg.Forges, cfg.Repos, cfg.PinRepos, cfg.PollEvery)
 	}
-	if cfg.Forges[0].WriteTokenFile != "" || cfg.Repos[0].WriteTokenFile != "" {
-		t.Fatalf("a config with no write_token_file has one: %+v %+v", cfg.Forges[0], cfg.Repos[0])
+	if cfg.Forges[0].WriteTokenFile != "" || cfg.Repos[0].WriteTokenFile != "" || cfg.Forges[0].MergeRequestLabels {
+		t.Fatalf("a config with no write_token_file has one, or labels: %+v %+v", cfg.Forges[0], cfg.Repos[0])
 	}
+	t.Run("merge_request_labels", func(t *testing.T) {
+		const read = `  read_token_file = "secrets/gitlab_read"`
+		for _, tc := range []struct {
+			name, forge, repo, err string
+		}{
+			{"with the forge's write token", read + "\n  write_token_file = \"secrets/gitlab_write\"\n  merge_request_labels = true", "", ""},
+			{"with a repo's write token", read + "\n  merge_request_labels = true", "  path = \"infra\"\n  write_token_file = \"secrets/infra_write\"", ""},
+			{"with no write token", read + "\n  merge_request_labels = true", "", "forge gitlab: merge_request_labels needs a write token"},
+			{"not a bool", read + "\n  write_token_file = \"secrets/gitlab_write\"\n  merge_request_labels = \"yes\"", "", "forge gitlab: merge_request_labels must be true or false"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				text := strings.Replace(src, read, tc.forge, 1)
+				if tc.repo != "" {
+					text = strings.Replace(text, `  path = "infra"`, tc.repo, 1)
+				}
+				cfg, diags := ParseConfig("/etc/writ/serve", []byte(text))
+				if tc.err != "" {
+					if !strings.Contains(diagText(diags), tc.err) {
+						t.Fatalf("diagnostics %v, want %q", diags, tc.err)
+					}
+					return
+				}
+				if diags.HasErrors() || !cfg.Forges[0].MergeRequestLabels {
+					t.Fatalf("labels %v: %v", cfg.Forges[0].MergeRequestLabels, diags)
+				}
+			})
+		}
+	})
 	t.Run("write_token_file", func(t *testing.T) {
 		for _, tc := range []struct {
 			name, edit, forge, repo, err string

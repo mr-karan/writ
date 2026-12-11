@@ -3,6 +3,8 @@ package control_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +141,35 @@ func TestAuditRowsPages(t *testing.T) {
 	})
 }
 
+// A filter with no limit reads a page of AuditLimit rows, with and
+// without Keep, and a cursor to the rest.
+func TestAuditRowsDefaultLimit(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, _ string) {
+		ctx := context.Background()
+		for i := range control.AuditLimit + 1 {
+			e := control.Entry{At: t0.Add(time.Duration(i) * time.Millisecond), Request: fmt.Sprint(i), Kind: "t", Decision: control.Allowed}
+			if err := s.Audit(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		keepAll := func(control.Entry) bool { return true }
+		for name, keep := range map[string]func(control.Entry) bool{"without Keep": nil, "with Keep": keepAll} {
+			t.Run(name, func(t *testing.T) {
+				for _, limit := range []int{0, -1} {
+					got, next, err := s.AuditRows(ctx, control.AuditFilter{Limit: limit, Keep: keep})
+					if err != nil || len(got) != control.AuditLimit || next == "" {
+						t.Fatalf("limit %d: %d rows, next %q, %v; want %d rows and a cursor", limit, len(got), next, err, control.AuditLimit)
+					}
+					rest, next, err := s.AuditRows(ctx, control.AuditFilter{Limit: limit, Keep: keep, Cursor: next})
+					if err != nil || requests(rest) != "0" || next != "" {
+						t.Fatalf("limit %d, second page: %q, next %q, %v", limit, requests(rest), next, err)
+					}
+				}
+			})
+		}
+	})
+}
+
 // A caller that may see none of the rows reads at most AuditScan of them
 // for one page, and gets a cursor past them.
 func TestAuditRowsScanIsBounded(t *testing.T) {
@@ -167,6 +198,39 @@ func TestAuditRowsScanIsBounded(t *testing.T) {
 		got, next, err = s.AuditRows(ctx, control.AuditFilter{Limit: 50, Keep: keep, Cursor: next})
 		if err != nil || len(got) != 0 || next != "" || seen != 1 {
 			t.Fatalf("second page: %d rows, next %q, %d rows read, %v", len(got), next, seen, err)
+		}
+	})
+}
+
+// A row that names more stacks than one statement writes, one of them
+// twice, is found under each of them, the first and the last included.
+func TestAuditRowOfManyStacks(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, _ string) {
+		ctx := context.Background()
+		stacks := []string{"stack-0000"}
+		for i := range 1201 {
+			stacks = append(stacks, fmt.Sprintf("stack-%04d", i))
+		}
+		for i, e := range []control.Entry{{Request: "many", Stacks: stacks}, {Request: "one", Stacks: []string{"stack-0700"}}, {Request: "none"}} {
+			e.At, e.Kind, e.Decision = t0.Add(time.Duration(i)*time.Minute), "t", control.Allowed
+			if err := s.Audit(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for stack, want := range map[string]string{"stack-0000": "many", "stack-0499": "many", "stack-0500": "many", "stack-0700": "one many", "stack-1200": "many", "stack-1201": ""} {
+			rows, _, err := s.AuditRows(ctx, control.AuditFilter{Stack: stack, Limit: 10})
+			if err != nil || requests(rows) != want {
+				t.Errorf("rows of %s: %q, %v, want %q", stack, requests(rows), err, want)
+			}
+		}
+		rows, _, err := s.AuditRows(ctx, control.AuditFilter{Limit: 10})
+		if err != nil || len(rows) < 3 {
+			t.Fatalf("%d rows, %v", len(rows), err)
+		}
+		for _, e := range rows {
+			if e.Request == "many" && !slices.Equal(e.Stacks, stacks) {
+				t.Errorf("the row lists %d stacks, want the %d it was written with", len(e.Stacks), len(stacks))
+			}
 		}
 	})
 }

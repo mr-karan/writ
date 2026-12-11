@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 )
 
@@ -16,8 +17,10 @@ import (
 // 2026-12-03) and GitHub's (docs.github.com/rest/users/users,
 // /rest/issues/comments, /rest/commits/statuses, and
 // /rest/commits/commits#list-pull-requests-associated-with-a-commit, read
-// 2026-12-03). Only the write token may write, and it is a user of its
-// own, BotID.
+// 2026-12-03). Labels follow docs.gitlab.com/api/labels and
+// /api/merge_requests#update-a-merge-request, and
+// docs.github.com/rest/issues/labels, read 2026-12-11. Only the write
+// token may write, and it is a user of its own, BotID.
 
 // BotID is the id of the write token's user.
 const BotID = 9001
@@ -48,8 +51,14 @@ type writes struct {
 	notes    map[string][]*Note
 	statuses []Status
 	merges   map[string][]merged
-	// failing is how many writes from now answer failStatus.
-	failing, failStatus int
+	// requestLabels are a merge request's or pull request's labels, by
+	// project id and number, and labels a project's, by project id.
+	requestLabels map[string][]string
+	labels        map[string][]Label
+	// failing is how many writes from now answer failStatus, and
+	// failingLabels how many label writes answer failLabelStatus.
+	failing, failStatus            int
+	failingLabels, failLabelStatus int
 }
 
 // SetWriteToken makes token the write token, whose user is BotID. Only
@@ -65,6 +74,26 @@ func (g *host) FailWrites(n, status int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.failing, g.failStatus = n, status
+}
+
+// FailLabels makes the next n calls that write labels answer status:
+// those that create a label or change a merge request's or pull
+// request's labels. Other writes go through.
+func (g *host) FailLabels(n, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failingLabels, g.failLabelStatus = n, status
+}
+
+// failLabelWrite answers a label write that FailLabels set up to fail,
+// and reports whether it did.
+func (g *host) failLabelWrite(w http.ResponseWriter) bool {
+	if g.failingLabels <= 0 {
+		return false
+	}
+	g.failingLabels--
+	writeJSON(w, g.failLabelStatus, map[string]string{"message": "the stand-in fails this label write"})
+	return true
 }
 
 // AddNote adds a comment by author to number of a project, as another
@@ -114,6 +143,72 @@ func (g *host) Merge(projectID int, number int64, mergeCommit, head string) {
 	}
 	k := strconv.Itoa(projectID)
 	g.merges[k] = append(g.merges[k], merged{number: number, mergeCommit: mergeCommit, head: head})
+}
+
+// Label is a project's or repository's label, with the color as the
+// forge's API takes it: #RRGGBB on GitLab, RRGGBB on GitHub.
+type Label struct {
+	Name, Color, Description string
+}
+
+// LabelRequest sets the labels of number of a project, as a person sets
+// them.
+func (g *host) LabelRequest(projectID int, number int64, names ...string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.requestLabels == nil {
+		g.requestLabels = map[string][]string{}
+	}
+	g.requestLabels[strconv.Itoa(projectID)+"/"+strconv.FormatInt(number, 10)] = names
+}
+
+// RequestLabels returns the labels of number of a project, sorted.
+func (g *host) RequestLabels(projectID int, number int64) []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Sorted(slices.Values(g.requestLabels[strconv.Itoa(projectID)+"/"+strconv.FormatInt(number, 10)]))
+}
+
+// AddLabel adds a label to a project, as an admin creates one.
+func (g *host) AddLabel(projectID int, l Label) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.addLabel(strconv.Itoa(projectID), l)
+}
+
+func (g *host) addLabel(project string, l Label) {
+	if g.labels == nil {
+		g.labels = map[string][]Label{}
+	}
+	g.labels[project] = append(g.labels[project], l)
+}
+
+// Labels returns a project's labels, oldest first.
+func (g *host) Labels(projectID int) []Label {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.labels[strconv.Itoa(projectID)])
+}
+
+func (g *host) label(project, name string) (Label, bool) {
+	i := slices.IndexFunc(g.labels[project], func(l Label) bool { return l.Name == name })
+	if i < 0 {
+		return Label{}, false
+	}
+	return g.labels[project][i], true
+}
+
+// addRequestLabels adds names to the labels of a merge request or pull
+// request, each once.
+func (g *host) addRequestLabels(key string, names []string) {
+	if g.requestLabels == nil {
+		g.requestLabels = map[string][]string{}
+	}
+	for _, n := range names {
+		if !slices.Contains(g.requestLabels[key], n) {
+			g.requestLabels[key] = append(g.requestLabels[key], n)
+		}
+	}
 }
 
 // writer reports whether a request carries the write token.

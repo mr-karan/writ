@@ -374,93 +374,19 @@ type DriftStack struct {
 // of stack when they are not "", by env and stack, keeping only those
 // keep reports true, at most limit of them, and whether it left more out.
 func (s *Store) DriftStacks(ctx context.Context, env, stack string, limit int, keep func(env, stack string) bool) ([]DriftStack, bool, error) {
-	return s.driftStacks(ctx, "", env, stack, limit, keep)
-}
-
-// DriftAlerts returns the stack@envs of env that drift checks plan and
-// that need a person: the newest check that ended drifted or failed, or
-// writ serve read a state on S3 that no apply of it wrote. It returns them
-// as DriftStacks does.
-func (s *Store) DriftAlerts(ctx context.Context, env string, limit int, keep func(env, stack string) bool) ([]DriftStack, bool, error) {
-	return s.driftStacks(ctx, "(d.status IN ('drifted', 'failed') OR COALESCE(i.outside_serial, 0) > 0)", env, "", limit, keep)
-}
-
-// DriftTarget is one stack@env that drift checks plan, and the status of
-// its newest check that ended, "" when none did.
-type DriftTarget struct {
-	Env, Stack string
-	Last       DriftStatus
-}
-
-// DriftTargets returns every stack@env that drift checks plan and keep
-// reports true, in no order. It reads one narrow row a stack, so a caller
-// can count what DriftStacks stops listing at its limit.
-func (s *Store) DriftTargets(ctx context.Context, keep func(env, stack string) bool) ([]DriftTarget, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT t.env, t.stack, COALESCE((SELECT e.status FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack
-			AND e.status <> 'planning' ORDER BY e.started_at DESC, e.ref DESC LIMIT 1), '')
-		FROM (`+driftTargets+`) t`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []DriftTarget
-	for rows.Next() {
-		var t DriftTarget
-		if err := rows.Scan(&t.Env, &t.Stack, &t.Last); err != nil {
-			return nil, err
-		}
-		if keep(t.Env, t.Stack) {
-			out = append(out, t)
-		}
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit int, keep func(env, stack string) bool) ([]DriftStack, bool, error) {
-	if cond == "" {
-		cond = "1 = 1"
-	}
-	cols := strings.Split(driftColumns, ", ")
-	for i, c := range cols {
-		cols[i] = "d." + c
-	}
-	q := `SELECT t.env, t.stack,
-			COALESCE(i.backend, CASE WHEN EXISTS (SELECT 1 FROM state_s3_stacks c WHERE c.env = t.env AND c.stack = t.stack) THEN 's3' ELSE 'http' END),
-			COALESCE(i.version, 0), COALESCE(i.indexed_at, 0), COALESCE(i.adopted_at, 0), COALESCE(i.outside_serial, 0), COALESCE(i.outside_at, 0),
-			(SELECT count(*) FROM state_index x WHERE x.env = t.env AND x.stack = t.stack),
-			EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning'),
-			d.ref IS NOT NULL, ` + strings.Join(cols, ", ") + `
-		FROM (` + driftTargets + `) t LEFT JOIN state_index_stacks i ON i.env = t.env AND i.stack = t.stack
-		LEFT JOIN drift_checks d ON d.ref = (SELECT e.ref FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack AND e.status <> 'planning'
-			ORDER BY e.started_at DESC, e.ref DESC LIMIT 1)
-		WHERE (? = '' OR t.env = ?) AND (? = '' OR t.stack = ?) AND ` + cond + `
-		ORDER BY t.env, t.stack`
-	rows, err := s.db.QueryContext(ctx, q, env, env, stack, stack)
+	rows, err := s.db.QueryContext(ctx, driftStacksQuery, env, env, stack, stack)
 	if err != nil {
 		return nil, false, err
 	}
 	defer rows.Close()
 	var out []DriftStack
 	for len(out) <= limit && rows.Next() {
-		var st DriftStack
-		var indexed, adopted, outsideAt int64
-		var checked bool
-		var last nullDrift
-		dest := []any{&st.Env, &st.Stack, &st.Backend, &st.Version, &indexed, &adopted, &st.OutsideSerial, &outsideAt, &st.Resources, &st.Checking, &checked}
-		if err := rows.Scan(append(dest, last.dest()...)...); err != nil {
+		st, last, checked, err := scanDriftStack(rows)
+		if err != nil {
 			return nil, false, err
 		}
 		if !keep(st.Env, st.Stack) {
 			continue
-		}
-		if indexed > 0 {
-			st.IndexedAt = fromMS(indexed)
-		}
-		if adopted > 0 {
-			st.AdoptedAt = fromMS(adopted)
-		}
-		if st.OutsideSerial > 0 {
-			st.OutsideAt = fromMS(outsideAt)
 		}
 		if checked {
 			c, err := last.row().check()
@@ -478,6 +404,116 @@ func (s *Store) driftStacks(ctx context.Context, cond, env, stack string, limit 
 		return out[:limit], true, nil
 	}
 	return out, false, nil
+}
+
+// DriftOverview is what GET /v1/overview reads of drift checks.
+type DriftOverview struct {
+	// Targets are every stack@env that drift checks plan, in no order,
+	// each with the status of its newest check that ended.
+	Targets []DriftTarget
+	// Stacks are the first of them by env and stack, at most the limit,
+	// and More whether that left some out.
+	Stacks []DriftStack
+	More   bool
+	// Alerts are, by env, the stack@envs that need a person: the newest
+	// check that ended drifted or failed, or writ serve read a state on
+	// S3 that no apply of it wrote. Each env lists at most the limit, by
+	// stack, and AlertsMore names the envs that left some out.
+	Alerts     map[string][]DriftStack
+	AlertsMore map[string]bool
+}
+
+// DriftTarget is one stack@env that drift checks plan, and the status of
+// its newest check that ended, "" when none did.
+type DriftTarget struct {
+	Env, Stack string
+	Last       DriftStatus
+}
+
+// DriftOverview reads the stack@envs that drift checks plan and keep
+// reports true, in one pass. It decodes the changes of a check only for a
+// stack@env it lists.
+func (s *Store) DriftOverview(ctx context.Context, limit int, keep func(env, stack string) bool) (DriftOverview, error) {
+	out := DriftOverview{Alerts: map[string][]DriftStack{}, AlertsMore: map[string]bool{}}
+	rows, err := s.db.QueryContext(ctx, driftStacksQuery, "", "", "", "")
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		st, last, checked, err := scanDriftStack(rows)
+		if err != nil {
+			return out, err
+		}
+		if !keep(st.Env, st.Stack) {
+			continue
+		}
+		t := DriftTarget{Env: st.Env, Stack: st.Stack}
+		if checked {
+			t.Last = DriftStatus(last.status.String)
+		}
+		out.Targets = append(out.Targets, t)
+		listed := len(out.Stacks) < limit
+		alert := t.Last == DriftDrifted || t.Last == DriftFailed || st.OutsideSerial > 0
+		if alert && len(out.Alerts[st.Env]) == limit {
+			out.AlertsMore[st.Env], alert = true, false
+		}
+		if !listed {
+			out.More = true
+		}
+		if !listed && !alert {
+			continue
+		}
+		if checked {
+			c, err := last.row().check()
+			if err != nil {
+				return out, err
+			}
+			st.Last = &c
+		}
+		if listed {
+			out.Stacks = append(out.Stacks, st)
+		}
+		if alert {
+			out.Alerts[st.Env] = append(out.Alerts[st.Env], st)
+		}
+	}
+	return out, rows.Err()
+}
+
+// driftStacksQuery reads a DriftStack for each stack@env that drift
+// checks plan, by env and stack. Its parameters are an env and a stack,
+// each given twice, that narrow the rows when not "".
+var driftStacksQuery = `SELECT t.env, t.stack,
+		COALESCE(i.backend, CASE WHEN EXISTS (SELECT 1 FROM state_s3_stacks c WHERE c.env = t.env AND c.stack = t.stack) THEN 's3' ELSE 'http' END),
+		COALESCE(i.version, 0), COALESCE(i.indexed_at, 0), COALESCE(i.adopted_at, 0), COALESCE(i.outside_serial, 0), COALESCE(i.outside_at, 0),
+		(SELECT count(*) FROM state_index x WHERE x.env = t.env AND x.stack = t.stack),
+		EXISTS (SELECT 1 FROM drift_checks p WHERE p.env = t.env AND p.stack = t.stack AND p.status = 'planning'),
+		d.ref IS NOT NULL, d.` + strings.ReplaceAll(driftColumns, ", ", ", d.") + `
+	FROM (` + driftTargets + `) t LEFT JOIN state_index_stacks i ON i.env = t.env AND i.stack = t.stack
+	LEFT JOIN drift_checks d ON d.ref = (SELECT e.ref FROM drift_checks e WHERE e.env = t.env AND e.stack = t.stack AND e.status <> 'planning'
+		ORDER BY e.started_at DESC, e.ref DESC LIMIT 1)
+	WHERE (? = '' OR t.env = ?) AND (? = '' OR t.stack = ?)
+	ORDER BY t.env, t.stack`
+
+// scanDriftStack reads a row of driftStacksQuery: the stack@env without
+// its newest check, the columns of that check, and whether it has one.
+func scanDriftStack(rows *sqldb.Rows) (st DriftStack, last nullDrift, checked bool, err error) {
+	var indexed, adopted, outsideAt int64
+	dest := []any{&st.Env, &st.Stack, &st.Backend, &st.Version, &indexed, &adopted, &st.OutsideSerial, &outsideAt, &st.Resources, &st.Checking, &checked}
+	if err := rows.Scan(append(dest, last.dest()...)...); err != nil {
+		return st, last, false, err
+	}
+	if indexed > 0 {
+		st.IndexedAt = fromMS(indexed)
+	}
+	if adopted > 0 {
+		st.AdoptedAt = fromMS(adopted)
+	}
+	if st.OutsideSerial > 0 {
+		st.OutsideAt = fromMS(outsideAt)
+	}
+	return st, last, checked, nil
 }
 
 // nullDrift holds the columns of a drift check that a LEFT JOIN may leave

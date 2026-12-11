@@ -191,6 +191,9 @@ func TestNoScriptWalk(t *testing.T) {
 	if p := b.get("/ui/runs/" + run + "/log"); p.status != 200 || !strings.Contains(p.body, `"format":"writ.run-log/v0"`) || !strings.Contains(p.body, `"status":"`) {
 		t.Errorf("the log of run %s: %d %s", run, p.status, p.body)
 	}
+	if p := b.get("/ui/palette"); p.status != 200 || !strings.Contains(p.body, `"network@prod"`) {
+		t.Errorf("palette: %d %s", p.status, p.body)
+	}
 	if p := b.get("/"); p.status != 200 || p.url.Path != "/ui/" {
 		t.Errorf("GET / ended at %s with %d", p.url, p.status)
 	}

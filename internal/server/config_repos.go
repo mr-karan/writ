@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/mr-karan/writ/internal/control"
 )
@@ -14,7 +15,8 @@ import (
 // repoParts reads forge and repo blocks and poll_every. Under --dev a
 // repository may also be a local directory.
 func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.Block, cfg *Config, dev bool) {
-	d.forges(many["forge"], cfg)
+	labels := d.forges(many["forge"], cfg)
+	defer d.checkLabels(cfg, labels)
 	if f, ok := top["poll_every"]; ok {
 		cfg.PollEvery = d.duration(f.value, "poll_every")
 		if cfg.PollEvery != 0 && cfg.PollEvery < time.Second {
@@ -60,13 +62,16 @@ func (d *decoder) repoParts(top map[string]field, many map[string][]*hclsyntax.B
 	}
 }
 
-func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) {
+// forges reads the forge blocks. It returns the merge_request_labels key
+// of each forge that sets it to true, by forge name.
+func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) map[string]hcl.Range {
+	labels := map[string]hcl.Range{}
 	for _, blk := range bs {
 		name, key := blk.Labels[0], blk.LabelRanges[0]
 		if !nameRE.MatchString(name) || name == string(control.Dir) {
 			d.errorf(key, "forge name %q must be lowercase letters, digits, _ and -, and not dir", name)
 		}
-		r := d.attrs(blk, "forge "+name, "kind", "url", "read_token_file", "ca_file", "write_token_file")
+		r := d.attrs(blk, "forge "+name, "kind", "url", "read_token_file", "ca_file", "write_token_file", "merge_request_labels")
 		fg := Forge{Name: name}
 		var fk forgeKind
 		if k, ok := r["kind"]; ok {
@@ -105,7 +110,30 @@ func (d *decoder) forges(bs []*hclsyntax.Block, cfg *Config) {
 		if w, ok := r["write_token_file"]; ok {
 			fg.WriteTokenFile = d.path(w.value, "write_token_file")
 		}
+		if l, ok := r["merge_request_labels"]; ok {
+			switch d.literal(l.value) {
+			case "true":
+				fg.MergeRequestLabels = true
+				labels[name] = l.key
+			case "false":
+			default:
+				d.errorf(l.value, "forge %s: merge_request_labels must be true or false", name)
+			}
+		}
 		cfg.Forges = append(cfg.Forges, fg)
 	}
 	slices.SortFunc(cfg.Forges, func(a, b Forge) int { return strings.Compare(a.Name, b.Name) })
+	return labels
+}
+
+// checkLabels refuses merge_request_labels on a forge with no write
+// token: neither its own write_token_file nor a pinned repository's.
+func (d *decoder) checkLabels(cfg *Config, labels map[string]hcl.Range) {
+	for _, f := range cfg.Forges {
+		key, ok := labels[f.Name]
+		if !ok || f.WriteTokenFile != "" || slices.ContainsFunc(cfg.Repos, func(r RepoSpec) bool { return r.Forge == f.Name && r.WriteTokenFile != "" }) {
+			continue
+		}
+		d.errorf(key, "forge %s: merge_request_labels needs a write token; set write_token_file on the forge or on a repo of it", f.Name)
+	}
 }

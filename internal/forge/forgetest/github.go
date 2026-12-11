@@ -137,7 +137,7 @@ func (g *GitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		notFound()
 		return
 	}
-	if r.Method != http.MethodGet || len(rest) >= 3 && (rest[0] == "issues" || rest[0] == "commits") {
+	if r.Method != http.MethodGet || len(rest) >= 3 && (rest[0] == "issues" || rest[0] == "commits") || len(rest) == 2 && rest[0] == "labels" {
 		g.write(w, r, p, rest)
 		return
 	}
@@ -342,6 +342,67 @@ func (g *GitHub) write(w http.ResponseWriter, r *http.Request, p *project, rest 
 			}
 		}
 		notFound()
+	case len(rest) == 2 && rest[0] == "labels" && r.Method == http.MethodGet:
+		name, _ := url.PathUnescape(rest[1])
+		l, ok := g.label(key, name)
+		if !ok {
+			notFound()
+			return
+		}
+		writeJSON(w, http.StatusOK, githubLabel(l))
+	case len(rest) == 1 && rest[0] == "labels" && r.Method == http.MethodPost:
+		if g.failLabelWrite(w) {
+			return
+		}
+		var l Label
+		if !readBody(r, &l) || l.Name == "" || strings.HasPrefix(l.Color, "#") {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+			return
+		}
+		if _, ok := g.label(key, l.Name); ok {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed", "errors": []map[string]string{{"resource": "Label", "code": "already_exists", "field": "name"}}})
+			return
+		}
+		g.addLabel(key, l)
+		writeJSON(w, http.StatusCreated, githubLabel(l))
+	case len(rest) == 3 && rest[0] == "issues" && rest[2] == "labels" && r.Method == http.MethodGet:
+		var list []map[string]any
+		for _, n := range g.requestLabels[key+"/"+rest[1]] {
+			list = append(list, githubLabel(Label{Name: n}))
+		}
+		writeJSON(w, http.StatusOK, orEmpty(page(list, r)))
+	case len(rest) == 3 && rest[0] == "issues" && rest[2] == "labels" && r.Method == http.MethodPost:
+		if g.failLabelWrite(w) {
+			return
+		}
+		var add struct {
+			Labels []string `json:"labels"`
+		}
+		if !readBody(r, &add) || len(add.Labels) == 0 {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+			return
+		}
+		// GitHub refuses a label the repository lacks.
+		for _, n := range add.Labels {
+			if _, ok := g.label(key, n); !ok {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"})
+				return
+			}
+		}
+		g.addRequestLabels(key+"/"+rest[1], add.Labels)
+		g.issueLabels(w, key, rest[1])
+	case len(rest) == 4 && rest[0] == "issues" && rest[2] == "labels" && r.Method == http.MethodDelete:
+		if g.failLabelWrite(w) {
+			return
+		}
+		name, _ := url.PathUnescape(rest[3])
+		k := key + "/" + rest[1]
+		if !slices.Contains(g.requestLabels[k], name) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "Label does not exist"})
+			return
+		}
+		g.requestLabels[k] = slices.DeleteFunc(g.requestLabels[k], func(l string) bool { return l == name })
+		g.issueLabels(w, key, rest[1])
 	case len(rest) == 2 && rest[0] == "statuses" && r.Method == http.MethodPost:
 		if _, ok := p.commits[rest[1]]; !ok {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "No commit found for SHA: " + rest[1]})
@@ -367,6 +428,20 @@ func (g *GitHub) write(w http.ResponseWriter, r *http.Request, p *project, rest 
 	default:
 		notFound()
 	}
+}
+
+// issueLabels answers with the labels of number, as GitHub answers a
+// call that adds or removes them.
+func (g *GitHub) issueLabels(w http.ResponseWriter, key, number string) {
+	list := []map[string]any{}
+	for _, n := range g.requestLabels[key+"/"+number] {
+		list = append(list, githubLabel(Label{Name: n}))
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func githubLabel(l Label) map[string]any {
+	return map[string]any{"id": 1, "node_id": "LA_x", "name": l.Name, "color": l.Color, "description": l.Description, "default": false}
 }
 
 func githubComment(n *Note) map[string]any {

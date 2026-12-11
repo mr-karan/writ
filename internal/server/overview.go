@@ -190,14 +190,16 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	readsRun := func(run control.Run) bool { return reads(run.Env, run.Stack) }
 
-	targets, err := s.store.DriftTargets(ctx, reads)
+	// One read gives the counts, the listed stacks, and each
+	// environment's alerts.
+	drift, err := s.store.DriftOverview(ctx, overviewLimit, reads)
 	if err != nil {
 		s.dbFailed(w, r, FormatOverview, err)
 		return
 	}
 	type key struct{ env, stack string }
 	hasState := map[key]bool{}
-	for _, t := range targets {
+	for _, t := range drift.Targets {
 		hasState[key{t.Env, t.Stack}] = true
 		e := byEnv[t.Env]
 		e.Stacks++
@@ -212,14 +214,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	drift, more, err := s.store.DriftStacks(ctx, "", "", overviewLimit, reads)
-	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
-	}
-	doc.StacksMore = more
+	doc.StacksMore = drift.More
 	stacks := map[key]*OverviewStack{}
-	for _, st := range drift {
+	for _, st := range drift.Stacks {
 		stacks[key{st.Env, st.Stack}] = &OverviewStack{Env: st.Env, Stack: st.Stack, Drift: driftRow(st)}
 	}
 	// at is the listed stack a plan names, or nil for a stack with state
@@ -234,13 +231,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 
 	for i := range doc.Envs {
 		e := &doc.Envs[i]
-		needs, more, err := s.store.DriftAlerts(ctx, e.Name, overviewLimit, reads)
-		if err != nil {
-			s.dbFailed(w, r, FormatOverview, err)
-			return
-		}
-		e.AlertsMore = more
-		for _, st := range needs {
+		e.AlertsMore = drift.AlertsMore[e.Name]
+		for _, st := range drift.Alerts[e.Name] {
 			d := driftRow(st)
 			alert := Alert{Env: st.Env, Stack: st.Stack}
 			if c := d.Check; c != nil {

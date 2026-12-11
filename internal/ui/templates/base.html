@@ -21,9 +21,10 @@
 <div class="app{{if not .Session}} app-bare{{end}}">
 {{- if .Session}}
 <aside class="side">
-<div class="side-head">{{template "brand"}}</div>
+<div class="side-head">{{template "brand"}}<button type="button" class="small pal-open" hidden aria-label="Open command palette">{{template "icon" "search"}}<kbd>Ctrl K</kbd></button></div>
 <details class="menu">
 <summary><span>Menu</span></summary>
+<div class="menu-backdrop" aria-hidden="true"></div>
 <div class="menu-body">
 <nav class="sections nav" aria-label="Sections">
 <ul>
@@ -120,6 +121,15 @@
 {{- end}}
 </div>
 </div>
+{{- if .Session}}
+<div class="pal-wrap" hidden>
+<div class="card pal" role="dialog" aria-modal="true" aria-label="Command palette">
+<div class="pal-head">{{template "icon" "search"}}<label for="pal-in" class="sr-only">Search pages, stacks, plans, and runs</label><input id="pal-in" type="search" class="pal-in" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="pal-list" placeholder="Search pages, stacks, plans, runs, or paste an ID" autocomplete="off" spellcheck="false"><button type="button" class="ghost small pal-esc" aria-label="Close command palette">Esc</button></div>
+<div id="pal-list" class="pal-list" role="listbox" aria-label="Results"></div>
+<div class="card-foot pal-foot"><span>Arrow keys to move</span><span>Enter to open</span><span>Esc to close</span></div>
+</div>
+</div>
+{{- end}}
 </body>
 </html>
 {{end}}

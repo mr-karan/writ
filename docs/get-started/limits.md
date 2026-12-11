@@ -34,7 +34,7 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 - Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles via STS only. Other cloud providers read credentials from `provider_env` secret files.
 - At most 1,000 device logins and 1,000 browser logins can wait in memory, and 10 of both flows together per client IP. A browser sign-in expires after 10 minutes; a device sign-in follows the issuer's expiry, capped at 30 minutes ([Sign-in and access](../server/sign-in-and-access.md)).
 - Merge request comments show up to 20 stacks and 5 addresses for each, from the newest 100 plans of the merge request. Writ looks for its own comment among the first 2,000. Each write token queues up to 256 writes, and writes still queued when `writ serve` stops aren't sent ([Merge request comments](../ci/merge-request-comments.md)).
-- S3 state, STS assumption, GitHub reads, merge request comments and commit statuses, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, and bulk imports are verified against local stand-ins, without contacting live cloud, GitHub, or GitLab accounts.
+- S3 state, STS assumption, GitHub reads, merge request comments, commit statuses, and labels, GitHub Actions ID tokens, GitLab CI components, GitLab OIDC sign-in, and bulk imports are verified against local stand-ins, without contacting live cloud, GitHub, or GitLab accounts.
 - `writ import bulk` covers the AWS and Nomad patterns it has been tested against; see [Import existing objects](../use/import.md).
 
 ## Not built yet

@@ -2,6 +2,7 @@ package control_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -222,4 +223,41 @@ func refsOf(ps []control.Plan) []string {
 		refs = append(refs, p.Ref)
 	}
 	return refs
+}
+
+// A list reads a plan without its document and text, whether it filters
+// in SQL or with Keep, and reads everything else as Plan reads it.
+func TestListedPlanHasNoDocument(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, _ string) {
+		ctx := context.Background()
+		cfg, err := s.RecordConfig(ctx, "{}", "u", "test", policy(), t0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := control.Entry{At: t0, Request: "r", Kind: "request", Decision: control.Allowed}
+		if err := s.CreatePlan(ctx, newPlan("REF1", cfg, "prod", "app", t0), control.TokenUse{}, entry); err != nil {
+			t.Fatal(err)
+		}
+		res := control.PlanResult{ID: "id-1", Status: control.Ready, MadeAt: t0, ExpiresAt: t0.Add(time.Hour), Risks: []string{"create"}, Changes: 3,
+			Document: json.RawMessage(`{"format":"writ.plan.json/v2"}`), Text: "the plan's text", Saved: []byte("saved"),
+			Policy: json.RawMessage(`{"sets":[]}`), Network: json.RawMessage(`{"hosts":[]}`)}
+		if err := s.FinishPlan(ctx, "REF1", res, entry); err != nil {
+			t.Fatal(err)
+		}
+		whole, err := s.Plan(ctx, "id-1", t0)
+		if err != nil || string(whole.Document) != string(res.Document) || whole.Text != res.Text {
+			t.Fatalf("Plan reads document %q and text %q, %v", whole.Document, whole.Text, err)
+		}
+		want := whole
+		want.Document, want.Text = nil, ""
+		for name, f := range map[string]control.PlanFilter{
+			"in SQL":    {Limit: 10},
+			"with Keep": {Limit: 10, Keep: func(string, string) bool { return true }},
+		} {
+			got, _, err := s.Plans(ctx, f, t0)
+			if err != nil || len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+				t.Errorf("a list filtered %s: %+v, %v\nwant %+v", name, got, err, want)
+			}
+		}
+	})
 }

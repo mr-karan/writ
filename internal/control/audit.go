@@ -15,6 +15,9 @@ import (
 // read of the whole log.
 const AuditScan = 5000
 
+// AuditLimit is the rows of a page when AuditFilter.Limit is 0 or less.
+const AuditLimit = 50
+
 // AuditFilter narrows AuditRows. Empty fields match every row.
 type AuditFilter struct {
 	// Plan matches the rows that name the plan by its id or its ref, and
@@ -37,7 +40,8 @@ type AuditFilter struct {
 	OldestFirst     bool
 	// Since keeps rows at or after it, Until rows before it.
 	Since, Until time.Time
-	Limit        int
+	// Limit is the most rows of a page; 0 or less means AuditLimit.
+	Limit int
 	// Cursor is the opaque value AuditRows returned as next.
 	Cursor string
 	// Keep, when set, drops each row it reports false for before the
@@ -51,6 +55,9 @@ type AuditFilter struct {
 // following page, "" on the last. A page holds fewer than f.Limit rows
 // with next set when AuditScan rows were read before the page filled.
 func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, next string, err error) {
+	if f.Limit <= 0 {
+		f.Limit = AuditLimit
+	}
 	where := []string{"1 = 1"}
 	var args []any
 	add := func(cond string, v ...any) {

@@ -232,6 +232,7 @@ See [Add a repository](repositories.md).
 | `forge "NAME"` | `read_token_file` | File containing the read-only Git host token (re-read per call). Required. |
 | `forge "NAME"` | `ca_file` | Optional PEM root CA bundle for `url`. |
 | `forge "NAME"` | `write_token_file` | Optional file containing a token that posts plans back to merge requests and pull requests, as a comment, and a commit status for each apply (re-read per call). GitLab: `api` scope, Developer role. GitHub: Commit statuses: write and Pull requests: write. See [Merge request comments](../ci/merge-request-comments.md). |
+| `forge "NAME"` | `merge_request_labels` | Optional `true` or `false`. Default `false`. With `true`, Writ labels each merge request or pull request with what its plans do, such as `writ: changes` or `writ: destroy`, using the write token. Needs `write_token_file` on the forge or on one of its `repo` blocks. See [Labels](../ci/merge-request-comments.md#labels). |
 | `repo` | `name` | Unique repository name (`[a-z0-9][a-z0-9._-]*`). Required. |
 | `repo` | `forge` | Name of a configured `forge` block. Required. |
 | `repo` | `project` | `OWNER/REPO` (GitHub), `namespace/project` (GitLab), or numeric ID. Required. |

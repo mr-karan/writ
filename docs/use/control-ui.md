@@ -12,7 +12,9 @@ To turn off `/ui/` on a team server, set `ui { enabled = false }` in [Server con
 
 ## Navigation and pages
 
-The sidebar links to nine sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button.
+The sidebar links to nine sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button. On screens narrower than `64rem`, the sidebar collapses behind a **Menu** button that opens as an overlay drawer; press `Esc` or click the backdrop to close it.
+
+Press `Ctrl K` (`Cmd K` on macOS), press `/` outside a text field, or click the shortcut button in the sidebar header to open the command palette on any signed-in page. Type to filter pages, the `stack@env` pairs you can read, and recent plans and runs, or paste a full plan ID, plan ref, or run ID to jump straight to it. Move with the arrow keys, open with `Enter`, and close with `Esc`. The palette reads from `GET /ui/palette` through your browser session, so it lists only stacks, plans, and runs your `read` grants cover. It lists the stacks the Overview lists, at most 200, plus those of the 30 newest plans and runs. When the Overview cuts its list, the palette ends its stacks with a link to the Stacks page.
 
 Every page footer shows when the page loaded (and its auto-reload interval when active), an expandable **API** section listing the matching `/v1` routes and CLI command, and a **JSON** (`?as=json`) link to the raw document.
 
@@ -191,7 +193,7 @@ Transfer-Encoding: chunked
 
 Headers from `/ui/whoami`, 2026-11-16.
 
-Pages work with JavaScript disabled. JavaScript adds local-timezone tooltips, relative timestamps, menu toggles, and copy buttons. Pages use system fonts, load no external assets, and support light, dark, and system themes.
+Pages work with JavaScript disabled. JavaScript adds local-timezone tooltips, relative timestamps, menu drawer controls, the command palette, and copy buttons. Pages use system fonts, load no external assets, and support light, dark, and system themes.
 
 ## Limits
 

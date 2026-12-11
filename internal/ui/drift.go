@@ -39,7 +39,7 @@ func (u *UI) driftCheck(w http.ResponseWriter, r *http.Request, s *server.Sessio
 		d.Took.Text, d.Took.ISO = took(c.StartedAt, c.CheckedAt)
 	}
 	d.FixCommand = strings.HasPrefix(c.Fix, "writ ")
-	p := &page{Title: "Drift check " + short(c.Ref), Section: "overview", Data: d}
+	p := &page{Title: "Drift check " + short(c.Ref), Section: "stacks", Data: d}
 	p.Here.Env, p.Here.Stack = doc.Env, doc.Stack
 	p.Crumbs = []crumb{
 		{doc.Env, link("/ui/", "env", doc.Env)},

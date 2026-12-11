@@ -72,7 +72,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	default:
 		d.View = "resources"
 	}
-	p := &page{Title: d.Stack + " in " + d.Env, Section: "overview"}
+	p := &page{Title: d.Stack + " in " + d.Env, Section: "stacks"}
 	p.Here.Env, p.Here.Stack = d.Env, d.Stack
 	p.Access = u.srv.BrowserStackAccess(s, d.Stack, d.Env)
 	p.Crumbs = []crumb{{d.Env, link("/ui/", "env", d.Env)}, {d.Stack, ""}}

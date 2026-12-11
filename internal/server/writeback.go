@@ -18,7 +18,8 @@ import (
 
 // Write-back posts plans and applies back to the forge with a
 // write_token_file: one comment per reviewed commit, one for the merge,
-// and a commit status for each stack@env's apply. Each
+// a commit status for each stack@env's apply, and, with
+// merge_request_labels, labels on each merge request. Each
 // forge's token has its own queue and goroutine, so a plan or an apply
 // never waits on the forge, and a failure there never fails one. A failed call
 // is retried with the notifier's backoff, logged, and recorded for the
@@ -61,9 +62,9 @@ type writer struct {
 	// cooldown is when the forge's last rate limit ends. Only the
 	// writer's goroutine touches it.
 	cooldown time.Time
-	// queued are the comments waiting in the queue. A comment is made
-	// from the control database when it is sent, so one in the queue
-	// sends every change made before then.
+	// queued are the comments and labels waiting in the queue. Each is
+	// made from the control database when it is sent, so one in the
+	// queue sends every change made before then.
 	mu      sync.Mutex
 	queued  map[commentKey]bool
 	dropped atomic.Int64
@@ -73,18 +74,22 @@ type commentKey struct {
 	repo   string
 	number int64
 	commit string
+	labels bool
 }
 
-// writeJob is one write: a commit status, a merge request's comment, or a
-// check whether a default branch's commit is a merge request's merge.
+// writeJob is one write: a commit status, a merge request's comment or
+// labels, or a check whether a default branch's commit is a merge
+// request's merge.
 type writeJob struct {
 	repo control.Repo
 	// sha is the commit for a status, a merge lookup, or a plan comment.
 	// An empty sha on a comment means the merge request's post-merge note.
 	status *forge.Status
 	sha    string
-	// comment is the number of the merge request whose comment to post.
+	// comment is the number of the merge request whose comment to post,
+	// or whose labels to set when labels is set.
 	comment int64
+	labels  bool
 	// mergeRef is set on a check of commit sha: the plan request's ref
 	// that the merge request's comment then lists.
 	mergeRef string
@@ -94,6 +99,8 @@ func (j writeJob) event() string {
 	switch {
 	case j.status != nil:
 		return "status"
+	case j.labels:
+		return "labels"
 	case j.comment != 0:
 		return "comment"
 	}
@@ -194,10 +201,11 @@ func (s *Server) writes(name string) bool {
 	return false
 }
 
-// enqueue queues j without waiting. A comment already in the queue is not
-// queued again. A full queue drops j, and the writer records the drop.
+// enqueue queues j without waiting. A comment or labels already in the
+// queue are not queued again. A full queue drops j, and the writer
+// records the drop.
 func (s *Server) enqueue(w *writer, j writeJob) {
-	k := commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha}
+	k := commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha, labels: j.labels}
 	if j.comment != 0 {
 		w.mu.Lock()
 		if w.queued[k] {
@@ -241,7 +249,7 @@ func (s *Server) write(w *writer, j writeJob) {
 	ctx := s.writeBack.ctx
 	if j.comment != 0 {
 		w.mu.Lock()
-		delete(w.queued, commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha})
+		delete(w.queued, commentKey{repo: j.repo.Name, number: j.comment, commit: j.sha, labels: j.labels})
 		w.mu.Unlock()
 	}
 	var err error
@@ -281,6 +289,8 @@ func (s *Server) writeOnce(w *writer, j writeJob) error {
 	switch {
 	case j.status != nil:
 		return w.client.SetStatus(ctx, j.repo.ProjectID, j.sha, *j.status)
+	case j.labels:
+		return s.setLabels(ctx, w, j.repo, j.comment)
 	case j.comment != 0:
 		return s.postComment(ctx, w, j.repo, j.comment, j.sha)
 	}
@@ -325,7 +335,8 @@ func (s *Server) recordWrite(w *writer, event string, err error, failed int64) {
 // statusContext names the commit status of a stack@env's applies.
 func statusContext(stack, env string) string { return "writ/apply: " + stack + "@" + env }
 
-// postPlan posts a plan that ended to the comment of its merge request.
+// postPlan posts a plan that ended to the comment of its merge request,
+// and to its labels.
 // A plan of the default branch's commit is checked at the forge for the
 // merge request whose merge made the commit.
 func (s *Server) postPlan(ref string) {
@@ -357,6 +368,9 @@ func (s *Server) postPlan(ref string) {
 			return
 		}
 		s.enqueue(w, writeJob{repo: repo, comment: n, sha: commit})
+		if kind == control.MergeRequestPlanned && s.labels(repo) {
+			s.enqueue(w, writeJob{repo: repo, comment: n, labels: true})
+		}
 	} else if plan.Source.Ref == "refs/heads/"+repo.DefaultBranch {
 		s.enqueue(w, writeJob{repo: repo, sha: plan.Source.Commit, mergeRef: ref})
 	}
