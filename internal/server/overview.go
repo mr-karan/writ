@@ -277,8 +277,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	for i := range doc.Envs {
 		e := &doc.Envs[i]
 		for _, status := range []string{PlanPlanning, PlanReady, PlanApplying} {
+			// Stale plans can't apply and the overview counts none, so they
+			// don't fill the read and push out the plans that can. A plan
+			// replaced between the two reads is skipped below.
 			got, next, err := s.store.Plans(ctx, control.PlanFilter{Env: e.Name, Status: status, Limit: overviewLimit,
-				Keep: reads}, now)
+				Keep: reads, HideStale: status == PlanReady}, now)
 			if err != nil {
 				s.dbFailed(w, r, FormatOverview, err)
 				return
@@ -317,6 +320,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	for _, pl := range plans {
 		info := s.planInfo(pl)
 		info.NewerPlan = newer[pl.Ref]
+		// A plan a newer plan replaced can no longer apply: it is neither
+		// work waiting nor a plan that expires soon.
+		if PlanStale(info) {
+			continue
+		}
 		live[info.Status] = append(live[info.Status], *info)
 		byEnv[pl.Env].Plans.add(info.Status)
 		if st := at(pl.Env, pl.Stack); st != nil {

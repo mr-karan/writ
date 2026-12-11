@@ -82,7 +82,7 @@ func (s *Store) DefaultPlanDigest(ctx context.Context, repo, stack, ref string) 
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(
 		(SELECT NULLIF(source_digest, '') FROM default_plan_targets WHERE repo = ? AND stack = ?),
 		(SELECT source_digest FROM plans WHERE repo = ? AND stack = ? AND source_ref = ?
-			AND source_ref_check = 'on-ref' AND source_digest <> '' AND COALESCE(id, superseded_by) IS NOT NULL
+			AND source_ref_check = 'on-ref' AND no_refresh = 0 AND source_digest <> '' AND COALESCE(id, superseded_by) IS NOT NULL
 			ORDER BY requested_at DESC, seq DESC, ref DESC LIMIT 1), '')`,
 		repo, stack, repo, stack, ref).Scan(&digest)
 	return digest, err
@@ -133,7 +133,7 @@ const defaultPlanDue = `
 		SELECT 1 FROM plans q
 		JOIN plans p ON p.id = COALESCE(q.id, q.superseded_by)
 		WHERE q.ref = (SELECT n.ref FROM plans n WHERE n.repo = d.repo AND n.env = e.env AND n.stack = d.stack
-			AND n.source_ref = 'refs/heads/' || r.default_branch AND COALESCE(n.id, n.superseded_by) IS NOT NULL
+			AND n.source_ref = 'refs/heads/' || r.default_branch AND n.no_refresh = 0 AND COALESCE(n.id, n.superseded_by) IS NOT NULL
 			ORDER BY n.seq DESC LIMIT 1)
 		AND p.repo = d.repo AND p.source_ref = q.source_ref AND p.source_ref_check = 'on-ref'
 		AND (q.source_commit IN (r.head, d.source_commit) OR d.source_digest <> '' AND q.source_digest = d.source_digest AND q.requested_at >= d.changed_at)
@@ -141,10 +141,10 @@ const defaultPlanDue = `
 			(p.superseded_by IS NULL OR p.superseded_by = p.id))
 		AND NOT EXISTS (SELECT 1 FROM runs a WHERE a.env = e.env AND a.stack = d.stack AND a.ended_at >= p.requested_at))
 	AND NOT EXISTS (SELECT 1 FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
-		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch
+		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch AND q.no_refresh = 0
 		AND (q.status = 'failed' AND q.id IS NULL AND q.made_at > ? OR q.status = 'refused'))
 	AND (SELECT count(*) FROM plans q WHERE q.repo = d.repo AND q.env = e.env AND q.stack = d.stack
-		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch
+		AND q.source_commit = r.head AND q.source_ref = 'refs/heads/' || r.default_branch AND q.no_refresh = 0
 		AND q.status = 'failed' AND q.id IS NULL) < 3`
 
 const defaultPlanFrom = ` FROM default_plan_targets d JOIN repos r ON r.name = d.repo `
@@ -269,7 +269,7 @@ func (s *Store) DefaultPlanAt(ctx context.Context, p Plan, head, digest string, 
 	var id string
 	var status PlanStatus
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(id, ref), status FROM plans
-		WHERE repo = ? AND env = ? AND stack = ? AND source_ref = ? AND source_ref_check = 'on-ref' AND source_commit = ?
+		WHERE repo = ? AND env = ? AND stack = ? AND source_ref = ? AND source_ref_check = 'on-ref' AND no_refresh = 0 AND source_commit = ?
 		AND (status = 'planning' OR source_digest = ? AND (status = 'no-changes'
 			OR status = 'ready' AND expires_at > ? AND (superseded_by IS NULL OR superseded_by = id)))
 		ORDER BY seq DESC LIMIT 1`,
@@ -325,10 +325,12 @@ func (s *Store) RepeatedDefaultPlanFailure(ctx context.Context, ref string) (boo
 
 // pendingCandidate is the SQL condition that plan p is a plan of its
 // repository's default branch, and not a request that stands for a plan
-// an earlier request made.
+// an earlier request made. A plan of the default branch that ran without
+// its env's provider_env, as an older commit's can, is a preview, and no
+// default-branch plan.
 func pendingCandidate(p string) string {
 	return p + ".source_ref_check = 'on-ref' AND " + p + ".source_ref = (SELECT 'refs/heads/' || r.default_branch FROM repos r WHERE r.name = " + p + ".repo)" +
-		" AND (" + p + ".id IS NOT NULL OR " + p + ".superseded_by IS NULL)"
+		" AND " + p + ".no_refresh = 0 AND (" + p + ".id IS NOT NULL OR " + p + ".superseded_by IS NULL)"
 }
 
 // newestDefault is the SQL condition that plan p, a pendingCandidate, is

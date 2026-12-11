@@ -44,3 +44,18 @@ var PlanStatuses = []string{PlanPlanning, PlanReady, PlanPreview, PlanApplying, 
 
 // PlanLive reports whether a plan of status is ready for the apply checks.
 func PlanLive(status string) bool { return control.PlanStatus(status).Live() }
+
+// PlanReplacedBy is the id of the plan that replaced p: the newer plan of
+// its own merge request, which replaced it first, or else the newest plan
+// of its stack@env. "" for a plan nothing replaced.
+func PlanReplacedBy(p *PlanInfo) string {
+	if p.SupersededBy != "" && p.SupersededBy != p.ID {
+		return p.SupersededBy
+	}
+	return p.NewerPlan
+}
+
+// PlanStale reports whether a newer plan replaced p while it could still
+// apply. Every list of plans, the overview, and the plans filter hide_stale
+// use this rule; the store's notStale is its SQL.
+func PlanStale(p *PlanInfo) bool { return PlanLive(p.Status) && PlanReplacedBy(p) != "" }

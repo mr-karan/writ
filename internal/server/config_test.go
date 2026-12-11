@@ -187,6 +187,7 @@ func TestParseConfigErrors(t *testing.T) {
 		{"provider_env TMPDIR", key, env(`provider_env = { TMPDIR = "/k" }`), "own directory"},
 		{"provider_env WRIT_ name", key, env(`provider_env = { WRIT_DATA = "/k" }`), "starts with WRIT_"},
 		{"provider_env PLUGIN_ name", key, env(`provider_env = { PLUGIN_PROTOCOL_VERSIONS = "/k" }`), "is a plugin setting"},
+		{"preview_provider_env not a bool", key, env(`preview_provider_env = "no"`), "env prod: preview_provider_env must be true or false"},
 		{"bad uid range", "", `provider_uids = "61000"`, "provider_uids must be a range"},
 		{"system uids", "", `provider_uids = "0-63"`, "provider_uids must be a range"},
 		{"too few uids", "", "provider_uids = \"61000-61003\"", "fewer than limits.plans"},
@@ -801,6 +802,41 @@ func TestStateKeyConfig(t *testing.T) {
 				if want := []string{"/etc/writ/keys/old-prod.key", "/keys/old-staging.key"}; !slices.Equal(cfg.PreviousStateKeys, want) {
 					t.Fatalf("previous_state_keys = %q, want %q", cfg.PreviousStateKeys, want)
 				}
+			}
+		})
+	}
+}
+
+// preview_provider_env is true unless the env sets it false, which only
+// that env's previews feel. Under any egress_mode but enforce, --check
+// warns that a preview can still send out what it reads from state.
+func TestParseConfigPreviewProviderEnv(t *testing.T) {
+	const key = `key = "keys/prod.key"`
+	const off = key + "\n  preview_provider_env = false"
+	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
+	const warning = "env prod sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\""
+	for _, tc := range []struct {
+		name, src string
+		withhold  bool
+		warn      string
+	}{
+		{"unset", edited(t, "", ""), false, ""},
+		{"true", edited(t, key, key+"\n  preview_provider_env = true"), false, ""},
+		{"false under egress_mode off", edited(t, key, off), true, fmt.Sprintf(warning, "off")},
+		{"false under egress_mode report", edited(t, key, off) + tofuBlock, true, fmt.Sprintf(warning, "report")},
+		{"false under egress_mode enforce", edited(t, key, off) + tofuBlock + "egress_mode = \"enforce\"\n", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, diags := ParseConfig("/etc/writ/serve.hcl", []byte(tc.src))
+			if diags.HasErrors() {
+				t.Fatal(diags)
+			}
+			if got := cfg.Envs["prod"].WithholdFromPreviews; got != tc.withhold {
+				t.Fatalf("env prod withholds provider_env from previews: %v, want %v", got, tc.withhold)
+			}
+			text := diagText(diags)
+			if tc.warn != "" && !strings.Contains(text, tc.warn) || tc.warn == "" && strings.Contains(text, "preview_provider_env") {
+				t.Fatalf("warnings %q, want %q", text, tc.warn)
 			}
 		})
 	}

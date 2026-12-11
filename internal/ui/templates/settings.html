@@ -42,8 +42,8 @@
 <div><dt>Requests a second</dt><dd><code>{{.Limits.RequestsPerSecond}}</code> for each principal</dd></div>
 <div><dt>Running plans</dt><dd><code>{{.Limits.PlansPerPrincipal}}</code> for each principal, <code>{{.Limits.Plans}}</code> in all</dd></div>
 <div><dt>Request body</dt><dd>up to <code>{{.Limits.Body}}</code> bytes</dd></div>
-<div><dt>Audit rows kept</dt><dd>{{if .Retention.Audit}}<code>{{.Retention.Audit}}</code>{{else}}forever{{end}}</dd></div>
-<div><dt>Spent plans kept</dt><dd>{{if .Retention.Plans}}<code>{{.Retention.Plans}}</code>{{else}}forever{{end}}</dd></div>
+<div><dt>Audit rows kept</dt><dd>{{if .Retention.Audit}}<code>{{dur .Retention.Audit}}</code>{{else}}forever{{end}}</dd></div>
+<div><dt>Spent plans kept</dt><dd>{{if .Retention.Plans}}<code>{{dur .Retention.Plans}}</code>{{else}}forever{{end}}</dd></div>
 {{- end}}
 </dl>
 </section>

@@ -19,15 +19,42 @@ type plansData struct {
 	// newest page, and Next the cursor of the older plans.
 	Stack, Status, StartedBy string
 	Cursor                   string
-	StatusPick               picker
-	StartedByPick            picker
-	Plans                    []server.PlanInfo
-	Next                     string
+	// StaleChoice is the hide_stale query value of the person's own
+	// choice, "true" or "false", "" for none. HideStale is what the page
+	// does: the choice, or else what the status says.
+	StaleChoice string
+	HideStale   bool
+	// StaleHidden is set when the page lists no plan only because it
+	// hides the stale ones that match.
+	StaleHidden   bool
+	StatusPick    picker
+	StartedByPick picker
+	StalePick     picker
+	Plans         []server.PlanInfo
+	Next          string
 }
 
-// EnvTabs are the environment tabs of the page.
+// EnvTabs are the environment tabs of the page. Each keeps the filters,
+// which stay when the person changes environment.
 func (d plansData) EnvTabs() envFilter {
-	return d.Tabs("/ui/plans", "live plans")
+	e := d.Tabs("/ui/plans", "live plans")
+	e.Keep = []string{"status", d.Status, "started_by", d.StartedBy, "hide_stale", d.StaleChoice}
+	return e
+}
+
+// hidesStale reports whether a list of plans of status leaves out the
+// stale plans when the person chose choice: the choice if they made one.
+// With none, the ready view hides them, as its plans are the ones to act
+// on and a stale plan can no longer apply; every other view lists the
+// history as it was.
+func hidesStale(status, choice string) bool {
+	switch choice {
+	case "true":
+		return true
+	case "false":
+		return false
+	}
+	return status == server.PlanReady
 }
 
 // plans lists the plans of one environment, or of every one on the All
@@ -42,6 +69,10 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	f := u.fetcher(w, r, s)
 	d := plansData{Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Cursor: q.Get("cursor")}
+	if c := q.Get("hide_stale"); c == "true" || c == "false" {
+		d.StaleChoice = c
+	}
+	d.HideStale = hidesStale(d.Status, d.StaleChoice)
 	var ok bool
 	if d.listEnvs, ok = f.listEnv(q.Get("env"), func(e server.OverviewEnv) []int { return []int{live(e.Plans)} }, func(e server.OverviewEnv) figure {
 		return figure{live(e.Plans), e.PlansMore}
@@ -50,7 +81,7 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	p := &page{Title: "Plans", Section: "plans", Crumbs: []crumb{{Name: "Plans"}}}
 	here := func(kv ...string) string {
-		return link("/ui/plans", append([]string{"env", d.Env, "stack", d.Stack}, kv...)...)
+		return link("/ui/plans", append([]string{"env", d.Env, "stack", d.Stack, "hide_stale", d.StaleChoice}, kv...)...)
 	}
 	d.StatusPick = newPicker("Status", d.Status, server.PlanStatuses, func(s string) string {
 		return here("status", s, "started_by", d.StartedBy)
@@ -58,11 +89,23 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	d.StartedByPick = newPicker("Started by", d.StartedBy, server.PlanStartedBy, func(by string) string {
 		return here("status", d.Status, "started_by", by)
 	})
+	d.StalePick = picker{Label: "Stale plans", Value: "shown", Items: []pickItem{
+		{Name: "shown", Href: here("status", d.Status, "started_by", d.StartedBy, "hide_stale", "false"), Current: !d.HideStale},
+		{Name: "hidden", Href: here("status", d.Status, "started_by", d.StartedBy, "hide_stale", "true"), Current: d.HideStale},
+	}}
 	var doc server.RemotePlans
-	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "cursor", d.Cursor), &doc) {
+	hide := ""
+	if d.HideStale {
+		hide = "true"
+	}
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "hide_stale", hide, "cursor", d.Cursor), &doc) {
 		return
 	}
 	d.Plans, d.Next = doc.Plans, doc.Next
+	if d.HideStale && len(d.Plans) == 0 && d.Cursor == "" {
+		var all server.RemotePlans
+		d.StaleHidden = f.also(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "limit", "1"), &all) && len(all.Plans) > 0
+	}
 	p.Data = d
 	if slices.ContainsFunc(d.Plans, func(p server.PlanInfo) bool { return p.Status == server.PlanPlanning }) {
 		p.Refresh = 30
@@ -135,7 +178,7 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	// and who made it. A plan names its source by its ref, so the read
 	// needs no repository.
 	var newer server.RemotePlan
-	if id := doc.Plan.NewerPlan; id != "" && f.also("/v1/plans/"+url.PathEscape(id), &newer) && newer.Plan != nil {
+	if id := server.PlanReplacedBy(doc.Plan); server.PlanStale(doc.Plan) && f.also("/v1/plans/"+url.PathEscape(id), &newer) && newer.Plan != nil {
 		v.Newer = &planRow{Plan: newer.Plan, Source: sourceOf(newer.Plan, nil)}
 	}
 	_ = json.Unmarshal(doc.Plan.Origin, &v.Origin)

@@ -134,8 +134,23 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	if p == driftPrincipal {
 		kind = kindDrift
 	}
+	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch)
+	// A commit on the default branch may be an old one whose code the
+	// branch no longer has, so in an env that keeps provider_env from
+	// previews, only a commit whose stack sources are the head's gets it.
+	// A drift check plans the head writ serve polled, which no request
+	// chose.
+	var notAtHead string
+	if onDefault && kind != kindDrift && s.cfg.Envs[env].WithholdFromPreviews {
+		if notAtHead = s.atDefaultHead(ctx, in, stack, ts); notAtHead != "" {
+			onDefault = false
+		}
+	}
+	// A plan that fails before it runs is still a preview of the env, and
+	// no default-branch plan.
+	res.NoRefresh = !onDefault && !s.cfg.Dev && s.cfg.Envs[env].WithholdFromPreviews
 	run, err := s.startRun(ctx, runSpec{id: ref, env: env, stack: stack, kind: kind, commit: in.source.Commit, ts: ts, dir: in.dir, role: planRole, p: p, stateCreds: onS3,
-		what: fmt.Sprintf("stack %s is an OpenTofu stack", stack)})
+		preview: !onDefault, what: fmt.Sprintf("stack %s is an OpenTofu stack", stack)})
 	if err != nil {
 		return res, err
 	}
@@ -181,7 +196,11 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	if refused {
 		net := run.network(m)
 		res.Network = net.raw()
-		return refusedTofu(res, se, m, onS3, egressDiagnostics(net, env, se.Stdout, se.Stderr)), nil
+		extra := egressDiagnostics(net, env, se.Stdout, se.Stderr)
+		if run.withheld {
+			extra = append(extra, withheldDiagnostic(env, ts.Imports))
+		}
+		return refusedTofu(res, se, m, onS3, extra), nil
 	}
 	doc, err := m.Plan(raw.JSON)
 	if err != nil {
@@ -204,8 +223,10 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	if slices.Contains(res.Risks, authz.RiskDataLoss) {
 		res.Text += "\nRisk: data-loss. This plan deletes or replaces a stateful resource.\n"
 	}
+	if run.withheld {
+		res.Text += "\n" + noRefreshNote(env, notAtHead) + "\n"
+	}
 	res.Status = control.RefusedPlan
-	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && in.source.RefCheck == control.OnRef
 	if !doc.Errored {
 		var requestRef string
 		if onDefault {
@@ -424,6 +445,58 @@ func refusedTofu(res control.PlanResult, se *tofu.StepError, m *mask.Mask, unrea
 	res.Status = control.RefusedPlan
 	res.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: diags})
 	return res
+}
+
+// atDefaultHead returns "" when stack's sources ts, of a commit on the
+// default branch, are those at the branch's head as the forge shows it
+// now, and otherwise why not. A failed read is not the head.
+func (s *Server) atDefaultHead(ctx context.Context, in planInput, stack string, ts repo.TofuStack) string {
+	const unread = "Writ could not read the default branch's head"
+	if in.client == nil {
+		return unread
+	}
+	cctx, cancel := context.WithTimeout(ctx, forge.CallTimeout)
+	head, err := in.client.Head(cctx, in.repo.ProjectID, in.repo.DefaultBranch)
+	cancel()
+	if err != nil {
+		s.log.Warn("read the default branch's head; the plan runs as a preview", "repo", in.repo.Name, "stack", stack, "err", err)
+		return unread
+	}
+	if head == in.source.Commit {
+		return ""
+	}
+	live, err := s.commitSources(ctx, in.repo, in.client, head, stack)
+	if err != nil {
+		s.log.Warn("read a stack's sources at the default branch's head; the plan runs as a preview", "repo", in.repo.Name, "stack", stack, "head", head, "err", err)
+		return fmt.Sprintf("Writ could not read stack %s at the default branch's head", stack)
+	}
+	if live.Digest != ts.Digest {
+		return fmt.Sprintf("stack %s's sources at this commit differ from the default branch's head", stack)
+	}
+	return ""
+}
+
+// noRefreshNote is the line of a withheld preview's text, with why, when
+// not "", a plan of the default branch is one.
+func noRefreshNote(env, why string) string {
+	note := "No refresh: env " + env + " sets preview_provider_env = false"
+	if why != "" {
+		note += ", and " + why
+	}
+	return note + ", so this preview ran with -refresh=false and without the environment's provider_env. It compares the code with the stored state and shows no drift."
+}
+
+// withheldDiagnostic says why a preview that ran without env's
+// provider_env may have failed: an import block reads the object it
+// imports even with -refresh=false, and a data source reads with the
+// provider's credentials.
+func withheldDiagnostic(env string, imports bool) Diagnostic {
+	if imports {
+		return Diagnostic{"warning", string(diag.Usage), fmt.Sprintf("env %s sets preview_provider_env = false, so this preview ran without the environment's provider_env. "+
+			"It may have failed because an import block reads the object it imports, which needs those credentials. The default branch's plan has them and imports the object once the change merges.", env)}
+	}
+	return Diagnostic{"warning", string(diag.Usage), fmt.Sprintf("env %s sets preview_provider_env = false, so this preview ran with -refresh=false and without the environment's provider_env. "+
+		"It may have failed because a data source needs those credentials. The default branch's plan has them.", env)}
 }
 
 // instanceKeys matches a quoted instance key of an address, as OpenTofu

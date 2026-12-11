@@ -385,6 +385,12 @@ func fakeTofuMain(behaviour string, args []string) int {
 		if cmd == "plan" {
 			err = os.WriteFile(planFile, []byte("saved"), 0o600)
 		}
+	case "args":
+		// plan prints the arguments it was run with.
+		if cmd == "plan" {
+			fmt.Println(strings.Join(args, " "))
+			err = os.WriteFile(planFile, []byte("saved"), 0o600)
+		}
 	case "fill":
 		// The fake records the configuration it was asked to init, and
 		// writes into the cache as a service with UMask=0077 would.
@@ -761,6 +767,28 @@ func TestApplyProgress(t *testing.T) {
 	}
 	if len(a.Log) == 0 || p.log.String() != string(a.Log) || p.early {
 		t.Errorf("the follower got the events %q, before the plan: %v, and the apply returned %q", p.log.String(), p.early, a.Log)
+	}
+}
+
+// A stack with NoRefresh plans with -refresh=false, and one without
+// plans with a refresh.
+func TestPlanNoRefresh(t *testing.T) {
+	for _, noRefresh := range []bool{false, true} {
+		t.Run(strconv.FormatBool(noRefresh), func(t *testing.T) {
+			r := fakeRunner(t, fakeTofu(t, "args"), time.Minute, 1<<20)
+			s := fakeStack()
+			s.NoRefresh = noRefresh
+			p, err := r.Plan(context.Background(), s)
+			if se, ok := errors.AsType[*StepError](err); ok {
+				t.Fatalf("%v: %s", err, se.Stderr)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			args := strings.Fields(string(p.Log))
+			if !slices.Contains(args, "-out="+planFile) || slices.Contains(args, "-refresh=false") != noRefresh {
+				t.Fatalf("plan ran with %q; want -refresh=false: %v", args, noRefresh)
+			}
+		})
 	}
 }
 

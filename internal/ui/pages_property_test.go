@@ -188,6 +188,8 @@ type planRow struct {
 	at                         int64
 	// ref orders the plans of one time.
 	ref string
+	// stale marks a ready plan that a newer plan replaced.
+	stale bool
 }
 
 type runRow struct{ env, stack string }
@@ -206,9 +208,11 @@ func readRows(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) est
 	t.Helper()
 	reads := func(env, stack string) bool { return slices.Contains(rd.envs, env) && rd.reads(env, stack) }
 	var out estateRows
+	stale := staleRefs(t, raw, now)
 	_, plans := selectRows(t, raw, `SELECT env, stack, status, expires_at, author_person, requested_at, ref FROM plans`)
 	for _, p := range plans {
 		r := planRow{env: p[0].(string), stack: p[1].(string), status: showsNow(p[2].(string), p[3], now), person: p[4].(string), at: p[5].(int64), ref: p[6].(string)}
+		r.stale = stale[r.ref]
 		if reads(r.env, r.stack) {
 			out.plans = append(out.plans, r)
 		}
@@ -239,6 +243,18 @@ func (r estateRows) countPlans(env, stack, status string) int {
 	n := 0
 	for _, p := range r.plans {
 		if inEnv(env, p.env) && (stack == "" || p.stack == stack) && (status == "" || p.status == status) {
+			n++
+		}
+	}
+	return n
+}
+
+// countLive counts the plans of env of a live status that can still
+// apply or go on: a stale plan is no live plan.
+func (r estateRows) countLive(env string) int {
+	n := 0
+	for _, p := range r.plans {
+		if inEnv(env, p.env) && slices.Contains(liveStatuses, p.status) && !p.stale {
 			n++
 		}
 	}
@@ -312,7 +328,9 @@ func rowsOf(root *html.Node) int {
 
 func (pc *pageCheck) plans(env, stack, status string) {
 	count := pc.rows.countPlans(env, stack, status)
-	path := "/ui/plans?" + url.Values{"env": {env}, "stack": {stack}, "status": {status}}.Encode()
+	// The ready view hides the stale plans unless asked, and the count
+	// is of every plan that matches.
+	path := "/ui/plans?" + url.Values{"env": {env}, "stack": {stack}, "status": {status}, "hide_stale": {"false"}}.Encode()
 	view, facts := "plans that match", map[string]int{"plans": count}
 	if stack != "" && status == "" {
 		path = "/ui/stack?" + url.Values{"env": {env}, "stack": {stack}, "view": {"plans"}}.Encode()
@@ -386,11 +404,7 @@ func tabEnv(n *html.Node) (string, bool) {
 
 // livePlans counts the plans of env of a live status.
 func (pc *pageCheck) livePlans(env string) int {
-	n := 0
-	for _, s := range liveStatuses {
-		n += pc.rows.countPlans(env, "", s)
-	}
-	return n
+	return pc.rows.countLive(env)
 }
 
 // opens holds Plans and Runs with no ?env= to the environment

@@ -68,27 +68,10 @@ type planRow struct {
 	Source planSource
 }
 
-// stale reports whether a newer plan replaced p while it could still
-// apply. writ serve names that plan: any newer plan of the stack@env, or
-// the newer plan of p's own merge request.
-func stale(p *server.PlanInfo) bool {
-	return server.PlanLive(p.Status) && replacedBy(p) != ""
-}
-
 // shownStatus is the status a list shows of p: stale for a ready plan a newer plan replaced, as the plan's own page shows it.
 func shownStatus(p server.PlanInfo) string {
-	if stale(&p) {
+	if server.PlanStale(&p) {
 		return planStale
 	}
 	return p.Status
-}
-
-// replacedBy is the id of the plan that replaced p: the newer plan of its
-// own merge request, which replaced it first, or else the newest plan of
-// its stack@env.
-func replacedBy(p *server.PlanInfo) string {
-	if p.SupersededBy != "" && p.SupersededBy != p.ID {
-		return p.SupersededBy
-	}
-	return p.NewerPlan
 }

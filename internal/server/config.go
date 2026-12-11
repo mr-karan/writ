@@ -213,6 +213,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	}
 	d.drift(top, cfg)
 	d.egress(top, cfg)
+	d.previewEgress(cfg)
 	d.roles(b, top, cfg)
 	d.checkPeopleOps(many["grant"], cfg)
 	d.repoParts(top, many, cfg, false)
@@ -312,7 +313,7 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(key, "environment name %q must be lowercase letters, digits, _ and -", name)
 		}
 		r, many := d.body(blk.Body, "env "+name, shape{
-			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "egress"},
+			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "preview_provider_env", "egress"},
 			lists: []string{"stack_roles"},
 		})
 		env := Env{Name: name}
@@ -351,6 +352,19 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 					d.errorf(vf.key, "provider_env name %s %s", v, why)
 				}
 				env.ProviderEnv[v] = d.path(vf.value, "provider_env."+v)
+			}
+		}
+		if x, ok := r["preview_provider_env"]; ok {
+			switch d.literal(x.value) {
+			case "true":
+			case "false":
+				env.WithholdFromPreviews = true
+				if d.previewOff == nil {
+					d.previewOff = map[string]hclsyntax.Node{}
+				}
+				d.previewOff[name] = x.value
+			default:
+				d.errorf(x.value, "env %s: preview_provider_env must be true or false", name)
 			}
 		}
 		if x, ok := r["egress"]; ok {
@@ -417,6 +431,18 @@ func (d *decoder) egress(top map[string]field, cfg *Config) {
 				d.errorf(at, "env %s: s3_endpoints lists %s, a loopback address, which a run cannot reach from its own network namespace under egress_mode %s; %s", name, e, cfg.EgressMode, fix)
 			}
 		}
+	}
+}
+
+// previewEgress warns of each env that keeps provider_env from previews
+// while egress_mode lets a run reach any host: a preview still reads the
+// stack's state, which can hold a secret, and can send it out.
+func (d *decoder) previewEgress(cfg *Config) {
+	if cfg.EgressMode == egress.Enforce {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.previewOff)) {
+		d.warnf(d.previewOff[name], "env %s sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
 	}
 }
 

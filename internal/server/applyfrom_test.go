@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -248,6 +249,19 @@ func TestApplyFromStaleness(t *testing.T) {
 				if own := f.waitPlan(f.token(nil), p.ID).Plan.NewerPlan; p.NewerPlan != own {
 					t.Errorf("the list's plan %s names newer plan %q, and its own document %q", p.ID, p.NewerPlan, own)
 				}
+			}
+			// hide_stale leaves out the plan a newer plan replaced and keeps
+			// every other.
+			var kept server.RemotePlans
+			if r := f.do("GET", "/v1/plans?env=prod&stack=network&hide_stale=true", f.token(nil), nil); r.status != http.StatusOK || json.Unmarshal(r.body, &kept) != nil {
+				t.Fatalf("the plans of network@prod without the stale: %d %s", r.status, r.body)
+			}
+			wantKept := len(list.Plans)
+			if page.Plan.NewerPlan != "" {
+				wantKept--
+			}
+			if len(kept.Plans) != wantKept || slices.ContainsFunc(kept.Plans, func(p server.PlanInfo) bool { return p.ID == main.Plan.ID }) != (page.Plan.NewerPlan == "") {
+				t.Errorf("hide_stale lists %d of %d plans, and main's plan %s, newer plan %q, is listed in them", len(kept.Plans), len(list.Plans), main.Plan.ID, page.Plan.NewerPlan)
 			}
 			r := f.do("POST", "/v1/runs", f.person("2002", "infra_mr"), runRequest(map[string]any{"plan": main.Plan.ID}))
 			if r.status != c.status || !strings.Contains(string(r.body), c.want) {

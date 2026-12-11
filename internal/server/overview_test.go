@@ -231,8 +231,85 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 	})
 }
 
+// A ready plan that a newer plan replaced can no longer apply, so the
+// overview counts neither it as waiting nor its expiry as an alert.
+func TestOverviewIgnoresStalePlans(t *testing.T) {
+	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		f := driftFixtureOn(t, e, &fakeTofu{})
+		older, _ := f.planCommit(tofuFiles(), "main")
+		newest, _ := f.planCommit(tofuFiles(), "main")
+		soon := time.Now().Add(5 * time.Minute).UnixMilli()
+		if _, err := controltest.Raw(t, f.loc).ExecContext(t.Context(), "UPDATE plans SET expires_at = ? WHERE id IN (?, ?)", soon, older.Plan.ID, newest.Plan.ID); err != nil {
+			t.Fatal(err)
+		}
+		r := f.do("GET", "/v1/overview", f.token(nil), nil)
+		var doc server.OverviewDoc
+		if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil || len(doc.Envs) != 1 {
+			t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
+		}
+		if got := doc.Envs[0].Plans.Ready; got != 1 {
+			t.Errorf("prod has %d ready plans, want 1: the older plan is stale", got)
+		}
+		for _, st := range doc.Stacks {
+			if st.Stack == "app" && st.Plans.Ready != 1 {
+				t.Errorf("app has %d ready plans, want 1", st.Plans.Ready)
+			}
+		}
+		var expiring []string
+		for _, a := range doc.Alerts {
+			if a.Kind == server.AlertPlanExpiring {
+				expiring = append(expiring, a.Plan)
+			}
+		}
+		if len(expiring) != 1 || expiring[0] != newest.Plan.ID {
+			t.Errorf("plans that expire soon: %v, want only the newest plan %s", expiring, newest.Plan.ID)
+		}
+	})
+}
+
+// Stale plans don't fill the overview's read of 200 ready plans: more than
+// 200 of them, all newer than a plan that can apply, leave that plan
+// counted and its expiry in the alerts.
+func TestOverviewReadsPastStalePlans(t *testing.T) {
+	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		f := driftFixtureOn(t, e, &fakeTofu{})
+		waiting, _ := f.planCommit(tofuFiles(), "main")
+		// 201 copies in a stack of their own, each newer than the last and
+		// than the plan: all but the newest copy are stale.
+		copyRows(t, f.loc, "plans", waiting.Plan.ID, 201, func(i int, col string, v any) any {
+			switch col {
+			case "ref":
+				return fmt.Sprintf("prod-ref-%d", i)
+			case "id":
+				return fmt.Sprintf("prod-id-%d", i)
+			case "stack":
+				return "web-copies"
+			case "requested_at", "seq":
+				return v.(int64) + int64(i) + 1
+			}
+			return v
+		})
+		soon := time.Now().Add(5 * time.Minute).UnixMilli()
+		if _, err := controltest.Raw(t, f.loc).ExecContext(t.Context(), "UPDATE plans SET expires_at = ? WHERE id = ?", soon, waiting.Plan.ID); err != nil {
+			t.Fatal(err)
+		}
+		r := f.do("GET", "/v1/overview", f.token(nil), nil)
+		var doc server.OverviewDoc
+		if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil || len(doc.Envs) != 1 {
+			t.Fatalf("GET /v1/overview: %d %s", r.status, r.body)
+		}
+		if env := doc.Envs[0]; env.Plans.Ready != 2 || env.PlansMore {
+			t.Errorf("prod %+v, want 2 ready plans, the one that waits and the newest copy, and no cut", env)
+		}
+		if !slices.ContainsFunc(doc.Alerts, func(a server.Alert) bool { return a.Kind == server.AlertPlanExpiring && a.Plan == waiting.Plan.ID }) {
+			t.Errorf("no alert that plan %s expires: %+v", waiting.Plan.ID, doc.Alerts)
+		}
+	})
+}
+
 // copyPlan writes n copies of the plan with id into env, each newer than
-// it, as rows a config that dropped env leaves behind.
+// it, as rows a config that dropped env leaves behind. Each is a plan of a
+// stack of its own, so no copy makes another stale.
 func copyPlan(t *testing.T, loc, id, env string, n int) {
 	t.Helper()
 	copyRows(t, loc, "plans", id, n, func(i int, col string, v any) any {
@@ -243,6 +320,8 @@ func copyPlan(t *testing.T, loc, id, env string, n int) {
 			return fmt.Sprintf("%s-id-%d", env, i)
 		case "env":
 			return env
+		case "stack":
+			return fmt.Sprintf("%s-%d", v, i)
 		case "requested_at", "seq":
 			return v.(int64) + int64(i) + 1
 		}

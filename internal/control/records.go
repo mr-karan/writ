@@ -148,6 +148,9 @@ type Plan struct {
 	// Network is the writ.network/v1 of the plan's run, nil when it had
 	// no egress proxy.
 	Network json.RawMessage
+	// NoRefresh marks a plan that ran with -refresh=false and none of
+	// its env's provider_env.
+	NoRefresh bool
 }
 
 // TofuPlan is what a plan of an OpenTofu stack adds to a plan.
@@ -355,6 +358,9 @@ type PlanResult struct {
 	// Network is the writ.network/v1 of the plan's run, nil when it had
 	// no egress proxy.
 	Network json.RawMessage
+	// NoRefresh marks a plan that ran with -refresh=false and none of
+	// its env's provider_env.
+	NoRefresh bool
 }
 
 // FinishPlan records how a plan ended, ends its state tokens, and writes
@@ -460,10 +466,10 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE plans SET id = ?, made_at = ?, expires_at = ?, risks = ?, changes = ?,
 				document = ?, text = ?, saved = ?, source_digest = CASE WHEN ? = '' THEN source_digest ELSE ? END,
-				lock = ?, tofu_state = ?, policy = ?, network = ?, tofu_text = ?, tofu_text_note = ?
+				lock = ?, tofu_state = ?, policy = ?, network = ?, tofu_text = ?, tofu_text_note = ?, no_refresh = ?
 			WHERE ref = ?`,
 		id, r.MadeAt.UnixMilli(), msOrNil(r.ExpiresAt), list(r.Risks), r.Changes, doc, r.Text, r.Saved, r.SourceDigest, r.SourceDigest,
-		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), tofuText, r.TofuTextNote, ref)
+		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), tofuText, r.TofuTextNote, boolInt(r.NoRefresh), ref)
 	if err != nil {
 		return err
 	}
@@ -528,7 +534,7 @@ const planColumns = `ref, coalesce(id, ''),
 	env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
 	requested_at, made_at, expires_at, risks, changes, source_digest, config_id, coalesce(document, 'null'), coalesce(text, ''),
 	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, superseded_why, tofu_state,
-	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info`
+	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info, no_refresh`
 
 // planListColumns are planColumns without the document and the text,
 // which are most of a plan's row and which no list shows: a list reads a
@@ -545,15 +551,16 @@ type scanner interface{ Scan(dest ...any) error }
 func scanPlan(r scanner) (Plan, error) {
 	var p Plan
 	var made, expires, tofuState sqldb.NullInt64
-	var requested int64
+	var requested, noRefresh int64
 	var author, teams, origin, risks, doc, policy, network, merge string
 	err := r.Scan(&p.Ref, &p.ID, &p.Status, &p.Env, &p.Stack, &p.Author.Issuer, &p.Author.Subject, &p.Author.Person, &p.Author.Display,
 		&author, &teams, &origin, &requested, &made, &expires, &risks, &p.Changes, &p.SourceDigest, &p.ConfigID, &doc, &p.Text, &p.SupersededBy,
 		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.SupersededWhy, &tofuState, &policy, &network,
-		&merge)
+		&merge, &noRefresh)
 	if err != nil {
 		return Plan{}, err
 	}
+	p.NoRefresh = noRefresh != 0
 	if err := json.Unmarshal([]byte(merge), &p.Merge); err != nil {
 		return Plan{}, err
 	}
@@ -663,6 +670,10 @@ type PlanFilter struct {
 	// StartedBy, when set, keeps only the plans StartedByOf gives it:
 	// StartedByPerson or StartedByCI.
 	StartedBy string
+	// HideStale drops the ready plans that server.PlanStale calls stale,
+	// those with a newer plan by the rule NewerPlans reads or a
+	// superseded_by that names another plan, before the limit.
+	HideStale bool
 	// Readable, when set, keeps only the plans of a stack@env it gives,
 	// in SQL. A caller sets Keep too, which checks each plan again.
 	Readable *Readable
@@ -702,9 +713,9 @@ func StartedByOf(kind string) string {
 // document, "" for a document with none, as StartedByOf reads it.
 func authorKind(pg bool) string {
 	if pg {
-		return "COALESCE(plans.author::jsonb ->> 'kind', '')"
+		return "COALESCE(p.author::jsonb ->> 'kind', '')"
 	}
-	return "COALESCE(json_extract(plans.author, '$.kind'), '')"
+	return "COALESCE(json_extract(p.author, '$.kind'), '')"
 }
 
 // Plans lists plans newest first, without their saved form, document, or
@@ -748,6 +759,9 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	default:
 		return nil, "", fmt.Errorf("a list of plans started by %q: plans are started by %s, %s, or %s", f.StartedBy, StartedByPerson, StartedByCI, StartedByWrit)
 	}
+	if f.HideStale {
+		add(notStale, now.UnixMilli())
+	}
 	switch {
 	case f.Status == string(Ready):
 		add(storedLive+" AND expires_at > ?", now.UnixMilli())
@@ -768,7 +782,7 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	if after != nil {
 		add(afterPlan, after.at, after.at, after.ref)
 	}
-	q := "SELECT " + planListColumns + " FROM plans WHERE " + strings.Join(where, " AND ") + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
+	q := "SELECT " + planListColumns + " FROM plans p WHERE " + strings.Join(where, " AND ") + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	plans, err = s.scanPlans(ctx, q, append(append([]any{now.UnixMilli()}, args...), f.Limit+1)...)
 	if err != nil {
 		return nil, "", err
@@ -831,7 +845,7 @@ func (s *Store) keptPlans(ctx context.Context, where string, args []any, after *
 // planPass reads at most n plans that match where, newest first, with
 // what keptPlans checks.
 func (s *Store) planPass(ctx context.Context, where string, args []any, n int) ([]Plan, error) {
-	q := "SELECT ref, requested_at, env, stack FROM plans WHERE " + where + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
+	q := "SELECT ref, requested_at, env, stack FROM plans p WHERE " + where + " ORDER BY requested_at DESC, ref DESC LIMIT ?"
 	args = append(slices.Clip(args), n)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -1061,4 +1075,12 @@ func (s *Store) Prune(ctx context.Context, now time.Time, r Retention) (Pruned, 
 		}
 	}
 	return out, nil
+}
+
+// boolInt is b as an integer column stores it.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

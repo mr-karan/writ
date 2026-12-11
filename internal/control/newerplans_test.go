@@ -3,11 +3,13 @@ package control_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 )
 
 // refPlan makes an approved plan of an OpenTofu stack of stack@prod from
@@ -20,6 +22,20 @@ func (l *lifecycle) refPlan(stack, ref string, at time.Time) control.Plan {
 // commitPlan is refPlan of commit.
 func (l *lifecycle) commitPlan(stack, ref, commit string, at time.Time) control.Plan {
 	l.t.Helper()
+	return l.madePlan(stack, ref, commit, at, false)
+}
+
+// noRefreshPlan is commitPlan of a preview that ran with -refresh=false
+// and none of the env's provider_env, as preview_provider_env = false
+// makes one.
+func (l *lifecycle) noRefreshPlan(stack, ref, commit string, at time.Time) control.Plan {
+	l.t.Helper()
+	return l.madePlan(stack, ref, commit, at, true)
+}
+
+// madePlan is commitPlan, or noRefreshPlan when noRefresh is set.
+func (l *lifecycle) madePlan(stack, ref, commit string, at time.Time, noRefresh bool) control.Plan {
+	l.t.Helper()
 	ctx := context.Background()
 	l.n++
 	p := newPlan(fmt.Sprintf("REF%022d", l.n), l.cfg, "prod", stack, at)
@@ -29,6 +45,9 @@ func (l *lifecycle) commitPlan(stack, ref, commit string, at time.Time) control.
 	}
 	res := control.PlanResult{ID: fmt.Sprintf("%032x", l.n), Status: control.Ready, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
 		Saved: []byte("sealed saved plan"), Tofu: &control.TofuPlan{}}
+	if noRefresh {
+		res.Status, res.Saved, res.NoRefresh = control.Preview, nil, true
+	}
 	if err := l.s.FinishPlan(ctx, p.Ref, res, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
 	}
@@ -87,6 +106,18 @@ func TestNewerPlansAgree(t *testing.T) {
 			}
 		}
 
+		hideStaleAgrees(t, s, t0.Add(time.Hour))
+
+		// A plan the newest plan of its merge request superseded is stale
+		// though no newer plan of its stack@env is: NewerPlans says none.
+		if _, err := controltest.Raw(t, loc).ExecContext(ctx, "UPDATE plans SET superseded_by = ? WHERE id = ?", plans[3].ID, plans[2].ID); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.NewerPlans(ctx, plans[2:3], map[string]string{plans[2].Ref: main}); err != nil || got[plans[2].Ref] != "" {
+			t.Fatalf("the plan newer than the superseded plan: %v, %v; want none", got, err)
+		}
+		hideStaleAgrees(t, s, t0.Add(time.Hour))
+
 		id := func(i int) string { return plans[i].ID }
 		got, err := s.NewerPlans(ctx, plans, refs)
 		if err != nil {
@@ -103,6 +134,19 @@ func TestNewerPlansAgree(t *testing.T) {
 		if none, err := s.NewerPlans(ctx, nil, nil); err != nil || len(none) != 0 {
 			t.Errorf("NewerPlans of no plan: %v, %v", none, err)
 		}
+
+		// A preview of main that ran without provider_env and refresh
+		// replaces no plan of main, so the head plan before it stays
+		// applicable and hide_stale keeps it.
+		head := l.refPlan("vpc", main, t0.Add(10*time.Minute))
+		preview := l.noRefreshPlan("vpc", main, strings.Repeat("c", 40), t0.Add(11*time.Minute))
+		if !preview.NoRefresh || preview.ID == "" {
+			t.Fatalf("the preview: no_refresh %v, id %q", preview.NoRefresh, preview.ID)
+		}
+		if got, err := s.NewerPlans(ctx, []control.Plan{head}, map[string]string{head.Ref: main}); err != nil || got[head.Ref] != "" {
+			t.Fatalf("the plan newer than main's head plan of vpc: %v, %v; want none", got, err)
+		}
+		hideStaleAgrees(t, s, t0.Add(time.Hour))
 	})
 }
 
@@ -156,6 +200,8 @@ func TestNewerPlanOfOlderCommit(t *testing.T) {
 					older, plans[older].Stack, plans[older].Source.Commit[:7], one, got[plans[older].Ref], newer)
 			}
 		}
+		hideStaleAgrees(t, s, at.Add(time.Hour))
+
 		// Without a ref, any later plan of the stack@env counts.
 		if newer, err := s.NewerPlan(ctx, plans[0], ""); err != nil || newer != id(1) {
 			t.Errorf("the plan newer than plan 0 from any source is %q, %v; want %q", newer, err, id(1))
@@ -167,4 +213,85 @@ func TestNewerPlanOfOlderCommit(t *testing.T) {
 			t.Fatalf("apply the plan of %s after a plan of %s: %+v, %v", merge[:7], before[:7], run, err)
 		}
 	})
+}
+
+// hideStaleAgrees holds a list of plans with HideStale to the rule of
+// server.PlanStale: it lists every plan but the ready ones that have a
+// newer plan by NewerPlans, or that a newer plan of their merge request
+// superseded, in the order of the list with none, whole, through the Keep
+// path, with a status, and a page at a time.
+func hideStaleAgrees(t *testing.T, s *control.Store, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	list := func(f control.PlanFilter) (refs []string, next string) {
+		t.Helper()
+		plans, next, err := s.Plans(ctx, f, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range plans {
+			refs = append(refs, p.Ref)
+		}
+		return refs, next
+	}
+	all, _, err := s.Plans(ctx, control.PlanFilter{Limit: 1000}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := map[string]string{}
+	var live []control.Plan
+	for _, p := range all {
+		if p.Status.Live() {
+			live = append(live, p)
+			sources[p.Ref] = p.Source.Ref
+		}
+	}
+	newer, err := s.NewerPlans(ctx, live, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want, wantReady []string
+	for _, p := range all {
+		if p.Status.Live() && (newer[p.Ref] != "" || p.SupersededBy != "" && p.SupersededBy != p.ID) {
+			continue
+		}
+		want = append(want, p.Ref)
+		if p.Status == control.Ready {
+			wantReady = append(wantReady, p.Ref)
+		}
+	}
+	if len(want) == len(all) || len(want) == 0 {
+		t.Fatalf("the plans fit no test: %d of %d are not stale", len(want), len(all))
+	}
+	keepAll := func(env, stack string) bool { return true }
+	for name, c := range map[string]struct {
+		f    control.PlanFilter
+		want []string
+	}{
+		"all":    {control.PlanFilter{Limit: 1000, HideStale: true}, want},
+		"kept":   {control.PlanFilter{Limit: 1000, HideStale: true, Keep: keepAll}, want},
+		"status": {control.PlanFilter{Limit: 1000, HideStale: true, Status: string(control.Ready)}, wantReady},
+	} {
+		if got, _ := list(c.f); !slices.Equal(got, c.want) {
+			t.Errorf("%s: with HideStale the list is %v, want %v", name, got, c.want)
+		}
+	}
+	for name, keep := range map[string]func(string, string) bool{"": nil, "kept": keepAll} {
+		var paged []string
+		f := control.PlanFilter{Limit: 2, HideStale: true, Keep: keep}
+		for range len(all) {
+			refs, next := list(f)
+			if next != "" && len(refs) != 2 {
+				t.Errorf("paged %s: a page of %d plans has a next cursor, want 2 plans", name, len(refs))
+			}
+			paged = append(paged, refs...)
+			if next == "" {
+				break
+			}
+			f.Cursor = next
+		}
+		if !slices.Equal(paged, want) {
+			t.Errorf("paged %s: with HideStale the pages list %v, want %v", name, paged, want)
+		}
+	}
 }

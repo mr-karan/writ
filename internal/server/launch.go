@@ -110,6 +110,12 @@ type runSpec struct {
 	// stateCreds marks a stack on S3, whose backend tofu reaches with the
 	// role's credentials.
 	stateCreds bool
+	// preview marks a plan that can only end as a preview: one of
+	// another ref than the default branch, as onDefaultBranch decides,
+	// or, in an env with preview_provider_env = false, one whose stack
+	// sources are not the branch head's. In such an env, it gets none
+	// of the env's provider_env and runs without refresh.
+	preview bool
 	// what names the run in the refusal of a config with no
 	// provider_uids, "" for a run of writ serve's own.
 	what string
@@ -129,6 +135,10 @@ type tofuRun struct {
 	// run with no role. The environment holds only the token that fetches
 	// them, and a refresh adds to them while the run goes on.
 	served func() []string
+	// withheld marks a preview of an env with preview_provider_env =
+	// false: its providers get none of the env's provider_env, and tofu
+	// plans with -refresh=false. The mask still learns those values.
+	withheld bool
 	// net is the network record of the run's job, nil before it ran and
 	// under egress_mode off.
 	net  *runner.Network
@@ -172,6 +182,9 @@ func (s *Server) startRun(ctx context.Context, spec runSpec) (_ *tofuRun, err er
 		return nil, fmt.Errorf("run %s asks for the %s role of env %s and names no stack", spec.id, spec.role, spec.env)
 	default:
 		r.creds = vars
+		if spec.preview && s.cfg.Envs[spec.env].WithholdFromPreviews {
+			r.creds, r.withheld = blankVars(vars, spec.ts.Vars), true
+		}
 		if arn := s.cfg.Envs[spec.env].roleFor(spec.stack, spec.role); arn != "" {
 			as := awsrole.Session{
 				Role:           arn,
@@ -253,7 +266,7 @@ func (r *tofuRun) job(kind runner.Kind) runner.Job {
 	s := r.s
 	e, _ := s.envOf(r.spec.env)
 	return runner.Job{ID: r.spec.id, Kind: kind, Files: r.spec.ts.Files, Dir: r.spec.dir, Lock: r.spec.ts.Lock,
-		Env: r.env, Creds: r.creds, StateCreds: r.spec.stateCreds,
+		Env: r.env, Creds: r.creds, StateCreds: r.spec.stateCreds, NoRefresh: r.withheld,
 		Egress: runner.Egress{Mode: s.cfg.EgressMode, List: e.egress, Registries: s.cfg.ProviderRegistries}}
 }
 
@@ -328,6 +341,23 @@ func (s *Server) runVars(env string) ([]string, error) {
 		}
 	}
 	return slices.DeleteFunc(vars, func(kv string) bool { return slices.Contains(baseProviderEnv, kv) }), nil
+}
+
+// blankVars are the variables a withheld preview gets of vars, by what
+// the stack declares: "" for each TF_VAR_ variable of a stack variable
+// with no default whose type takes a string, so the plan still has a
+// value it needs, and nothing else. A variable with a default keeps it,
+// and one of another type, or one the stack doesn't declare, gets none.
+func blankVars(vars []string, declared map[string]repo.Var) []string {
+	var out []string
+	for _, kv := range vars {
+		name, _, _ := strings.Cut(kv, "=")
+		v, ok := declared[strings.TrimPrefix(name, "TF_VAR_")]
+		if strings.HasPrefix(name, "TF_VAR_") && ok && !v.Default && (v.Type == "string" || v.Type == "" || v.Type == "any") {
+			out = append(out, name+"=")
+		}
+	}
+	return out
 }
 
 // values are the values of variables written NAME=VALUE.

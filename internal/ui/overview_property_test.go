@@ -362,6 +362,9 @@ type truth struct {
 	// pending are the stacks whose default branch's newest plan waits
 	// for its apply: planning, ready, or applying.
 	pending map[stackKey]bool
+	// read counts the plans writ serve reads of each status in each
+	// environment before it leaves out the stale ones: its cut is of these.
+	read map[string]map[string]int
 	// repos counts the repositories, polled those polled at least once,
 	// and pollsFailed those whose last poll failed.
 	repos, polled, pollsFailed int
@@ -690,9 +693,31 @@ func showsNow(status string, expires any, now time.Time) string {
 	return status
 }
 
+// staleRefs are the refs of the ready plans that a newer plan replaced, as
+// the docs say: a later plan of the same stack@env with an id, and, for a
+// plan that names a source ref, one of the same ref of the same
+// repository. Only a plan of an OpenTofu stack with an id can be stale.
+func staleRefs(t *testing.T, raw *sqldb.DB, now time.Time) map[string]bool {
+	t.Helper()
+	_, rows := selectRows(t, raw, `SELECT ref, env, stack, COALESCE(id, ''), CASE WHEN tofu_state IS NULL THEN 0 ELSE 1 END, repo, source_ref, seq, status, expires_at FROM plans`)
+	stale := map[string]bool{}
+	for _, p := range rows {
+		if showsNow(p[8].(string), p[9], now) != "ready" || p[3] == "" || p[4].(int64) == 0 {
+			continue
+		}
+		for _, n := range rows {
+			if n[1] == p[1] && n[2] == p[2] && n[0] != p[0] && n[3] != "" && n[7].(int64) > p[7].(int64) && (p[6] == "" || n[5] == p[5] && n[6] == p[6]) {
+				stale[p[0].(string)] = true
+				break
+			}
+		}
+	}
+	return stale
+}
+
 func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *truth {
 	t.Helper()
-	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}, pending: map[stackKey]bool{}}
+	w := &truth{envs: rd.envs, stacks: map[stackKey]*stackTruth{}, failed: map[string]int{}, expiring: map[string]int{}, pending: map[stackKey]bool{}, read: map[string]map[string]int{}}
 	at := func(env, stack string) *stackTruth {
 		k := stackKey{env, stack}
 		if w.stacks[k] == nil {
@@ -744,12 +769,21 @@ func countTruth(t *testing.T, raw *sqldb.DB, now time.Time, rd overviewReader) *
 			w.failed[r[0].(string)]++
 		}
 	}
-	_, plans := selectRows(t, raw, `SELECT env, stack, status , expires_at FROM plans WHERE status IN ('planning', 'ready', 'applying')`)
+	stale := staleRefs(t, raw, now)
+	_, plans := selectRows(t, raw, `SELECT env, stack, status , expires_at, ref FROM plans WHERE status IN ('planning', 'ready', 'applying')`)
 	for _, p := range plans {
 		env, stack, status := p[0].(string), p[1].(string), showsNow(p[2].(string), p[3], now)
 		exp, _ := p[3].(int64)
 		waits := status == "ready"
-		if !reads(env, stack) || status == "expired" {
+		if reads(env, stack) && status != "expired" {
+			if w.read[env] == nil {
+				w.read[env] = map[string]int{}
+			}
+			w.read[env][status]++
+		}
+		// A stale plan can no longer apply, so it is neither live nor
+		// about to expire.
+		if !reads(env, stack) || status == "expired" || stale[p[4].(string)] {
 			continue
 		}
 		at(env, stack).plans[status]++
@@ -836,7 +870,7 @@ func checkCounts(t *testing.T, rd overviewReader, doc overviewView, w *truth) {
 
 		counted := [3]int{e.Plans["planning"], e.Plans["ready"], e.Plans["applying"]}
 		real := [3]int{tr.plans["planning"], tr.plans["ready"], tr.plans["applying"]}
-		cut := slices.ContainsFunc(real[:], func(n int) bool { return n > 200 })
+		cut := slices.ContainsFunc([]string{"planning", "ready", "applying"}, func(s string) bool { return w.read[e.Name][s] > 200 })
 		switch {
 		case e.PlansMore && !cut:
 			t.Errorf("(c) %s: plans_more with at most 200 readable plans of each status %v", e.Name, tr.plans)

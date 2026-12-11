@@ -254,6 +254,9 @@ type Stack struct {
 	// second init configures the backend with them, and Apply and Pull
 	// read the state with them. Without it, only plan and apply get Creds.
 	StateCreds bool
+	// NoRefresh makes Plan run tofu plan with -refresh=false: it compares
+	// the code with the stored state and reads no real object.
+	NoRefresh bool
 	// User, when set, is the uid every process of the run runs as. It
 	// may not be uid 0 or one of writ's own uids.
 	User *User
@@ -344,7 +347,11 @@ func (r *Runner) Plan(ctx context.Context, s Stack) (Plan, error) {
 	if err := r.init(ctx, sc); err != nil {
 		return Plan{}, err
 	}
-	log, err := r.step(ctx, sc, true, "plan", "plan", "-input=false", "-lock=false", "-out="+planFile, "-json")
+	args := []string{"plan", "-input=false", "-lock=false", "-out=" + planFile, "-json"}
+	if s.NoRefresh {
+		args = append(args, "-refresh=false")
+	}
+	log, err := r.step(ctx, sc, true, "plan", args...)
 	if err != nil {
 		return Plan{}, err
 	}

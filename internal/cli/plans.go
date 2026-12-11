@@ -25,6 +25,8 @@ type PlansOptions struct {
 	MergeRequest  int64
 	// StartedBy is person or ci: what started the plans to list.
 	StartedBy string
+	// HideStale leaves out the ready plans that a newer plan replaced.
+	HideStale bool
 	Cursor    string
 	Limit     int
 	JSON      bool
@@ -77,6 +79,9 @@ func (a *App) RemotePlans(ctx context.Context, o PlansOptions) (err error) {
 			q.Set(k, v)
 		}
 	}
+	if o.HideStale {
+		q.Set("hide_stale", "true")
+	}
 	doc, err := a.readForDisplay(ctx, r, "/v1/plans?"+q.Encode(), o.JSON)
 	if doc == nil {
 		return err
@@ -108,9 +113,13 @@ func (a *App) RemotePlans(ctx context.Context, o PlansOptions) (err error) {
 			stack = p.Stacks[0].Stack
 		}
 		id := cmp.Or(p.ID, p.Ref)
+		status := p.Status
+		if server.PlanStale(&p) {
+			status = "stale"
+		}
 		by := escapeHuman(cmp.Or(p.Author.Display, p.Author.Person), false)
 		if !showSource {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", id, p.RequestedAt, escapeHuman(stack, false), p.Status, p.StartedBy, by)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", id, p.RequestedAt, escapeHuman(stack, false), status, p.StartedBy, by)
 			continue
 		}
 		var origin struct {
@@ -122,7 +131,7 @@ func (a *App) RemotePlans(ctx context.Context, o PlansOptions) (err error) {
 			mr = strconv.FormatInt(origin.MergeRequest, 10)
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", id, escapeHuman(stack, false),
-			p.Env, p.Status, dash(p.Source.Repo), dash(forge.Short(p.Source.Commit)), mr, p.RequestedAt, p.StartedBy, by)
+			p.Env, status, dash(p.Source.Repo), dash(forge.Short(p.Source.Commit)), mr, p.RequestedAt, p.StartedBy, by)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

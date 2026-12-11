@@ -13,17 +13,21 @@
 {{- with .StartedBy}}
 <input type="hidden" name="started_by" value="{{.}}">
 {{- end}}
-<div class="find"><label for="stack" class="sr-only">Filter by stack</label>{{template "icon" "search"}}<input id="stack" name="stack" type="search" value="{{.Stack}}" placeholder="Filter by stack" autocomplete="off"></div>
+{{- with .StaleChoice}}
+<input type="hidden" name="hide_stale" value="{{.}}">
+{{- end}}
+<div class="find"><label for="stack" class="sr-only">Filter by stack</label>{{template "icon" "search"}}<input id="stack" name="stack" type="search" value="{{.Stack}}" placeholder="Filter by full stack name" autocomplete="off"></div>
 {{template "pick" .StatusPick}}
 {{template "pick" .StartedByPick}}
+{{template "pick" .StalePick}}
 </form>
 {{if .Plans}}
 {{template "plan-table" (plans (print "Plans in " .Where ", newest first") .Plans "status" "stack" .EnvColumn)}}
-{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans))}} plans that match</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "cursor" .Next}}">Older plans</a></p>{{end}}
+{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans))}} plans that match</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "hide_stale" .StaleChoice "cursor" .Next}}">Older plans</a></p>{{end}}
 {{else if .Cursor}}
-<p class="empty">Every older plan that matches is listed before this page.<br><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy}}">The newest plans</a></p>
+<p class="empty">Every older plan that matches is listed before this page.<br><a class="button" href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "hide_stale" .StaleChoice}}">The newest plans</a></p>
 {{else}}
-<p class="empty">{{none "no-plan" (exact (len .Plans))}}{{if or .Stack .Status .StartedBy}}<br><a class="button" href="{{link "/ui/plans" "env" .Env}}">Clear the filter</a>{{end}}</p>
+<p class="empty">{{none "no-plan" (exact (len .Plans))}}{{if .StaleHidden}}<br>Stale plans are hidden. <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "status" .Status "started_by" .StartedBy "hide_stale" "false"}}">Show stale plans</a>{{end}}{{if or .Stack .Status .StartedBy}}<br><a class="button" href="{{link "/ui/plans" "env" .Env}}">Clear the filter</a>{{end}}</p>
 {{end}}
 </div>
 {{end}}
@@ -61,7 +65,7 @@
 {{if and $p.SupersededBy (not $o.Stale)}}<div class="note note-warning" role="note">{{template "icon" "warn"}}<div><strong>A newer plan exists.</strong> <a class="id" href="/ui/plans/{{$p.SupersededBy}}">{{short $p.SupersededBy}}</a></div></div>{{end}}
 {{if eq $p.Status "expired"}}<div class="note" role="note" id="ended-why"><p>{{$o.Blocked}} {{template "time" $p.ExpiresAt}}</p></div>{{end}}
 {{if eq $p.Status "superseded"}}<p class="note" id="ended-why">{{$o.Blocked}} {{$p.SupersededWhy}}</p>{{end}}
-{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>{{if eq $p.ApplyVerdict.Reason "stale"}}{{$p.ApplyVerdict.Sentence}}.{{else}}Newer plan{{end}}</strong> <a class="id" href="/ui/plans/{{$p.NewerPlan}}">{{short $p.NewerPlan}}</a>{{with .Newer}}, a plan of {{with .Source.Name}}<code>{{.}}</code>{{else}}a commit{{end}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}}</a>{{end}}{{end}}</p></div></div>{{end}}
+{{if $o.Stale}}<div class="note note-warning" role="note" id="ended-why">{{template "icon" "warn"}}<div><p><strong>{{if eq $p.ApplyVerdict.Reason "stale"}}{{$p.ApplyVerdict.Sentence}}.{{else}}Newer plan{{end}}</strong> <a class="id" href="/ui/plans/{{$o.Replaced}}">{{short $o.Replaced}}</a>{{with .Newer}}, a plan of {{with .Source.Name}}<code>{{.}}</code>{{else}}a commit{{end}} made by {{if eq .Plan.StartedBy "writ"}}{{template "started-by" .Plan}}{{else}}{{if eq .Plan.StartedBy "ci"}}a CI job, {{end}}<span class="ref" data-record="{{planDoc .Plan}}" data-field="plan.author.display">{{.Plan.Author.Display}}</span>{{if ne .Plan.StartedBy "ci"}} from the CLI{{end}}{{end}}{{end}}.</p><p>This plan can no longer apply.{{range $i, $s := $p.Stacks}}{{if not $i}} <a href="{{link "/ui/plans" "env" $p.Env "stack" $s.Stack}}">The plans of {{$s.Stack}}@{{$p.Env}}</a>{{end}}{{end}}</p></div></div>{{end}}
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
 
 <div class="card">

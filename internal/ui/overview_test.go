@@ -111,6 +111,10 @@ func TestOverviewPastTheList(t *testing.T) {
 			pick[i] = c + " || ?"
 		case "seq":
 			pick[i] = "seq - ?"
+		case "tofu_state":
+			// A plan with no OpenTofu state is never stale, so the 200
+			// copies crowd the read as plans that wait.
+			pick[i] = "NULL"
 		}
 	}
 	for i := range 200 {

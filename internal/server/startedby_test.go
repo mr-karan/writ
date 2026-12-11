@@ -68,6 +68,13 @@ func TestPlansStartedBy(t *testing.T) {
 				t.Errorf("GET /v1/plans?env=prod%s: %q, want %q", c.query, got, c.want)
 			}
 		}
+		// hide_stale takes true or false, and no list that has no use for it.
+		for query, ok := range map[string]bool{"hide_stale=true": true, "hide_stale=false": true, "hide_stale=maybe": false, "hide_stale=": true,
+			"pending=true&hide_stale=true": false, "policy_set=baseline&hide_stale=true": false} {
+			if r := f.do("GET", "/v1/plans?env=prod&"+query, tok, nil); (r.status == http.StatusOK) != ok || !ok && r.class() != "usage" {
+				t.Errorf("GET /v1/plans?env=prod&%s: %d %s", query, r.status, r.body)
+			}
+		}
 		for value, says := range map[string]string{"drift": "GET /v1/drift", "robot": "person, ci, or writ"} {
 			if r := f.do("GET", "/v1/plans?env=prod&started_by="+value, tok, nil); r.status != http.StatusBadRequest || r.class() != "usage" || !strings.Contains(string(r.body), says) {
 				t.Errorf("started_by=%s: %d %s", value, r.status, r.body)

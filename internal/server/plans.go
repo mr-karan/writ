@@ -65,7 +65,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemotePlan, rerr.class, rerr.status, "%s", rerr.msg)
 		return
 	}
-	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch
+	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch)
 	skipGate := !onDefault && p.mergeRequestJob() && body.SkipMergeGate
 	if skipGate {
 		req.entry.Summary = "merge gate: skipped with --skip-merge-gate"
@@ -216,12 +216,15 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		}
 		res.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(class), err.Error()}}})
 		res.Text = "writ: " + err.Error() + "\n"
-		res.SourceDigest, res.Network = text.SourceDigest, text.Network
+		res.SourceDigest, res.Network, res.NoRefresh = text.SourceDigest, text.Network, text.NoRefresh
 	} else {
 		res = text
 	}
 	res.Merge = in.merge
-	onDefault := in.source.Ref == "refs/heads/"+in.repo.DefaultBranch
+	// A plan of the default branch that ran without its env's
+	// provider_env, as planTofuSources decides, is a preview however it
+	// ended.
+	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch) && !res.NoRefresh
 	if p != defaultPlanPrincipal && onDefault {
 		ctx, cancel := context.WithTimeout(s.ctx, forge.CallTimeout)
 		res.Merge = s.mergeOfPlan(ctx, in, stack, res.SourceDigest)
@@ -242,7 +245,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	if err := s.store.FinishPlan(ctx, ref, res, e); err != nil {
 		s.log.Error("record the end of a plan", "plan", ref, "err", err)
 		const msg = "the control database could not record the plan; the server's log has the error"
-		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, Text: "writ: " + msg + "\n"}
+		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, NoRefresh: res.NoRefresh, Text: "writ: " + msg + "\n"}
 		failed.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(diag.StateIO), msg}}})
 		e.Plan, e.Risks, e.Reason, e.Summary = ref, nil, string(control.Failed), planAuditSummary(failed)
 		// The first write may have spent its deadline. If this one fails
@@ -305,6 +308,7 @@ func (s *Server) planInfo(p control.Plan) *PlanInfo {
 		Author: author, StartedBy: control.StartedByOf(author.Kind),
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
+		NoRefresh: p.NoRefresh,
 	}
 	if p.Merge.Number > 0 {
 		info.Merge = &PlanMergeInfo{Number: p.Merge.Number, Title: p.Merge.Title, URL: p.Merge.URL, Display: p.Merge.Display}
@@ -466,7 +470,8 @@ func (s *Server) BrowserStackAccess(session *Session, stack, env string) StackAc
 }
 
 // listPlans is GET /v1/plans. It filters by environment, stack, status,
-// initiator, source, and policy set.
+// initiator, source, policy set, and whether to hide the plans a newer
+// plan made stale.
 // It lists only the plans the principal may read, of env, or of every
 // environment with no env. With policy_set it lists the plans that set
 // denied or warned on at the plan point, each with the set's outcome.
@@ -486,8 +491,16 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set := q.Get("policy_set")
-	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request")) {
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, or merge_request")
+	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request") || q.Has("hide_stale")) {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, merge_request, or hide_stale")
+		return
+	}
+	switch q.Get("hide_stale") {
+	case "", "false":
+	case "true":
+		f.HideStale = true
+	default:
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "hide_stale must be true or false")
 		return
 	}
 	if q.Has("commit") && !forge.IsSHA(f.Commit) {
@@ -581,7 +594,7 @@ func (s *Server) listPendingApplies(w http.ResponseWriter, r *http.Request, f co
 		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending must be true")
 		return
 	}
-	for _, key := range []string{"status", "started_by", "repo", "commit", "merge_request", "policy_set", "cursor", "limit"} {
+	for _, key := range []string{"status", "started_by", "repo", "commit", "merge_request", "policy_set", "hide_stale", "cursor", "limit"} {
 		if q.Has(key) {
 			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending takes env and stack, not %s", key)
 			return

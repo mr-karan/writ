@@ -55,7 +55,10 @@ type Job struct {
 	// StateCreds marks a stack whose state backend, such as S3, tofu
 	// reaches with Creds.
 	StateCreds bool
-	Egress     Egress
+	// NoRefresh makes a Plan run tofu plan with -refresh=false, as
+	// tofu.Stack's NoRefresh does.
+	NoRefresh bool
+	Egress    Egress
 	// SavedPlan is the saved plan an Apply applies, which writ serve
 	// opened and checked against the plan's id.
 	SavedPlan []byte

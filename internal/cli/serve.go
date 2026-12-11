@@ -146,6 +146,9 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 			field = "state_key"
 		}
 		fmt.Fprintf(w, "env %s seals with %s %q\n", name, field, cfg.StateKeyPath(env))
+		if env.WithholdFromPreviews {
+			fmt.Fprintf(w, "env %s preview_provider_env = false: a preview gets none of its provider_env and plans with -refresh=false\n", name)
+		}
 	}
 	if n := len(cfg.PreviousStateKeys); n > 0 {
 		fmt.Fprintf(w, "previous_state_keys is set (%d)\n", n)

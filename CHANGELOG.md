@@ -2,6 +2,24 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.38 - 2026-12-11
+
+### Added
+
+- `preview_provider_env` in an `env` block, for a provider whose only credential can write. With `preview_provider_env = false`, a plan gets the environment's `provider_env` only when it's of the default branch and its stack sources match those at the branch's head as the Git host shows it. Every other plan, such as one of a merge request, a pull request, or an older commit of the default branch, is a preview that runs `tofu plan -refresh=false` and gets none of `provider_env`. A `TF_VAR_*` name whose variable has no default and takes a string gets an empty value, and every other name is left out. The credential is only as safe as push protection on the default branch, and a preview still reads the stack's state, so use the setting with `egress_mode = "enforce"`; `writ serve --check` warns otherwise. Drift checks keep `provider_env` and refresh, and `plan_role` is unchanged. A preview with a plan ends its text with a `No refresh:` line, a failed one gets a warning that names the setting, and `GET /v1/plans/{id}` returns `"no_refresh": true` for both. `writ serve --check` and `GET /v1/config` show each environment's setting. Migration 0037 adds the `no_refresh` column. See [Keep provider_env out of previews](docs/server/aws-credentials.md#keep-provider_env-out-of-previews).
+- The Plans page can hide stale plans, the ready plans a newer plan replaced. The **Stale plans** picker sets `hide_stale=true` or `hide_stale=false` in the URL, so it works with scripts off and stays in filter, tab, and pagination links, environment tabs included. The **Status: ready** view hides stale plans unless you pick **shown**; every other view shows them. A ready plan is stale when it has a `newer_plan` or when a newer plan of its merge request superseded it. `GET /v1/plans?hide_stale=true` and `writ plans --hide-stale` leave such plans out before the page is cut, and `writ plans` prints their status as `stale`. See [Control UI](docs/use/control-ui.md#plans).
+
+### Changed
+
+- On the Plans page, the environment tabs keep the status, starter, and stale filters, and the **Expires** column is empty for a stale plan.
+- The Plans page's stack filter says it takes the full stack name, which is what it matches.
+
+### Fixed
+
+- Settings write the audit and spent plan retention as `720h`, in place of `720h0m0s`.
+- On a phone, the Overview's **Waiting to apply** rows put **Review and apply** under their text, so the stack name and the merge request have the width of the screen. Stack names in plan lists wrap in place of running past the card.
+- The Overview, Stacks, and the sidebar no longer count a stale plan as a ready plan. A stack whose only ready plans are stale no longer shows as waiting, `GET /v1/overview` leaves them out of `plans.ready` and no longer reads them into its 200 ready plans, and Writ no longer raises a **Plan expires soon** alert for a plan that can't apply.
+
 ## 0.1.37 - 2026-12-11
 
 ### Added

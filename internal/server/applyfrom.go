@@ -13,6 +13,13 @@ import (
 	"github.com/mr-karan/writ/internal/forge"
 )
 
+// onDefaultBranch reports whether a plan made from src is of the default
+// branch, defaultBranch, of its repository: the one rule of which plans
+// may apply. Every other plan ends as a preview.
+func onDefaultBranch(src control.PlanSource, defaultBranch string) bool {
+	return src.Ref == "refs/heads/"+defaultBranch && src.RefCheck == control.OnRef
+}
+
 // applyDefaultBranch checks that a request made the plan from its
 // repository's default branch and that the branch's current head has
 // the stack sources the plan read.
@@ -34,9 +41,8 @@ func (s *Server) applyDefaultBranch(ctx context.Context, p control.Plan) (applyC
 	if err != nil {
 		return applyCheck{}, err
 	}
-	ref := "refs/heads/" + rp.DefaultBranch
 	planCommand := fmt.Sprintf("writ plan --remote --default-branch --repo %s --stack %s --env %s", rp.Name, p.Stack, p.Env)
-	if p.Source.Ref != ref || p.Source.RefCheck != control.OnRef {
+	if !onDefaultBranch(p.Source, rp.DefaultBranch) {
 		why := fmt.Sprintf("This plan is of %s and repository %s applies only plans of its default branch, %s",
 			refWords(p.Source.Ref), rp.Name, rp.DefaultBranch)
 		if p.Source.Ref != "" {

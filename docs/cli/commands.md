@@ -19,7 +19,7 @@ writ [--dir DIR] [--env ENV] [--server URL] [--verbose] [--debug] <command> [fla
 | `writ apply --remote ID` | Apply a saved default-branch plan and follow the run. Use `--override REASON` for an overridable policy deny if you have the override grant. First Ctrl-C detaches without stopping the run; sending it again for the same plan starts no second run ([Plan and apply](../use/plan-and-apply.md)). |
 | `writ show --remote ID` | Print a stored plan (by ID or ref) or apply run (by ID). |
 | `writ status` | List readable stacks with state or live plans, the default-branch plan of each that waits for its apply, and drift. Use `--env ENV` to scope the view. |
-| `writ plans` | List plans newest first. Filter by `--env`, `--stack`, `--status`, `--started-by`, `--repo`, `--commit SHA`, or `--mr NUMBER`. |
+| `writ plans` | List plans newest first. Filter by `--env`, `--stack`, `--status`, `--started-by`, `--repo`, `--commit SHA`, or `--mr NUMBER`, and leave out the stale ones with `--hide-stale`. |
 | `writ runs --remote` | List apply runs in `--env` newest first (`--stack`, `--limit`). |
 | `writ audit --remote` | Query audit rows newest first (`--plan`, `--run`, `--env` + `--stack`, `--person`, `--op`, `--changes`, `--since`, `--until`, `--limit`, `--cursor`) ([Audit log](../use/audit-log.md)). |
 | `writ state list` | List the resource instances in the newest `http` backend state of the stack, one address a line. In a stack directory, Writ infers the stack; elsewhere, pass `--stack NAME` and `--env ENV` (requires `read`). |
@@ -71,6 +71,7 @@ Remote commands use the selected control plane by default. Scripts can continue 
 | `--limit N` | `plans`, `runs`, `audit` (`--remote`) | Page size, 1 to 200 (default `50`). |
 | `--status STATUS` | `plans --remote` | Filter by effective plan status (`ready`, `applied`, `no-changes`, etc.). |
 | `--started-by person\|ci` | `plans --remote` | Filter by initiator kind. |
+| `--hide-stale` | `plans --remote` | Leave out the ready plans that a newer plan replaced: a newer plan of their stack and environment, or of their merge request. The list shows such a plan's status as `stale`. |
 | `--plan ID`, `--run ID`, `--person ID`, `--op OP` | `audit --remote` | Filter audit rows by plan, run, person ID, or operation. |
 | `--changes` | `audit --remote` | Hide routine read requests (`read`, `state-read`, allowed read-only `GET`/`HEAD`, and successful sign-ins and sign-outs). |
 | `--since TIME`, `--until TIME` | `audit --remote` | RFC 3339 lower (inclusive) and upper (exclusive) time bounds. |

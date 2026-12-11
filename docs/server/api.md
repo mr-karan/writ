@@ -22,7 +22,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
 | `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` for a new or reused plan. For a merge request's pipeline, `200` with `merge_gate` and no plan when the merge request leaves the stack unchanged, and `409` with `merge_gate` while the default branch has merged changes to the stack that aren't applied |
-| `GET /v1/plans?env=&stack=&status=&started_by=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` uses current plan statuses, including `ready`; `started_by` is `person`, `ci`, or `writ`; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status` or `started_by`) |
+| `GET /v1/plans?env=&stack=&status=&started_by=&hide_stale=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` uses current plan statuses, including `ready`; `started_by` is `person`, `ci`, or `writ`; `hide_stale=true` leaves out the ready plans that carry `newer_plan` or whose `superseded_by` names another plan, before the page is cut, so a page stays full; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status`, `started_by`, or `hide_stale`) |
 | `GET /v1/plans?pending=true&env=&stack=` | `read` | `writ.remote-plans/v0` with the plans that wait for an apply: for each readable `stack@env`, its default branch's newest plan while it is `planning`, `ready`, or `applying`. Takes only `env` and `stack`, and has no cursor |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
@@ -84,6 +84,8 @@ $ curl -sS "$SERVER/v1/plans?env=prod&stack=network" -H "Authorization: Bearer $
 Output of a real run, 2026-11-10. `document` is the masked plan ([Policy reference](../policies/reference.md)); the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan is never served. `source_digest` hashes the stack's files, local modules, and `.terraform.lock.hcl`. Failed or refused plans store `{"format":"writ.plan.json/v2","ok":false,"diagnostics":[...]}` in `document`.
 
 A ready plan can carry `newer_plan` in `GET /v1/plans/{id}`, lists, and the overview. It points to the newer plan for that stack and environment. Only a newer default-branch plan can displace a default-branch plan.
+
+A ready plan is stale when it carries `newer_plan`, or when its `superseded_by` names another plan, a newer plan of its own merge request. The control UI's lists, `hide_stale=true`, and the overview's plan counts and expiry alerts all use that rule.
 
 Example CI token refusals (replayed token, wrong audience, missing grant):
 

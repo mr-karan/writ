@@ -80,6 +80,17 @@ func driftFixture(t *testing.T, runner *fakeTofu, limits ...string) *fixture {
 // driftFixtureOn is driftFixture with its control database on e.
 func driftFixtureOn(t *testing.T, e controltest.Engine, runner *fakeTofu, limits ...string) *fixture {
 	t.Helper()
+	return driftFixtureSetup(t, e, runner, limits, nil)
+}
+
+// driftFixtureSetup is driftFixtureOn with setup, when not nil, run on
+// the server's options.
+func driftFixtureSetup(t *testing.T, e controltest.Engine, runner *fakeTofu, limits []string, setup func(*server.Options)) *fixture {
+	t.Helper()
+	var setups []func(*server.Options)
+	if setup != nil {
+		setups = append(setups, setup)
+	}
 	edit := withMainJobs(t, func(text string) string {
 		return strings.Replace(text, "limits {\n", "limits {\nplans_per_principal = 1\n"+strings.Join(limits, "\n")+"\n", 1) + `grant {
   teams = ["reviewers"]
@@ -102,7 +113,7 @@ grant {
 }
 `
 	})
-	f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n", edit)
+	f := tofuFixtureOn(t, e, runner, `provider_uids = "61000-61063"`+"\n", edit, setups...)
 	if f.cfg.Limits.PlansPerPrincipal != 1 {
 		t.Fatalf("the config allows %d plans for each principal, want 1", f.cfg.Limits.PlansPerPrincipal)
 	}

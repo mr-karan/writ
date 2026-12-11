@@ -113,6 +113,10 @@ type GrantInfo struct {
 // EnvInfo is one environment.
 type EnvInfo struct {
 	Name string `json:"name"`
+	// PreviewProviderEnv is the env's preview_provider_env: false when a
+	// plan that can only end as a preview gets none of the env's
+	// provider_env and runs with -refresh=false.
+	PreviewProviderEnv bool `json:"preview_provider_env"`
 }
 
 // AdminConfig is the part of the config only admin reads.
@@ -227,7 +231,8 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, name := range envs {
-		doc.Envs = append(doc.Envs, EnvInfo{Name: name})
+		e, _ := s.envOf(name)
+		doc.Envs = append(doc.Envs, EnvInfo{Name: name, PreviewProviderEnv: !e.WithholdFromPreviews})
 	}
 	if admin {
 		doc.Admin = &AdminConfig{

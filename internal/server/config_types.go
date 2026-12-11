@@ -300,6 +300,11 @@ type Env struct {
 	// ProviderEnv maps each variable a provider gets to the file that
 	// holds its value.
 	ProviderEnv map[string]string
+	// WithholdFromPreviews is preview_provider_env = false: a plan gets
+	// ProviderEnv only when it is of the default branch with the stack
+	// sources of the branch's head. Any other plan is a preview that
+	// gets none of it, as blankVars says, and plans with -refresh=false.
+	WithholdFromPreviews bool
 	// Egress is the env's egress list as the config writes it, and
 	// egress the same parsed.
 	Egress []string

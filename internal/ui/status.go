@@ -68,19 +68,21 @@ func planSteps(p *server.PlanInfo) []step {
 	case server.PlanPreview:
 		apply.State, apply.Note = "void", "after merge"
 	}
-	if server.PlanLive(p.Status) && p.NewerPlan != "" {
+	if server.PlanStale(p) {
 		apply.State, apply.Note = "void", planStale
 	}
 	return []step{plan, apply}
 }
 
 // planStale is the status a plan page shows for a ready
-// plan that a newer plan of its stack@env made stale.
+// plan that server.PlanStale calls stale.
 const planStale = "stale"
 
 type offer struct {
 	Live, Apply, ApplyOverride, Stale, PlanAgain bool
 	Blocked, FixPlan                             string
+	// Replaced names the plan that made a stale plan stale.
+	Replaced string
 }
 
 func offerOf(p *server.PlanInfo) offer {
@@ -96,8 +98,9 @@ func offerOf(p *server.PlanInfo) offer {
 			}
 		}
 	}
-	if o.Live && p.NewerPlan != "" {
+	if server.PlanStale(p) {
 		o.Live, o.Stale, o.Apply, o.ApplyOverride = false, true, false, false
+		o.Replaced = server.PlanReplacedBy(p)
 	}
 	ended := o.Stale || slices.Contains([]string{server.PlanFailed, server.PlanExpired, server.PlanSuperseded, server.PlanRejected}, p.Status)
 	o.PlanAgain = len(p.Stacks) == 1 && p.Source.Kind == server.SourceCommit && (ended || reason == server.ApplySourceChanged || reason == server.ApplyStateMoved || reason == server.ApplyNoSavedPlan || reason == server.ApplyNotDefaultBranch && p.Source.Ref == "")

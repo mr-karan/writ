@@ -301,6 +301,42 @@ func TestTofuSources(t *testing.T) {
 // TestTofuModuleSources accepts a module source only when tofu init cannot
 // take it from the server's files: a local path inside the repository's
 // path, a registry address, or a remote address that names a network host.
+// TestTofuVarsOverride holds that the variables a stack declares merge
+// override files after the primary files, as OpenTofu does: an override's
+// type replaces the primary's even when the override's name sorts first.
+func TestTofuVarsOverride(t *testing.T) {
+	files := tofuRepo()
+	files["infra/app/vars.tf"] = forgetest.File{Content: "variable \"region\" {\n  type = string\n}\n\nvariable \"tags\" {\n  type = string\n}\n"}
+	files["infra/app/a_override.tf"] = forgetest.File{Content: "variable \"region\" {\n  default = \"eu\"\n}\n"}
+	files["infra/app/override.tofu"] = forgetest.File{Content: "variable \"tags\" {\n  type = map(string)\n}\n"}
+	ts, err := readTofu(t, files).sources("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]repo.Var{
+		"region": {Default: true, Type: "string"},
+		"tags":   {Type: "complex"},
+	}
+	if !maps.Equal(ts.Vars, want) {
+		t.Errorf("Vars = %v, want %v", ts.Vars, want)
+	}
+}
+
+// TestTofuVarsShadowed holds that a .tf file beside a .tofu file of the
+// same name is not read, as OpenTofu reads only the .tofu file.
+func TestTofuVarsShadowed(t *testing.T) {
+	files := tofuRepo()
+	files["infra/app/vars.tf"] = forgetest.File{Content: "variable \"old\" {\n  type = string\n}\n\nimport {\n  to = random_pet.p\n  id = \"p\"\n}\n"}
+	files["infra/app/vars.tofu"] = forgetest.File{Content: "variable \"new\" {\n  type = string\n}\n"}
+	ts, err := readTofu(t, files).sources("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]repo.Var{"new": {Type: "string"}}; !maps.Equal(ts.Vars, want) || ts.Imports {
+		t.Errorf("Vars = %v, Imports = %v, want %v and no imports", ts.Vars, ts.Imports, want)
+	}
+}
+
 func TestTofuModuleSources(t *testing.T) {
 	for _, tc := range []struct {
 		source string

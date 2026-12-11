@@ -344,8 +344,23 @@ type TofuStack struct {
 	Backend *Backend
 	// Cloud is set when the terraform block holds a cloud block.
 	Cloud bool
+	// Imports is set when the stack's directory holds an import block.
+	Imports bool
+	// Vars are the variables the stack's directory declares, by name.
+	Vars map[string]Var
 	// Digest is the SHA-256 of Files, which a plan of the stack records.
 	Digest string
+}
+
+// Var is what a stack's variable blocks say of one variable.
+type Var struct {
+	// Default is set when a block gives the variable a default, null
+	// among them, so the variable needs no value.
+	Default bool
+	// Type is the type constraint as written when it is a single
+	// keyword, such as string, "" when no block sets one, and "complex"
+	// for any other expression.
+	Type string
 }
 
 // Backend is a stack's backend block: its type and the names of the
@@ -453,15 +468,33 @@ func TofuSources(ctx context.Context, c forge.Client, projectID string, snap *Sn
 	for _, f := range files {
 		ts.Files[f.Path] = snap.Files[f.Path]
 	}
-	for _, name := range slices.Sorted(maps.Keys(ts.Files)) {
-		if path.Dir(name) != dir || !tofuCode(name) {
-			continue
-		}
+	for _, name := range rootCode(ts.Files, dir) {
 		f, diags := hclsyntax.ParseConfig(ts.Files[name], name, hcl.InitialPos)
 		if diags.HasErrors() {
 			return TofuStack{}, fmt.Errorf("%s", diags.Error())
 		}
 		for _, tb := range f.Body.(*hclsyntax.Body).Blocks {
+			switch {
+			case tb.Type == "import":
+				ts.Imports = true
+			case tb.Type == "variable" && len(tb.Labels) == 1:
+				// An override file's block merges into the primary one: a
+				// default or a type it sets replaces the primary's.
+				v := ts.Vars[tb.Labels[0]]
+				if _, ok := tb.Body.Attributes["default"]; ok {
+					v.Default = true
+				}
+				if a, ok := tb.Body.Attributes["type"]; ok {
+					v.Type = "complex"
+					if t, ok := a.Expr.(*hclsyntax.ScopeTraversalExpr); ok && len(t.Traversal) == 1 {
+						v.Type = t.Traversal.RootName()
+					}
+				}
+				if ts.Vars == nil {
+					ts.Vars = map[string]Var{}
+				}
+				ts.Vars[tb.Labels[0]] = v
+			}
 			if tb.Type != "terraform" {
 				continue
 			}
@@ -500,6 +533,30 @@ func TofuSources(ctx context.Context, c forge.Client, projectID string, snap *Sn
 	}
 	ts.Digest = tofuDigest(ts.Files)
 	return ts, nil
+}
+
+// rootCode is the code files of the stack's directory dir among files in
+// the order OpenTofu reads them: the primary files, then the override
+// files, override.tf and NAME_override.tf, each in name order. A .tf file
+// is left out when a .tofu file of the same name sits beside it, as
+// OpenTofu reads only the .tofu file.
+func rootCode(files map[string][]byte, dir string) []string {
+	var primary, override []string
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if path.Dir(name) != dir || !tofuCode(name) {
+			continue
+		}
+		stem := strings.TrimSuffix(name, path.Ext(name))
+		if _, ok := files[stem+".tofu"]; ok && path.Ext(name) == ".tf" {
+			continue
+		}
+		if base := path.Base(stem); base == "override" || strings.HasSuffix(base, "_override") {
+			override = append(override, name)
+		} else {
+			primary = append(primary, name)
+		}
+	}
+	return append(primary, override...)
 }
 
 // requiredSources reports whether the code in files of the directories

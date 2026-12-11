@@ -502,6 +502,7 @@ func command(name string, fs *flag.FlagSet) (call, error) {
 		fs.Int64Var(&o.MergeRequest, "mr", 0, "plans from this merge request number")
 		fs.StringVar(&o.Status, "status", "", "the plans of this `status`, such as ready, preview, or applied")
 		fs.StringVar(&o.StartedBy, "started-by", "", "the plans that `person` or `ci` started: a person's session or a CI job's token")
+		fs.BoolVar(&o.HideStale, "hide-stale", false, "leave out the ready plans that a newer plan replaced, which the list shows as stale")
 		fs.StringVar(&o.Cursor, "cursor", "", "the `cursor` of the next page, as the last page printed it")
 		return func(ctx context.Context, app *cli.App, pos []string) error {
 			if err := noArgs(name, pos); err != nil {

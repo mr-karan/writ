@@ -371,7 +371,7 @@ func (s *Server) postPlan(ref string) {
 		if kind == control.MergeRequestPlanned && s.labels(repo) {
 			s.enqueue(w, writeJob{repo: repo, comment: n, labels: true})
 		}
-	} else if plan.Source.Ref == "refs/heads/"+repo.DefaultBranch {
+	} else if onDefaultBranch(plan.Source, repo.DefaultBranch) && !plan.NoRefresh {
 		s.enqueue(w, writeJob{repo: repo, sha: plan.Source.Commit, mergeRef: ref})
 	}
 }

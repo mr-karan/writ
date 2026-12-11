@@ -86,6 +86,8 @@ Use `provider_env` (variable name to secret file path) for non-AWS providers or 
 
 > **Warning:** `provider_env` refuses names starting with `AWS_`, `TF_` (other than `TF_VAR_`), `PLUGIN_`, or `WRIT_`, as well as `HOME` and `TMPDIR`.
 
+When a provider's only credential can write, give it only to code whose stack sources match the default branch's head with `preview_provider_env = false`. See [Keep provider_env out of previews](#keep-provider_env-out-of-previews).
+
 ### 4. Give stacks their own roles (optional)
 
 See [Per-stack roles](#per-stack-roles).
@@ -154,6 +156,43 @@ Each STS assumption logs the session name, source identity, and access key ID:
 ```
 
 Output of a real run against a local STS stand-in, 2026-11-10.
+
+## Keep provider_env out of previews
+
+A plan of a merge request or pull request branch runs that branch's code, and providers and data sources run during a plan. Some providers have no read-only credential, so the token that reads their objects can also change them. Set `preview_provider_env = false` to give the environment's `provider_env` only to code whose stack sources match the default branch's head:
+
+```hcl
+env "prod" {
+  key                  = "/var/lib/writ/keys/prod.key"
+  provider_env         = { NOMAD_TOKEN = "/run/secrets/prod/nomad_token" }
+  preview_provider_env = false
+}
+```
+
+Keep values that aren't secret, such as the provider's address, in the stack's code, as `address = "https://nomad.example.internal:4646"` in its `provider "nomad"` block. A preview gets none of `provider_env`, so it would lose them there.
+
+A plan gets the environment's `provider_env` when it's a plan of the default branch and its stack sources match those at the branch's head, as the Git host shows it when the plan starts. These plans are previews instead:
+
+- a plan of a merge request, a pull request, another branch, or a commit with no ref;
+- a plan of an older commit of the default branch whose stack sources changed since;
+- a plan of the default branch when Writ can't read the branch's head or the stack's sources there.
+
+Such a preview runs `tofu plan -refresh=false`. It compares the code with the stored state, reads no managed object, and shows no drift. It gets none of the environment's `provider_env`, with one exception: a `TF_VAR_*` name gets an empty value when its variable in the stack's directory has no default and has type `string` or no type constraint, which takes a string. The plan still has a value for that required variable. Writ leaves out every other name. A variable with a default keeps its default, and a required variable of another type gets no value and fails the plan.
+
+A preview with a plan ends its text with a `No refresh:` line that says why, and a failed one gets a warning that names the setting. Either way `GET /v1/plans/{id}` returns `"no_refresh": true`, and the plan never applies. Drift checks keep `provider_env` and refresh. `plan_role` credentials are unchanged. The [mask](secrets.md) still learns the `provider_env` values, because a state can contain them.
+
+`writ serve --check` prints a line for each environment that sets `preview_provider_env = false`, and `GET /v1/config` shows each environment's `preview_provider_env`.
+
+What the setting doesn't protect:
+
+- The credential is only as safe as push protection on the default branch. Code that reaches the branch, by a push or a merge, runs with it.
+- A preview still reads the stack's state, and with `-refresh=false` the plan uses every value the state has. If the state holds a secret, such as a token's `secret_id`, the branch's code can send it to another host, through a data source for example. Set `egress_mode = "enforce"` with this setting, so a run reaches only the hosts its environment's `egress` lists ([Run isolation and egress](run-isolation.md#configure-egress-filtering)). `writ serve --check` warns when an environment sets `preview_provider_env = false` under `egress_mode` `off` or `report`.
+
+Limits:
+
+- OpenTofu reads data sources during a plan even with `-refresh=false`. A data source that needs the withheld credentials fails the preview.
+- An `import` block reads the object it imports even with `-refresh=false`, as a run of OpenTofu 1.13.11 showed on 2026-12-11. When a preview fails, Writ adds a warning that names `preview_provider_env` and says an import block may be why. The default branch's plan imports the object once the change merges.
+- A provider that calls its API when it's configured fails without its credentials.
 
 ## Per-stack roles
 
@@ -305,6 +344,7 @@ Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env
 ## Limits
 
 - Built-in role assumption supports AWS STS only; other providers use `provider_env` files.
+- With `preview_provider_env = false`, a preview shows no drift, still reads the stack's state, and fails when an `import` block or a data source needs the environment's `provider_env`. The credential is only as safe as push protection on the default branch.
 - Revoking the loopback token stops future refreshes, while STS credentials already fetched stay valid until they expire, at most `aws.session` after they were issued (though scrubbed from all Writ outputs). Writ doesn't revoke a session's credentials one by one.
 - Writ chooses a run's role and tags. AWS IAM decides what the role can do through its policies, trust policy, and any permissions boundary or SCP.
 - Between `tofu apply` releasing an S3 state lock and Writ reading the resulting serial, an external same-lineage write could be attributed to that apply.

@@ -100,7 +100,7 @@ func (s *localSlot) Run(start, ctx context.Context, job Job, follow tofu.Progres
 	if err != nil {
 		return Result{Network: record(job.Egress.Mode, install, proxy)}, &StartError{fmt.Errorf("install the providers of %s into the plugin cache: %w", tofu.LockFile, err)}
 	}
-	stk := tofu.Stack{Files: os.DirFS(work), Dir: job.Dir, Lock: lock, Env: job.Env, Creds: job.Creds, StateCreds: job.StateCreds, User: s.user, Net: s.net(job.ID, proxy), Progress: follow}
+	stk := tofu.Stack{Files: os.DirFS(work), Dir: job.Dir, Lock: lock, Env: job.Env, Creds: job.Creds, StateCreds: job.StateCreds, NoRefresh: job.NoRefresh, User: s.user, Net: s.net(job.ID, proxy), Progress: follow}
 	var res Result
 	t := s.l.Tofu
 	switch job.Kind {

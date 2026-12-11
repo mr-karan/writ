@@ -34,6 +34,10 @@ type GitLab struct {
 	*host
 	// pageSize overrides per_page, so a test sees several pages.
 	pageSize int
+	// failRead, when not "", fails each read whose path and query hold
+	// it with failReadStatus.
+	failRead       string
+	failReadStatus int
 }
 
 // host is the repositories a stand-in serves, whichever API it speaks.
@@ -158,6 +162,14 @@ func (g *GitLab) PageSize(n int) {
 	g.pageSize = n
 }
 
+// FailReads makes each read whose path and query hold part answer
+// status, until FailReads is called again with part "".
+func (g *GitLab) FailReads(part string, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.failRead, g.failReadStatus = part, status
+}
+
 // Calls returns the calls made since the last Calls, as "GET /path", and
 // forgets them.
 func (g *host) Calls() []string {
@@ -185,6 +197,10 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 			id, name = BotID, "project_4242_bot_writ"
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "username": name, "name": name, "state": "active", "bot": true})
+		return
+	}
+	if r.Method == http.MethodGet && g.failRead != "" && strings.Contains(r.URL.RequestURI(), g.failRead) {
+		writeJSON(w, g.failReadStatus, map[string]string{"message": "the stand-in fails this read"})
 		return
 	}
 	if r.Method != http.MethodGet {

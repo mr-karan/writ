@@ -186,6 +186,32 @@ func TestPlanOfferPlanAgain(t *testing.T) {
 	}
 }
 
+// A plan's page calls a ready plan stale by the rule the Plans list uses,
+// whether a newer plan of its stack@env or of its merge request replaced
+// it, and names the plan that did.
+func TestPlanOfferStale(t *testing.T) {
+	a, b := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	for _, tc := range []struct {
+		name, newer, superseded, want string
+	}{
+		{"a plan that waits", "", "", ""},
+		{"a plan with a newer plan", b, "", b},
+		{"a plan a newer plan of its merge request replaced", "", b, b},
+		{"a plan that names itself", "", a, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := server.PlanInfo{ID: a, Env: "prod", Status: server.PlanReady, Stacks: []server.PlanStack{{Stack: "app"}}, NewerPlan: tc.newer, SupersededBy: tc.superseded}
+			o := offerOf(&p)
+			if o.Stale != (tc.want != "") || o.Replaced != tc.want {
+				t.Errorf("stale %v, replaced by %q; want replaced by %q", o.Stale, o.Replaced, tc.want)
+			}
+			if stale := planSteps(&p)[1].Note == planStale; stale != (tc.want != "") {
+				t.Errorf("the apply step says stale: %v", stale)
+			}
+		})
+	}
+}
+
 func TestPlanApplyForm(t *testing.T) {
 	a, err := loadAssets()
 	if err != nil {
