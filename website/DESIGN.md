@@ -59,17 +59,17 @@ rounded:
 
 ## Direction
 
-The landing page leads with the real control UI and concrete product artifacts (HCL role config, real Rego policy output, real drift captures, and real CLI commands).
+The landing page says what Writ is in its headline, places it beside hosted control planes, and shows the real control UI and the real setup commands. It stays sparse: one idea per section.
 
-- Neutral dark surfaces (`#000000`, `#181818`, `#1f1f1f`, `#272727`, `#313131`) with a subtle static grain overlay and zero background or text gradients. The hero headline renders in flat ink with `apply` highlighted in Geist Mono ochre.
-- Single brand accent: ochre (`#e0ab3a` dark, `#9a6204` light), reserved for the caret mark, the hero `apply` accent and trust-boundary divider, step numbers, and focus rings.
-- Weighted easing (`cubic-bezier(0.22, 1, 0.36, 1)`) for reveals, tab switches, and hover states, disabled under `prefers-reduced-motion`.
-- Pure-CSS control UI tab switcher in the Stage section (opening on `Plan`) so view switching works without JavaScript.
+- Neutral dark surfaces (`#000000`, `#181818`, `#1f1f1f`, `#272727`, `#313131`) with a subtle static grain overlay and zero background or text gradients. The hero headline renders in flat ink.
+- Single brand accent: ochre (`#e0ab3a` dark, `#9a6204` light), reserved for the W mark's right half, the eyebrow dot, the `apply` label and boundary rule on the hero illustration, and focus rings.
+- Weighted easing (`cubic-bezier(0.22, 1, 0.36, 1)`) for tab switches and hover states, disabled under `prefers-reduced-motion`.
+- Pure-CSS control UI tab switcher in the review section (opening on `Plan`) so view switching works without JavaScript.
 
 ## Typography
 
 - **UI, headings, and body:** Geist variable (`@fontsource-variable/geist`), weights 400 to 600, no italics.
-- **Code, terminal output, and step numerals:** Geist Mono variable (`@fontsource-variable/geist-mono`).
+- **Code, terminal output, and the `apply` label:** Geist Mono variable (`@fontsource-variable/geist-mono`).
 
 All fonts are self-hosted Latin subsets from pinned `@fontsource` packages with no external font requests.
 
@@ -80,17 +80,15 @@ Container max width is `1200px` (`24px` side gutters on desktop, `16px` on phone
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
 | Header | Plain 64px bar on the 1200px grid | Wordmark, release version badge, Docs, Compare, GitHub. Fits inline on mobile with no drawer. |
-| Hero | Left-aligned flat-ink display headline + split trust-boundary panel | Leads with `Take apply out of CI. Run it on a server you own.` and shows real plan output (zero CI credentials) beside server-side apply and audit output across an ochre boundary rule. |
-| Control UI stage (`#ui`) | Pure-CSS tabbed Control UI frame | Opens on a ready `Plan` capture with `Overview` and `Drift` tabs, rendered in Geist. |
-| Sprawl → One binary | Two-panel visual comparison | Contrasts fragmented CI apply jobs, scripts, and metered SaaS tiers against `writ serve` in one binary. |
-| Inline comparison (`#compare`) | `✕` / `~` / `✓` table (stacks on mobile) | Shows what plain CI (GitHub Actions / GitLab CI) cannot enforce vs Writ, linking to `/docs/get-started/compare`. |
-| Benefits (`#benefits`) | Three alternating visual rows | Cloud roles HCL, real Rego deny output, and real drift table capture. |
-| Workflow (`#how`) | Three numbered steps | Pull request plan, merged-commit saved plan, human apply and audit. |
-| Features (`#features`) | Six numbered icon-led cards with mono footers | Run isolation, secret mask, Postgres/S3 state, audit log, pull request and merge request comments, bulk import. |
-| Tagline reveal | Scroll-lit display statement | Restates the Git-review to server-apply boundary as its own visual beat. |
-| Commitments | Three-column trust strip | Apache 2.0 in core, zero state lock-in (Postgres or S3), one Go binary + Postgres. |
-| Try it (`#try`) | Two-column CTA band + tabbed setup box | Interactive `Server` / `Docker` / `Your agent` tabs with live copy button and quick-start/install links. |
+| Hero | Eyebrow, flat-ink headline, two short lines, one CTA and a proof line beside the boundary illustration | Leads with `A self-hosted control plane for OpenTofu`, places Writ beside HCP Terraform and Spacelift, and states `CI requests plans. People apply.` The illustration carries an `apply` label on its server-to-infrastructure line and `CI` and `Your server` captions below. It stacks under the copy below 900px. |
+| Review (`#ui`) | Heading and paragraph side by side, then the pure-CSS tabbed control UI frame | `Review on GitHub or GitLab, apply in Writ`. Real `Plan`, `Overview` and `Drift` captures, a caption with a control UI docs link, then one row of four built-in capabilities that link to docs. |
+| Self-hosting | Heading beside two short facts | `One Go binary, nothing metered`, with Apache 2.0 and Postgres or SQLite. |
+| Try it (`#try`) | Heading and CTA beside one command block with a copy button | The install and `writ serve --dev` commands from the quick start, and the local trial's requirements. |
 | Footer | Four-column structured band | Wordmark, Apache 2.0 notice, theme switch, and links grouped under Docs, Compare, Deploy, and Project. |
+
+## Illustrations
+
+`public/art/` holds the one illustration the page uses, the hero boundary scene. Gemini made it and the unused concept cards from the prompts in `launch/visuals/prompts/`, and their sources stay in `launch/visuals/`. They're illustrations only and never stand in for a control UI capture or real output. `public/og.png` is the 1200x630 social card.
 
 ## Screenshots
 
