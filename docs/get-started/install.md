@@ -11,7 +11,7 @@ Releases include static binaries for Linux and macOS (`amd64` and `arm64`), a mu
 | [Nix](#nix) | Nix users |
 | [Build from source](#build-from-source) | Contributors |
 
-**Limits.** macOS binaries are cross-built on Linux and haven't been tested on macOS. The `arm64` binary carries Go's ad hoc signature; `amd64` has none. Neither is notarized, so browser downloads trigger macOS quarantine (downloading with `curl` or the install script doesn't).
+**Limits.** macOS binaries are cross-built on Linux. The [quick start](quick-start.md) ran to an apply with the default data directory on macOS `arm64` on 2026-12-12; macOS `amd64` hasn't been tested. On macOS, `writ serve --dev` runs OpenTofu without Linux isolation, and a team `writ serve` needs Linux. The `arm64` binary carries Go's ad hoc signature; `amd64` has none. Neither is notarized, so browser downloads trigger macOS quarantine (downloading with `curl` or the install script doesn't).
 
 ## The install script
 
@@ -19,12 +19,12 @@ The script downloads the binary for your OS and architecture, `SHA256SUMS`, and 
 
 ### Before you begin
 
-Install [`minisign`](https://jedisct1.github.io/minisign/). Without it, the script stops before downloading anything, because a checksum alone doesn't prove the Writ release key signed the file:
+The script needs `curl` and [`minisign`](https://jedisct1.github.io/minisign/). Without `minisign`, the script stops before downloading anything, because a checksum alone doesn't prove the Writ release key signed the file:
 
 | OS / Manager | Command |
 | --- | --- |
 | macOS | `brew install minisign` |
-| Debian, Ubuntu | `sudo apt install minisign` |
+| Debian, Ubuntu | `sudo apt install curl minisign` |
 | Fedora | `sudo dnf install minisign` |
 | Nix | `nix profile install nixpkgs#minisign` |
 
@@ -34,13 +34,14 @@ Install [`minisign`](https://jedisct1.github.io/minisign/). Without it, the scri
 curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 ```
 
-It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.1.22`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
+It installs the latest release. To pin one, pass `--version`, such as `sh -s -- --version v0.2.0`. To read the script first, download it and run `sh install.sh`. A successful run ends with:
 
 ```
-installed writ v0.1.15 to /home/dev/.local/bin/writ (SHA-256 checked, signature checked)
+installed writ v0.1.38 to /root/.local/bin/writ (SHA-256 checked, signature checked)
+/root/.local/bin is not on your PATH; add it: export PATH="/root/.local/bin:$PATH"
 ```
 
-Real run, 2026-12-02. If `~/.local/bin` isn't on `PATH`, the script says so and prints the `export PATH` line. Without `minisign` it installs nothing and prints how to install it. If the checksum fails, it installs nothing and prints both hashes.
+Real run in an Ubuntu 24.04 container, 2026-12-11. The second line appears only when `~/.local/bin` isn't on `PATH`. Without `minisign` it installs nothing and prints how to install it. If the checksum fails, it installs nothing and prints both hashes.
 
 Flags such as `--version`, `--dir`, and `--from`, and the script's safety rules, are in [install.sh flags](../cli/commands.md#installsh-flags).
 
@@ -63,10 +64,10 @@ On macOS, replace `sha256sum` with `shasum -a 256`.
 
 ## The container image
 
-`ghcr.io/mr-karan/writ:0.1.22` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`.
+`ghcr.io/mr-karan/writ:0.2.0` is a multi-architecture (`amd64`, `arm64`) image containing `writ`, OpenTofu 1.13.9 at `/bin/tofu`, CA certificates, tzdata, and user `writ` (UID 65532). It has no shell and no `git`. Each release tags the image with its version without the leading `v`, and there is no `latest` tag.
 
 ```sh
-podman pull ghcr.io/mr-karan/writ:0.1.22
+podman pull ghcr.io/mr-karan/writ:0.2.0
 ```
 
 To build and load the image locally with Nix:
@@ -78,7 +79,7 @@ nix build .#image && podman load -i result
 The container runs `writ serve --config /etc/writ/serve` in `/var/lib/writ`. To run it as a team server, see [Run in a container](../server/deploy.md#run-in-a-container). Dev mode runs on the host network:
 
 ```sh
-podman run --rm --network host ghcr.io/mr-karan/writ:0.1.22 serve --dev
+podman run --rm --network host ghcr.io/mr-karan/writ:0.2.0 serve --dev
 ```
 
 ```
@@ -86,7 +87,7 @@ $ curl -sS http://127.0.0.1:7340/healthz
 {"format":"writ.health/v0","ok":true,"database":true,"issuers":[],"diagnostics":[]}
 ```
 
-Without `git`, the image can't read local repositories under `--dev` or clone `git::https://` modules. Team servers fetch GitHub and GitLab repositories over HTTPS and need no `git`.
+Where the container runtime blocks Linux namespaces, as Docker's default seccomp profile does, `diagnostics` carries a warning that `--dev` runs OpenTofu without isolation ([Quick start](quick-start.md#2-start-the-dev-control-plane)). Without `git`, the image can't read local repositories under `--dev` or clone `git::https://` modules. Team servers fetch GitHub and GitLab repositories over HTTPS and need no `git`.
 
 ## Nix
 
