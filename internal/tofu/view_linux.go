@@ -255,7 +255,11 @@ func startConfined(cmd *exec.Cmd, c command) (stop func(), err error) {
 	}
 	if err != nil {
 		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
-			return nil, fmt.Errorf("%w: allow user, mount, pid, and IPC namespaces on the host or in the container runtime; only writ serve --dev can fall back to running without namespaces: %w", ErrNamespaces, err)
+			kinds := "user, mount, pid, and IPC namespaces"
+			if c.net != nil {
+				kinds = "user, mount, pid, IPC, and network namespaces"
+			}
+			return nil, fmt.Errorf("%w: allow %s on the host or in the container runtime; only writ serve --dev can fall back to running without namespaces: %w", ErrNamespaces, kinds, err)
 		}
 		if c.net != nil {
 			return nil, fmt.Errorf("tofu: start tofu in new user, mount, pid, IPC, and network namespaces, which its private filesystem view and the run's own network need: %w", err)
