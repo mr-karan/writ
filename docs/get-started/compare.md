@@ -13,12 +13,12 @@ When CI jobs run `tofu` directly, every pipeline runner needs cloud write creden
 | Code executed | The runner's checkout, which a pull request can modify | Fetched from GitHub or GitLab by commit SHA, verified against Git blob IDs, with allow-listed module sources |
 | State | Runner has direct access to S3 or GitLab-managed HTTP state ([state]) | AES-256-GCM [sealed](../concepts/glossary.md) HTTP backend with read-only plan tokens, or keep your existing `backend "s3"` |
 | What gets applied | PR plan artifacts that can go stale, or unreviewed auto-apply on merge ([component]) | The exact sealed default-branch plan, refused if state, code, or a newer plan moved |
-| Policy | In-pipeline checks that a pull request can edit or skip ([component]) | Server-side OPA/Rego checked at plan time and again before apply; mandatory denies cannot be bypassed |
+| Policy | In-pipeline checks that a pull request can edit or skip ([component]) | Server-side OPA/Rego checked at plan time and again before apply; mandatory denies have no override |
 | Drift detection | Scheduled CI jobs that fail pipelines without separating code vs console edits ([component]) | Built-in scheduled drift checks separating outside edits from pending code changes, with UI, Slack, and webhook alerts ([Drift checks](../use/drift.md)) |
 | Secrets in plans and logs | Raw `tofu` output written to job logs | One mask over plans, logs, diagnostics, and state index before storage, verified by a differential test ([Secrets](../server/secrets.md)) |
-| Audit log | Scattered across CI job histories | Synchronous Postgres row committed before each response, queryable from the UI, CLI, and API ([Audit log](../use/audit-log.md)) |
+| Audit log | Scattered across CI job histories | A Postgres row committed before Writ answers each API, control UI, and state request, queryable from the UI, CLI, and API ([Audit log](../use/audit-log.md)) |
 
-Plain CI is a lighter setup when anyone who can merge already has direct cloud write access and keeping credentials in CI jobs is acceptable. Choose Writ when CI runners and merge requests must never hold cloud keys, and every production apply needs a saved default-branch plan, server-enforced policy, and a durable audit trail.
+Plain CI is a lighter setup when anyone who can merge already has direct cloud write access and keeping credentials in CI jobs is acceptable. Choose Writ when CI runners and merge requests must never hold cloud keys, and every production apply needs a saved default-branch plan, server-enforced policy, and an audit log.
 
 ## Writ vs open-source control planes
 
@@ -26,15 +26,15 @@ Atlantis, OTF, and Terrakube solve parts of the same problem with different trad
 
 | | Atlantis | OTF | Terrakube | Writ |
 | --- | --- | --- | --- | --- |
-| Architecture and footprint | Single Go webhook binary | Go server + Postgres + optional agents or Kubernetes jobs | Multi-service Java/React stack + database + object store + executors | One Go binary + Postgres, with built-in control UI and CLI (`writ serve --dev` boots in ~100 ms on SQLite) |
+| Architecture and footprint | Single Go webhook binary | Go server + Postgres + optional agents or Kubernetes jobs | Multi-service Java/React stack + database + object store + executors | One Go binary + Postgres, with built-in control UI and CLI (`writ serve --dev` uses SQLite) |
 | Apply boundary | Applies from PR comments before merge by default; docs note approval isn't bound to the latest plan unless extra flags or branch protection are configured | No built-in approval rule found in docs | Team approval step; binding to the saved plan is opt-in (`requireSavedPlan: true`) | Review happens on GitHub or GitLab; applies only the exact sealed default-branch plan selected by a signed-in person |
 | Run isolation | Runs on the server with the host's credentials | Server/agent process or optional Kubernetes job | Executor, agents, or ephemeral Kubernetes jobs | Per-run Linux namespaces, dedicated UID from `provider_uids`, nftables metadata firewall, cgroups/seccomp, and optional egress proxy |
-| Secret masking | No masking setting in server config | UI hides sensitive outputs; no plan output mask found | Fixed a sensitive attribute leak in structured output; no masking architecture documented | One mask over everything stored or shown, verified by a differential test and fuzzer |
+| Secret masking | No masking setting in server config | UI hides sensitive outputs; no plan output mask found | Fixed a sensitive attribute leak in structured output; no masking architecture documented | One mask over plans, run logs, diagnostics, and the state index, checked by a differential test and a fuzzer |
 | Bulk import | Not found | Not found | Not found | `writ import bulk` for existing cloud objects ([Import existing objects](../use/import.md)) |
 
 ## Writ vs hosted control planes
 
-Spacelift, HCP Terraform, env zero, and Scalr are closed-source SaaS platforms that meter users, runs, or managed resources and gate governance features like drift checks and audit logs behind upper tiers. Writ ships those features on day one under Apache 2.0 on your own server.
+Spacelift, HCP Terraform, env zero, and Scalr are closed-source SaaS platforms that meter users, runs, or managed resources and gate governance features like drift checks and audit logs behind upper tiers. Writ includes those features in every build, under Apache 2.0, on your own server.
 
 | | Spacelift | HCP Terraform | env zero | Scalr | Writ |
 | --- | --- | --- | --- | --- | --- |
@@ -44,12 +44,12 @@ Spacelift, HCP Terraform, env zero, and Scalr are closed-source SaaS platforms t
 | Key and state custody | Third-party SaaS control plane | Third-party SaaS control plane | Third-party SaaS control plane | Third-party SaaS control plane | Cloud credentials, state, and encryption keys stay on your server |
 | Policy (OPA/Rego) | Starter plan and up ([pricing][sl-pricing]) | Free capped at 1 set of 5 policies; full on Standard/Premium ([plans][h-overview]) | Included as approval policies ([approval][e-approval]) | Included on all plans ([pricing][sc-pricing]) | Included at plan and apply time, with mandatory denies and Conftest parity ([Write a policy](../policies/write-a-policy.md)) |
 | Drift detection | Business plan and up ([pricing][sl-pricing]) | Standard and Premium ([health][h-health]) | Basic drift on Free (counts against 250 runs) ([pricing][e-pricing]) | Included; drift-fix runs billed ([pricing][sc-pricing]) | Included, scheduled on your server with UI, Slack, and webhook alerts ([Drift checks](../use/drift.md)) |
-| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Tier not stated ([pricing][e-pricing]) | Enterprise plan ([home][sc-home]) | Included, committed synchronously to Postgres before each response ([Audit log](../use/audit-log.md)) |
+| Audit log | Enterprise plan ([pricing][sl-pricing]) | Premium plan ([plans][h-overview]) | Tier not stated ([pricing][e-pricing]) | Enterprise plan ([home][sc-home]) | Included, committed to Postgres before Writ answers each request ([Audit log](../use/audit-log.md)) |
 | State backend | Managed by platform or external | Managed by HCP Terraform | Managed by platform or external | Managed by platform or external | Sealed Postgres HTTP backend or your existing S3 buckets, with a one-way move from S3 to Writ ([Adopt state](../use/adopt-state.md), [Move a stack's state from S3 to Writ](../use/migrate-state.md)) |
 
 ## Tradeoffs and scope
 
-Writ is self-hosted software built specifically for OpenTofu on Linux with Postgres. If you want a vendor-managed SaaS control plane, commercial SLAs, or Terraform Enterprise support, a hosted platform may fit better. For full platform, forge, and scaling details, see [Supported platforms and limits](limits.md).
+Writ is self-hosted software for OpenTofu. A team server runs on Linux with Postgres; `writ serve --dev` also runs on macOS for local trials. If you want a vendor-managed SaaS control plane, commercial SLAs, or Terraform Enterprise support, a hosted platform may fit better. For full platform, forge, and scaling details, see [Supported platforms and limits](limits.md).
 
 ## Next steps
 

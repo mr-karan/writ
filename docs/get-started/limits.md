@@ -28,7 +28,9 @@ No test contacts a live cloud account, GitHub, or a real GitLab instance.
 ## Platform requirements and limits
 
 - Writ runs OpenTofu 1.13.9 and doesn't run Terraform. Each stack has one state (no `tofu workspace`).
-- Team `writ serve` instances require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. The CLI builds for Linux and macOS (`amd64`, `arm64`), though macOS binaries are cross-built on Linux and haven't been tested on macOS.
+- Team `writ serve` instances run on Linux only. They require Linux namespaces, `provider_uids`, `nftables` (on hosts with metadata services), and cgroup v2 on Linux 5.14+ for per-step memory/PID/CPU limits. Without namespaces, a team server runs no OpenTofu and `/healthz` reports why.
+- The CLI and `writ serve --dev` run on Linux and macOS (`amd64`, `arm64`). The [quick start](quick-start.md) reached an apply on macOS `arm64` and in a default Ubuntu 24.04 Docker container on 2026-12-12. macOS `amd64` hasn't been tested. There is no Windows build.
+- On macOS, and on Linux where the host or container runtime blocks namespaces (Docker's default seccomp profile does), `writ serve --dev` runs OpenTofu as your user with no filesystem, process, or network isolation and no seccomp filter. It logs a warning at startup and lists it in `/healthz`.
 - Run one `writ serve` process per Postgres database. A second process marks the first process's in-flight runs as `failed` and releases their locks.
 - GitHub and GitLab are the remote Git hosts Writ polls (`writ serve --dev` also reads local Git repos). On both hosts, a person applies the default-branch plan in Writ.
 - Built-in `plan_role` and `apply_role` assumption supports AWS IAM roles via STS only. Other cloud providers read credentials from `provider_env` secret files.
