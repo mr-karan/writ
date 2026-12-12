@@ -776,3 +776,26 @@ func TestLatestInstall(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallSafeDirectoriesWithPermissiveUmask(t *testing.T) {
+	rel := newRelease(t, fakeWrit)
+	home := t.TempDir()
+	script, err := filepath.Abs("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sh", "-c", `umask 0000; exec sh "$@"`, "sh", script, "--from", rel, "--insecure-skip-signature")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	for _, name := range []string{".local", ".local/bin"} {
+		fi, err := os.Stat(filepath.Join(home, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o755 {
+			t.Errorf("%s mode = %o, want 755", name, fi.Mode().Perm())
+		}
+	}
+}

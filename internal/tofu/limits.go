@@ -26,7 +26,7 @@ type Limits struct {
 	// CPUs, such as 2 or 0.5.
 	CPUs float64
 	// Scratch bounds the bytes on disk of the run's directory, which
-	// holds the stack's files, HOME, and TMPDIR.
+	// holds the stack's files, HOME, and, when confined, TMPDIR.
 	Scratch int64
 }
 
@@ -36,6 +36,8 @@ func (l Limits) cgroup() bool { return l.Memory > 0 || l.Pids > 0 || l.CPUs > 0 
 // Enforcement is what a Runner enforces of its Limits and of the seccomp
 // filter, and why not.
 type Enforcement struct {
+	// NamespaceOff says why dev runs without Linux namespaces.
+	NamespaceOff string
 	// Cgroup is the cgroup under which each step gets one of its own,
 	// which holds Limits' Memory, Pids, and CPUs. It is "" when they are
 	// not enforced, and CgroupOff says why.
@@ -68,8 +70,11 @@ type cgroupSetup struct {
 
 // Enforcement reports what r enforces.
 func (r *Runner) Enforcement() Enforcement {
-	e := Enforcement{Cgroup: r.cgroups.base, CgroupOff: r.cgroupOff, StepsPids: r.cgroups.pids, StepsMemory: r.cgroups.memory, SwapOff: r.cgroups.swapOff}
+	e := Enforcement{NamespaceOff: r.namespaceOff, Cgroup: r.cgroups.base, CgroupOff: r.cgroupOff, StepsPids: r.cgroups.pids, StepsMemory: r.cgroups.memory, SwapOff: r.cgroups.swapOff}
 	e.Seccomp, e.SeccompOff = seccompStatus()
+	if r.unconfined {
+		e.Seccomp, e.SeccompOff = false, r.namespaceOff
+	}
 	return e
 }
 

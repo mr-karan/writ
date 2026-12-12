@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/runner"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/tofu"
@@ -57,7 +58,7 @@ func newTofuRunner(ctx context.Context, cfg *server.Config) (*tofu.Runner, error
 			return nil, err
 		}
 	}
-	return tofu.New(ctx, tofu.Options{Binary: bin, Git: git, PluginCache: t.PluginCache, ScratchRoot: t.ScratchDir, Timeout: cfg.Limits.PlanTimeout, ApplyTimeout: cfg.Limits.ApplyTimeout, MaxOutput: maxTofuOutput, Limits: runLimits(cfg)})
+	return tofu.New(ctx, tofu.Options{Dev: cfg.Dev, Binary: bin, Git: git, PluginCache: t.PluginCache, ScratchRoot: t.ScratchDir, Timeout: cfg.Limits.PlanTimeout, ApplyTimeout: cfg.Limits.ApplyTimeout, MaxOutput: maxTofuOutput, Limits: runLimits(cfg)})
 }
 
 // runLimits are the config's limits of each OpenTofu step. The dev
@@ -67,22 +68,36 @@ func runLimits(cfg *server.Config) tofu.Limits {
 	return tofu.Limits{Memory: l.RunMemory, Pids: l.RunPids, CPUs: l.RunCPUs, Scratch: l.RunScratch}
 }
 
-// serveTofu is the OpenTofu runner writ serve passes to the server, and
-// what closes it. A config without a tofu block has none. The dev control
-// plane runs without one when PATH has no OpenTofu, and logs why.
-func serveTofu(ctx context.Context, cfg *server.Config, log *slog.Logger) (runner.Tofu, func(), error) {
+type tofuService struct {
+	runner     runner.Tofu
+	close      func()
+	diagnostic *server.Diagnostic
+}
+
+// serveTofu keeps a dev runner's startup failure available to health,
+// repository discovery, and plans. Team servers fail startup instead.
+func serveTofu(ctx context.Context, cfg *server.Config, log *slog.Logger) (tofuService, error) {
+	service := tofuService{close: func() {}}
 	if cfg.Tofu == nil {
-		return nil, func() {}, nil
+		return service, nil
 	}
 	r, err := newTofuRunner(ctx, cfg)
-	if err != nil && cfg.Dev {
-		log.Warn("stacks of .tf files are refused: writ serve --dev found no OpenTofu "+tofu.Version, "err", err)
-		return nil, func() {}, nil
-	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("tofu: %w", err)
+		if !cfg.Dev {
+			return service, fmt.Errorf("tofu: %w", err)
+		}
+		message := fmt.Sprintf("OpenTofu is unavailable: %v; fix the cause and restart writ serve --dev", err)
+		log.Warn("stacks of .tf files are refused", "why", message)
+		service.diagnostic = &server.Diagnostic{Severity: "error", Class: string(diag.Usage), Message: message}
+		return service, nil
 	}
+	service.runner, service.close = r, func() { r.Close() }
 	e := r.Enforcement()
+	if e.NamespaceOff != "" {
+		message := "writ serve --dev runs OpenTofu as your user without filesystem, process, or network isolation because " + e.NamespaceOff
+		log.Warn(message)
+		service.diagnostic = &server.Diagnostic{Severity: "warning", Class: string(diag.Usage), Message: message}
+	}
 	if e.CgroupOff != "" {
 		log.Warn("run limits: OpenTofu steps run without limits.run_memory, run_pids, and run_cpus", "why", e.CgroupOff)
 	}
@@ -92,5 +107,5 @@ func serveTofu(ctx context.Context, cfg *server.Config, log *slog.Logger) (runne
 	if !e.Seccomp {
 		log.Warn("run limits: OpenTofu processes run without writ's seccomp filter", "why", e.SeccompOff)
 	}
-	return r, func() { r.Close() }, nil
+	return service, nil
 }

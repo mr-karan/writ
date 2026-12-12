@@ -79,6 +79,9 @@ const (
 // provider that show starts could write over a saved plan there after
 // show read it and before writ or apply did.
 func (sc *scratch) sealPlan(plan []byte) (string, error) {
+	if sc.unconfined {
+		return planFile, sc.write(planFile, plan)
+	}
 	fd, err := unix.MemfdCreate("writ-saved-plan", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
 	if err != nil {
 		return "", fmt.Errorf("tofu: seal the saved plan: %w", err)
@@ -125,7 +128,7 @@ func tmpTarget(binds []bind) string {
 }
 
 // runTmp is the run's TMPDIR within its view.
-func runTmp(string) (string, error) { return viewTmp, nil }
+func runTmp() (string, func(), error) { return viewTmp, func() {}, nil }
 
 // viewSpec is what the helper reads from its argument.
 type viewSpec struct {
@@ -251,6 +254,9 @@ func startConfined(cmd *exec.Cmd, c command) (stop func(), err error) {
 		lnSend.Close()
 	}
 	if err != nil {
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+			return nil, fmt.Errorf("%w: allow user, mount, pid, and IPC namespaces on the host or in the container runtime; only writ serve --dev can fall back to running without namespaces: %w", ErrNamespaces, err)
+		}
 		if c.net != nil {
 			return nil, fmt.Errorf("tofu: start tofu in new user, mount, pid, IPC, and network namespaces, which its private filesystem view and the run's own network need: %w", err)
 		}
