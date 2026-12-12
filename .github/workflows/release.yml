@@ -11,7 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A tag releases only a commit that passes the same checks as main.
+  check:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -54,6 +61,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
@@ -65,7 +77,12 @@ jobs:
         run: |
           pre=()
           [[ "$TAG" == *-* ]] && pre=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes "${pre[@]}" dist/*
+          # The notes are the tag's CHANGELOG.md section, with links made absolute.
+          awk -v v="${TAG#v}" '$0 ~ "^## " v " " {p=1; next} /^## / && p {exit} p' CHANGELOG.md \
+            | sed -e '/./,$!d' -e "s#](docs/#](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/#g" >"$RUNNER_TEMP/notes.md"
+          [[ -s "$RUNNER_TEMP/notes.md" ]] || { echo "::error::CHANGELOG.md has no section for ${TAG#v}"; exit 1; }
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${pre[@]}" dist/*
 
   image:
     needs: build
