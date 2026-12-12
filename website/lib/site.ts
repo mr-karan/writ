@@ -7,7 +7,7 @@ export const site = {
   // The module path in go.mod. Change it here if the repository is published elsewhere.
   repo: 'https://github.com/mr-karan/writ',
   branch: 'main',
-  version: 'v0.1.35',
+  version: 'v0.2.0',
 } as const;
 
 /** The URL of a file or directory in the repository, from a path relative to its root. */
