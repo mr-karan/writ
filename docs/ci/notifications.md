@@ -132,7 +132,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | `plan-failed` | A default-branch plan ends `failed` or `refused`. Includes the failure reason, a fix when known, and a plan link when the control UI is available. Check the merge request pipeline for branch plan failures. |
 | `apply-failed` | An apply ends `failed`. Includes the failure reason, a fix when known, and a run link when the control UI is available. |
 | `applied` | Apply succeeds and adds, changes, destroys, imports, or forgets at least one resource (includes add, change, destroy, and import counts). An apply that only writes outputs or moves sends nothing. |
-| `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). |
+| `outside-write` | Plan, adoption, or state-index refresh reads an S3 serial Writ didn't write (reported once per serial). A merge request's plan of a stack that isn't on the default branch yet records nothing, unless Writ already tracks the stack's S3 state. |
 | `ready-to-apply` | Writ saved a current default-branch plan with changes that passes its source and state checks. Writ queues this event once per stack, environment, commit, and source digest. A plan request for the same sources reuses a current default-branch plan. |
 
 Filter notifiers with `envs` (environment names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block emits a warning on `--check`.

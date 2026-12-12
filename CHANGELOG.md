@@ -2,6 +2,17 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.1.39 - 2026-12-12
+
+### Changed
+
+- A merge request's plan of a stack that no default branch holds yet, with its state on S3, still fails with `no secret set for state version N`, but now says to merge, plan the stack on the default branch, and then adopt. It no longer offers a `writ state adopt` command, which Writ refuses until a default branch holds the stack. After the merge, plan the stack once on the default branch before you adopt it. See [Adopt state](docs/use/adopt-state.md).
+
+### Fixed
+
+- A merge request's plan no longer makes a stack that no default branch holds a drift target. Its read of the stack's state on S3 used to start tracking the stack@env, so every drift check of it failed with `no repository of this control plane holds STACK as an OpenTofu stack at the head of its default branch` and sent a **Drift check failed** alert. Writ now records such a read only when a default branch's head holds the stack or Writ already tracks it. A drift check that finds a stack that only such reads back stops tracking it, with no alert. A stack that a default branch held, and that an apply, an adoption, or a default-branch plan backs, still fails and says to add it back. See [Drift](docs/use/drift.md).
+- A drift alert no longer says "Merged code not applied yet" when the only planned change sets back what someone changed outside OpenTofu. Such a resource counts once, under `outside`, in alerts, the control UI, and `writ status`. A replace, an unknown value, a sensitive value, or a value the mask hides still counts as `code`.
+
 ## 0.1.38 - 2026-12-11
 
 ### Added

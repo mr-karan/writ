@@ -14,7 +14,7 @@ To move a stack off S3 for good, adopt its newest serial if it needs it, then [m
 
 - You're a signed-in person (not a CI job) with `adopt` on `stack@env`. `writ serve --check` and `POST /v1/state/adopt` refuse `adopt` for CI tokens.
 - You've inspected the stack's code for `nonsensitive()`, `external` data sources, and provisioners ([The risk you take](#the-risk-you-take)).
-- For an S3 stack Writ has never planned, run `writ plan --remote` once first so Writ records its current serial.
+- For an S3 stack Writ has never planned, run `writ plan --remote` once first so Writ records its current serial. The stack must be on the default branch: a merge request's plan of a stack that isn't there yet records nothing, and its `no secret set` error says to merge first instead of printing an adopt command.
 
 ## 1. Run `writ state adopt`
 

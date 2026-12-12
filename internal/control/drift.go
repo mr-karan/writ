@@ -37,8 +37,10 @@ const (
 	// DriftOutside is a resource that OpenTofu read changed outside
 	// OpenTofu: its resource_drift.
 	DriftOutside = "outside"
-	// DriftCode is a change an apply of the code would make: its
-	// resource_changes.
+	// DriftCode is a change an apply of the code would make, from its
+	// resource_changes, that is more than putting back a change outside
+	// OpenTofu: the code differs from the state the last apply left, as
+	// merged code not applied yet does.
 	DriftCode = "code"
 )
 
@@ -252,6 +254,63 @@ func (s *Store) DiscardDrift(ctx context.Context, ref string, at time.Time) erro
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
 		return discardDrift(ctx, tx, ref, at)
 	})
+}
+
+// unheldS3 holds for a stack@env c on S3 that nothing but reads of its
+// state backs: no drift check found it at a default branch's head, no
+// apply wrote a serial of it, no run, adoption, index read, state on the
+// http backend, migration, or move names it, no default branch lists
+// its stack as changed, and no plan of a default branch read it. A row
+// of state_index_stacks that holds only an outside write's mark backs
+// nothing: a read alone wrote it.
+const unheldS3 = `NOT EXISTS (SELECT 1 FROM drift_checks d WHERE d.env = c.env AND d.stack = c.stack AND d.status IN ('clean', 'drifted'))
+	AND NOT EXISTS (SELECT 1 FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '')
+	AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = c.env AND r.stack = c.stack)
+	AND NOT EXISTS (SELECT 1 FROM state_index_stacks i WHERE i.env = c.env AND i.stack = c.stack
+		AND (i.version > 0 OR i.indexed_at > 0 OR i.adopted_at > 0))
+	AND NOT EXISTS (SELECT 1 FROM tfstate_versions t WHERE t.env = c.env AND t.stack = c.stack)
+	AND NOT EXISTS (SELECT 1 FROM state_migrations m WHERE m.env = c.env AND m.stack = c.stack)
+	AND NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = c.env AND m.stack = c.stack)
+	AND NOT EXISTS (SELECT 1 FROM default_plan_targets h WHERE h.stack = c.stack)
+	AND NOT EXISTS (SELECT 1 FROM plans p JOIN repos g ON g.name = p.repo
+		WHERE p.env = c.env AND p.stack = c.stack AND p.source_ref = 'refs/heads/' || g.default_branch)`
+
+// UntrackUnheld ends the drift check ref of stack@env, which found the
+// stack at no default branch's head, by dropping what writ serve tracks
+// of the stack@env when only reads of its state on S3 back it, as reads
+// by plans of a merge request that added the stack left before writ
+// serve stopped recording them: its serials, an outside write's mark,
+// and its drift checks, ref among them, whose state access it revokes.
+// The stack@env is then no drift target. It reports false, and changes
+// nothing, when anything else backs the stack@env: the check then fails
+// as before, and says to add the stack back to the default branch.
+func (s *Store) UntrackUnheld(ctx context.Context, ref, env, stack string, at time.Time) (bool, error) {
+	untracked := false
+	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		var planning int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM drift_checks WHERE ref = ? AND env = ? AND stack = ? AND status = 'planning'", ref, env, stack).Scan(&planning); err != nil {
+			return err
+		}
+		if planning == 0 {
+			return fmt.Errorf("drift check %s of %s@%s is not planning", ref, stack, env)
+		}
+		var unheld int
+		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM state_s3_stacks c WHERE c.env = ? AND c.stack = ? AND "+unheldS3, env, stack).Scan(&unheld)
+		if err != nil || unheld == 0 {
+			return err
+		}
+		if _, err := forceEndState(ctx, tx, "run_id = ?", []any{ref}, at, endedWithLock); err != nil {
+			return err
+		}
+		for _, table := range []string{"drift_checks", "state_serials", "state_index", "state_index_stacks", "state_s3_stacks"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE env = ? AND stack = ?", env, stack); err != nil {
+				return err
+			}
+		}
+		untracked = true
+		return nil
+	})
+	return untracked, err
 }
 
 func discardDrift(ctx context.Context, tx *sqldb.Tx, ref string, at time.Time) error {

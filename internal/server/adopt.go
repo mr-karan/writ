@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
@@ -375,7 +376,7 @@ func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec, known 
 	if a.migrate && len(state.Pulled) == 0 {
 		return tofu.State{}, nil, 0, fmt.Errorf("tofu state pull of %s@%s returned no state file, so writ serve kept nothing", a.stack, a.env)
 	}
-	_, seq, err := s.observeSerial(ctx, a.env, a.stack, spec.ts.Backend, got, started)
+	_, seq, err := s.observeSerial(ctx, a.env, a.stack, spec.ts.Backend, got, started, false)
 	if err != nil {
 		return tofu.State{}, nil, 0, fmt.Errorf("record the serial of the state of %s@%s that the adoption read: %w", a.stack, a.env, err)
 	}
@@ -390,10 +391,12 @@ func (s *Server) adoptPull(ctx context.Context, a adoption, spec runSpec, known 
 var noSecretSetRE = regexp.MustCompile(`(?:^|: )no secret set for state version (\d+) of `)
 
 // UnadoptedStateVersion reads the state version or S3 serial from a
-// missing-secret-set diagnostic or drift error.
+// missing-secret-set diagnostic or drift error. It reports false for a
+// plan of a stack that no default branch holds yet: no adoption reads
+// it until one does.
 func UnadoptedStateVersion(msg string) (int64, bool) {
 	m := noSecretSetRE.FindStringSubmatch(msg)
-	if m == nil {
+	if m == nil || strings.Contains(msg, "; "+adoptAfterMerge) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(m[1], 10, 64)

@@ -78,7 +78,7 @@ Don't switch the code to `backend "http" {}` first. Writ would see no state ther
 | Refused for `source = "registry.terraform.io/hashicorp/..."` | Remove the `registry.terraform.io/` prefix so the source is `hashicorp/NAME`. |
 | Refused for unsupported backend or `cloud` block | Migrate from `cloud {}`, `local`, or other backends to `backend "http" {}` or `backend "s3"` with literal attributes and locking. |
 | Refused for `.tf.json` or `.terraform/` | Remove committed `.terraform/` directories and convert `.tf.json` to HCL `.tf` or `.tofu`. |
-| First plan fails with `no secret set for state version N` | Expected for pre-existing state Writ didn't write; follow [Adopt existing state](../use/adopt-state.md). |
+| First plan fails with `no secret set for state version N` | Expected for pre-existing state Writ didn't write; follow [Adopt existing state](../use/adopt-state.md). If the error says no default branch has the stack yet, merge first: Writ adopts the state once the stack is on the default branch. |
 | A plan fails with `run writ state migrate STACK --env ENV` | The code switched to `backend "http" {}` before the state moved; follow [Move a stack's state from S3 to Writ](../use/migrate-state.md). |
 
 ## Next steps

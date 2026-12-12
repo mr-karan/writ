@@ -16,6 +16,7 @@ import (
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
+	"github.com/mr-karan/writ/internal/notify"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/tofu"
 )
@@ -823,5 +824,202 @@ func TestGetDriftCheck(t *testing.T) {
 	var fdoc server.DriftCheckDoc
 	if r.status != http.StatusOK || json.Unmarshal(r.body, &fdoc) != nil || fdoc.OK || fdoc.Check == nil || fdoc.Check.Status != server.DriftFailed || !strings.Contains(fdoc.Check.Error, "provider timed out") {
 		t.Fatalf("failed drift check doc: %d %s", r.status, r.body)
+	}
+}
+
+// A merge request that moves a stack in from S3 plans it on its branch
+// before any default branch holds it. The plan reads the stack's state,
+// and fails for want of a secret set, but starts no record of the state:
+// the stack is no drift target, so no check plans it and none fails for
+// want of the stack at a default branch's head. Once the stack is on the
+// default branch, a plan of it there starts the record, and the checks
+// plan it.
+func TestBranchPlanStartsNoDriftTarget(t *testing.T) {
+	runner := &fakeTofu{plan: func() (tofu.Plan, error) {
+		return tofu.Plan{File: savedPlan(t, "L", 5), JSON: []byte(adoptPlanJSON)}, nil
+	}}
+	f := tofuS3Fixture(t, runner)
+	without := driftFiles()
+	delete(without, "infra/app/main.tf")
+	delete(without, "infra/app/.terraform.lock.hcl")
+	f.gitlab.Commit(4242, "main", without)
+	f.srv.Poll()
+	p, _ := f.planCommit(tofuS3Files(), "move-in")
+	if p.Plan.Status != "failed" || !strings.Contains(p.Text, "no secret set for state version 5 of app@prod") {
+		t.Fatalf("the merge request's plan: %+v\n%s", p.Plan, p.Text)
+	}
+	// The plan still fails with the state class and the text a CI job
+	// matches, but says to merge first and offers no adoption, which
+	// would be refused until a default branch holds the stack.
+	if d := planDiagnostic(t, p.Document); d.Class != "state" ||
+		!strings.HasPrefix(d.Message, "no secret set for state version 5 of app@prod, ") ||
+		!strings.Contains(d.Message, "no default branch holds app yet") || !strings.Contains(d.Message, "merge it, plan it on the default branch") {
+		t.Fatalf("the merge request's plan's diagnostic: %+v", d)
+	} else if cmd, ok := server.AdoptCommand(d.Message, "app", "prod", "s3"); ok {
+		t.Fatalf("the merge request's plan offers %q, which writ serve refuses before the merge", cmd)
+	}
+	var tracked int
+	if err := controltest.Raw(t, f.loc).QueryRowContext(context.Background(), "SELECT count(*) FROM state_s3_stacks").Scan(&tracked); err != nil || tracked != 0 {
+		t.Fatalf("the merge request's plan left %d stacks on S3 tracked, want none: %v", tracked, err)
+	}
+	n := runner.plans()
+	f.srv.LookForDrift(time.Hour)
+	if got := runner.planned(n); len(got) != 0 {
+		t.Fatalf("the drift checks planned %q, want nothing", got)
+	}
+	if doc := f.drift(f.token(nil), "?env=prod"); len(doc.Stacks) != 0 {
+		t.Fatalf("the drift targets after the merge request's plan: %+v, want none", doc.Stacks)
+	}
+
+	f.gitlab.Commit(4242, "main", tofuS3Files())
+	f.srv.Poll()
+	p, _ = f.planCommit(tofuS3Files(), "main")
+	if p.Plan.Status != "failed" {
+		t.Fatalf("the default branch's plan: %+v\n%s", p.Plan, p.Text)
+	}
+	if cmd, ok := server.AdoptCommand(planDiagnostic(t, p.Document).Message, "app", "prod", "s3"); !ok ||
+		cmd != `writ state adopt app --env prod --serial 5 --reason "record existing state"` {
+		t.Fatalf("the default branch's plan offers %q, %v, want the adoption of serial 5", cmd, ok)
+	}
+	f.srv.LookForDrift(time.Hour)
+	c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+	if c.Status != "failed" || c.Error != "drift unknown: no secret set for state version 5 of app@prod" {
+		t.Fatalf("the drift check after the merge: %+v", c)
+	}
+}
+
+// revertPlanJSON is `tofu show -json` of a plan of app's random_pet.p
+// whose length someone set to 3 outside OpenTofu: the code still says 2,
+// as the last apply left it, so the plan only sets it back.
+const revertPlanJSON = `{"format_version":"1.2","terraform_version":"1.13.9",
+ "variables":{"canary":{"value":"` + tofuCanary + `"}},
+ "configuration":{"provider_config":{"random":{"name":"random","full_name":"registry.opentofu.org/hashicorp/random"}},
+  "root_module":{"variables":{"canary":{"sensitive":true}}}},
+ "resource_changes":[{"address":"random_pet.p","mode":"managed","type":"random_pet","name":"p","provider_name":"registry.opentofu.org/hashicorp/random",
+  "change":{"actions":["update"],"before":{"id":"keen-mole","length":3},"after":{"id":"keen-mole","length":2},"before_sensitive":{},"after_sensitive":{}}}],
+ "resource_drift":[{"address":"random_pet.p","mode":"managed","type":"random_pet","name":"p","provider_name":"registry.opentofu.org/hashicorp/random",
+  "change":{"actions":["update"],"before":{"id":"keen-mole","length":2},"after":{"id":"keen-mole","length":3},"before_sensitive":{},"after_sensitive":{}}}]}`
+
+// A plan of the default branch that only sets back what changed outside
+// OpenTofu is outside drift alone: the check counts no code change, and
+// its alert says nothing of merged code waiting for an apply.
+func TestDriftRevertIsNotMergedCode(t *testing.T) {
+	chat := newHookSink(t)
+	runner := &fakeTofu{plan: func() (tofu.Plan, error) {
+		return tofu.Plan{File: []byte("saved revert plan"), JSON: []byte(revertPlanJSON)}, nil
+	}}
+	f := tofuFixtureEdit(t, runner, uidLines(t), withForge(t, peopleUI(t)+failureChat(t, chat, notify.EventDrift)))
+	f.gitlab.Commit(4242, "main", tofuFiles())
+	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+		t.Fatalf("add repo: %d %s", r.status, r.body)
+	}
+	if err := f.srv.FillIndex("prod", "app", 1, []byte(tofuStateJSON)); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.LookForDrift(time.Hour)
+	c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+	if c.Status != server.DriftDrifted || c.Outside != 1 || c.Code != 0 || len(c.Changes) != 1 || c.Changes[0].Kind != control.DriftOutside {
+		t.Fatalf("the check of a plan that sets back an outside change: %+v", c)
+	}
+	raw := string(chat.waitFor(notify.EventDrift).raw)
+	if !strings.Contains(raw, "1 change was made outside OpenTofu.") || strings.Contains(raw, "Merged code") {
+		t.Fatalf("the drift alert: %s", raw)
+	}
+}
+
+// planDiagnostic returns the first diagnostic of a plan's document.
+func planDiagnostic(t *testing.T, doc json.RawMessage) server.Diagnostic {
+	t.Helper()
+	var d struct{ Diagnostics []server.Diagnostic }
+	if err := json.Unmarshal(doc, &d); err != nil || len(d.Diagnostics) == 0 {
+		t.Fatalf("the plan document's diagnostics: %v\n%s", err, doc)
+	}
+	return d.Diagnostics[0]
+}
+
+// A plan of a branch whose stack is already on the default branch, which
+// Writ never planned there, records the S3 serial it read: the stack is a
+// drift target, and the plan offers the adoption that writ state adopt
+// then runs.
+func TestBranchPlanOfAStackOnMainRecordsTheRead(t *testing.T) {
+	runner := &fakeTofu{
+		plan: func() (tofu.Plan, error) {
+			return tofu.Plan{File: savedPlan(t, "L", 5), JSON: []byte(adoptPlanJSON)}, nil
+		},
+		pull: func() (tofu.State, error) {
+			return tofu.State{Serial: tofu.Serial{Lineage: "L", Serial: 5}, Unmasked: []byte(adoptStateJSON)}, nil
+		},
+	}
+	f := tofuS3Fixture(t, runner, adoptPeople(t))
+	f.gitlab.Commit(4242, "main", tofuS3Files())
+	f.srv.Poll()
+	p, _ := f.planCommit(tofuS3Files(), "topic")
+	cmd, ok := server.AdoptCommand(planDiagnostic(t, p.Document).Message, "app", "prod", "s3")
+	if p.Plan.Status != "failed" || !ok || cmd != `writ state adopt app --env prod --serial 5 --reason "record existing state"` {
+		t.Fatalf("the branch's plan: %+v, adoption %q %v\n%s", p.Plan, cmd, ok, p.Text)
+	}
+	var tracked int
+	if err := controltest.Raw(t, f.loc).QueryRowContext(context.Background(), "SELECT count(*) FROM state_s3_stacks WHERE env = 'prod' AND stack = 'app'").Scan(&tracked); err != nil || tracked != 1 {
+		t.Fatalf("the branch's plan left app@prod tracked %d times, want once: %v", tracked, err)
+	}
+	if doc := f.drift(f.token(nil), "?env=prod"); len(doc.Stacks) != 1 || doc.Stacks[0].Stack != "app" {
+		t.Fatalf("the drift targets after the branch's plan: %+v, want app", doc.Stacks)
+	}
+	if r := adopt(f, "", []string{"stewards"}, map[string]any{"version": nil, "serial": 5}); r.status != http.StatusOK {
+		t.Fatalf("the adoption of serial 5 after the branch's plan: %d %s", r.status, r.body)
+	}
+}
+
+// A build before this one recorded the S3 reads of a merge request's
+// plans, an outside write's mark among them, for a stack that no default
+// branch holds. Its next drift check finds the stack at no head, and
+// since only those reads back it, stops tracking it: no failure is kept,
+// no alert goes out, and the stack is no drift target.
+func TestDriftCheckUntracksABranchOnlyStack(t *testing.T) {
+	chat := newHookSink(t)
+	runner := &fakeTofu{plan: func() (tofu.Plan, error) {
+		return tofu.Plan{File: savedPlan(t, "L", 6), JSON: []byte(adoptPlanJSON)}, nil
+	}}
+	f := tofuS3Fixture(t, runner, func(cfg string) string { return cfg + peopleUI(t) + failureChat(t, chat, notify.EventDrift) })
+	without := driftFiles()
+	delete(without, "infra/app/main.tf")
+	delete(without, "infra/app/.terraform.lock.hcl")
+	f.gitlab.Commit(4242, "main", without)
+	f.srv.Poll()
+	raw := controltest.Raw(t, f.loc)
+	at := time.Now().Add(-time.Hour).UnixMilli()
+	for _, q := range []string{
+		"INSERT INTO state_s3_stacks (env, stack, read_seq) VALUES ('prod', 'app', 2)",
+		"INSERT INTO state_serials (env, stack, lineage, serial, run_id, from_serial, seen_at, read_seq) VALUES ('prod', 'app', 'L', 5, '', 5, ?, 1)",
+		"INSERT INTO state_serials (env, stack, lineage, serial, run_id, from_serial, seen_at, read_seq) VALUES ('prod', 'app', 'L', 6, '', 6, ?, 2)",
+		"INSERT INTO state_index_stacks (env, stack, backend, version, lineage, indexed_at, outside_serial, outside_at) VALUES ('prod', 'app', 's3', 0, '', 0, 6, ?)",
+	} {
+		var args []any
+		if strings.Contains(q, "?") {
+			args = append(args, at)
+		}
+		if _, err := raw.ExecContext(context.Background(), q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if doc := f.drift(f.token(nil), "?env=prod"); len(doc.Stacks) != 1 || doc.Stacks[0].OutsideWrite == nil {
+		t.Fatalf("the drift targets the old build left: %+v, want app with its outside write", doc.Stacks)
+	}
+
+	f.srv.LookForDrift(time.Hour)
+	chat.quiet()
+	if doc := f.drift(f.token(nil), "?env=prod"); len(doc.Stacks) != 0 {
+		t.Fatalf("the drift targets after the check: %+v, want none", doc.Stacks)
+	}
+	for _, table := range []string{"state_s3_stacks", "state_serials", "state_index_stacks", "drift_checks"} {
+		var n int
+		if err := raw.QueryRowContext(context.Background(), "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 0 {
+			t.Errorf("%s after the check: %d rows, %v; want none", table, n, err)
+		}
+	}
+	n := runner.plans()
+	f.srv.LookForDrift(time.Millisecond)
+	if got := runner.planned(n); len(got) != 0 {
+		t.Fatalf("a later look planned %q, want nothing", got)
 	}
 }

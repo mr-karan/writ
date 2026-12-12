@@ -128,15 +128,19 @@ func s3Object(stack string, be *repo.Backend) string {
 // serial: the next read judges it. A serial it has not read and no apply
 // of writ serve wrote is drift: the store marks the stack's index record
 // with it, and it is logged. The first serial writ serve reads of a
-// stack@env is where it starts.
-func (s *Server) observeSerial(ctx context.Context, env, stack string, be *repo.Backend, read tofu.Serial, since time.Time) (control.Judged, int64, error) {
+// stack@env is where it starts, unless notAtHead: a plan of a stack that
+// no default branch's head holds starts no record, so a merge request's
+// plan never makes a stack it adds a drift target.
+func (s *Server) observeSerial(ctx context.Context, env, stack string, be *repo.Backend, read tofu.Serial, since time.Time, notAtHead bool) (control.Judged, int64, error) {
 	if read.Serial == 0 {
 		return control.Judged{}, 0, nil
 	}
-	j, seq, err := s.store.ObserveSerial(ctx, control.SerialRead{Env: env, Stack: stack, Lineage: read.Lineage, Serial: read.Serial, At: s.now(), Since: since})
+	j, seq, err := s.store.ObserveSerial(ctx, control.SerialRead{Env: env, Stack: stack, Lineage: read.Lineage, Serial: read.Serial, At: s.now(), Since: since, NotAtHead: notAtHead})
 	switch {
 	case err != nil:
 		return j, 0, err
+	case seq == 0 && notAtHead:
+		s.log.Debug("a plan of a stack that no default branch holds read a state on S3 that writ serve does not track, or an apply ran while it read; it records nothing", "stack", stack, "env", env, "serial", read.Serial)
 	case seq == 0:
 		s.log.Debug("an apply ran while a run read the state; the next read judges its serial", "stack", stack, "env", env, "serial", read.Serial)
 	case j.Writer == control.SerialOutside:
@@ -254,7 +258,7 @@ func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) error {
 	}
 	state := out.State
 	read := state.Serial
-	j, seq, err := s.observeSerial(ctx, st.Env, st.Stack, ts.Backend, read, started)
+	j, seq, err := s.observeSerial(ctx, st.Env, st.Stack, ts.Backend, read, started, false)
 	if err != nil || seq == 0 {
 		return err
 	}

@@ -95,10 +95,23 @@ type SerialRead struct {
 	Serial              int64
 	// At is when the run read the serial, and Since when it started.
 	At, Since time.Time
+	// NotAtHead is set for a read by a plan of a stack that no default
+	// branch's head holds, such as a merge request's that adds the
+	// stack. It records nothing of a stack@env whose state on S3 writ
+	// serve does not track yet: a stack@env tracked here is a drift
+	// target, and a drift check plans the head of a default branch.
+	NotAtHead bool
 }
 
-// errApplyRan rolls back an ObserveSerial whose read an apply overlapped.
-var errApplyRan = errors.New("an apply of the stack ran since the read started")
+var (
+	// errApplyRan rolls back an ObserveSerial whose read an apply
+	// overlapped.
+	errApplyRan = errors.New("an apply of the stack ran since the read started")
+	// errUntracked rolls back an ObserveSerial of a stack that no
+	// default branch's head holds and whose state writ serve does not
+	// track.
+	errUntracked = errors.New("writ serve does not track the state of the stack")
+)
 
 // ObserveSerial records r, judged as JudgeSerial judges it: a serial no
 // apply of writ serve wrote is marked as the stack@env's drift, and one an
@@ -107,15 +120,26 @@ var errApplyRan = errors.New("an apply of the stack ran since the read started")
 //
 // It records nothing, and returns place 0, when an apply of the stack@env
 // ran at or after r.Since or runs now: the apply may have written the
-// serial, and the next read judges it. The check and the place are taken
-// in one transaction that first locks the stack@env's row of
-// state_s3_stacks, which an apply's PutSerial locks too, so an apply that
-// ends while this read is recorded either is seen by the check or takes a
-// later place than it.
+// serial, and the next read judges it. It records nothing either, and
+// returns place 0, for a NotAtHead read of a stack@env whose state no
+// earlier read, apply, or adoption started tracking. The check and the
+// place are taken in one transaction that first locks the stack@env's
+// row of state_s3_stacks, which an apply's PutSerial locks too, so an
+// apply that ends while this read is recorded either is seen by the
+// check or takes a later place than it.
 func (s *Store) ObserveSerial(ctx context.Context, r SerialRead) (Judged, int64, error) {
 	var j Judged
 	var seq int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if r.NotAtHead {
+			var tracked int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM state_s3_stacks WHERE env = ? AND stack = ?", r.Env, r.Stack).Scan(&tracked); err != nil {
+				return err
+			}
+			if tracked == 0 {
+				return errUntracked
+			}
+		}
 		var err error
 		if seq, err = nextRead(ctx, tx, r.Env, r.Stack); err != nil {
 			return err
@@ -147,7 +171,7 @@ func (s *Store) ObserveSerial(ctx context.Context, r SerialRead) (Judged, int64,
 		}
 		return putSerial(ctx, tx, v, nil, seq)
 	})
-	if errors.Is(err, errApplyRan) {
+	if errors.Is(err, errApplyRan) || errors.Is(err, errUntracked) {
 		return Judged{}, 0, nil
 	}
 	return j, seq, err

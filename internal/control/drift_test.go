@@ -160,3 +160,121 @@ func TestDriftOverview(t *testing.T) {
 		}
 	})
 }
+
+// A drift check that finds a stack at no default branch's head stops
+// tracking the stack@env when only reads of its state on S3 back it, an
+// outside write's mark among them, and keeps it, to fail and alert, when
+// anything else does: a serial an apply wrote, a run, an index read or
+// an adoption, state on the http backend, a migration, a move, a default
+// branch's plan, a check that found the stack, or a default branch that
+// lists it.
+func TestUntrackUnheld(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := context.Background()
+		raw := controltest.Raw(t, loc)
+		at := t0.UnixMilli()
+		exec := func(q string, args ...any) {
+			t.Helper()
+			if _, err := raw.ExecContext(ctx, q, args...); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		var cfg int64
+		if err := raw.QueryRowContext(ctx, `INSERT INTO configs (digest, url, text, first_loaded, last_loaded, loaded_by)
+			VALUES ('digest', 'https://writ.example.com', '{}', ?, ?, 'test') RETURNING id`, at, at).Scan(&cfg); err != nil {
+			t.Fatal(err)
+		}
+		exec(`INSERT INTO repos (name, forge, kind, forge_url, project, project_id, path, prefix, default_branch, web_url, origin, added_by, added_at)
+			VALUES ('infra', 'gitlab', 'gitlab', 'https://gitlab.example.com', 'acme/infra', '4242', '', '', 'main', 'https://gitlab.example.com/acme/infra', 'api', 'alice', ?)`, at)
+		plan := func(ref, id, stack, branch string) {
+			t.Helper()
+			var planID any
+			if id != "" {
+				planID = id
+			}
+			exec(`INSERT INTO plans (ref, id, status, env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
+				requested_at, source_digest, config_id, repo, source_ref, source_commit, source_ref_check)
+				VALUES (?, ?, 'failed', 'prod', ?, 'gitlab', '1001', 'gitlab/user/1001', 'alice', '{}', '[]', '{}', ?, 'digest', ?, 'infra', ?, 'abcdef', 'on-ref')`,
+				ref, planID, stack, at, cfg, "refs/heads/"+branch)
+		}
+		// Each stack@env's state on S3 was read by a merge request's plan,
+		// and a check of it plans now. Only what backing adds backs it.
+		backing := map[string]func(stack string){
+			"movein": func(string) {},
+			"outsideonly": func(stack string) {
+				exec(`INSERT INTO state_index_stacks (env, stack, backend, version, lineage, indexed_at, outside_serial, outside_at) VALUES ('prod', ?, 's3', 0, '', 0, 6, ?)`, stack, at)
+			},
+			"applied": func(stack string) {
+				exec(`INSERT INTO state_serials (env, stack, lineage, serial, run_id, from_serial, seen_at, read_seq) VALUES ('prod', ?, 'L', 6, 'RUN0', 5, ?, 2)`, stack, at+1)
+			},
+			"ran": func(stack string) {
+				plan("RANPLAN", "11111111111111111111111111111111", stack, "move-in")
+				exec(`INSERT INTO runs (id, plan_id, env, stack, status, actor_issuer, actor_subject, actor_person, actor_display, actor, via, approvals, named_by, started_at, ended_at)
+					VALUES ('RUN1', '11111111111111111111111111111111', 'prod', ?, 'failed', 'gitlab', '1001', 'gitlab/user/1001', 'alice', '{}', 'cli', '[]', 'plan', ?, ?)`, stack, at, at)
+			},
+			"httpstate": func(stack string) {
+				exec(`INSERT INTO tfstate_versions (env, stack, version, serial, lineage, sha256, run_id, created_at, sealed) VALUES ('prod', ?, 1, 1, 'L', 'sha', '', ?, ?)`, stack, at, []byte("sealed"))
+			},
+			"indexed": func(stack string) {
+				exec("INSERT INTO state_index_stacks (env, stack, backend, version, indexed_at) VALUES ('prod', ?, 's3', 5, ?)", stack, at)
+			},
+			"adopted": func(stack string) {
+				exec("INSERT INTO state_index_stacks (env, stack, backend, version, indexed_at, adopted_at) VALUES ('prod', ?, 's3', 0, 0, ?)", stack, at)
+			},
+			"migrated": func(stack string) {
+				exec("INSERT INTO state_migrations (env, stack, lineage, serial, person, migrated_at) VALUES ('prod', ?, 'L', 5, 'alice', ?)", stack, at)
+			},
+			"moved": func(stack string) {
+				exec("INSERT INTO state_moves (env, stack, moved_to) VALUES ('prod', ?, 'http')", stack)
+			},
+			"mainplan": func(stack string) { plan("MAIN", "", stack, "main") },
+			"cleancheck": func(stack string) {
+				exec("INSERT INTO drift_checks (ref, env, stack, status, started_at) VALUES ('CLEAN', 'prod', ?, 'clean', ?)", stack, at-1)
+			},
+			"target": func(stack string) {
+				exec(`INSERT INTO default_plan_targets (repo, stack, source_commit, source_digest, merge_info, changed_at) VALUES ('infra', ?, 'abcdef', 'digest', '{}', ?)`, stack, at)
+			},
+		}
+		for stack, back := range backing {
+			exec("INSERT INTO state_s3_stacks (env, stack, read_seq) VALUES ('prod', ?, 2)", stack)
+			exec(`INSERT INTO state_serials (env, stack, lineage, serial, run_id, from_serial, seen_at, read_seq) VALUES ('prod', ?, 'L', 5, '', 5, ?, 1)`, stack, at)
+			exec("INSERT INTO drift_checks (ref, env, stack, status, started_at, error) VALUES (?, 'prod', ?, 'failed', ?, 'earlier')", "OLD-"+stack, stack, at)
+			exec("INSERT INTO drift_checks (ref, env, stack, status, started_at) VALUES (?, 'prod', ?, 'planning', ?)", "CHK-"+stack, stack, at+10)
+			plan("MR-"+stack, "", stack, "move-in")
+			back(stack)
+		}
+		count := func(table, stack string) int {
+			t.Helper()
+			var n int
+			if err := raw.QueryRowContext(ctx, "SELECT count(*) FROM "+table+" WHERE env = 'prod' AND stack = ?", stack).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		for stack := range backing {
+			want := stack == "movein" || stack == "outsideonly"
+			got, err := s.UntrackUnheld(ctx, "CHK-"+stack, "prod", stack, t0.Add(time.Minute))
+			if err != nil || got != want {
+				t.Errorf("untrack %s: %v %v, want %v", stack, got, err, want)
+				continue
+			}
+			for _, table := range []string{"state_s3_stacks", "state_serials", "drift_checks", "state_index_stacks"} {
+				if n := count(table, stack); want && n != 0 || !want && table != "state_index_stacks" && n == 0 {
+					t.Errorf("%s of %s after untrack %v: %d rows", table, stack, want, n)
+				}
+			}
+		}
+		ov, err := s.DriftOverview(ctx, 1000, func(string, string) bool { return true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tg := range ov.Targets {
+			if tg.Stack == "movein" || tg.Stack == "outsideonly" {
+				t.Errorf("%s is still a drift target", tg.Stack)
+			}
+		}
+		if _, err := s.UntrackUnheld(ctx, "CHK-movein", "prod", "movein", t0.Add(time.Minute)); err == nil {
+			t.Error("an untrack of a check that no longer plans succeeded")
+		}
+	})
+}

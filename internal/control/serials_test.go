@@ -497,3 +497,50 @@ func TestSecretSets(t *testing.T) {
 		}
 	})
 }
+
+// A plan of a stack that no default branch's head holds, such as a merge
+// request's that adds it, records nothing of a stack@env whose state on
+// S3 writ serve does not track yet, so the stack@env is no drift target.
+// Once another read tracks it, such a plan's read is recorded and judged
+// as any other.
+func TestObserveSerialNotAtHead(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := context.Background()
+		observe := func(serial int64, at time.Time, notAtHead bool) (control.Judged, int64) {
+			t.Helper()
+			j, seq, err := s.ObserveSerial(ctx, control.SerialRead{Env: "prod", Stack: "app", Lineage: "L1", Serial: serial, At: at, Since: at, NotAtHead: notAtHead})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return j, seq
+		}
+		targets := func() []control.DriftTarget {
+			t.Helper()
+			ov, err := s.DriftOverview(ctx, 1000, func(string, string) bool { return true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ov.Targets
+		}
+		for _, serial := range []int64{3, 4} {
+			if j, seq := observe(serial, t0, true); j != (control.Judged{}) || seq != 0 {
+				t.Fatalf("a read of serial %d of a stack at no head: %+v at %d, want nothing recorded", serial, j, seq)
+			}
+		}
+		if ts := targets(); len(ts) != 0 {
+			t.Fatalf("the drift targets after reads of a stack at no head: %+v, want none", ts)
+		}
+		if _, err := s.Index(ctx, "prod", "app"); !errors.Is(err, control.ErrNotFound) {
+			t.Fatalf("the index after reads of a stack at no head: %v, want no record", err)
+		}
+		if j, seq := observe(4, t0.Add(time.Minute), false); j.Writer != control.SerialBaseline || seq != 1 {
+			t.Fatalf("the first read of the stack at a head: %+v at %d, want the baseline at 1", j, seq)
+		}
+		if ts := targets(); len(ts) != 1 || ts[0].Env != "prod" || ts[0].Stack != "app" {
+			t.Fatalf("the drift targets after a read of the stack at a head: %+v, want app@prod", ts)
+		}
+		if j, seq := observe(5, t0.Add(2*time.Minute), true); j.Writer != control.SerialOutside || seq != 2 {
+			t.Fatalf("a read of a tracked stack at no head: %+v at %d, want serial 5 outside at 2", j, seq)
+		}
+	})
+}

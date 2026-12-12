@@ -339,7 +339,7 @@ This outline isn't a complete policy. Which actions support `aws:ResourceTag` an
 
 ### S3 serials and outside writes
 
-Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env`. Any S3 serial not written by a Writ apply is flagged as `outside_write` in the control UI, `GET /v1/drift`, and `GET /v1/index`, logged at `WARN` (`state written outside writ`), and sent to matching `outside-write` [notifiers](../ci/notifications.md) once per serial. Writ refuses to index the state or plan against it until you run [`writ state adopt`](../use/adopt-state.md).
+Writ tracks up to 20 Writ-applied serials and 20 external serials per `stack@env`. Tracking starts when a plan, an apply, or an adoption reads the state while a default branch has the stack. A merge request's plan of a stack that isn't on the default branch yet records nothing. Once tracking starts, any S3 serial not written by a Writ apply is flagged as `outside_write` in the control UI, `GET /v1/drift`, and `GET /v1/index`, logged at `WARN` (`state written outside writ`), and sent to matching `outside-write` [notifiers](../ci/notifications.md) once per serial. Writ refuses to index the state or plan against it until you run [`writ state adopt`](../use/adopt-state.md).
 
 ## Limits
 

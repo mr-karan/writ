@@ -60,7 +60,7 @@ curl -sS "https://writ.example.com/v1/drift?env=prod&stack=app" \
 `GET /v1/drift` returns `writ.drift/v0` with the latest completed check per readable stack, separating changes into:
 
 - **`outside`**: resources modified or deleted outside OpenTofu. A modification counts only when the plan also changes the resource or the configuration relies on a changed attribute (OpenTofu's `relevant_attributes`), so a value the provider moves on its own, such as a recurring autoscaling schedule's next `start_time`, is not drift.
-- **`code`**: changes applying the default branch head would make (unapplied merges or external S3 state writes).
+- **`code`**: changes applying the default branch head would make because the code differs from the state the last apply left, such as unapplied merges or external S3 state writes. A change that only sets attributes back to what the last apply left undoes an outside change, so that resource counts once, under `outside`. A change still counts as `code` when the [mask](../server/secrets.md) hides a value or a map key on the resource, because Writ can't compare hidden values.
 
 Drift results never store attribute values, only resource addresses, actions, and changed top-level attribute names passed through [the mask](../server/secrets.md):
 
@@ -78,7 +78,7 @@ A clean check clears the drifted flag. Writ keeps the newest 20 checks per `stac
 
 ## When drift checks run
 
-While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP state, a [state index](../concepts/glossary.md), or a known S3 read.
+While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP state, a [state index](../concepts/glossary.md), or S3 state that Writ tracks. Writ starts tracking a stack's S3 state when a plan, an apply, or an adoption reads it while a default branch has the stack. A merge request's plan of a stack that isn't on the default branch yet doesn't make it a drift target. If only such plans read a stack's S3 state, its next drift check stops tracking the stack and sends no alert.
 
 - Writ looks for due checks at startup and every quarter of `every` (at most every 30 seconds).
 - Writ also queues a check after an apply finishes, after it detects an outside S3 write, and after [`writ state adopt`](adopt-state.md).
@@ -93,6 +93,7 @@ While drift checks are on, Writ checks every OpenTofu `stack@env` that has HTTP 
 | Problem | Fix |
 | --- | --- |
 | The check reports a state version with no secret set | Run the [`writ state adopt`](adopt-state.md) command from the check. |
+| The check fails because no repository has the stack at the head of its default branch | The stack left the default branch after Writ tracked its state. Add it back to the default branch. Writ retries the check after 15 minutes, or after `every` when that's shorter. |
 | `local_file` or `local_sensitive_file` always shows as deleted outside OpenTofu | Each run uses a fresh temporary directory, so files from earlier applies aren't on disk. |
 | `409 state` when applying a drift check plan | Drift checks keep no saved plan. Run `writ plan --remote` for a default-branch plan. |
 | No check starts during an apply | Writ skips stacks with active applies. If an apply starts mid-check, Writ discards the result and queues it again. |

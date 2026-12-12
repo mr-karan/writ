@@ -164,6 +164,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	read := planRead{key: key, env: env, stack: stack, run: run, started: started}
 	if onS3 {
 		read.s3 = ts.Backend
+		read.notAtHead = s.notAtHead(ctx, in, env, stack)
 	} else {
 		v, err := s.store.LatestStateHead(ctx, env, stack)
 		if err != nil && !errors.Is(err, control.ErrNotFound) {
@@ -250,32 +251,64 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	return res, nil
 }
 
+// notAtHead reports whether a plan of stack is of a commit off its
+// repository's default branch, and no repository's default branch holds
+// the stack at its indexed head, as for a merge request that adds the
+// stack. A drift check plans only a default branch's head. An error
+// reading the heads reports false, as the read is then recorded as
+// before.
+func (s *Server) notAtHead(ctx context.Context, in planInput, env, stack string) bool {
+	if in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && in.source.RefCheck == control.OnRef {
+		return false
+	}
+	_, _, err := s.driftRepo(ctx, env, stack)
+	return errors.Is(err, errDriftNotAtHead)
+}
+
 // noSecretSet is a state version, or a serial on S3, that writ serve
 // sealed no secret set with: an apply of writ serve wrote it before
 // writ serve kept them, or whose mask could not read its plan, or
 // something outside writ serve wrote it. A run against it cannot know
 // the past secrets the state keeps where nothing marks them, so a plan
 // keeps no detail and is never applied, and a drift check finds drift
-// unknown.
+// unknown. An adoption reads the stack at a default branch's head, so for
+// a plan of a stack that no default branch holds, notAtHead, the error
+// says to merge first and names no adoption to run now.
 type noSecretSet struct {
 	env, stack string
 	version    int64
 	onS3       bool
+	notAtHead  bool
 }
 
 func (e *noSecretSet) Error() string {
-	return fmt.Sprintf("no secret set for state version %d of %s@%s, so writ serve keeps no detail of a plan against it and never applies one: "+
+	why := fmt.Sprintf("no secret set for state version %d of %s@%s, so writ serve keeps no detail of a plan against it and never applies one: "+
 		"a state keeps a past secret where nothing marks it, as an address keyed by nonsensitive() of a variable whose value changed since, "+
-		"and only the secret set sealed with the version names it; this version was written before writ serve kept secret sets, by an apply whose mask could not read its plan, or outside writ serve; "+
-		"a person with adopt on %s@%s can seal a set for it with writ state adopt",
-		e.version, e.stack, e.env, e.stack, e.env)
+		"and only the secret set sealed with the version names it; this version was written before writ serve kept secret sets, by an apply whose mask could not read its plan, or outside writ serve; ",
+		e.version, e.stack, e.env)
+	if e.notAtHead {
+		return why + fmt.Sprintf(adoptAfterMerge+"%s yet, and an adoption reads the stack there: merge it, plan it on the default branch, then a person with adopt on %s@%s can seal a set with writ state adopt",
+			e.stack, e.stack, e.env)
+	}
+	return why + fmt.Sprintf("a person with adopt on %s@%s can seal a set for it with writ state adopt", e.stack, e.env)
 }
+
+// adoptAfterMerge starts the advice of a noSecretSet of a stack that no
+// default branch holds; UnadoptedStateVersion finds no state to adopt
+// in a message that holds it.
+const adoptAfterMerge = "no default branch holds "
 
 // stateSecrets opens the secret set sealed with the state a run plans or
 // applies against: version v.Serial on the http backend, or the serial v
 // on S3. A stack with no state has none. A state with no set is a
 // *noSecretSet.
 func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Keyring, env, stack string, onS3 bool, v tofu.Serial) ([]string, error) {
+	return s.stateSecretsAt(ctx, key, env, stack, onS3, v, false)
+}
+
+// stateSecretsAt is stateSecrets for a plan of a stack that no default
+// branch holds when notAtHead.
+func (s *Server) stateSecretsAt(ctx context.Context, key *tfstate.Keyring, env, stack string, onS3 bool, v tofu.Serial, notAtHead bool) ([]string, error) {
 	if v.Serial == 0 {
 		return nil, nil
 	}
@@ -287,7 +320,7 @@ func (s *Server) stateSecrets(ctx context.Context, key *tfstate.Keyring, env, st
 		sealed, err = s.store.IndexSecrets(ctx, env, stack, v.Serial)
 	}
 	if errors.Is(err, control.ErrNotFound) {
-		return nil, &classedError{diag.State, &noSecretSet{env: env, stack: stack, version: v.Serial, onS3: onS3}}
+		return nil, &classedError{diag.State, &noSecretSet{env: env, stack: stack, version: v.Serial, onS3: onS3, notAtHead: notAtHead}}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read the secret set of state version %d of %s@%s: %w", v.Serial, stack, env, err)
@@ -338,6 +371,9 @@ type planRead struct {
 	// plan started.
 	version int64
 	started time.Time
+	// notAtHead is set, on S3, for a plan of a stack that no default
+	// branch's head holds.
+	notAtHead bool
 }
 
 // planMask is the one gate between a plan's output and what writ serve
@@ -377,11 +413,11 @@ func (s *Server) planMask(ctx context.Context, r planRead, saved []byte, refused
 		if v, err = tofu.PlanSerial(saved); err != nil {
 			return nil, 0, tofuRefused("stack %s: %v", r.stack, err)
 		}
-		if _, _, err := s.observeSerial(ctx, r.env, r.stack, r.s3, v, r.started); err != nil {
+		if _, _, err := s.observeSerial(ctx, r.env, r.stack, r.s3, v, r.started, r.notAtHead); err != nil {
 			return nil, 0, fmt.Errorf("record the serial of the state of %s@%s that the plan read: %w", r.stack, r.env, err)
 		}
 	}
-	sealed, err := s.stateSecrets(ctx, r.key, r.env, r.stack, r.s3 != nil, v)
+	sealed, err := s.stateSecretsAt(ctx, r.key, r.env, r.stack, r.s3 != nil, v, r.notAtHead)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -121,6 +121,18 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		}
 		return
 	}
+	if errors.Is(err, errDriftNotAtHead) {
+		// A stack that only plans of a merge request's branch read the
+		// state of is no drift target: stop tracking it, with no alert.
+		untracked, uerr := s.store.UntrackUnheld(rctx, c.Ref, c.Env, c.Stack, c.MadeAt)
+		switch {
+		case uerr != nil:
+			log.Error("stop tracking a stack that no default branch holds", "err", uerr)
+		case untracked:
+			log.Info("no default branch holds the stack, and only plans of other branches read its state on S3, so writ serve stops tracking it")
+			return
+		}
+	}
 	var backend string
 	if ns, ok := errors.AsType[*noSecretSet](err); ok {
 		// The plan's output may hold a past secret that no set names, so
@@ -356,12 +368,20 @@ func (s *Server) driftRepoHead(ctx context.Context, rp control.Repo, dir string)
 // driftChanges lists what a masked plan changes: each resource OpenTofu
 // read changed outside OpenTofu in a way that matters (OutsideDrift), and each change an
 // apply would make, from resource_changes, at most maxDriftChanges of
-// them, and counts each kind.
+// them, and counts each kind. A change that only puts back what changed
+// outside OpenTofu is listed once, as outside drift: nothing merged waits
+// for an apply there.
 func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code int, err error) {
+	type object struct{ address, deposed string }
+	drifted := OutsideDrift(p)
+	before := make(map[object]mask.Change, len(drifted))
+	for _, rc := range drifted {
+		before[object{rc.Address, rc.Deposed}] = rc.Change
+	}
 	for _, kind := range []string{control.DriftOutside, control.DriftCode} {
 		rcs := p.ResourceChanges
 		if kind == control.DriftOutside {
-			rcs = OutsideDrift(p)
+			rcs = drifted
 		}
 		for _, rc := range rcs {
 			action, _, err := TofuChange(rc)
@@ -369,6 +389,9 @@ func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code in
 				return nil, 0, 0, err
 			}
 			if action == "" {
+				continue
+			}
+			if d, ok := before[object{rc.Address, rc.Deposed}]; ok && kind == control.DriftCode && revertsOutside(rc.Change, d) {
 				continue
 			}
 			if kind == control.DriftOutside {
@@ -382,6 +405,81 @@ func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code in
 		}
 	}
 	return changes, outside, code, nil
+}
+
+// revertsOutside reports whether c, a change an apply would make, only
+// puts back what drift, OpenTofu's record of the same object changed
+// outside OpenTofu, changed: c is an update, and each attribute it
+// changes is known, not sensitive, and set to its value in drift's
+// before, the state the last apply left. Without the outside change, the
+// plan would not change the object. A replace, a recreation, or a value
+// the mask hides counts as code, since the masked plan can't show it
+// matches that state: any hidden value in the change or the state it
+// compares with counts.
+func revertsOutside(c, drift mask.Change) bool {
+	prior, _ := drift.Before.(map[string]any)
+	after, _ := c.After.(map[string]any)
+	if strings.Join(c.Actions, ",") != "update" || prior == nil || after == nil || len(c.ChangedSensitivePaths) > 0 ||
+		masked(c.Before) || masked(c.After) || masked(drift.Before) {
+		return false
+	}
+	unknown, _ := c.AfterUnknown.(map[string]any)
+	changed := changedAttributes(c)
+	for _, k := range changed {
+		was, ok := prior[k]
+		if !ok || !knownValue(unknown[k]) || !reflect.DeepEqual(after[k], was) {
+			return false
+		}
+	}
+	return len(changed) > 0
+}
+
+// masked reports whether a value of a masked plan holds, at any depth,
+// a value, a map key, or a part of one that the mask hid.
+func masked(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return strings.Contains(v, mask.Sensitive)
+	case map[string]any:
+		for k, x := range v {
+			if strings.Contains(k, mask.Sensitive) || masked(x) {
+				return true
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if masked(x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// knownValue reports whether an after_unknown entry marks no value
+// unknown.
+func knownValue(u any) bool {
+	switch u := u.(type) {
+	case nil:
+		return true
+	case bool:
+		return !u
+	case map[string]any:
+		for _, v := range u {
+			if !knownValue(v) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		for _, v := range u {
+			if !knownValue(v) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // changedAttributes names the top-level attributes of a change with a
