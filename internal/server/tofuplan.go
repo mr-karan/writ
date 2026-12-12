@@ -114,7 +114,7 @@ func (s *Server) planTofu(ctx context.Context, ref, env, stack string, in planIn
 func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in planInput, ts repo.TofuStack, p *principal) (control.PlanResult, error) {
 	res := control.PlanResult{SourceDigest: ts.Digest}
 	if s.exec == nil {
-		return res, tofuRefused("stack %s is an OpenTofu stack, and this writ serve runs no OpenTofu: its config needs a tofu { } block, or, under --dev, OpenTofu %s on PATH", stack, tofu.Version)
+		return res, tofuRefused("stack %s cannot run: %s", stack, s.tofuUnavailable())
 	}
 	backend, err := s.stateBackend(env, stack, ts)
 	if err != nil {
@@ -959,4 +959,11 @@ func printable(s string) string {
 		}
 	}
 	return s
+}
+
+func (s *Server) tofuUnavailable() string {
+	if s.tofuDiagnostic != nil {
+		return s.tofuDiagnostic.Message
+	}
+	return fmt.Sprintf("this writ serve runs no OpenTofu: configure a tofu { } block, or, under --dev, put OpenTofu %s on PATH and restart writ serve --dev", tofu.Version)
 }

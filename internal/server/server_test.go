@@ -577,3 +577,25 @@ func TestAnswersNameTheVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthReportsTofuStartupDiagnostic(t *testing.T) {
+	for _, tc := range []struct {
+		severity string
+		status   int
+		ok       bool
+	}{
+		{"error", http.StatusServiceUnavailable, false},
+		{"warning", http.StatusOK, true},
+	} {
+		t.Run(tc.severity, func(t *testing.T) {
+			const cause = "Linux namespaces are not permitted; allow namespaces and restart writ serve"
+			f := newFixture(t, nil, func(o *server.Options) {
+				o.TofuDiagnostic = &server.Diagnostic{Severity: tc.severity, Class: "usage", Message: cause}
+			})
+			r := f.do("GET", "/healthz", "", nil)
+			if r.status != tc.status || r.doc["ok"] != tc.ok || !strings.Contains(fmt.Sprint(r.doc["diagnostics"]), cause) {
+				t.Fatalf("health = %d %v", r.status, r.doc)
+			}
+		})
+	}
+}

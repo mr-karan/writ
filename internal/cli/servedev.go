@@ -144,13 +144,13 @@ func (a *App) ServeDev(ctx context.Context, o DevServeOptions) error {
 	}
 	user := a.osUser()
 	cfg := server.DevConfig(server.DevOptions{URL: url, Listen: ln.Addr().String(), Database: database, Data: data, Extra: extra})
-	runner, closeTofu, err := serveTofu(ctx, cfg, log)
+	tofuService, err := serveTofu(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
-	defer closeTofu()
+	defer tofuService.close()
 	srv, err := server.New(ctx, server.Options{
-		Config: cfg, Store: store, Tofu: runner, DevToken: token, DevUser: user, Version: o.Version, Log: log, Now: a.opts.Now,
+		Config: cfg, Store: store, Tofu: tofuService.runner, TofuDiagnostic: tofuService.diagnostic, DevToken: token, DevUser: user, Version: o.Version, Log: log, Now: a.opts.Now,
 	})
 	if err != nil {
 		return err
@@ -173,7 +173,7 @@ func (a *App) ServeDev(ctx context.Context, o DevServeOptions) error {
 	}
 	fmt.Fprintf(out, "writ serve --dev: %s, for %s only\n", url, user)
 	fmt.Fprintf(out, "data: %s (%s)\n", data, where)
-	if runner != nil {
+	if tofuService.runner != nil {
 		fmt.Fprintf(out, "OpenTofu runs get PATH=%s and this shell's TF_VAR_ variables, and no other variable of this shell.\n", devRunPath(cfg.Tofu))
 	}
 	if len(cfg.Forges) > 0 {
@@ -185,7 +185,11 @@ func (a *App) ServeDev(ctx context.Context, o DevServeOptions) error {
 	}
 	fmt.Fprintf(out, "control UI: %s (works once, for 10 minutes; writ ui prints another)\n", srv.DevLink().URL)
 	return srv.ServeOn(ctx, ln, func(string) {
-		fmt.Fprintf(out, "ready in %d ms\n", time.Since(start).Milliseconds())
+		if tofuService.runner == nil && tofuService.diagnostic != nil {
+			fmt.Fprintf(out, "control plane ready in %d ms; OpenTofu is unavailable; see the startup warning or /healthz\n", time.Since(start).Milliseconds())
+		} else {
+			fmt.Fprintf(out, "ready in %d ms\n", time.Since(start).Milliseconds())
+		}
 	})
 }
 

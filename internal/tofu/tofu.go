@@ -1,7 +1,7 @@
 // Package tofu runs OpenTofu for one stack: init, a saved plan, its JSON,
 // and the apply of a saved plan, each run in a scratch directory of its
 // own, with bounded time and output, and as the run's own uid when it has
-// one. On Linux every tofu process sees a private view of the filesystem
+// one. On Linux, except for Dev's fallback, tofu sees a private view of the filesystem
 // that holds the run's directory and none of the host's other files, and
 // a run with Stack.Net has a network namespace of its own that reaches
 // only the ports writ serves in it. It is the only package that starts
@@ -37,6 +37,8 @@ import (
 const Version = "1.13.9"
 
 var (
+	// ErrNamespaces means the host refused to create the required namespaces.
+	ErrNamespaces = errors.New("linux namespaces are not permitted")
 	// ErrVersion means the binary is not OpenTofu Version.
 	ErrVersion = errors.New("not OpenTofu " + Version)
 	// ErrOutputLimit means a step wrote more than Options.MaxOutput to its
@@ -47,8 +49,11 @@ var (
 	ErrStale = errors.New("the saved plan is stale: the state changed after the plan was made")
 )
 
-// Options configure a Runner. Every field but Git is required.
+// Options configure a Runner. Binary, PluginCache, ScratchRoot, Timeout,
+// ApplyTimeout, and MaxOutput are required.
 type Options struct {
+	// Dev permits the single-user runner without namespaces when Linux denies them.
+	Dev bool
 	// Binary is the tofu executable.
 	Binary string
 	// Git, when set, is the git executable that each run's view holds, so
@@ -83,9 +88,11 @@ type Options struct {
 // Runner starts tofu. It holds no state between runs but the open
 // scratch root, which Close releases, and the hashes Fill recorded.
 type Runner struct {
-	opts Options
-	root *os.Root
-	git  *gitTools
+	opts         Options
+	unconfined   bool
+	namespaceOff string
+	root         *os.Root
+	git          *gitTools
 	// cgroups is what writ made of the cgroups, with base the cgroup
 	// under which each step gets one of its own, "" when Options.Limits
 	// sets none or this process cannot make them, and cgroupOff is why
@@ -133,18 +140,23 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := CheckVersion(ctx, opts.Binary); err != nil {
+	r := &Runner{opts: opts, root: root}
+	err = checkVersion(ctx, opts.Binary, false)
+	if opts.Dev && errors.Is(err, ErrNamespaces) {
+		r.unconfined, r.namespaceOff = true, err.Error()
+		err = checkVersion(ctx, opts.Binary, true)
+	}
+	if err != nil {
 		root.Close()
 		return nil, err
 	}
-	r := &Runner{opts: opts, root: root}
 	if opts.Limits.cgroup() {
 		if r.cgroups, err = setUpCgroups(); err != nil {
 			r.cgroupOff = err.Error()
 		}
 	}
 	if opts.Git != "" {
-		if r.git, err = findGit(ctx, opts.Git); err != nil {
+		if r.git, err = findGit(ctx, opts.Git, r.unconfined); err != nil {
 			root.Close()
 			return nil, err
 		}
@@ -160,7 +172,13 @@ func (r *Runner) Close() error { return r.root.Close() }
 // version -json` does not name the product, and Terraform has a 1.13 too.
 // The error leaves out what the binary printed, which writ does not trust.
 func CheckVersion(ctx context.Context, binary string) error {
-	out, err := versionCommand(binary).runFor(ctx)
+	return checkVersion(ctx, binary, false)
+}
+
+func checkVersion(ctx context.Context, binary string, unconfined bool) error {
+	c := versionCommand(binary)
+	c.unconfined = unconfined
+	out, err := c.runFor(ctx)
 	if err != nil {
 		return fmt.Errorf("run %s version: %w", binary, err)
 	}

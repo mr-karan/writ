@@ -99,13 +99,13 @@ func (a *App) Serve(ctx context.Context, o ServeOptions) error {
 	if err != nil {
 		return err
 	}
-	runner, closeTofu, err := serveTofu(ctx, cfg, log)
+	tofuService, err := serveTofu(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
-	defer closeTofu()
+	defer tofuService.close()
 	srv, err := server.New(ctx, server.Options{
-		Config: cfg, Store: store, Verifier: verifier, People: people, Tofu: runner,
+		Config: cfg, Store: store, Verifier: verifier, People: people, Tofu: tofuService.runner, TofuDiagnostic: tofuService.diagnostic,
 		Assumer: assumer, Version: o.Version, Log: log, Now: a.opts.Now,
 	})
 	if err != nil {

@@ -56,6 +56,8 @@ type Options struct {
 	// Tofu runs OpenTofu for the stacks of .tf files, in writ serve's
 	// own process. Nil refuses them.
 	Tofu runner.Tofu
+	// TofuDiagnostic explains unavailable or degraded OpenTofu execution.
+	TofuDiagnostic *Diagnostic
 	// Assumer assumes the environments' roles. A config with a role needs
 	// one.
 	Assumer awsrole.Assumer
@@ -113,7 +115,8 @@ type Server struct {
 	mounts []mounted
 	// exec runs each OpenTofu run as a job. It is nil when writ serve runs
 	// no OpenTofu.
-	exec runner.Executor
+	exec           runner.Executor
+	tofuDiagnostic *Diagnostic
 	// broker serves each plan's role credentials to its providers. It is
 	// nil when no environment names a role.
 	broker *awsrole.Broker
@@ -196,7 +199,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	s := &Server{
 		dev: devIdentity{token: opts.DevToken, user: opts.DevUser},
-		cfg: cfg, store: opts.Store, verifier: opts.Verifier, people: opts.People,
+		cfg: cfg, tofuDiagnostic: opts.TofuDiagnostic, store: opts.Store, verifier: opts.Verifier, people: opts.People,
 		version: opts.Version, log: opts.Log, now: opts.Now, withTimeout: opts.WithTimeout,
 		limiter: newLimiter(cfg.Limits.RequestsPerSecond, maxBuckets, opts.Now),
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
@@ -947,6 +950,12 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	doc := Health{Format: FormatHealth, OK: true, Database: true, Issuers: []IssuerHealth{}, Diagnostics: []Diagnostic{}}
+	if s.tofuDiagnostic != nil {
+		doc.Diagnostics = append(doc.Diagnostics, *s.tofuDiagnostic)
+		if s.tofuDiagnostic.Severity == "error" {
+			doc.OK = false
+		}
+	}
 	if err := s.store.Ping(r.Context()); err != nil {
 		doc.OK, doc.Database = false, false
 		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.StateIO), "the control database does not answer"})

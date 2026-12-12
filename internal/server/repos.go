@@ -405,6 +405,9 @@ func (s *Server) repoDoc(r control.Repo, c control.Commit) RepoDoc {
 	}
 	doc.Commit = &CommitInfo{SHA: c.SHA, ReadAt: stamp(c.ReadAt), Files: c.Files, Bytes: c.Bytes}
 	_ = json.Unmarshal(c.Diagnostics, &doc.Diagnostics)
+	if len(stacksOf(c)) > 0 && s.exec == nil {
+		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"warning", string(diag.Usage), s.tofuUnavailable()})
+	}
 	envs := s.envNames()
 	if s.cfg.Dev {
 		envs = []string{DevEnv}

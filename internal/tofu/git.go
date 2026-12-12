@@ -26,18 +26,18 @@ type gitTools struct {
 // CheckGit checks that binary is git and that its exec path holds what a
 // clone over https runs.
 func CheckGit(ctx context.Context, binary string) error {
-	_, err := findGit(ctx, binary)
+	_, err := findGit(ctx, binary, false)
 	return err
 }
 
-func findGit(ctx context.Context, binary string) (*gitTools, error) {
+func findGit(ctx context.Context, binary string, unconfined bool) (*gitTools, error) {
 	bin, err := filepath.Abs(binary)
 	if err != nil {
 		return nil, fmt.Errorf("tofu: git: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, _, err := command{binary: bin, args: []string{"--exec-path"}, max: 4 << 10}.run(ctx)
+	out, _, err := command{unconfined: unconfined, binary: bin, args: []string{"--exec-path"}, max: 4 << 10}.run(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("tofu: run %s --exec-path: %w", bin, err)
 	}

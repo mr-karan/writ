@@ -12,7 +12,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -49,15 +48,22 @@ func (r *Runner) step(ctx context.Context, sc *scratch, creds bool, name string,
 	}
 	// The kernel names the directory the descriptor holds, so HOME is
 	// where the run's directory is now, even if the scratch root moved.
-	dir, err := os.Readlink(fdPath(run))
+	dir, err := directoryPath(run)
 	if err != nil {
 		return nil, fmt.Errorf("tofu %s: find the run's directory: %w", name, err)
 	}
 	homeDir := filepath.Join(dir, "home")
-	tmp, err := runTmp(homeDir)
+	var tmp string
+	var cleanupTmp func()
+	if r.unconfined {
+		tmp, cleanupTmp, err = unconfinedTmp()
+	} else {
+		tmp, cleanupTmp, err = runTmp()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("tofu %s: %w", name, err)
 	}
+	defer cleanupTmp()
 	v := view{run: run, dir: dir, home: home, work: sc.work, cache: r.opts.PluginCache, cacheWrite: sc.fill}
 	env := append(slices.Clone(sc.env),
 		"HOME="+homeDir,
@@ -85,17 +91,18 @@ func (r *Runner) step(ctx context.Context, sc *scratch, creds bool, name string,
 	}
 	ctx, scratchHit := r.watchScratch(ctx, sc, cg)
 	stdout, stderr, err := command{
-		binary: r.opts.Binary,
-		args:   args,
-		view:   v,
-		env:    env,
-		user:   sc.user,
-		net:    sc.net,
-		max:    r.opts.MaxOutput,
-		stop:   sc.stop,
-		tee:    sc.tee,
-		plan:   sc.plan,
-		cgroup: cg,
+		binary:     r.opts.Binary,
+		unconfined: r.unconfined,
+		args:       args,
+		view:       v,
+		env:        env,
+		user:       sc.user,
+		net:        sc.net,
+		max:        r.opts.MaxOutput,
+		stop:       sc.stop,
+		tee:        sc.tee,
+		plan:       sc.plan,
+		cgroup:     cg,
 	}.run(ctx)
 	// The kernel's kill at a limit ends the step before writ's measure.
 	limit, shared := "", false
@@ -127,11 +134,12 @@ func (r *Runner) step(ctx context.Context, sc *scratch, creds bool, name string,
 
 // command is one process that tofu's bounds apply to.
 type command struct {
-	binary string
-	args   []string
-	view   view
-	env    []string
-	user   *User
+	unconfined bool
+	binary     string
+	args       []string
+	view       view
+	env        []string
+	user       *User
 	// net, when set, is the run's own network, which needs a run's
 	// directory in the view.
 	net *Net
@@ -193,7 +201,12 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 		return killGroup(cmd.Process.Pid)
 	}
 	cmd.WaitDelay = max(time.Second, c.stop)
-	stopNet, err := startConfined(cmd, c)
+	var stopNet func()
+	if c.unconfined {
+		stopNet, err = startUnconfined(cmd, c)
+	} else {
+		stopNet, err = startConfined(cmd, c)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -230,10 +243,6 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 }
 
 func killGroup(pid int) error { return syscall.Kill(-pid, syscall.SIGKILL) }
-
-// fdPath is the link through which the kernel names the path of the
-// directory f holds.
-func fdPath(f *os.File) string { return "/proc/self/fd/" + strconv.Itoa(int(f.Fd())) }
 
 // asUser runs fn as u, or as it is when u is nil.
 func asUser(u *User, fn func() error) error {
@@ -272,11 +281,12 @@ func (c *capped) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// scratch is one run's directory, which holds home for HOME and TMPDIR,
-// and files for the stack's files. It and everything in it belong to the
-// run's user. Writ reaches it only through descriptors it opened, never
-// by its path.
+// scratch is one run's directory, which holds home for HOME and, when
+// confined, TMPDIR, and files for the stack's files. It and everything
+// in it belong to the run's user. Writ reaches it only through descriptors
+// it opened, never by its path.
 type scratch struct {
+	unconfined bool
 	// root is the scratch root and name the run's directory in it.
 	root *os.Root
 	name string
@@ -419,7 +429,7 @@ func (r *Runner) newScratch(s Stack) (*scratch, error) {
 // makeScratch makes the run's directory under the scratch root and writes
 // dirs and files into it, as user.
 func (r *Runner) makeScratch(dirs []string, files []file, dir string, env []string, user *User) (*scratch, error) {
-	sc := &scratch{root: r.root, work: path.Join("files", dir), env: env, user: user}
+	sc := &scratch{unconfined: r.unconfined, root: r.root, work: path.Join("files", dir), env: env, user: user}
 	err := asUser(user, func() error {
 		name := "writ-tofu-" + rand.Text()
 		if err := r.root.Mkdir(name, 0o700); err != nil {

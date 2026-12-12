@@ -13,6 +13,8 @@
 # build stamps only the key, so its copy installs the latest release. Run
 # `sh install.sh --help` for the options.
 set -eu
+# New install directories must not be writable by other users.
+umask 022
 # A relative --dir must not resolve through CDPATH, where cd also prints.
 unset CDPATH
 
