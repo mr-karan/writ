@@ -27,11 +27,11 @@ Cloud credentials and state keys stay on one server you run. CI jobs use OIDC to
 - Local trial: `writ serve --dev` runs on loopback with SQLite and no cloud account (Linux, `minisign`, Git, and OpenTofu 1.13.9).
 - Team server: `writ serve` runs on Linux with Postgres, OIDC sign-in, and run isolation (`provider_uids`, Linux namespaces, `nftables` metadata block, opt-in egress proxy, and cgroups/seccomp where the host supports them).
 - Built-in control UI: served by `writ serve` under `/ui/` for reviewing masked plans, resources, drift, and runs. People apply in the control UI or with `writ apply --remote`.
-- Docs site: built from `docs/` in the repository. No third-party requests, no analytics, no cookies.
+- Docs site: built from `docs/` in the repository. No cookies. The site counts visits with self-hosted, cookie-free Umami and loads no other third-party script.
 
 ## Brand Commitments
 
-- Name: Writ. Mark: a proofreader's caret in ochre on a neutral dark rounded square.
+- Name: Writ. Mark: a W of two chevrons, the left in off-white and the right in ochre, on a neutral dark rounded square.
 - Voice: plain, technical, direct English. No hype filler, no em dashes, no exclamation marks.
 - Real evidence only: real control UI captures from `public/ui/` and real code/output from `content/landing.json`. No fake customer logos, testimonials, or user counts.
 - Scope limits live in `docs/get-started/limits.md` and each feature's doc page, linked from the footer and docs rather than cluttering the landing page.

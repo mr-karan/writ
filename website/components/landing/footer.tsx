@@ -22,7 +22,9 @@ export function Footer() {
           <div className="foot-col">
             <h3>Docs</h3>
             <Link href="/docs">Overview</Link>
-            <Link href="/docs/get-started/quick-start">Quick start</Link>
+            <Link href="/docs/get-started/quick-start" data-umami-event="quick-start-link" data-umami-event-place="footer">
+              Quick start
+            </Link>
             <Link href="/docs/concepts/security-model">Security model</Link>
             <Link href="/docs/use/control-ui">Control UI</Link>
             <Link href="/docs/cli/json-output">JSON output</Link>
@@ -45,7 +47,9 @@ export function Footer() {
 
           <div className="foot-col">
             <h3>Project</h3>
-            <a href={site.repo}>GitHub</a>
+            <a href={site.repo} data-umami-event="github-link" data-umami-event-place="footer">
+              GitHub
+            </a>
             <a href={`${site.repo}/releases/tag/${landing.version}`}>Release {landing.version}</a>
             <a href="/llms.txt">llms.txt</a>
           </div>

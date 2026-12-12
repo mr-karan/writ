@@ -41,7 +41,7 @@ Every version is exact. `bunfig.toml` makes Bun save exact versions, and `bun.lo
 | `@fontsource-variable/geist-mono` | The code and numeral face, served by the site. |
 | `typescript`, `@types/*` | Type checking. |
 
-The site makes no request to another host and sets no cookie. The theme choice is kept in `localStorage`.
+The site sets no cookie. On writ.mrkaran.dev it loads one script from a self-hosted, cookie-free Umami (`um.mrkaran.dev`) to count visits, and it sends nothing from any other host, such as a local build. The theme choice is kept in `localStorage`.
 
 ## The landing page
 

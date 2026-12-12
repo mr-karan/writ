@@ -1,105 +1,55 @@
 import Link from 'next/link';
-import landing from '@/content/landing.json';
-import { hero } from '@/lib/landing';
-
-function PlanLines({ text }: { text: string }) {
-  return (
-    <>
-      {text.split('\n').map((line, i) => {
-        if (line.startsWith('OpenTofu ') || line.startsWith('Plan: ') || line.startsWith('Apply: ')) {
-          return (
-            <span key={i} className="b-line b-hi">
-              {line}
-            </span>
-          );
-        }
-        if (/^\s+\+ /.test(line)) {
-          const idx = line.indexOf('+');
-          return (
-            <span key={i} className="b-line">
-              {line.slice(0, idx)}
-              <span className="b-add">+</span>
-              {line.slice(idx + 1)}
-            </span>
-          );
-        }
-        return (
-          <span key={i} className="b-line">
-            {line || ' '}
-          </span>
-        );
-      })}
-    </>
-  );
-}
 
 export function Hero() {
   return (
-    <section className="hero" aria-labelledby="h-hero">
-      <div className="wrap">
-        <div className="hero-head">
-          <h1 id="h-hero" className="hero-title">
-            Take <span className="hero-cmd">apply</span> out of CI.
-            <br />
-            Run it on a server you own.
-          </h1>
-          <p className="hero-sub">
-            <strong>{hero.subheadLead}</strong> {hero.subheadBody}
-          </p>
-          <div className="hero-actions">
-            <Link className="btn btn-primary" href={hero.primaryCta.href}>
-              {hero.primaryCta.text}
-            </Link>
-            <Link className="link-under" href={hero.secondaryLink.href}>
-              {hero.secondaryLink.text}
-            </Link>
-          </div>
-          <p className="hero-proof">
-            {hero.proof[0]}
-            <span aria-hidden="true">·</span>
-            {hero.proof[1]}
-          </p>
-        </div>
-
-        <figure className="boundary" aria-label="Trust boundary between CI planning and server-side apply">
-          <div className="b-pane b-pane-out">
-            <div className="b-head">
-              <span className="b-who">
-                {hero.boundary.leftWho}
-                <span>{hero.boundary.leftAction}</span>
-              </span>
-              <span className="b-chip">{hero.boundary.leftChip}</span>
-            </div>
-            <pre className="b-pre">
-              <code>
-                <PlanLines text={landing.heroPlan} />
-              </code>
-            </pre>
-          </div>
-
-          <div className="b-pane b-pane-in">
-            <div className="b-head">
-              <span className="b-who">
-                {hero.boundary.rightWho}
-                <span>{hero.boundary.rightAction}</span>
-              </span>
-              <span className="b-chip b-chip-key">{hero.boundary.rightChip}</span>
-            </div>
-            <pre className="b-pre">
-              <code>
-                <PlanLines text={landing.heroApply} />
-                <span className="b-line"> </span>
-                <span className="b-line b-dim">{'STATUS   BY           PLAN'}</span>
-                <span className="b-line">
-                  {`${landing.heroRun.status}  `}
-                  <span className="b-hi">{landing.heroRun.by}</span>
-                  {`  ${landing.heroRun.plan}`}
-                </span>
-              </code>
-            </pre>
-          </div>
-        </figure>
+    <section className="hero wrap" aria-labelledby="h-hero">
+      <div className="hero-copy">
+        <p className="eyebrow">Open source</p>
+        <h1 id="h-hero" className="hero-title">
+          A self-hosted control plane for OpenTofu
+        </h1>
+        <p className="hero-sub">
+          Writ runs OpenTofu for your team, like HCP Terraform or Spacelift, on a server you host.
+        </p>
+        <p className="hero-sub">
+          <strong>CI requests plans. People apply.</strong> Cloud credentials stay on your server.
+        </p>
+        <Link
+          className="btn btn-primary hero-cta"
+          href="/docs/get-started/quick-start"
+          data-umami-event="quick-start-link"
+          data-umami-event-place="hero"
+        >
+          Try Writ locally
+        </Link>
+        <p className="hero-proof">Apache 2.0. No seat, run, or resource metering.</p>
       </div>
+
+      <figure className="hero-art">
+        <div className="hero-scene">
+          <img
+            src="/art/hero-boundary.webp"
+            width={1200}
+            height={720}
+            alt="CI pipelines send plan requests across a boundary to one server, which applies changes to the infrastructure."
+            decoding="async"
+            fetchPriority="high"
+          />
+          <span className="hero-apply" aria-hidden="true">
+            apply
+          </span>
+        </div>
+        <figcaption className="hero-labels">
+          <span>
+            <b>CI</b>
+            Requests a plan with OIDC
+          </span>
+          <span>
+            <b>Your server</b>
+            Runs OpenTofu. Keeps cloud credentials.
+          </span>
+        </figcaption>
+      </figure>
     </section>
   );
 }

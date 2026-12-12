@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-10",
-  "commit": "9bf20e87",
+  "date": "2026-12-12",
+  "commit": "a3610da",
   "paths": {
     "overview": "/ui/",
-    "plan": "/ui/plans/d43750fa0a5d73c13f862452a0f28f14",
+    "plan": "/ui/plans/28c86c52a8e3fd1a422b3c23dabab988",
     "stack": "/ui/stack?stack=app&env=dev&view=drift",
     "drift": "/ui/stack?stack=app&env=dev&view=drift"
   },
@@ -18,11 +18,11 @@
     },
     "overview-1280-light": {
       "width": 1280,
-      "height": 1234
+      "height": 1450
     },
     "overview-1280-dark": {
       "width": 1280,
-      "height": 1234
+      "height": 1450
     },
     "plan-390-light": {
       "width": 390,
@@ -42,19 +42,19 @@
     },
     "stack-390-light": {
       "width": 390,
-      "height": 1404
+      "height": 1382
     },
     "stack-390-dark": {
       "width": 390,
-      "height": 1404
+      "height": 1382
     },
     "stack-1280-light": {
       "width": 1280,
-      "height": 972
+      "height": 974
     },
     "stack-1280-dark": {
       "width": 1280,
-      "height": 972
+      "height": 974
     },
     "drift-light": {
       "width": 958,

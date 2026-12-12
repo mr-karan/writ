@@ -106,6 +106,7 @@ const sections: Section[] = [
     pages: [
       page('docs/ci/github-actions.md', 'GitHub Actions', 'Preview changes from GitHub Actions with no cloud credential.'),
       page('docs/ci/gitlab-ci.md', 'GitLab CI', 'Preview changes from GitLab CI with no cloud credential.'),
+      page('docs/ci/merge-request-comments.md', 'Merge request comments', 'Post plans to merge requests and pull requests, and apply results after merge.'),
       page('docs/ci/notifications.md', 'Notifications', 'Send drift, failures, applies, and ready plans to Slack or a signed webhook.'),
     ],
   },

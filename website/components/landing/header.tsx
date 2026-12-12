@@ -21,9 +21,13 @@ export function Header() {
         </div>
 
         <nav aria-label="Primary" className="nav-links">
-          <Link href="/docs">Docs</Link>
+          <Link href="/docs" data-umami-event="docs-link" data-umami-event-place="header">
+            Docs
+          </Link>
           <Link href="/docs/get-started/compare">Compare</Link>
-          <a href={site.repo}>GitHub</a>
+          <a href={site.repo} data-umami-event="github-link" data-umami-event-place="header">
+            GitHub
+          </a>
         </nav>
       </div>
     </header>
