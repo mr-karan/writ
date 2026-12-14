@@ -707,6 +707,28 @@ func TestScratchHeldMeasureIsBounded(t *testing.T) {
 	}
 }
 
+// A directory that the run removes while writ walks it reads as ENOENT.
+// The measure must count it as empty, not stop the step: tofu init removes
+// the directories it unpacks into while it runs.
+func TestScratchMeasureMeetsARemovedDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "unpack")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	w := scratchWalk{max: 1 << 40, deadline: time.Now().Add(scratchWithin)}
+	if err := w.dir(f, 1); err != nil {
+		t.Fatalf("the measure of a removed directory failed: %v", err)
+	}
+}
+
 // A file with several links in the run's directory costs its blocks once
 // in all, and at least scratchInode: the measure charges each link a
 // share, with no record of the files it met.

@@ -314,7 +314,9 @@ func (w *scratchWalk) charge(st *unix.Stat_t) error {
 }
 
 // dir charges each entry of the directory f, depth levels below the
-// run's directory, and walks each directory among them.
+// run's directory, and walks each directory among them. A directory that
+// the run removed since writ opened it reads as ENOENT, and holds nothing
+// more: tofu init removes the temporary directories it unpacks into.
 func (w *scratchWalk) dir(f *os.File, depth int) error {
 	if depth >= scratchDepth {
 		return errScratchDeep
@@ -324,7 +326,7 @@ func (w *scratchWalk) dir(f *os.File, depth int) error {
 			return errScratchSlow
 		}
 		names, err := f.Readdirnames(256)
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) || errors.Is(err, unix.ENOENT) {
 			return nil
 		}
 		if err != nil {

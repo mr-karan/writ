@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.2.2 - 2026-12-14
+
+### Fixed
+
+- A plan or drift check no longer fails with "writ could not measure the run's directory" when OpenTofu removes a directory while Writ measures it for `limits.run_scratch`. Writ counts a removed directory as empty.
+
 ## 0.2.1 - 2026-12-14
 
 ### Added
