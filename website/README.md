@@ -22,9 +22,9 @@ Rerun `bun run content` after you edit a file under `docs/` while `bun run dev` 
 
 The site holds no copy of the docs. `docs/` and `README.md` stay the source.
 
-- `content.manifest.ts` lists which file goes on which page, the page titles, the navigation sections and their order, and the redirects from old URLs. Each page is one whole file today, at a slug that mirrors its path under `docs/`.
-- `scripts/gen-content.ts` runs before `dev` and `build`. It writes the pages into `content/docs/`, writes each one again as plain Markdown under `public/raw/` with an index in `public/llms.txt`, writes a small redirect page under `public/docs/` for each old URL in `redirects`, and writes `content/landing.json` with the terminal outputs and code blocks cut from `README.md` and `docs/`. It also writes `public/install.sh` with the release key from `release/minisign.pub`. All of that is git-ignored.
-- A selector that no longer matches its source fails the build. When that happens, fix the selector in `content.manifest.ts` or `scripts/gen-content.ts`.
+- `content.manifest.ts` lists which file goes on which page, the page titles and descriptions, the navigation sections and their order, the per-page social card path helper, and the redirects from old URLs. Each page is one whole file today, at a slug that mirrors its path under `docs/`.
+- `scripts/gen-content.ts` runs before `dev` and `build`. It writes the pages into `content/docs/`, writes each one again as plain Markdown under `public/raw/` with an index in `public/llms.txt`, writes `public/sitemap.xml`, `public/robots.txt`, and `public/site.webmanifest`, writes a small redirect page under `public/docs/` for each old URL in `redirects`, and writes `content/landing.json` with the setup commands and recorded terminal outputs cut from `docs/`. It also stamps `release/minisign.pub` into `public/install.sh` and verifies that `public/og.png`, icons, and every per-page `public/social/*.png` exist. Generated content files are git-ignored.
+- A selector that no longer matches its source or a missing social card fails the build. Fix the selector in `content.manifest.ts` or `scripts/gen-content.ts`, or run `just social-cards`.
 
 ## Dependencies
 
@@ -41,12 +41,11 @@ Every version is exact. `bunfig.toml` makes Bun save exact versions, and `bun.lo
 | `@fontsource-variable/geist-mono` | The code and numeral face, served by the site. |
 | `typescript`, `@types/*` | Type checking. |
 
-The site sets no cookie. On writ.mrkaran.dev it loads one script from a self-hosted, cookie-free Umami (`um.mrkaran.dev`) to count visits, and it sends nothing from any other host, such as a local build. The theme choice is kept in `localStorage`.
+The site sets no cookie. On `writ.mrkaran.dev` it loads one script from a self-hosted, cookie-free Umami (`um.mrkaran.dev`) to count visits, and it sends nothing from any other host, such as a local build. The theme choice is kept in `localStorage`.
 
-## The landing page
+## The landing page and shared chrome
 
-`app/page.tsx` composes `Hero`, `Audience`, `Showcase`, `Workflow`, `Features`, `Tagline`, and `TryIt` with `Header` and `Footer` from `components/landing/`. Copy lives in `lib/landing.ts`. The hero control UI tabs switch with pure CSS.
-
-Every code snippet and terminal output on the landing page comes from `content/landing.json`, which `scripts/gen-content.ts` cuts from the README and the docs. Do not type an output into the page. A fence that no longer matches fails the build.
-
-The screenshots in `public/ui/` are real captures of the control UI. After the UI changes, shoot them again with `just ui-shots` from the repository root.
+- `components/site-header.tsx` provides one 64px sticky header shared across the landing page, Fumadocs (`components/docs-shell.tsx`), and the 404 page, with static search and a native `<details>` mobile menu.
+- `app/page.tsx` composes `Hero` (with the theme-aware two-input diagram and inline `#try` install strip), `Workflow`, `Policy`, `Stage`, `SelfHost`, and `Footer` from `components/landing/`. Radio fieldsets switch the Workflow, Policy, and Control UI views with pure CSS.
+- Every terminal output and setup command on the landing page comes from `content/landing.json`, which `scripts/gen-content.ts` cuts from `docs/`. Do not type an output into the page.
+- `public/ui/` holds real captures of the control UI (`just ui-shots`). `public/og.png`, `public/favicon-64.png`, `public/apple-touch-icon.png`, and `public/social/*.png` are rendered locally with `just social-cards`.

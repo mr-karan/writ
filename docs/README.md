@@ -1,65 +1,85 @@
 # Writ documentation
 
-Writ is an open-source, self-hosted control plane for [OpenTofu](https://opentofu.org). Review infrastructure changes on the Git host. After merge, Writ plans changed stacks and a person applies the [sealed](concepts/glossary.md) saved plan.
+Writ runs OpenTofu on your server so your CI jobs don't need cloud credentials. To try it on Linux or macOS without a cloud account, follow the [quick start](get-started/quick-start.md).
 
-Writ ships as one Go binary under the Apache 2.0 license, with no limits on users, runs, or resources. A team server stores records in Postgres; `writ serve --dev` runs on loopback with SQLite and needs no cloud account.
+## Start here
 
-## Get started
+| Task | Guide |
+| --- | --- |
+| Plan and apply a change on your machine | [Quick start](get-started/quick-start.md) |
+| Install the binary, container image, or Nix package | [Install](get-started/install.md) |
+| Compare Writ with running OpenTofu in CI | [Compare Writ](get-started/compare.md) |
+| Follow a change from review to apply and see when a plan can apply | [How Writ works](concepts/how-writ-works.md) |
+| Check platform and OpenTofu requirements | [Platforms and limits](get-started/limits.md) |
+| Find out where credentials and state keys live | [Security model](concepts/security-model.md) |
 
-- [Quick start](get-started/quick-start.md): plan and apply a local stack in four steps with `writ serve --dev`.
-- [Install](get-started/install.md): install the verified release binary, container image, Nix package, or build from source.
-- [Compare Writ](get-started/compare.md): compare Writ with CI pipelines, open-source control planes, and hosted platforms.
-- [Supported platforms and limits](get-started/limits.md): what ships today, how it's tested, platform requirements, and what isn't built yet.
+## Plan and apply changes
 
-## Concepts
+| Task | Guide |
+| --- | --- |
+| Sign in and connect the CLI to your server | [Use the CLI](cli/using-the-cli.md) |
+| Review a change and apply it after merge | [Plan and apply](use/plan-and-apply.md) |
+| Review plans and follow runs in your browser | [Control UI](use/control-ui.md) |
+| Check what Writ hides in plans and logs | [Secret masking](server/secrets.md) |
 
-- [How Writ works](concepts/how-writ-works.md): plan lifecycle, statuses, staleness checks, risk classes, default-branch applies, state index, and run records.
-- [Security model](concepts/security-model.md): credential boundaries, isolation layers, masking, and known limits.
-- [Glossary](concepts/glossary.md): definitions of Writ terms and their Terraform equivalents.
+## Set up CI
 
-## CLI
+| Task | Guide |
+| --- | --- |
+| Plan pull requests on GitHub | [GitHub Actions](ci/github-actions.md) |
+| Plan merge requests on GitLab | [GitLab CI](ci/gitlab-ci.md) |
+| Post plans and apply results on GitHub or GitLab | [Plan comments](ci/merge-request-comments.md) |
+| Send alerts to Slack or a webhook | [Notifications](ci/notifications.md) |
 
-- [Use the CLI](cli/using-the-cli.md): sign in, everyday commands, server and token lookup, environment variables, and version skew.
-- [Commands](cli/commands.md): complete reference for every subcommand, flag, and `install.sh` option.
-- [JSON output](cli/json-output.md): `--json` document schemas, format versions, and webhook notification payloads.
-- [Errors](cli/errors.md): exit codes, error classes, common messages, and recovery steps.
+## Understand a result
 
-## Use Writ
+| Task | Guide |
+| --- | --- |
+| Find changes made outside OpenTofu | [Drift checks](use/drift.md) |
+| Find who applied a change and when | [Audit log](use/audit-log.md) |
+| Look up an error and what to do next | [Errors and exit codes](cli/errors.md) |
 
-- [Plan and apply](use/plan-and-apply.md): preview a change and apply after merge, recover lost replies, and override.
-- [Control UI](use/control-ui.md): review masked plans, inspect stacks and drift, apply merged changes, and read audit rows in a browser.
-- [Drift checks](use/drift.md): schedule drift checks and detect out-of-band state writes.
-- [Audit log](use/audit-log.md): query who did what via the CLI, control UI, or HTTP API.
-- [Adopt existing state](use/adopt-state.md): seal a secret set for state that Writ didn't write.
-- [Move a stack's state from S3 to Writ](use/migrate-state.md): copy an S3 state into Writ's `http` backend with `writ state migrate`, and get it back out with `writ state pull`.
-- [Import existing objects](use/import.md): generate `resource` and `import` blocks with `writ import bulk` and verify plans with `writ import accept`.
+## Set up a team server
 
-## Policies
+| Task | Guide |
+| --- | --- |
+| Run Writ on Linux with Postgres, back up, and upgrade | [Deploy a server](server/deploy.md) |
+| Choose who can plan and apply changes | [Sign-in and access](server/sign-in-and-access.md) |
+| Connect a repository and choose which directories to plan | [Repositories](server/repositories.md) |
+| Use separate AWS roles for plans and applies | [AWS credentials](server/aws-credentials.md) |
+| Limit file and network access during a run | [Run isolation](server/run-isolation.md) |
+| Change the keys that protect state and saved plans | [Rotate or merge state keys](server/rotate-state-keys.md) |
 
-- [Write and test policies](policies/write-a-policy.md): write OPA Rego policy sets, test them with `conftest`, and load them on `writ serve`.
-- [Policy cookbook](policies/cookbook.md): ready-to-use Rego examples for plan and apply checks.
-- [Policy reference](policies/reference.md): policy input schema, evaluation semantics, and `policy` configuration.
+## Manage existing infrastructure
 
-## CI and automation
+| Task | Guide |
+| --- | --- |
+| Switch from Terraform to OpenTofu | [Migrate from Terraform](server/migrate-from-terraform.md) |
+| Prepare state that Writ didn't write | [Adopt existing state](use/adopt-state.md) |
+| Copy the latest state from S3 into Writ | [Move state from S3](use/migrate-state.md) |
+| Bring existing infrastructure under OpenTofu management | [Import existing objects](use/import.md) |
 
-- [Set up GitHub Actions](ci/github-actions.md): plan pull requests and pushes from GitHub Actions with OIDC tokens and `writ ci github`.
-- [Set up GitLab CI](ci/gitlab-ci.md): preview changes with GitLab CI components and `writ ci gitlab`.
-- [Merge request comments](ci/merge-request-comments.md): post one plan comment per reviewed commit, a commit status for each apply, and optional labels that sum up the plans.
-- [Notifications](ci/notifications.md): send drift, failure, apply, outside-write, and ready-to-apply events to Slack or HMAC-signed webhooks.
+## Write policies
 
-## Run a server
+| Task | Guide |
+| --- | --- |
+| Write a Rego rule and test it locally | [Write a policy](policies/write-a-policy.md) |
+| Find examples for S3 access or network changes | [Policy cookbook](policies/cookbook.md) |
 
-- [Deploy a server](server/deploy.md): run `writ serve` with Postgres or a container image, and back up or upgrade.
-- [Sign-in and access](server/sign-in-and-access.md): configure OIDC issuers, browser and device login, sessions, teams, grants, and `admin`.
-- [Repositories](server/repositories.md): connect GitHub, GitLab, or local repositories and configure stack discovery rules.
-- [AWS roles and credentials](server/aws-credentials.md): configure `plan_role`, `apply_role`, S3 state backends, and `provider_env`.
-- [Run isolation and egress](server/run-isolation.md): configure `provider_uids`, Linux namespaces, cgroup limits, seccomp, and the egress proxy.
-- [Secrets and the mask](server/secrets.md): how Writ's mask strips secrets from outputs and what it doesn't cover.
-- [Migrate from Terraform](server/migrate-from-terraform.md): move Terraform stacks onto OpenTofu 1.13.9 and Writ.
-- [Server config](server/config.md): complete `writ serve` HCL configuration reference.
-- [API](server/api.md): HTTP routes, token checks, rate limits, time limits, and synchronous audit guarantees.
+## Reference
+
+| Task | Guide |
+| --- | --- |
+| Find a command or flag | [Commands](cli/commands.md) |
+| Check the fields a command returns | [JSON output](cli/json-output.md) |
+| Look up a server setting | [Server config](server/config.md) |
+| Find an HTTP route and its permissions | [API](server/api.md) |
+| Check which fields a rule can read | [Policy reference](policies/reference.md) |
+| Look up a Writ term | [Glossary](concepts/glossary.md) |
 
 ## Contributing
 
-- [Architecture](contributing/architecture.md): package map and design decisions.
-- [Writing style](contributing/style.md): rules for Writ documentation, UI copy, and error messages.
+| Task | Guide |
+| --- | --- |
+| Find the code behind a feature | [Architecture](contributing/architecture.md) |
+| Write documentation or interface text | [Writing style](contributing/style.md) |

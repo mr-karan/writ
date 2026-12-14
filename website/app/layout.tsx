@@ -3,24 +3,37 @@ import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
 import { Provider } from '@/components/provider';
-import { site } from '@/lib/site';
+import landing from '@/content/landing.json';
+import { canonicalUrl, site } from '@/lib/site';
 import { mono, sans } from './fonts';
 
+const homeTitle = `${site.name} · ${site.tagline}`;
+const ogAlt = 'Writ runs OpenTofu on your server. CI sends a commit ID and a teammate starts the apply.';
+
 export const metadata: Metadata = {
-  metadataBase: new URL('https://writ.mrkaran.dev'),
-  title: { default: `${site.name}: ${site.tagline}`, template: `%s · ${site.name}` },
+  metadataBase: new URL(site.url),
+  title: { default: homeTitle, template: `%s · ${site.name}` },
   description: site.description,
+  alternates: { canonical: canonicalUrl('/') },
+  manifest: '/site.webmanifest',
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/favicon-64.png', sizes: '64x64', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
   openGraph: {
-    title: `${site.name}: ${site.tagline}`,
+    title: homeTitle,
     description: site.description,
     type: 'website',
-    url: 'https://writ.mrkaran.dev',
+    url: canonicalUrl('/'),
     siteName: site.name,
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'Writ: take apply out of CI.' }],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: ogAlt }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: `${site.name}: ${site.tagline}`,
+    title: homeTitle,
     description: site.description,
     images: ['/og.png'],
   },
@@ -28,8 +41,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#000000' },
+    { media: '(prefers-color-scheme: light)', color: '#fbf9f4' },
+    { media: '(prefers-color-scheme: dark)', color: '#191713' },
   ],
 };
 
@@ -40,7 +53,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <a href="#main-content" className="skip-link">
           Skip to content
         </a>
-        <Provider>{children}</Provider>
+        <Provider version={landing.version}>{children}</Provider>
         <Script
           src="https://um.mrkaran.dev/script.js"
           data-website-id="c1b3e404-0e4e-4b2a-b7cf-6bd8668aca9b"

@@ -55,82 +55,87 @@ interface Section {
   pages: Page[];
 }
 
-// The nav shows these sections in this order, each page in its listed order.
+// The nav shows these sections in this order, aligned with the task tables in docs/README.md.
 const sections: Section[] = [
   {
-    title: 'Get started',
+    title: 'Start here',
     pages: [
       {
         slug: 'index',
-        title: 'What Writ is',
-        description: 'What Writ is and where to find each page of the docs.',
+        title: 'Writ documentation',
+        description: 'Try Writ locally, connect GitHub Actions or GitLab CI, and find commands and server settings.',
         parts: whole('docs/README.md'),
       },
-      page('docs/get-started/quick-start.md', 'Quick start', 'Plan and apply a local stack with writ serve --dev and no cloud account.'),
-      page('docs/get-started/install.md', 'Install', 'Install writ with the install script, the container image, Nix, or from source.'),
-      page('docs/get-started/compare.md', 'Compare Writ', 'How Writ compares with running OpenTofu in CI and with other control planes.'),
-      page('docs/get-started/limits.md', 'Platforms and limits', 'Supported platforms, how Writ is tested, and current limits.'),
+      page('docs/get-started/quick-start.md', 'Quick start', 'Plan and apply a local stack on your machine without a cloud account.'),
+      page('docs/get-started/install.md', 'Install', 'Install writ with the signed install script, container image, Nix, or from source.'),
+      page('docs/get-started/compare.md', 'Compare Writ', 'How Writ compares with running OpenTofu in CI and with other tools.'),
+      page('docs/concepts/how-writ-works.md', 'How Writ works', 'See why Writ creates a new plan after merge and when it can apply.'),
+      page('docs/get-started/limits.md', 'Platforms and limits', 'Supported operating systems, OpenTofu version, and operational limits.'),
+      page('docs/concepts/security-model.md', 'Security model', 'Where cloud credentials and state keys live, and how each run is isolated.'),
     ],
   },
   {
-    title: 'Concepts',
+    title: 'Plan and apply',
     pages: [
-      page('docs/concepts/how-writ-works.md', 'How Writ works', 'How a commit becomes a sealed plan and an apply.'),
-      page('docs/concepts/security-model.md', 'Security model', 'Where credentials and keys live and the defenses around each run.'),
-      page('docs/concepts/glossary.md', 'Glossary', 'The terms the docs use, each with its Terraform equivalent.'),
+      page('docs/cli/using-the-cli.md', 'Use the CLI', 'Sign in, run everyday commands, and connect the CLI to your Writ server.'),
+      page('docs/use/plan-and-apply.md', 'Plan and apply', 'Review a change before merge and apply the new default-branch plan afterward.'),
+      page('docs/use/control-ui.md', 'Control UI', 'Review plans, inspect stacks and drift, and follow runs in your browser.'),
+      page('docs/server/secrets.md', 'Secret masking', 'How Writ masks sensitive values in plans, logs, and state reads, and its limits.'),
     ],
   },
   {
-    title: 'Use Writ',
+    title: 'Set up CI',
     pages: [
-      page('docs/use/plan-and-apply.md', 'Plan and apply', 'Preview a change and apply the saved plan after merge.'),
-      page('docs/use/control-ui.md', 'Control UI', 'Review plans, stacks, drift, and the audit log in a browser.'),
-      page('docs/use/drift.md', 'Drift checks', 'Schedule drift checks and read their results.'),
-      page('docs/use/audit-log.md', 'Audit log', 'Query who did what from the control UI, the CLI, or the API.'),
-      page('docs/use/adopt-state.md', 'Adopt a state', 'Seal a secret set for a state that Writ didn’t write.'),
-      page('docs/use/migrate-state.md', 'Move state from S3', 'Copy a stack’s S3 state into Writ’s http backend, and get it back out.'),
-      page('docs/use/import.md', 'Import existing objects', 'Generate resource and import blocks for existing infrastructure and accept the import plan.'),
+      page('docs/ci/github-actions.md', 'GitHub Actions', 'Plan pull requests from GitHub Actions without giving CI cloud credentials.'),
+      page('docs/ci/gitlab-ci.md', 'GitLab CI', 'Plan merge requests from GitLab CI without giving CI cloud credentials.'),
+      page('docs/ci/merge-request-comments.md', 'Plan comments', 'Post plans on pull requests and merge requests, and apply results after merge.'),
+      page('docs/ci/notifications.md', 'Notifications', 'Send drift, failure, apply, and ready-plan alerts to Slack or a webhook.'),
     ],
   },
   {
-    title: 'CLI',
+    title: 'Understand a result',
     pages: [
-      page('docs/cli/using-the-cli.md', 'Use the CLI', 'Sign in, run everyday commands, and set how the CLI finds its server and token.'),
-      page('docs/cli/commands.md', 'Commands', 'Every writ command and flag.'),
-      page('docs/cli/json-output.md', 'JSON output', 'The contract for every --json document.'),
-      page('docs/cli/errors.md', 'Errors', 'Exit codes, error classes, common messages, and what to do.'),
+      page('docs/use/drift.md', 'Drift checks', 'Find changes made outside OpenTofu and separate them from pending code changes.'),
+      page('docs/use/audit-log.md', 'Audit log', 'Find who applied a change and when from the browser, CLI, or API.'),
+      page('docs/cli/errors.md', 'Errors and exit codes', 'Look up CLI exit codes, error classes, and what to do next.'),
     ],
   },
   {
-    title: 'CI and automation',
+    title: 'Team server',
     pages: [
-      page('docs/ci/github-actions.md', 'GitHub Actions', 'Preview changes from GitHub Actions with no cloud credential.'),
-      page('docs/ci/gitlab-ci.md', 'GitLab CI', 'Preview changes from GitLab CI with no cloud credential.'),
-      page('docs/ci/merge-request-comments.md', 'Merge request comments', 'Post plans to merge requests and pull requests, and apply results after merge.'),
-      page('docs/ci/notifications.md', 'Notifications', 'Send drift, failures, applies, and ready plans to Slack or a signed webhook.'),
+      page('docs/server/deploy.md', 'Deploy a server', 'Run Writ on Linux with Postgres or a container image, back up, and upgrade.'),
+      page('docs/server/sign-in-and-access.md', 'Sign-in and access', 'Configure OIDC sign-in, sessions, teams, and apply permissions.'),
+      page('docs/server/repositories.md', 'Repositories', 'Connect GitHub, GitLab, or local repositories and choose which directories to plan.'),
+      page('docs/server/aws-credentials.md', 'AWS credentials', 'Configure separate AWS roles for plans and applies, S3 state, and provider secrets.'),
+      page('docs/server/run-isolation.md', 'Run isolation', 'Limit filesystem, process, and network access during each OpenTofu run.'),
+      page('docs/server/rotate-state-keys.md', 'Rotate or merge state keys', 'Replace or merge the keys that encrypt state and saved plans while Writ runs.'),
+    ],
+  },
+  {
+    title: 'Existing infrastructure',
+    pages: [
+      page('docs/server/migrate-from-terraform.md', 'Migrate from Terraform', 'Move Terraform stacks and state to OpenTofu 1.13.9 and Writ.'),
+      page('docs/use/adopt-state.md', 'Adopt existing state', 'Prepare state written outside Writ so you can plan again.'),
+      page('docs/use/migrate-state.md', 'Move state from S3', 'Copy the latest state from S3 into Writ, and copy it back out when needed.'),
+      page('docs/use/import.md', 'Import existing objects', 'Generate resource and import blocks for existing cloud objects and verify the plan.'),
     ],
   },
   {
     title: 'Policies',
     pages: [
-      page('docs/policies/write-a-policy.md', 'Write a policy', 'Write a Rego policy, test it with conftest, and load it into writ serve.'),
-      page('docs/policies/cookbook.md', 'Policy cookbook', 'Tested Rego rules to copy, grouped by what they protect.'),
-      page('docs/policies/reference.md', 'Policy reference', 'Policy config, the input a policy reads, its built-ins, and its bounds.'),
+      page('docs/policies/write-a-policy.md', 'Write a policy', 'Write an OPA Rego rule, test it locally with conftest, and load it on Writ.'),
+      page('docs/policies/cookbook.md', 'Policy cookbook', 'Ready-to-use Rego rules for S3 access, network changes, and encryption.'),
     ],
   },
   {
-    title: 'Run a server',
+    title: 'Reference',
     pages: [
-      page('docs/server/deploy.md', 'Deploy', 'Run a team’s writ serve, back it up, and upgrade it.'),
-      page('docs/server/sign-in-and-access.md', 'Sign-in and access', 'Set up OIDC sign-in, sessions, teams, and grants.'),
-      page('docs/server/repositories.md', 'Repositories', 'Add a local, GitHub, or GitLab repository and set its stack rules.'),
-      page('docs/server/aws-credentials.md', 'AWS credentials', 'Set up plan and apply roles, S3 state, and provider_env.'),
-      page('docs/server/run-isolation.md', 'Run isolation', 'Isolate each OpenTofu step and limit the hosts it reaches.'),
-      page('docs/server/secrets.md', 'Secrets and the mask', 'How the mask keeps secrets out of plans and run output, and its limits.'),
-      page('docs/server/rotate-state-keys.md', 'Rotate or merge state keys', 'Reseal state, saved plans, and secret sets while Writ runs.'),
-      page('docs/server/migrate-from-terraform.md', 'Migrate from Terraform', 'Move a Terraform stack and its state to Writ and OpenTofu.'),
-      page('docs/server/config.md', 'Server config', 'Every setting and block of the writ serve config.'),
-      page('docs/server/api.md', 'API', 'Every route of writ serve, its token checks, and its limits.'),
+      page('docs/cli/commands.md', 'Commands', 'Every writ command, subcommand, and flag.'),
+      page('docs/cli/json-output.md', 'JSON output', 'Fields and format versions returned by --json commands and webhooks.'),
+      page('docs/server/config.md', 'Server config', 'Every setting and block of the writ serve HCL configuration.'),
+      page('docs/server/api.md', 'API', 'HTTP routes, token checks, rate limits, and audit guarantees.'),
+      page('docs/policies/reference.md', 'Policy reference', 'Policy input fields, evaluation rules, built-ins, and resource bounds.'),
+      page('docs/concepts/glossary.md', 'Glossary', 'Definitions of Writ terms and their Terraform equivalents.'),
     ],
   },
 ];
@@ -195,6 +200,12 @@ export const redirects: Redirect[] = [
 export function routeOf(slug: string): string {
   const path = slug.replace(/(^|\/)index$/, '');
   return path === '' ? '/docs' : `/docs/${path}`;
+}
+
+/** Deterministic per-page social card filename under /social/. */
+export function socialCardPath(slug: string): string {
+  const clean = slug === 'index' ? 'docs-index' : slug.replace(/\//g, '--');
+  return `/social/${clean}.png`;
 }
 
 // Where a link to a source file lands on the site: each page's file, and each

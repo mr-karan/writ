@@ -5,10 +5,11 @@
 // build, so the site cannot drift from the docs without someone noticing.
 
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import { fileRoutes, nav, pages, redirects, routeOf, type NavEntry, type Page, type Part } from '../content.manifest';
-import { repoUrl, site } from '../lib/site';
+import { fileRoutes, nav, pages, redirects, routeOf, socialCardPath, type NavEntry, type Page, type Part } from '../content.manifest';
+import { canonicalUrl, repoUrl, site } from '../lib/site';
 
 const websiteDir = join(import.meta.dirname, '..');
 const repoDir = join(websiteDir, '..');
@@ -318,34 +319,62 @@ function latestVersion(): string {
   return tag || site.version;
 }
 
-function runSummaryColumns(fence: string): { status: string; by: string; plan: string } {
-  const row = fence
-    .split('\n')
-    .find((line) => line.includes(' applied '));
-  if (!row) throw new Error('gen-content: no applied run row in how-writ-works.md');
-  const cols = row.trim().split(/\s{2,}/);
-  if (cols.length < 6) throw new Error(`gen-content: unexpected run row shape: "${row}"`);
-  return { status: cols[3], by: cols[4], plan: cols[5] };
+/** Extracts the three local setup commands directly from docs/get-started/quick-start.md. */
+async function extractSetupCommands(): Promise<string> {
+  const installFence = await fenceWith('docs/get-started/quick-start.md', 'curl -fsSL ');
+  const devFence = await fenceWith('docs/get-started/quick-start.md', '$ writ serve --dev');
+  const installLines = installFence.split('\n').slice(0, 2).map((l) => l.trim());
+  const devLine = devFence.split('\n')[0]?.replace(/^\$\s*/, '').trim() ?? '';
+  if (
+    installLines.length !== 2 ||
+    !installLines[0].startsWith('curl -fsSL ') ||
+    !installLines[1].startsWith('export PATH=') ||
+    devLine !== 'writ serve --dev'
+  ) {
+    throw new Error('gen-content: quick-start.md setup commands changed shape; check install/dev fences');
+  }
+  return [...installLines, devLine].join('\n');
+}
+
+/** Extracts the masked plan text snippet from docs/server/secrets.md and verifies no raw canary leaks. */
+async function extractMaskedOutput(): Promise<string> {
+  const blocks = (await blocksOf('docs/server/secrets.md')).filter(
+    (b) => /^\s*(`{3,}|~{3,})/.test(b.text) && b.text.split('\n').some((l) => l.trim() === '- api_key = "(sensitive)"'),
+  );
+  if (blocks.length !== 1) {
+    throw new Error(`gen-content: expected exactly 1 masked fence in docs/server/secrets.md, found ${blocks.length}`);
+  }
+  const lines = blocks[0].text.split('\n');
+  const indent = /^\s*/.exec(lines[0])?.[0].length ?? 0;
+  const body = lines
+    .slice(1, -1)
+    .map((l) => l.slice(indent))
+    .join('\n');
+  if (body.includes('sk-canary') || !body.includes('(sensitive)')) {
+    throw new Error('gen-content: maskedOutput failed secret-safety check');
+  }
+  return body;
 }
 
 // The landing page links where the README does.
 const landingPage: Page = { slug: 'landing', title: '', description: '', parts: [] };
 const landing = {
   version: latestVersion(),
+  setupCommands: await extractSetupCommands(),
   limits: (await listAt('README.md', '- **OpenTofu only.**')).map((item) => leadAndFirst(rewriteLinks(landingPage, item, 'README.md'))),
   build: await fenceWith('docs/get-started/quick-start.md', 'curl -fsSL '),
   serveDev: await fenceWith('docs/get-started/quick-start.md', '$ writ serve --dev'),
   heroPlan: await fenceWith('docs/get-started/quick-start.md', 'OpenTofu 1.13.9 plan of app@prod'),
   heroApply: await fenceWith('docs/concepts/how-writ-works.md', 'OpenTofu apply of app@prod'),
-  heroRun: runSummaryColumns(await fenceWith('docs/concepts/how-writ-works.md', '$ writ runs --remote --stack app')),
-  run: cut(
-    await fenceWith('docs/get-started/quick-start.md', '$ writ plan --remote'),
-    '$ writ plan --remote',
-    'State version',
-    /^(commit plan of|Outputs that change|Plan [0-9a-f]{32} for|It is a commit plan|Run [A-Z0-9]{26} )/,
-  ),
   policyDeny: cut(await fenceWith('docs/policies/write-a-policy.md', 'deny: [examples]'), '  deny:', '  warn:', /(?!)/),
   policyFullPlan: await fenceWith('docs/policies/write-a-policy.md', 'deny: [examples]'),
+  maskedOutput: await extractMaskedOutput(),
+  sources: {
+    heroPlan: 'Plan excerpt from TestTofuApproveApply with a local GitLab stand-in, 2026-11-16.',
+    heroApply: 'Apply excerpt from TestTofuApproveApply with a local GitLab stand-in, 2026-11-16.',
+    policyFullPlan: 'Plan excerpt from TestTofuPlanByCommit, 2026-11-15.',
+    maskedOutput: 'Plan excerpt from TestPlanTextHidesWhatTheDocumentHides, 2026-12-10.',
+  },
   githubForge: await fenceWith('docs/server/repositories.md', 'forge "github" {'),
   audit: cut(await fenceWith('docs/use/audit-log.md', '$ writ audit --remote --limit 2'), '$ writ audit --remote --limit 2', '2026-11-19T15:54:09Z  root (dev)  read  app@dev', /(?!)/),
   serverConfig: [
@@ -353,6 +382,46 @@ const landing = {
   ].join('\n'),
 };
 await write(join(websiteDir, 'content', 'landing.json'), JSON.stringify(landing, null, 2) + '\n');
+
+// SEO artifacts: sitemap.xml, robots.txt, and site.webmanifest.
+const sitemapUrls = [canonicalUrl('/'), ...pages.map((p) => canonicalUrl(routeOf(p.slug)))];
+const sitemapXml = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  ...sitemapUrls.map((u) => `  <url><loc>${escape(u)}</loc></url>`),
+  '</urlset>',
+  '',
+].join('\n');
+await write(join(websiteDir, 'public', 'sitemap.xml'), sitemapXml);
+
+const robotsTxt = [`User-agent: *`, `Allow: /`, ``, `Sitemap: ${site.url}/sitemap.xml`, ``].join('\n');
+await write(join(websiteDir, 'public', 'robots.txt'), robotsTxt);
+
+const manifest = {
+  name: `${site.name} · ${site.tagline}`,
+  short_name: site.name,
+  description: site.description,
+  start_url: '/',
+  display: 'standalone',
+  background_color: '#191713',
+  theme_color: '#191713',
+  icons: [
+    { src: '/favicon-64.png', sizes: '64x64', type: 'image/png' },
+    { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+  ],
+};
+await write(join(websiteDir, 'public', 'site.webmanifest'), JSON.stringify(manifest, null, 2) + '\n');
+
+// Verify homepage OG card, icons, and every per-page docs social card exist.
+if (process.env.WRIT_SKIP_SOCIAL_CHECK !== '1') {
+  const required = ['/og.png', '/favicon-64.png', '/apple-touch-icon.png', ...pages.map((p) => socialCardPath(p.slug))];
+  const missingCards = required.filter((rel) => !existsSync(join(websiteDir, 'public', rel.replace(/^\//, ''))));
+  if (missingCards.length > 0) {
+    throw new Error(
+      `gen-content: missing ${missingCards.length} social/icon asset(s) (run \`just social-cards\`): ${missingCards.slice(0, 5).join(', ')}`,
+    );
+  }
+}
 
 // The site serves release/install.sh at /install.sh with the release key
 // stamped in and no version, so the one command always installs the latest

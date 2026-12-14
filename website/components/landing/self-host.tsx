@@ -1,22 +1,40 @@
+import Link from 'next/link';
+import { repoUrl } from '@/lib/site';
+
 export function SelfHost() {
   return (
-    <section className="sec wrap self-host" aria-labelledby="h-host">
-      <div>
-        <h2 id="h-host">
-          One Go binary,
-          <br />
-          nothing metered
-        </h2>
-        <p>You run Writ, back it up, and upgrade it.</p>
-      </div>
-      <div className="facts">
-        <div>
-          <h3>Apache 2.0</h3>
-          <p>Use and change the source.</p>
+    <section className="sec wrap host-band" aria-labelledby="h-host">
+      <div className="host-grid">
+        <div className="host-left">
+          <h2 id="h-host">Run Writ for your team</h2>
+          <div className="host-actions">
+            <Link className="btn btn-primary" href="/docs/server/deploy">
+              Deploy a server
+            </Link>
+            <Link className="text-link" href="/docs/get-started/limits">
+              Check platforms and limits
+            </Link>
+          </div>
         </div>
-        <div>
-          <h3>On your server</h3>
-          <p>Postgres for your team. SQLite for a local trial.</p>
+        <div className="host-right">
+          <p>
+            Writ is open source under{' '}
+            <a className="inline-link" href={repoUrl('LICENSE')}>
+              Apache 2.0
+            </a>
+            . Run one Go binary on Linux with Postgres and OpenTofu 1.13.9. You handle backups and upgrades.
+          </p>
+          <p>
+            Every feature is in the open-source binary, with no paid tier or usage pricing. Read the{' '}
+            <Link className="inline-link" href="/docs/concepts/security-model">
+              security model
+            </Link>{' '}
+            and{' '}
+            <Link className="inline-link" href="/docs/server/run-isolation">
+              run isolation
+            </Link>{' '}
+            guides before deploying.
+          </p>
         </div>
       </div>
     </section>

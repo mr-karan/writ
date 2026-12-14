@@ -10,3 +10,6 @@ public/raw/
 public/llms.txt
 public/docs/
 public/install.sh
+public/sitemap.xml
+public/robots.txt
+public/site.webmanifest

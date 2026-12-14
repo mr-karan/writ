@@ -193,6 +193,12 @@ website:
 ui-shots ref="HEAD":
 	cd website && nix shell nixpkgs#bun nixpkgs#chromium nixpkgs#libavif nixpkgs#libwebp -c bun scripts/ui-shots.ts {{ quote(ref) }}
 
+# Render the homepage social card (public/og.png), per-page docs social cards
+# (public/social/*.png), and PNG icons using bundled Geist fonts and headless
+# Chromium over loopback. Run it again after changing docs titles or the hero.
+social-cards:
+	cd website && nix shell nixpkgs#bun nixpkgs#chromium -c bun scripts/social-cards.ts
+
 # Fuzz the OIDC token and key set parsers, and the refusals of every flow
 # against an identity provider whose one answer is the fuzzer's, for a
 # while each. Pass a duration: `just fuzz-oidc 5m`. New inputs that fail

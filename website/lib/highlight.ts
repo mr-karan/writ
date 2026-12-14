@@ -24,9 +24,12 @@ export const sessionLanguage: LanguageRegistration = {
     { name: 'markup.deleted.session', match: '^[-!](?=\\s)' },
     { name: 'keyword.session', match: '^>(?=\\s)' },
     { name: 'markup.bold.session', match: '^Plan:.*$' },
+    { name: 'markup.bold.session', match: '^Apply:.*$' },
     { name: 'markup.bold.session', match: '^Policy:.*$' },
     { name: 'markup.deleted.session', match: '^\\s+deny:' },
     { name: 'markup.changed.session', match: '^\\s+warn:' },
+    { name: 'constant.numeric.session', match: '\\b(4096|2048)\\b' },
+    { name: 'markup.changed.session', match: '"\\(sensitive\\)"' },
     { name: 'markup.bold.session', match: '^(Applied|Imported) .*$' },
   ],
 };
