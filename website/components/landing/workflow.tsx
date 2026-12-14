@@ -7,10 +7,11 @@ export function Workflow() {
     <section id="workflow" className="sec wrap" aria-labelledby="h-workflow">
       <div className="split-demo">
         <div className="split-copy">
-          <h2 id="h-workflow">Which plan can you apply?</h2>
+          <h2 id="h-workflow">CI plans. You apply.</h2>
           <p className="split-lead">
-            CI sends Writ a commit ID and a short-lived identity token. Writ fetches the code and runs OpenTofu on your
-            server. CI can&apos;t apply changes.
+            When a pull request opens, CI only sends Writ a commit ID and a short-lived OIDC token, so your runner never
+            needs cloud access. Writ fetches the code itself and runs OpenTofu on your server, while keeping apply
+            strictly off limits to CI.
           </p>
 
           <dl className="mech-rows">
@@ -21,8 +22,8 @@ export function Workflow() {
                 </Link>
               </dt>
               <dd>
-                On a team server, Writ runs each plan in separate Linux namespaces under its own user ID. That includes
-                code you haven&apos;t merged.
+                Because pull request plans run code you haven&apos;t merged yet, each team-server run executes under its
+                own Linux UID inside isolated namespaces.
               </dd>
             </div>
             <div className="mech-row">
@@ -31,7 +32,10 @@ export function Workflow() {
                   AWS roles
                 </Link>
               </dt>
-              <dd>Give the plan role read-only access in AWS. Writ assumes a separate role for apply.</dd>
+              <dd>
+                Your server uses a read-only AWS role for plans and only assumes the apply role when a person triggers
+                an apply.
+              </dd>
             </div>
           </dl>
 
@@ -71,11 +75,11 @@ export function Workflow() {
               <div className="term-panel wf-panel-before">
                 <h3 className="sr-only">Before merge</h3>
                 <p className="term-explain">
-                  Read the plan in the CI log or let Writ{' '}
+                  Read the plan in your CI log or have Writ{' '}
                   <Link className="inline-link" href="/docs/ci/merge-request-comments">
-                    post a comment
+                    post it as a comment
                   </Link>
-                  . <strong>You can&apos;t apply this plan.</strong>
+                  . This plan is for review only, so <strong>Writ will never apply it</strong>.
                 </p>
                 <div className="term-body">
                   <Transcript text={landing.heroPlan} wrap label="OpenTofu review plan output" />
@@ -86,8 +90,8 @@ export function Workflow() {
               <div className="term-panel wf-panel-after">
                 <h3 className="sr-only">After merge</h3>
                 <p className="term-explain">
-                  Writ creates a new plan from the default branch.{' '}
-                  <strong>Only a signed-in teammate with permission can apply that exact saved plan.</strong>
+                  Once the pull request merges, Writ creates a fresh plan on the default branch, and{' '}
+                  <strong>only a person with permission can apply that exact saved plan</strong>.
                 </p>
                 <div className="term-body">
                   <Transcript text={landing.heroApply} wrap label="OpenTofu apply output" />
@@ -98,7 +102,8 @@ export function Workflow() {
           </fieldset>
 
           <p className="demo-below-note">
-            Writ refuses the saved plan if the stack&apos;s code or state has changed. Plan again.{' '}
+            If the stack&apos;s code or state changes before anyone hits apply, Writ refuses the old plan so you
+            don&apos;t push stale changes.{' '}
             <Link className="inline-link" href="/docs/concepts/how-writ-works#why-a-ready-plan-can-still-be-refused">
               What Writ checks before apply
             </Link>

@@ -8,8 +8,7 @@ export function Faq() {
         <div className="split-copy">
           <h2 id="h-faq">Common questions</h2>
           <p className="split-lead">
-            Straight answers on Terraform migration, untrusted pull request isolation, S3 state, and single-node
-            operations.
+            The questions platform and security teams usually ask first before trying Writ.
           </p>
           <div className="split-links">
             <Link className="link-under" href="/docs">

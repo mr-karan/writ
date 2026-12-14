@@ -25,9 +25,9 @@ export function Compare() {
       <div className="sec-head-compact">
         <h2 id="h-compare">How Writ compares</h2>
         <p>
-          Plain CI is lighter when everyone who can merge already has cloud write access. Choose Writ when CI runners
-          should not hold cloud credentials, and every apply needs a saved default-branch plan, server-side policy, and
-          an audit log.
+          If everyone who can merge already has cloud write access, plain CI is simpler and you probably don&apos;t need
+          Writ. Writ is for teams that want cloud credentials off CI runners, per-run isolation on pull requests, and a
+          human checkpoint before anything touches production.
         </p>
       </div>
 

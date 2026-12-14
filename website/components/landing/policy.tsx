@@ -7,14 +7,15 @@ export function Policy() {
     <section id="policy" className="sec wrap" aria-labelledby="h-policy">
       <div className="split-demo">
         <div className="split-copy">
-          <h2 id="h-policy">Block a plan with Rego</h2>
+          <h2 id="h-policy">Enforce Rego policies on the server</h2>
           <p className="split-lead">
-            Writ checks your Rego policies when it creates a plan and again before apply. No one can override a
+            Because your Rego rules live on the server instead of in the repo, a pull request can&apos;t edit or bypass
+            them. Writ checks them when it creates a plan and again right before apply, and nobody can override a
             mandatory denial.
           </p>
           <p className="split-lead">
-            Every plan, run log, diagnostic, and state index row passes through one secret mask before Writ stores or
-            shows it.
+            Before Writ stores or shows any plan, run log, or state entry, everything passes through one secret mask so
+            sensitive values don&apos;t leak into the UI or CI logs.
           </p>
           <div className="split-links">
             <Link className="link-under" href="/docs/policies/write-a-policy">
@@ -54,7 +55,8 @@ export function Policy() {
                   <Transcript text={landing.policyDeny} wrap label="Policy check denial and warning output" />
                 </div>
                 <p className="term-explain term-explain-after">
-                  The key size blocks this plan. The file permissions only trigger a warning.{' '}
+                  Here the 2048-bit key violates the 4096-bit rule and blocks the plan, while the loose file permissions
+                  only raise a warning.{' '}
                   <Link
                     className="inline-link"
                     href="/docs/policies/write-a-policy#5-see-a-plan-denied-and-a-warning-shown"
@@ -72,8 +74,8 @@ export function Policy() {
                   <Transcript text={landing.maskedOutput} wrap label="Masked plan output" />
                 </div>
                 <p className="term-explain term-explain-after">
-                  Writ masks sensitive values in plans and logs. Here the API key becomes <code>(sensitive)</code>, while
-                  the region and stage stay visible.
+                  The API key is replaced with <code>(sensitive)</code>, while the non-sensitive region and stage stay
+                  readable so you can still review the diff.
                 </p>
                 <p className="term-source">{landing.sources.maskedOutput}</p>
               </div>

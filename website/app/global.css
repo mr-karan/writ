@@ -1000,14 +1000,6 @@ samp {
   color: var(--color-ink-2);
 }
 
-.hero-bridge {
-  margin: 12px 0 0;
-  max-width: 56ch;
-  font-size: 0.9375rem;
-  line-height: 1.45rem;
-  color: var(--color-ink-3);
-}
-
 .hero-actions {
   margin-top: 24px;
   display: flex;

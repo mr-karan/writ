@@ -12,8 +12,8 @@ export function Hero() {
             Self-hosted control plane for OpenTofu
           </h1>
           <p className="hero-sub">
-            Review plans in CI without giving it cloud credentials. After you merge, Writ creates a fresh plan that only
-            an authorized teammate can apply.
+            CI can plan your pull requests without holding cloud credentials. After you merge, Writ plans the change
+            again on your server and waits for a person with permission to apply it.
           </p>
           <div className="hero-actions">
             <Link
