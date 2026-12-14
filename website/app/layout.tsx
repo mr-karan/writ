@@ -8,7 +8,7 @@ import { canonicalUrl, site } from '@/lib/site';
 import { mono, sans } from './fonts';
 
 const homeTitle = `${site.name} · ${site.tagline}`;
-const ogAlt = 'Writ runs OpenTofu on your server. CI sends a commit ID and a teammate starts the apply.';
+const ogAlt = 'Writ self-hosted control plane for OpenTofu. CI sends a commit ID and a teammate starts the apply.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),

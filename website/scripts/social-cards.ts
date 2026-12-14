@@ -216,8 +216,8 @@ h1 {
   </div>
   <div class="mid">
     <div>
-      <h1>Run OpenTofu on your own server</h1>
-      <p class="sub">Review changes in GitHub or GitLab without giving CI cloud credentials. After merge, a teammate signs in to apply.</p>
+      <h1>${escapeHtml(site.tagline)}</h1>
+      <p class="sub">${escapeHtml(site.ogSummary)}</p>
     </div>
     <div class="diagram">
       <div class="rail">
@@ -368,7 +368,7 @@ h1 {
   </div>
   <div class="foot">
     <span>writ.mrkaran.dev${escapeHtml(routePath)}</span>
-    <span>Run OpenTofu on your own server</span>
+    <span>${escapeHtml(site.tagline)}</span>
   </div>
 </body>
 </html>`;

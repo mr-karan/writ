@@ -1,8 +1,9 @@
+import { Compare } from '@/components/landing/compare';
+import { Faq } from '@/components/landing/faq';
 import { Footer } from '@/components/landing/footer';
 import { Hero } from '@/components/landing/hero';
 import { Policy } from '@/components/landing/policy';
 import { SelfHost } from '@/components/landing/self-host';
-import { Stage } from '@/components/landing/stage';
 import { Workflow } from '@/components/landing/workflow';
 import { SiteHeader } from '@/components/site-header';
 import landing from '@/content/landing.json';
@@ -35,7 +36,8 @@ export default function Home() {
         <Hero />
         <Workflow />
         <Policy />
-        <Stage />
+        <Compare />
+        <Faq />
         <SelfHost />
       </main>
       <Footer />

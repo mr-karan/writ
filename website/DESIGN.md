@@ -87,12 +87,12 @@ Container max width is `1200px` (`24px` gutters on desktop, `16px` on phones).
 | Section | Visual lead | Purpose |
 | --- | --- | --- |
 | SiteHeader | Shared 64px sticky bar across landing, docs, and 404 | Wordmark, static search trigger (with no-JS `All guides` fallback), Docs, CI setup, Compare, Reference, release badge, and GitHub. Collapses to a native `<details>` Menu below 960px, plus a docs Guides drawer button below 768px. |
-| Hero & `#try` | 7:5 split headline, two-input HTML/SVG architecture diagram, and inline local install command strip | Leads with `Run OpenTofu on your own server`, shows CI and Teammate as two separate inputs into Your Writ server, and puts the real install and `writ serve --dev` commands with a Copy button directly below. |
-| Workflow (`#workflow`) | Centered 960px pure-CSS tabbed terminal (`Before merge` / `After merge`) | Shows real OpenTofu review plan and post-merge apply output and links to GitHub Actions, GitLab CI, and apply checks. |
-| Policy (`#policy`) | Centered 960px pure-CSS tabbed terminal (`Policy check` / `Hidden secret`) | Shows real OPA Rego deny/warn plan output and real masked `(sensitive)` plan output. |
-| Control UI (`#ui`) | Full-width surface band with pure-CSS `Plan / Overview / Drift` switcher | Clipped 3:2 desktop / 9:14 mobile frame with theme-matched `View full image ↗` links and four built-in links below. |
-| Hosting | Two-column hosting summary | `Run Writ for your team`, Apache 2.0, Linux + Postgres + OpenTofu 1.13.9, security model and run isolation links. |
-| Footer | Wordmark, theme switch, and four columns | Learn, Connect CI, Reference, and Project. |
+| Hero & `#ui` / `#try` | 7:5 split headline and `#try` install box above the full-width `Plan / Overview / Drift` Control UI stage | Leads with `Self-hosted control plane for OpenTofu`, links `Try Writ locally` and `Migrate from Terraform`, and shows the real `Plan` screen (`CI can't apply this plan`) at 2:1 desktop and cropped 390px mobile in the first viewport. |
+| Workflow (`#workflow`) | 4:8 split on the 1200px grid with pure-CSS `Before merge` / `After merge` terminal | Explains `Which plan can you apply?`, pairs ruled `Run isolation` and `AWS roles` notes with recorded OpenTofu output, and links `GitHub Actions` and `GitLab CI`. |
+| Policy (`#policy`) | 4:8 split with pure-CSS `Policy check` / `Secret masking` terminal | Leads with the recorded `deny:` / `warn:` lines (`policyDeny`) and real `(sensitive)` masking output so both stay readable on 390px phones. |
+| Compare & Limits (`#compare`, `#limits`) | 5-column mechanism table plus ruled two-column limits callout | Compares Plain CI, Atlantis, Hosted control planes, and Writ, followed by the honest limits from `docs/get-started/limits.md`. |
+| Common questions (`#faq`) | 4:8 split with six semantic `<details>` answers | Answers Terraform lockfile migration, PR run isolation, S3 state, supported hosts/providers, Apache 2.0 ownership, and single-node status. |
+| Hosting & Footer | Two-column `Host Writ on Linux` band and four-column footer | Apache 2.0, Linux + Postgres + OpenTofu 1.13.9, state/drift/audit/security links, theme switch, and Learn / Connect CI / Reference / Project columns. |
 
 ## Social Cards & Screenshots
 

@@ -26,6 +26,7 @@ export function Footer() {
             >
               Quick start
             </Link>
+            <Link href="/docs/server/migrate-from-terraform">Migrate from Terraform</Link>
             <Link href="/docs/get-started/compare">Compare Writ</Link>
             <Link href="/docs/concepts/security-model">Security model</Link>
           </div>

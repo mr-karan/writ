@@ -22,16 +22,32 @@ function Picture({
 
   return (
     <picture className={`shot-${scheme}`}>
-      {narrow && small && <source media="(max-width: 700px)" type="image/avif" srcSet={`/ui/${narrow}.avif`} width={small.width} height={small.height} />}
-      {narrow && small && <source media="(max-width: 700px)" type="image/webp" srcSet={`/ui/${narrow}.webp`} width={small.width} height={small.height} />}
+      {narrow && small && (
+        <source
+          media="(max-width: 700px)"
+          type="image/avif"
+          srcSet={`/ui/${narrow}.avif`}
+          width={small.width}
+          height={small.height}
+        />
+      )}
+      {narrow && small && (
+        <source
+          media="(max-width: 700px)"
+          type="image/webp"
+          srcSet={`/ui/${narrow}.webp`}
+          width={small.width}
+          height={small.height}
+        />
+      )}
       <source type="image/avif" srcSet={`/ui/${wide}.avif`} />
       <img
         src={`/ui/${wide}.webp`}
         width={size.width}
         height={size.height}
         alt={alt}
-        loading={eager && scheme === 'light' ? 'eager' : 'lazy'}
-        fetchPriority={eager && scheme === 'light' ? 'high' : undefined}
+        loading={eager ? 'eager' : 'lazy'}
+        fetchPriority={eager ? 'high' : undefined}
         decoding="async"
       />
     </picture>
@@ -41,11 +57,19 @@ function Picture({
 /**
  * A real screenshot of the control UI in its light and dark captures. The
  * page shows the one that matches its theme, and hides the other with
- * display: none, so a screen reader reads one description either way. Page
- * shots (or crops with a `mobileName`) swap to native 390 px captures on
- * narrow viewports so UI text stays legible.
+ * display: none, so a screen reader reads one description either way.
  */
-export function Shot({ name, mobileName, alt, eager = false }: { name: string; mobileName?: string; alt: string; eager?: boolean }) {
+export function Shot({
+  name,
+  mobileName,
+  alt,
+  eager = false,
+}: {
+  name: string;
+  mobileName?: string;
+  alt: string;
+  eager?: boolean;
+}) {
   return (
     <>
       <Picture name={name} mobileName={mobileName} scheme="light" alt={alt} eager={eager} />

@@ -46,6 +46,6 @@ The site sets no cookie. On `writ.mrkaran.dev` it loads one script from a self-h
 ## The landing page and shared chrome
 
 - `components/site-header.tsx` provides one 64px sticky header shared across the landing page, Fumadocs (`components/docs-shell.tsx`), and the 404 page, with static search and a native `<details>` mobile menu.
-- `app/page.tsx` composes `Hero` (with the theme-aware two-input diagram and inline `#try` install strip), `Workflow`, `Policy`, `Stage`, `SelfHost`, and `Footer` from `components/landing/`. Radio fieldsets switch the Workflow, Policy, and Control UI views with pure CSS.
+- `app/page.tsx` composes `Hero` (7:5 pitch and `#try` install box above the first-screen `Stage` Control UI switcher), `Workflow`, `Policy`, `Compare` (comparison table and limits), `Faq`, `SelfHost`, and `Footer` from `components/landing/`. Pure-CSS radio fieldsets switch the Control UI, Workflow, and Policy views, and native `<details>` powers the FAQ and mobile menu.
 - Every terminal output and setup command on the landing page comes from `content/landing.json`, which `scripts/gen-content.ts` cuts from `docs/`. Do not type an output into the page.
 - `public/ui/` holds real captures of the control UI (`just ui-shots`). `public/og.png`, `public/favicon-64.png`, `public/apple-touch-icon.png`, and `public/social/*.png` are rendered locally with `just social-cards`.

@@ -2,9 +2,11 @@
 export const site = {
   name: 'Writ',
   url: 'https://writ.mrkaran.dev',
-  tagline: 'Run OpenTofu on your own server',
+  tagline: 'Self-hosted control plane for OpenTofu',
   description:
-    'Review OpenTofu plans in GitHub or GitLab without giving CI cloud credentials. After merge, a teammate signs in to apply the new plan in Writ.',
+    'Writ runs OpenTofu on your server. CI needs no cloud credentials. After merge, a teammate signs in to apply the new plan.',
+  ogSummary:
+    'CI can request a plan without cloud credentials. After merge, a teammate signs in to apply a new plan.',
   // The module path in go.mod. Change it here if the repository is published elsewhere.
   repo: 'https://github.com/mr-karan/writ',
   branch: 'main',
