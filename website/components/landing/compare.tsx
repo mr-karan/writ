@@ -1,23 +1,5 @@
 import Link from 'next/link';
-import landing from '@/content/landing.json';
 import { compareRows } from '@/lib/landing';
-
-function InlineMarkdown({ text }: { text: string }) {
-  const parts = text.split(/(`[^`]+`)/g);
-  return (
-    <>
-      {parts.map((part, i) =>
-        part.startsWith('`') && part.endsWith('`') ? (
-          <code key={i} className="limits-code">
-            {part.slice(1, -1)}
-          </code>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
-}
 
 export function Compare() {
   return (
@@ -66,22 +48,6 @@ export function Compare() {
         </Link>
         .
       </p>
-
-      <div id="limits" className="limits-box" aria-labelledby="h-limits">
-        <div className="limits-head">
-          <h3 id="h-limits">What&apos;s the catch? Current limits</h3>
-          <Link className="link-under" href="/docs/get-started/limits">
-            All platforms and limits
-          </Link>
-        </div>
-        <ul className="limits-grid">
-          {landing.limits.map((item) => (
-            <li key={item.lead}>
-              <strong>{item.lead}</strong> <InlineMarkdown text={item.text} />
-            </li>
-          ))}
-        </ul>
-      </div>
     </section>
   );
 }
