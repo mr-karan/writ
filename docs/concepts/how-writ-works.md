@@ -1,134 +1,78 @@
 # How Writ works
 
-Writ applies a [sealed](glossary.md) saved plan for a repository's default branch. The environment's key encrypts the saved plan.
-
-For commands, see [Plan and apply](../use/plan-and-apply.md). To review plans in a browser, see [Control UI](../use/control-ui.md).
+Writ plans stacks by Git commit and applies only a [sealed](glossary.md) (encrypted with the environment's key) saved plan of the default branch. See [Plan and apply](../use/plan-and-apply.md) for CLI commands and [Control UI](../use/control-ui.md) for browser review.
 
 ## End-to-end flow
 
-1. CI requests a preview plan for the merge request.
-2. Review and merge the change on the Git host.
+1. CI requests a preview plan on a PR or MR.
+2. You review and merge on the Git host.
 3. Writ plans changed stacks on the default branch.
-4. A person with the apply grant applies the saved plan. Writ checks the live default branch and runs the plan with the environment's apply role.
+4. A person with an apply grant applies the saved plan after Writ checks the live default branch.
 
 ## Planning
 
-### 1. Commit fetch and verification
+Planning starts from `writ plan --remote` in a clean worktree or a CI job sending a commit SHA, so clients never upload stack files to a team server.
 
-Planning starts from `writ plan --remote` in a clean Git working tree, or from a CI job that sends a commit SHA. Clients never upload stack files to a team's `writ serve`.
-
-1. Verify the caller's OIDC token or session, and its `plan` grant on `stack@env`.
-2. Confirm with the Git host that the commit is on the claimed ref.
-3. Fetch the stack and local module (`./`, `../`) files not already cached, and verify each file's Git SHA-1 blob ID.
-4. Enforce the [stack structure and module-source rules](../server/repositories.md) before OpenTofu runs.
-
-### 2. Isolated planning and masking
-
-1. Install lock-file providers into `tofu.plugin_cache` from a synthetic config. Stack code never gets write access to the cache.
-2. Take a free `provider_uids` UID and start Linux user, mount, PID, and IPC namespaces with a read-only filesystem view, the seccomp filter, and per-step cgroup limits ([Run isolation and egress](../server/run-isolation.md)).
-3. Run `tofu init -lockfile=readonly` with no cloud credentials.
-4. Assume `plan_role` through STS and run `tofu plan -lock=false`, with a read-only state token on the HTTP backend or a read-only role on S3. Copy the saved plan at once into a sealed in-memory file and run `tofu show -json` on that copy, so the plan document, policy input, plan ID, and sealed plan share the same bytes. A second `tofu show` on the same copy, without the run's cloud credentials, prints the plan's text for people.
-5. Pass the plan JSON and [the plan's text](../server/secrets.md#opentofus-plan-text) through Writ's mask: sensitive marks, learned values and their encodings, `provider_env`, the assumed STS credentials, and the prior state's sealed [secret set](glossary.md).
-
-### 3. Policy evaluation and sealing
-
-If `policy` is configured, Writ evaluates every Rego set in a bounded child process with `input.writ.decision == "plan"` ([Write and test policies](../policies/write-a-policy.md)).
-
-- A mandatory deny sets `refused` and discards the saved plan.
-- A plan that changes nothing becomes [`no-changes`](#a-plan-that-changes-nothing): no saved plan, nothing to apply.
-- A plan with changes of any ref but the default branch becomes `preview`: no saved plan, nothing to apply.
-- Otherwise Writ computes the [plan ID](#what-the-plan-id-covers) and seals the saved plan, bound to the plan ID, stack, and env.
+1. **Fetch and verify.** Writ checks the caller's token and `plan` grant, confirms the commit is on the claimed ref, fetches uncached stack and local module (`./`, `../`) files with Git SHA-1 verification, and enforces [repository rules](../server/repositories.md).
+2. **Isolate and plan.** Writ populates `tofu.plugin_cache` from the lock file, runs `tofu init -lockfile=readonly` without credentials inside read-only Linux namespaces (`provider_uids`, seccomp, cgroups; [Run isolation](../server/run-isolation.md)), then assumes `plan_role` for `tofu plan -lock=false` with read-only state access.
+3. **Mask.** Writ passes both plan JSON and plan text through its [mask](../server/secrets.md) using sensitive marks, learned values and encodings, `provider_env`, STS credentials, and the prior state's sealed [secret set](glossary.md).
+4. **Evaluate policy and seal.** If `policy` is set, Rego evaluates in a bounded subprocess with `input.writ.decision == "plan"` ([Write a policy](../policies/write-a-policy.md)). Mandatory denies end `refused`, empty diffs end `no-changes`, non-default refs end `preview` (unsaved), and default-branch changes get a [plan ID](#what-the-plan-id-covers) and a sealed saved plan.
 
 ## Plan statuses
 
-Read lifecycle transitions in `history` on `GET /v1/plans/{id}`.
+Inspect transitions in `history` on `GET /v1/plans/{id}`. Every status except `planning`, `ready`, and `applying` is terminal.
 
-| Status | Meaning |
-| --- | --- |
-| `planning` | `writ serve` is running `tofu plan`. |
-| `ready` | Saved plan with changes of the default branch. The apply checks still enforce the source, grants, freshness, and policy. |
-| `preview` | Plan with changes of a merge request, another branch, or a commit with no branch. Not saved, never applies. |
-| `applying` | A run is applying the plan. |
-| `applied` | The run succeeded. |
-| `no-changes` | Nothing to change or apply. |
-| `refused` | Failed validation or policy. Not saved. |
-| `failed` | Plan execution or apply failed. |
-| `expired` | `plan_ttl` elapsed before apply. |
-| `superseded` | State, a newer plan, or the source branch moved (`superseded_why` explains). |
-| `rejected` | A plan rejected in an older version. Open the plan timeline to see its history. |
-
-`applied`, `preview`, `no-changes`, `refused`, `failed`, `expired`, `superseded`, and `rejected` are terminal.
-
-Stored live plans from older versions read as `ready` until they expire. An upgrade moves a live plan of a branch other than the default branch to `preview`, and the plan timeline shows that move with the original audit rows.
-
-| From | To | When |
+| Status | Meaning | Transitions from |
 | --- | --- | --- |
-| `planning` | `ready`, `preview`, `no-changes`, `refused`, `failed` | The plan finishes. |
-| `planning` | `superseded` | Another apply ran on the same `stack@env` during planning. |
-| `ready` | `applying` | A person starts a run after the apply checks pass. |
-| `ready` | `expired` | `plan_ttl` elapsed. |
-| `ready` | `superseded` | Another run ended, or the apply found the plan stale. |
-| `applying` | `applied`, `failed` | The run ends. |
+| `planning` | Running `tofu plan`. | start |
+| `ready` | Sealed default-branch plan with changes. | `planning` |
+| `preview` | Non-default ref with changes; never saved or applied. | `planning` |
+| `applying` | Run is executing the saved plan. | `ready` |
+| `applied` | Apply succeeded. | `applying` |
+| `no-changes` | No resource, move, import, output, or drift changes; never expires, refuses apply (`state`). | `planning` |
+| `refused` | Failed validation or policy; not saved. | `planning` |
+| `failed` | Plan or apply execution failed. | `planning`, `applying` |
+| `expired` | `plan_ttl` elapsed before apply. | `ready` |
+| `superseded` | Another run ran, or code/state moved (`superseded_why`). | `planning`, `ready` |
 
-### A plan that changes nothing
-
-A plan is `no-changes` only when every resource change is a no-op with no move or import, no output changes, and no drift from outside OpenTofu. A plan that changes an output, moves a resource, reads an apply-time data source, or reconciles drift still writes state and ends `ready`, or `preview` when it is not of the default branch.
-
-A `no-changes` plan:
-
-- never expires and stores no saved plan.
-- refuses apply by ID with `state`.
+Anything that writes state (such as output changes, moves, apply-time data sources, or drift reconciliation) ends `ready` or `preview` rather than `no-changes`.
 
 ## What the plan ID covers
 
-A plan ID is the first 32 hex characters of SHA-256 over the masked plan document, the SHA-256 of the saved plan file, the commit SHA, the stack name, and the env. Writ also binds new default-branch plans to their request. A fast-forward merge keeps the preview and default-branch plan IDs distinct.
-
-Writ seals the `tofu plan -out` file with AES-256-GCM under a key derived from the env's `key` file, with an HKDF label separate from state's and the plan ID, stack, and env as associated data. No API route serves the saved plan, and Writ deletes it when the plan leaves live status.
+A plan ID is the first 32 hex characters of SHA-256 over the masked plan, saved plan digest, commit SHA, stack, and environment (plus request binding on default-branch plans so fast-forward merges keep preview and default-branch IDs distinct). Writ seals `tofu plan -out` with AES-256-GCM under the environment's key, never serves it over the API, and deletes it once the plan leaves live status.
 
 ## How a change gets its risk class
 
-| OpenTofu actions | Shown as | Risk class |
-| --- | --- | --- |
-| `create` | create | `create` |
-| `update` | update | `update` |
-| `delete` | delete | `delete` |
-| `delete, create` or `create, delete` | replace | `replace` |
-| `forget` | forget | `delete` |
-| `forget, create` | replace | `replace` |
-| `no-op` or `read` | nothing | none |
+| OpenTofu actions | Risk class |
+| --- | --- |
+| `create` / `import` | `create` |
+| `update` | `update` |
+| `delete` / `forget` | `delete` |
+| `delete, create`, `create, delete`, `forget, create` | `replace` |
+| `no-op` / `read` | none |
 
-- `forget` (`removed { lifecycle { destroy = false } }`) counts as `delete`, because the stack gives up control of the object.
-- Deleting a [stateful resource type](../server/config.md#data-loss-resource-types) adds `data-loss`, including when the delete is part of a replacement.
-- An import adds `create`, because it brings an unmanaged object into state.
-- Unknown actions are refused, so a new action type never bypasses the apply checks.
+Deleting or replacing a [stateful resource type](../server/config.md#data-loss-resource-types) adds `data-loss`, `forget` counts as `delete` because the stack gives up control of the object, and unknown actions are refused so new OpenTofu actions can't bypass checks.
 
 ## Why a ready plan can still be refused
 
-Before an apply starts, Writ checks that the plan still matches current code and state:
+Before apply starts, Writ verifies the plan still matches current code and state:
 
 | Check | Class | Result |
 | --- | --- | --- |
-| Expired | `state` | `plan_ttl` elapsed. The plan becomes `expired`. |
-| State changed | `state` | A run was applying on `stack@env` at or after the plan's request time. The plan becomes `superseded`. Finishing any run also supersedes every other live plan of that `stack@env`. |
-| Default branch sources changed | `state` | Apply the current default branch's plan. |
-| A newer plan exists | `state` | Only the newest default-branch plan of a `stack@env` can apply, ordered by a per-stack sequence number. |
-| State version moved | `state` | On Writ's HTTP backend, the newest state version must match what the plan read. On S3, `tofu apply` itself refuses if the serial or lineage moved. |
-| OpenTofu's own check | run fails | If state changed after planning, OpenTofu refuses the saved plan: `OpenTofu refused plan ID: the state of STACK@ENV changed after the plan was made; plan again`. |
+| Expired | `state` | `plan_ttl` elapsed; marks `expired`. |
+| State changed | `state` | Another run overlapped or finished on `stack@env`; marks `superseded`. |
+| Default branch moved | `state` | Stack sources at default-branch head changed; plan again. |
+| Newer plan exists | `state` | Only the newest default-branch plan for `stack@env` can apply. |
+| State version moved | `state` | HTTP state version must match what the plan read (on S3, `tofu apply` checks serial/lineage). |
+| OpenTofu check | run fails | OpenTofu refuses the saved plan if state changed after planning. |
 
-Starting a run is atomic. Writ checks status, expiry, state, and active runs before it sets `applying`. At most one run executes per plan. Only one run can be `applying` per stack and environment.
+Run start is atomic: Writ allows at most one run per plan and one active apply per `stack@env`.
 
 ## Apply-point checks and execution
 
-1. Confirm the plan came from the repository's default branch and its sources match the stack at the branch's current head.
-2. Check the plan's expiry, newer default-branch plans, and state changes.
-3. Re-evaluate each Rego set with `input.writ.decision == "apply"` and the person applying. A deny returns `403 policy` and leaves the saved plan ready for review. A person with an override grant can give a reason for applying despite an overridable deny.
-4. In one transaction, enforce one run per plan and one active apply per `stack@env`, set the plan to `applying`, and insert the run.
-5. Run OpenTofu:
-   1. Fetch the commit's files from the Git host, verify them against the plan's source digest, and write them to a fresh scratch directory.
-   2. Decrypt the sealed saved plan into a sealed in-memory file.
-   3. Run `tofu init -input=false -lockfile=readonly` and `tofu show -json PLAN` without cloud credentials inside the [run sandbox](../server/run-isolation.md).
-   4. Load the mask with the state's [secret set](../server/secrets.md) plus secrets learned from `tofu show -json PLAN`, so unmarked values (such as `nonsensitive()` `for_each` keys or rotated secrets) are still scrubbed.
-   5. Run `tofu apply -input=false -json PLAN` with `provider_env` and `apply_role`, as an isolated UID. On the HTTP backend it gets a single-run token scoped to `LOCK`, `POST`, and `UNLOCK` for that `stack@env`, revoked when the run ends. On S3, Writ runs a second offline `init` with `apply_role`, lets `tofu apply` manage the bucket lock file, and runs `tofu state pull` to record the new serial ([AWS roles and credentials](../server/aws-credentials.md)).
+1. **Check freshness and policy.** Verify the default-branch head, expiry, newest plan, and state, then re-evaluate Rego with `input.writ.decision == "apply"` and the caller (`403 policy` leaves the plan `ready`; an `override` grant with a reason bypasses overridable denies).
+2. **Claim the slot.** Atomically set the plan to `applying` and insert the run row.
+3. **Run OpenTofu in the sandbox.** Digest-verify the commit, unseal the saved plan, run `tofu init -input=false -lockfile=readonly` without credentials inside the [run sandbox](../server/run-isolation.md), seed the mask from the state's secret set and plan, then run `tofu apply -input=false -json PLAN` with `provider_env` and `apply_role`. HTTP state gets a single-run `LOCK`/`POST`/`UNLOCK` token revoked on exit; S3 runs an offline `init` with `apply_role` and records the new serial via `tofu state pull` ([AWS credentials](../server/aws-credentials.md)).
 
 ```
 OpenTofu apply of app@prod
@@ -140,30 +84,21 @@ Apply: 4 added, 0 changed, 0 destroyed.
 State version 1 of app@prod.
 ```
 
-Real run against a local GitLab stand-in, 2026-11-16.
-
-Past `limits.apply_timeout`, Writ sends OpenTofu `SIGINT`, so running operations finish and write state and no new ones start, then fails the run. If OpenTofu hasn't exited 2 hours later, Writ kills it.
+Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, Writ sends `SIGINT` so running operations finish without starting new ones, fails the run, and kills OpenTofu 2 hours later if still running.
 
 ## After an apply
 
-- Writ seals the resulting state (HTTP backend) and secret set (HTTP and S3) under the env key.
-- An offline `tofu show -json` with no cloud credentials updates the [state index](#the-state-index) through the mask. A refresh error doesn't fail the apply; the background refresh retries within 5 minutes.
-- The audit log records every state backend read, write (`state-write` with version, serial, lineage, and SHA-256), lock, and unlock, plus `apply-finished`.
-- Once the plan leaves live status, Writ deletes the sealed saved plan.
-- A plan against a state version without a sealed secret set fails, so it can't be applied. Run `writ state adopt` with an `adopt` grant and a reason of 10 to 500 characters to create one ([Adopt existing state](../use/adopt-state.md)).
-- For crash recovery, see [When writ serve stops during an apply](#when-writ-serve-stops-during-an-apply).
+- Seals the new HTTP state and secret set (HTTP and S3), deletes the saved plan, and records audit rows (`state-write`, lock/unlock, `apply-finished`).
+- Refreshes the [state index](#the-state-index) offline with no credentials (failures retry within 5 minutes).
+- Refuses later plans against any state missing a sealed secret set until adopted with `writ state adopt` and a 10 to 500 character reason ([Adopt state](../use/adopt-state.md)).
 
 ## The state index
 
-Writ keeps a resource index per `stack@env`, served at `GET /v1/index` and shown in the `/ui/stack` Resources tab.
-
-- It stores only `address`, `type`, `provider`, and the allow-listed columns `id`, `arn`, `identifier`, `region`, plus `namespace` and `modify_index` for `nomad_job`. Sensitive or masked values are stored empty.
-- It refreshes after each successful apply (offline `tofu show -json`, with no cloud credentials or `provider_env`) and every 5 minutes in the background, up to 50 lagging stacks per sweep.
-- A state without a sealed secret set isn't indexed until it's adopted with [`writ state adopt`](../use/adopt-state.md) or overwritten by a Writ apply.
+Served at `GET /v1/index` and `/ui/stack` (Resources tab), storing only `address`, `type`, `provider`, and allow-listed identifiers (`id`, `arn`, `identifier`, `region`, plus `namespace` and `modify_index` for `nomad_job`), with sensitive values empty. It refreshes offline after applies and every 5 minutes (up to 50 lagging stacks per sweep), skipping unadopted state.
 
 ## What a run records
 
-Each run stores the plan ID, actor, override reason, role session, structured document, and masked output in the control database. Read a run with `writ show --remote RUN` or `GET /v1/runs/{id}`, or list runs newest first with `writ runs --remote`:
+Runs store plan ID, actor, override reason, role session, structured document, and masked output, readable via `writ show --remote RUN`, `GET /v1/runs/{id}`, or `writ runs --remote`:
 
 ```
 $ writ runs --remote --stack app
@@ -171,39 +106,33 @@ RUN                         STARTED               STACK  STATUS   BY           P
 TBQ5JOKPJRPUKH36ZGJQ6FYV3O  2026-11-16T03:29:54Z  app    applied  alice (dev)  f4d5e74e89b204ae4f1d53b2aef1441d
 ```
 
-Writ writes synchronous audit rows for run start and `apply-finished`, and JSON log lines for `apply started`, `apply ended`, and overrides (`WARN`).
+Local GitLab stand-in, 2026-11-16.
 
 ### What the run's document contains
 
-- A completed apply stores `writ.tofu-apply/v0`: `ok`, `applied`, `status` (`applied` or `apply-failed`), `state_version`, `summary`, and masked `events` (`apply_start`, `apply_complete`, `apply_errored`, without provider-chosen resource IDs).
-- A failed apply adds masked diagnostic summaries and source locations, never detail text or code snippets.
-- An apply that never started, or was lost to a restart, stores `writ.apply/v0` with `status: "apply-failed"`.
+- **Completed (`writ.tofu-apply/v0`):** `ok`, `applied`, `status` (`applied`/`apply-failed`), `state_version`, `summary`, and masked `events` (`apply_start`, `apply_complete`, `apply_errored`, no provider resource IDs).
+- **Failed:** adds masked diagnostic summaries and source locations (never detail text or code snippets).
+- **Unstarted or lost (`writ.apply/v0`):** `status: "apply-failed"`.
 
 ### When writ serve stops during an apply
 
-OpenTofu's state keeps whatever finished before the exit, and the state lock stays held until recovery. State locks never expire on their own.
-
-- Each `writ serve` process stores a unique process ID on its runs. At startup and every minute, it marks any `applying` run of another process (or with no active local work) `failed`, marks its plan `failed`, supersedes the other live plans of that `stack@env`, and revokes its state tokens and releases its HTTP state locks in one transaction.
-- When a run or plan ends, Writ revokes its state tokens and deletes its locks in one transaction, and again inside the transaction that records the run's end.
-- The sweep also cleans tokens and locks of any run no longer planning or applying, and writes a `state-unlock` audit row for each lock it releases.
-
-Run only one `writ serve` process per database ([Supported platforms and limits](../get-started/limits.md)).
+OpenTofu keeps completed work while HTTP locks stay held because locks never self-expire. At startup and every minute, `writ serve` marks `applying` runs from other process IDs as `failed`, fails their plans, supersedes sibling live plans, revokes tokens, and releases HTTP locks with `state-unlock` audit rows. Run only one `writ serve` per database ([Platforms and limits](../get-started/limits.md)).
 
 ## Apply limits
 
-| Limit | Value |
+| Limit | Default |
 | --- | --- |
-| `limits.applies` | Default `4` concurrent applies. Excess requests get `429`. Applies share `provider_uids` with plans and wait for a free UID. |
-| Settling a failed state commit | Holds an apply slot for at most 2 minutes (5-second retries). |
-| `limits.apply_start_timeout` | Default `10m`: bounds the wait for the commit fetch, the provider install, the saved plan, the role's credentials, and a free provider UID before the first change ([API](../server/api.md)). |
-| `limits.apply_timeout` | Default `4h`: then OpenTofu gets `SIGINT`, so running changes finish and no new ones start ([API](../server/api.md)). |
-| Request keys | Live 24 hours, at most 5 minutes ahead of server time. Closed `none` keys are pruned after 25 hours. |
-| `writ apply --remote` | 30-second timeout per request, up to 5 apply attempts and 5 outcome queries (backoff 2s, 4s, 8s, 16s). Follows a run for up to 30 minutes from attach. |
-| Override and adoption reasons | 10 to 500 characters. |
+| `limits.applies` | `4` concurrent applies (`429` above cap); shares `provider_uids` with plans. |
+| Failed state commit | Holds slot up to 2m (5s retries). |
+| `limits.apply_start_timeout` | `10m` before first change ([API](../server/api.md)). |
+| `limits.apply_timeout` | `4h`, then `SIGINT` ([API](../server/api.md)). |
+| Request keys | 24h TTL (5m clock skew); closed `none` keys pruned at 25h. |
+| `writ apply --remote` | 30s per request, up to 5 attempts and 5 checks (2s-16s backoff), follows up to 30m. |
+| Override & adoption reasons | 10 to 500 characters. |
 
 ## Next steps
 
-- [Plan and apply](../use/plan-and-apply.md): CLI and CI commands.
-- [Control UI](../use/control-ui.md): review and apply default-branch plans in a browser.
-- [Security model](security-model.md): trust boundaries at every stage.
-- [Glossary](glossary.md): Writ terms and Terraform equivalents.
+- [Plan and apply](../use/plan-and-apply.md)
+- [Control UI](../use/control-ui.md)
+- [Security model](security-model.md)
+- [Glossary](glossary.md)

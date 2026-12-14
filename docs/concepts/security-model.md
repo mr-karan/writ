@@ -1,65 +1,62 @@
 # Security model
 
-Cloud credentials and state encryption keys stay on `writ serve`, never in CI pipelines or on developer laptops. Planning an unmerged branch runs provider and module code, so Writ layers defenses across identity, masking, sandboxing, policy, and state integrity.
+Cloud credentials and state keys stay on `writ serve`, never in CI or on laptops. Because planning an unmerged branch executes provider and module code, Writ layers defenses across identity, isolation, masking, policy, and state.
 
 ## Thirteen layers Writ enforces
 
-| # | Layer | What it does | Detail |
+| # | Layer | Protection | Detail |
 | --- | --- | --- | --- |
-| 1 | No cloud credentials in CI | CI jobs authenticate with single-use OIDC tokens (`WRIT_ID_TOKEN`), checked strictly (`RS256` or `ES256`, exact `iss`, single `aud`, `jti` replay). Identity provider errors map to fixed refusals, never the provider's text. AWS credentials and state keys never leave `writ serve`. | [API](../server/api.md) |
-| 2 | A short-lived STS session per run | Each run gets a loopback STS session for `plan_role` or `apply_role`, 15 minutes long by default and renewed while the run lasts, with `SourceIdentity` for CloudTrail. `stack_roles` gives a stack its own roles, and `aws.session_tags` tags the session with its stack, env, run kind, and plan for ABAC policies. Credentials expire on their TTL; Writ doesn't revoke them one by one. | [AWS roles and credentials](../server/aws-credentials.md) |
-| 3 | Dedicated provider UIDs and a metadata firewall | Concurrent runs get distinct UIDs from `provider_uids`, with no supplementary groups, `no_new_privs`, and a non-dumpable server. `nftables` drops `169.254.169.254` and `fd00:ec2::254`, tested by `writ serve --check`. | [Run isolation and egress](../server/run-isolation.md) |
-| 4 | Linux user, mount, PID, and IPC namespaces | A read-only `pivot_root` `tmpfs` with empty capabilities and no `data`, keys, database files, shells, `ssh`, or `hg`. Commits are blob-verified, and symlinks, JSON, and `.terraform` are refused. | [Run isolation and egress](../server/run-isolation.md) |
-| 5 | One secret-masking boundary | One mask writes every run output (plans, diagnostics, logs, state index rows) using sensitive marks, a value sweep, secret-like names, and a key allow-list. Raw state JSON never leaves a run unmasked. | [Secrets and the mask](../server/secrets.md) |
-| 6 | Sealed, immutable saved plans | A person applies the exact saved plan for the merged code. Writ seals saved plans and HTTP states per environment with AES-256-GCM and refuses stale or expired plans. | [What the plan ID covers](how-writ-works.md#what-the-plan-id-covers) |
-| 7 | Server grants and Rego policies | Server config controls teams, grants, and policy. Rego reads the masked plan in a bounded subprocess with a built-in allow-list. | [Policy reference](../policies/reference.md) |
-| 8 | Apply requires a person and a default-branch plan | Writ checks the apply grant for the stack, environment, and risk classes. The saved plan must match the current default branch sources. | [Plan and apply](../use/plan-and-apply.md) |
-| 9 | Synchronous audit logging | Every API, UI, and state request, except `/healthz`, `/v1/server`, and per-IP `429`s, commits an audit row before it responds (5-second timeout, else `503`). Audit reads hide client IPs and state hashes and withhold refusal reasons. | [Audit log](../use/audit-log.md) |
-| 10 | Drift checks and outside-write detection | Scheduled drift checks find cloud changes and out-of-band S3 state writes, and block applies until someone with `adopt` runs `writ state adopt`. | [Drift checks](../use/drift.md) |
-| 11 | Rate limits and execution deadlines | Per-IP and per-principal rate limits, bounded concurrency, and plan and apply timeouts. | [API](../server/api.md) |
-| 12 | Per-run egress proxy | With a `tofu` block, each run's only exit is Writ's proxy, which refuses metadata, loopback, and link-local addresses. Under `egress_mode = "report"`, the default, it records every other destination. Under `"enforce"`, it allows only `env.egress` and also refuses wildcard-matched private IPs. | [Run isolation and egress](../server/run-isolation.md) |
-| 13 | Per-step cgroup limits and a seccomp filter | `run_memory` (no swap), `run_pids`, `run_cpus`, `run_scratch`, and a seccomp filter against mount, namespace, `ptrace`, keyring, `bpf`, `userfaultfd`, `io_uring`, and kernel module calls. The limits need a delegated cgroup and the filter Linux 4.14+ on amd64 or arm64; `--check` says when either is off. | [Run isolation and egress](../server/run-isolation.md) |
+| 1 | No CI cloud keys | Single-use OIDC JWTs (`WRIT_ID_TOKEN`, `RS256`/`ES256`, exact `iss`, single `aud`, `jti` replay); fixed refusal text. | [API](../server/api.md) |
+| 2 | Short-lived STS | Loopback `plan_role`/`apply_role` sessions (15m default, auto-renewed) with `SourceIdentity`, `stack_roles`, and `aws.session_tags`. | [AWS credentials](../server/aws-credentials.md) |
+| 3 | UIDs & firewall | Dedicated `provider_uids` (`no_new_privs`, non-dumpable server) plus `nftables` blocking `169.254.169.254` and `fd00:ec2::254`. | [Run isolation](../server/run-isolation.md) |
+| 4 | Linux namespaces | User/mount/PID/IPC namespaces, read-only `pivot_root` `tmpfs`, blob-verified commits, no shells, keys, symlinks, or `.terraform`. | [Run isolation](../server/run-isolation.md) |
+| 5 | Single mask | Filters every plan, log, diagnostic, and state index row via sensitive marks, value sweeps, secret names, and key allow-list. | [Secrets](../server/secrets.md) |
+| 6 | Sealed saved plans | AES-256-GCM [sealed](glossary.md) (encrypted with the environment's key) plans and HTTP states; stale or expired plans refused. | [Plan ID](how-writ-works.md#what-the-plan-id-covers) |
+| 7 | Server policy | Server config owns teams, grants, and Rego policies, run in a bounded subprocess with allow-listed built-ins. | [Policy reference](../policies/reference.md) |
+| 8 | Human apply gate | Applies require a personal grant (stack, env, risk classes) and a saved plan matching the default-branch head. | [Plan and apply](../use/plan-and-apply.md) |
+| 9 | Synchronous audit log | Commits before answering API, UI, and state requests (5s timeout, else `503`), skipping `/healthz`, `/v1/server`, and per-IP `429`s; reads hide IPs, hashes, and refusal reasons. | [Audit log](../use/audit-log.md) |
+| 10 | Drift & adoption | Scheduled drift checks catch cloud edits and outside S3 writes, blocking applies until `writ state adopt`. | [Drift checks](../use/drift.md) |
+| 11 | Rate limits | Per-IP and per-principal limits, concurrency caps, and plan/apply timeouts. | [API](../server/api.md) |
+| 12 | Egress proxy | Blocks metadata, loopback, and link-local IPs; defaults to `egress_mode = "report"`, restricts to `env.egress` under `"enforce"`. | [Run isolation](../server/run-isolation.md) |
+| 13 | Cgroups & seccomp | Enforces `run_memory` (no swap), `run_pids`, `run_cpus`, `run_scratch`, and seccomp (Linux 4.14+ amd64/arm64; `--check` reports status). | [Run isolation](../server/run-isolation.md) |
 
-Other boundaries:
+Additional boundaries:
 
-- Browser cookies aren't accepted on `/v1/`, and CLI bearer tokens can't open `/ui/`. `/ui/` sets a strict CSP and checks cross-origin requests ([Sign-in and access](../server/sign-in-and-access.md)).
-- HTTP state, saved plans, and secret sets are encrypted at rest with AES-256-GCM using keys derived from the shared `state_key` or an environment's own `key`, with associated data binding each blob to its environment and stack. Every apply seals its mask's known secrets with the state; adopt a state without a secret set before applying ([Adopt existing state](../use/adopt-state.md)).
-- Notifications carry only fixed wording, names, counts, and error classes, go to `https://` only with no redirects, and `writ serve` checks that `url_file` and `secret_file` are unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
+- **Carrier split:** cookies don't work on `/v1/`, CLI bearer tokens can't open `/ui/`, and `/ui/` enforces strict CSP and cross-origin checks ([Sign-in](../server/sign-in-and-access.md)).
+- **Sealed secrets:** HTTP state, saved plans, and secret sets are AES-256-GCM sealed per environment (`state_key` or env `key`); unadopted states can't apply ([Adopt state](../use/adopt-state.md)).
+- **Safe notifications:** notifications send only fixed wording, names, counts, and error classes over `https://` without redirects, and `url_file`/`secret_file` must be unreadable by `provider_uids` ([Notifications](../ci/notifications.md)).
 
 ## Review on the Git host
 
-Writ checks the default branch's sources and leaves review enforcement to your Git host. A direct push or an administrator bypass can produce an applicable plan. Writ allows the same person to author, merge, and apply a change if the Git host permits the merge and the person has the apply grant.
-
-Protect the default branch, block direct pushes and bypasses, and require review before merge. Follow the setup for your Git host: [GitHub branch protection](../ci/github-actions.md#protect-the-default-branch) or [GitLab branch protection](../ci/gitlab-ci.md#protect-the-default-branch).
+Writ checks default-branch sources and leaves code review to your Git host, so direct pushes or admin bypasses can still produce applicable plans (and one person can author, merge, and apply if permitted). Protect your default branch and require review before merge: [GitHub](../ci/github-actions.md#protect-the-default-branch) or [GitLab](../ci/gitlab-ci.md#protect-the-default-branch).
 
 ## Who holds what
 
-| Party | Cloud credentials | State key and saved plans | Proof of identity |
+| Party | Cloud credentials | State key & saved plans | Identity |
 | --- | --- | --- | --- |
-| Developer laptop | None (except local `writ import bulk`) | None | `writ login` bearer token (`cli` carrier, 12h default) |
-| Browser (Control UI) | None | None | `HttpOnly` `SameSite=Lax` `__Host-` cookie (`browser` carrier) |
+| Laptop | None (except `writ import bulk`) | None | `writ login` bearer token (`cli`, 12h) |
+| Browser (`/ui/`) | None | None | `HttpOnly` `SameSite=Lax` `__Host-` cookie |
 | CI job | None | None | Single-use OIDC JWT (`WRIT_ID_TOKEN`) |
-| `writ serve` (plan) | The stack's `plan_role` (env or `stack_roles`) via STS | Reads sealed state | Host AWS identity + verified OIDC/session |
-| `writ serve` (apply) | The stack's `apply_role` (env or `stack_roles`) via STS | Locks/writes sealed state, opens sealed plan | Saved plan ID + personal apply grant + policy decision |
+| `writ serve` (plan) | Stack's `plan_role` via STS | Reads sealed state | Host AWS identity + OIDC/session |
+| `writ serve` (apply) | Stack's `apply_role` via STS | Writes sealed state, opens saved plan | Plan ID + personal apply grant + policy |
 
 ## Rate limits and execution bounds
 
-Per-IP, per-principal, concurrency, and timeout defaults live in [API](../server/api.md). Per-step cgroup, scratch, and stdout/stderr caps (`64 MiB`) live in [Run isolation and egress](../server/run-isolation.md), and pending `writ login` handle limits live in [Sign-in and access](../server/sign-in-and-access.md).
+Defaults live in [API](../server/api.md) (rates, concurrency, timeouts), [Run isolation](../server/run-isolation.md) (cgroups, scratch, `64 MiB` output caps), and [Sign-in](../server/sign-in-and-access.md) (pending logins).
 
 ## Known limits and assumptions
 
-- Host root and the server operator are trusted. Access to the control database and a state key can decrypt data sealed with that key. Host root can also assume the configured AWS roles.
-- `plan_role` scope is your job. Keep `plan_role` strictly read-only in AWS IAM. Writ chooses which role a run assumes; IAM decides what that role can do.
-- S3 state isolation is IAM's job. IAM policies, not Writ grants, isolate S3 keys across stacks within one env.
-- Egress defaults to `report`, which records without restricting. Under `off`, runs and the provider install share the host's network, apart from the metadata rule for provider UIDs, so code a commit chose can reach anything the host reaches. Under `enforce`, an allowed host can still carry data out: `*.amazonaws.com` allows any S3 bucket, and the proxy decides by host and port, not URL or content ([Run isolation and egress](../server/run-isolation.md)).
-- Cgroup and scratch bounds are partial. `run_memory`, `run_pids`, and `run_cpus` apply only when `writ serve` runs alone in a cgroup delegated to its user; otherwise it warns and runs steps without them. `run_scratch` is polled, not enforced by the kernel: it bounds a runaway or careless run, not one that hides what it uses on disk, and a filesystem quota is the hard bound. Disk I/O bandwidth isn't capped ([Run isolation and egress](../server/run-isolation.md)).
-- The mask has gaps. Unmarked secrets in unmarked attributes, hashed values under `nonsensitive()`, and line-wrapped unmarked base64 aren't masked ([Secrets and the mask](../server/secrets.md)).
+- **Host root is trusted.** Access to the database and state key decrypts sealed data, and host root can assume configured AWS roles.
+- **IAM owns role and S3 scope.** Keep `plan_role` read-only in IAM and isolate per-stack S3 keys with IAM policies.
+- **Egress tradeoffs.** `report` only logs, `off` shares the host network outside the metadata firewall, and `enforce` filters by host/port rather than URL or payload (so `*.amazonaws.com` allows any S3 bucket) ([Run isolation](../server/run-isolation.md)).
+- **Partial resource caps.** Cgroups need a delegated cgroup, `run_scratch` is polled rather than kernel-enforced (use filesystem quotas for hard bounds), and disk I/O isn't capped ([Run isolation](../server/run-isolation.md)).
+- **Mask gaps.** Unmarked secrets in unmarked attributes, hashed `nonsensitive()` values, and line-wrapped unmarked base64 aren't masked ([Secrets](../server/secrets.md)).
 
-Platform requirements are in [Supported platforms and limits](../get-started/limits.md).
+See [Platforms and limits](../get-started/limits.md) for OS and feature limits.
 
 ## Next steps
 
-- [Run isolation and egress](../server/run-isolation.md): configure `provider_uids`, `nftables`, cgroups, and egress.
-- [Secrets and the mask](../server/secrets.md): masking rules and known gaps.
-- [API](../server/api.md): token checks, rate limits, and API defenses.
-- [`SECURITY.md`](../../SECURITY.md): private security reporting.
+- [Run isolation and egress](../server/run-isolation.md)
+- [Secrets and the mask](../server/secrets.md)
+- [API](../server/api.md)
+- [`SECURITY.md`](../../SECURITY.md)

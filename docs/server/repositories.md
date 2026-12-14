@@ -1,66 +1,47 @@
 # Add a repository
 
-Register a Git repository so `writ serve` can read its commits and discover OpenTofu stacks. Clients never upload stack files to a team control plane: `writ serve` fetches commits from Git by SHA, verifies each file's Git SHA-1 blob ID, and plans those exact bytes.
-
-GitHub (github.com or GitHub Enterprise Server) and GitLab are supported remote Git hosts.
-
-## Before you begin
-
-- **Team control plane:** a `forge` block with a read-only GitHub or GitLab token. To add repositories from the CLI or API instead of pinning them in config, you need global `admin` (`envs = ["*"]`, `stacks = ["**"]`).
-- **Git:** `git` on `PATH` for `writ` and `writ serve --dev`. The Nix package includes it; the standalone binary and container image don't. A team's `writ serve` reads GitHub and GitLab over HTTPS and needs `git` only if stacks clone `git::https://` modules ([Install](../get-started/install.md)).
+Register a GitHub, GitHub Enterprise Server, GitLab, or local (`--dev`) repository so `writ serve` reads commits by SHA, verifies every Git SHA-1 blob ID, and discovers OpenTofu stacks. Clients never upload stack files to a team server.
 
 ## Configure a Git host
 
 ### GitHub
 
-1. Create a fine-grained personal access token with access to the target repositories and repository permissions **Contents: read** and **Metadata: read**.
-2. Add a `forge` block of kind `github` to `/etc/writ/serve` (`url` defaults to `https://github.com`; set `https://HOST` for GitHub Enterprise Server):
+Create a fine-grained PAT with **Contents: read** and **Metadata: read**, then add a `forge` block (`url` defaults to `https://github.com`; set `https://HOST` for GHES):
 
-   ```hcl
-   forge "github" {
-     kind            = "github"
-     read_token_file = "/run/secrets/writ/github_read"
-   }
-   ```
+```hcl
+forge "github" {
+  kind            = "github"
+  read_token_file = "/run/secrets/writ/github_read"
+}
+```
 
-   Writ calls `https://api.github.com` for github.com and `HOST/api/v3` for GitHub Enterprise Server, sending the token as `Authorization: Bearer`. On a rate-limit response (`403` or `429` with `Retry-After`, `X-RateLimit-Remaining: 0` with `X-RateLimit-Reset`, or a `403` reporting a secondary rate limit, held for 1 minute), Writ pauses all calls to that Git host until the limit resets (at most 1 hour).
+Calls `https://api.github.com` (or `HOST/api/v3`) with `Authorization: Bearer`. Rate limits (`403`/`429` with `Retry-After`, `X-RateLimit-Remaining: 0` with `X-RateLimit-Reset`, or secondary `403` for 1m) pause calls to that host until reset (max 1h).
 
 ### GitLab
 
-1. Create a read token with `read_api` scope:
+Create a token with Reporter role and `read_api` scope (group/project token on Self-Managed, Dedicated, Premium, or Ultimate; bot PAT on GitLab.com Free; deploy tokens fail):
 
-   | GitLab tier | Read token |
-   | --- | --- |
-   | Self-Managed, Dedicated, GitLab.com Premium or Ultimate | Group or project access token, Reporter role, `read_api` |
-   | GitLab.com Free | Bot user personal access token, Reporter role on the group, `read_api` |
+```hcl
+forge "gitlab" {
+  kind            = "gitlab"
+  url             = "https://gitlab.com"
+  read_token_file = "/run/secrets/writ/gitlab_read"
+}
+```
 
-   Don't use deploy tokens; GitLab's REST API rejects them.
+Sends `PRIVATE-TOKEN`. A `429` fails only that call and retries on the next poll.
 
-2. Add a `forge` block to `/etc/writ/serve`:
+### Token handling and limits
 
-   ```hcl
-   forge "gitlab" {
-     kind            = "gitlab"
-     url             = "https://gitlab.com"
-     read_token_file = "/run/secrets/writ/gitlab_read"
-   }
-   ```
+- `read_token_file` is re-read on every call (rotate without restart). Redirects are off; raw responses and tokens are never echoed.
+- Optional keys (`ca_file`, `write_token_file`, `poll_every` default `60s`): [Server config](config.md#forge-and-repo). Team servers read over HTTPS and need `git` on `PATH` only for `git::https://` modules.
+- **Limits:** GitHub reads and GitLab `read_api` coverage are tested against local stand-ins, not live GitHub, GHES, or GitLab.
 
-   Writ sends the token in `PRIVATE-TOKEN`. A GitLab `429` fails only that call, and the next poll tries again.
-
-### Forge token handling and polling
-
-- `read_token_file` is re-read on every call, so you can rotate tokens without restarting `writ serve`.
-- Calls run with redirects disabled. Writ never echoes raw Git host responses in API replies, logs, or database rows; read tokens are redacted from errors and refused if echoed back.
-- Optional `forge` keys (`ca_file`, `write_token_file`) and `poll_every` (default `60s`) are in [Server config: forge and repo](config.md#forge-and-repo).
-
-**Limits.** GitHub reads are tested against a local GitHub stand-in, not github.com or a live GitHub Enterprise Server. `read_api` coverage of GitLab's tree and raw blob endpoints hasn't been verified against a live GitLab instance.
-
-## Add a GitHub repository or GitLab project
+## Add a repository
 
 ### Pin in server config (recommended)
 
-Pin repositories with `repo` blocks in `/etc/writ/serve` so config review governs them. When any `repo` block is present, `POST /v1/repos` is disabled and the poller reconciles the database to match the config.:
+Any `repo` block disables `POST /v1/repos` and makes polling reconcile the database to match config:
 
 ```hcl
 repo {
@@ -71,102 +52,72 @@ repo {
 }
 ```
 
-On GitLab, set `forge = "gitlab"` and `project = "namespace/project"`.
+For GitLab, set `forge = "gitlab"` and `project = "namespace/project"`.
 
 ### Add from the CLI or control UI
 
-With global `admin` (and no `repo` blocks in config), run:
+With global `admin` (`envs = ["*"]`, `stacks = ["**"]`) and no `repo` blocks in config:
 
 ```sh
 writ repo add NAME FORGE/PROJECT [--path DIR] [--prefix TEAM/]
 ```
 
-`FORGE` is a `forge` block's name or host, `--path` limits stack discovery to a subdirectory, and `PROJECT` is `OWNER/REPO` on GitHub (for example `github.com/acme/infra`) or `namespace/project` on GitLab. `writ serve` resolves the numeric project ID, reads the default branch head with the read token, discovers stacks, and suggests `writ ci github --repo NAME` or `writ ci gitlab --repo NAME`.
+`FORGE` is a `forge` block name or host, `PROJECT` is `OWNER/REPO` (GitHub) or `namespace/project` (GitLab), and `--path` scopes discovery. Writ resolves the numeric project ID, discovers stacks, and suggests `writ ci github/gitlab --repo NAME`. Also available at `/ui/repos/new`, `/ui/repos`, and `/ui/repos/NAME`.
 
-You can also add repositories in `/ui/repos/new` (using the same validation as `POST /v1/repos`), view poll status at `/ui/repos`, inspect stacks at `/ui/repos/NAME`, or follow `/ui/start`.
+### Add a local repository (`--dev`)
 
-## Add a local repository to writ serve --dev
+Inside a repo owned by the `writ serve --dev` user (requires `git` on `PATH`):
 
-From inside the repository, run `writ repo add .`. Writ registers the enclosing Git repository, sets `path` to your current directory relative to the repo root, and names it after that directory:
-
-```
-$ writ repo add .
-Repository demo: /home/alice/demo, path the root, branch main.
-Read main at 42bf997f from the local repository: 1 file, 1 stack.
-STACK  SERVED
-app    dev
-Next: in a clean work tree of it, writ plan --remote plans the commit you are on.
+```sh
+writ repo add .
 ```
 
-- `writ serve --dev` never reads your working tree. It reads commits via `git` with hooks, `core.fsmonitor`, system and global config, `GIT_*` env vars, replacement objects, and network transports disabled.
-- It follows `.git/objects/info/alternates`, `.git/commondir`, and `.git` files because a person registered the repository.
-- Because `git` ignores global config including `safe.directory`, the repository must be owned by the user running `writ serve --dev`.
+Reads committed Git objects only (never the working tree) with hooks, `core.fsmonitor`, global/system config (including `safe.directory`), `GIT_*` env vars, replacements, and network transports disabled. Follows `.git/objects/info/alternates`, `.git/commondir`, and `.git` files.
 
 ## Repository, stack, and prefix rules
 
-Any directory under `path` containing a `.terraform.lock.hcl` and `.tf` or `.tofu` files is an OpenTofu stack. When `tofu` is configured, every discovered stack is served in every configured environment, bounded by grants. A repository with no stacks under `path` is refused.
+Any directory under `path` with `.terraform.lock.hcl` and `.tf` or `.tofu` files is a stack, served in every configured env when `tofu` is set (repos with no stacks are refused). `prefix` (ending in `/`) prepends to stack names (`payments/` + `network` = `payments/network`). Inspect with `writ repo list` and `writ repo show NAME`.
 
-```
-$ writ repo list
-NAME  PROJECT           PATH      BRANCH  HEAD      STACKS  LAST POLL
-demo  /home/alice/demo  the root  main    42bf997f  1       2026-11-16T03:29:49Z
-```
-
-Use `writ repo show NAME` to list one repository's stacks.
-
-A repository's `prefix` (ending in `/`) prepends to each stack directory (`prefix = "payments/"` + `network` = `payments/network`). Grants and state key off this full name.
-
-### Rules for adding a repository
-
-Writ checks these rules inside the database transaction that stores the repository, so concurrent adds can't both succeed:
+### Transaction rules when adding a repository
 
 | Rule | Detail |
 | --- | --- |
-| Global `admin` scope | Only grants with `envs = ["*"]` count, and their `stacks` patterns must match every depth up to 64 parts (the max for a 128-character name). A pattern of `*` parts matches one exact depth; `stacks = ["**"]` alone covers every depth. On `writ serve --dev`, the `dev` team can add any repository. |
-| Unique names and targets | No two repositories share a `name`, or the same `project` and `path`. |
-| Unique stack names | Stack names are global per control plane because state is stored by stack name. On a collision, pass `--prefix TEAM/` (or `prefix = "TEAM/"`). |
-| Disjoint prefixes | No prefix can start with another's (`payments/` and `payments/eu/` are refused together). Two repositories can share the exact same prefix, or one can have none. Pinned `repo` blocks follow the same rule; offending blocks are skipped and logged. |
-| No stack under another's prefix | An unprefixed stack `a/x` is refused next to a repository with prefix `a/`, and the reverse. Polling enforces this on new commits: Writ refuses the commit, keeps the previous head, and records the error until fixed. |
+| Global `admin` | Needs `envs = ["*"]` and `stacks` matching all 64 depths (e.g. `["**"]`). In `--dev`, `dev` team can add any repo. |
+| Unique names and targets | No duplicate `name`, or duplicate `project` + `path`. |
+| Unique stack names | Stack names are global per server. Pass `--prefix TEAM/` on collisions. |
+| Disjoint prefixes | Can't nest (`payments/` vs `payments/eu/`). Same prefix or unprefixed is allowed; bad pinned blocks are skipped and logged. |
+| No stack under another prefix | Unprefixed `a/x` conflicts with prefix `a/` (and vice versa). Polling rejects bad commits and keeps the previous head. |
 
 ### What a stack can't contain
 
-Before OpenTofu runs, Writ refuses a commit or stack for any of these:
-
 | Rule | Refused |
 | --- | --- |
-| Files | Missing `.terraform.lock.hcl`; committed `.terraform/` directory; any `.tf.json` or `.tofu.json` file; any symlink under `path`. Submodules are ignored. |
-| Backend | Anything except an empty `backend "http" {}` or an allow-listed `backend "s3"` ([AWS roles, credentials, and S3 state](aws-credentials.md#s3-backend-rules)). Missing backends and `cloud {}` are refused. |
-| Module `source` | Non-literal sources, or anything other than: a relative path (`./`, `../`) inside `path`; a registry address (`[HOST/]NS/NAME/SYS[//SUBDIR]`); or a remote address (`git::`, `hg::`, `s3::`, `gcs::`, `http::`, `https::`, `github.com/`, `bitbucket.org/`). |
-| Module address parts | Any query parameter other than literal `ref` and `depth` (so `checksum`, `archive`, `filename`, `sshkey`, `rev`, S3 credential params, and so on), `#` fragments, `file:` (even percent-encoded), backslashes, absolute paths, `~`, Windows and UNC paths, `oci://`. |
-| Size and fetch limits | `1 MiB` per `.tf`, `.tofu`, `.tfvars`, or lock file; `16 MiB` per other file; `2,000` files or `64 MiB` across a stack and local modules; `2,000` lock files (`16 MiB` total); `20,000` tree entries; `1 MiB` per tree page; `8 MiB` per other API response; `10s` per Git host HTTP call. |
+| Files | Missing `.terraform.lock.hcl`; `.terraform/`; `.tf.json`/`.tofu.json`; symlinks under `path`. Submodules ignored. |
+| Backend | Anything except empty `backend "http" {}` or allow-listed `backend "s3"` ([S3 backend rules](aws-credentials.md#s3-backend-rules)). Missing backend and `cloud {}` refused. |
+| Module `source` | Non-literals, or anything outside: relative paths (`./`, `../`) inside `path`; registries (`[HOST/]NS/NAME/SYS[//SUBDIR]`); remote `git::`, `hg::`, `s3::`, `gcs::`, `http::`, `https::`, `github.com/`, `bitbucket.org/`. |
+| Module address parts | Query params besides literal `ref` and `depth` (`checksum`, `archive`, `filename`, `sshkey`, `rev`, S3 params), `#`, `file:` (even percent-encoded), backslashes, absolute/`~`/Windows/UNC paths, `oci://`. |
+| Size and fetch limits | `1 MiB` per `.tf`/`.tofu`/`.tfvars`/lock; `16 MiB` other file; `2,000` files or `64 MiB` total; `2,000` lock files (`16 MiB`); `20,000` tree entries; `1 MiB` tree page; `8 MiB` API response; `10s` per HTTP call. |
+
+## Default branch planning
+
+On a new default-branch head, Writ diffs stack sources and local modules and plans changed stacks in envs with prior state or a prior successful plan.
+
+- Source read errors retry at the same head; after two failed polls and 5 minutes, Writ advances the head and surfaces the error on the plan page.
+- Tracked stacks re-check when a plan expires or an apply ends. No-change plans wait for source changes or applies; refusals wait for the next head; failures retry and fire `plan-failed` once.
+- Only default-branch plans can apply, checking the live head and allowing unrelated commits.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| `409 usage: the config pins the repositories with repos` | `repo` blocks disable `POST /v1/repos`. Edit the config and restart `writ serve`. |
-| Stack name collision (`409`) | Another repository defines that stack. Set `--prefix TEAM/` or `prefix = "TEAM/"`. |
-| Prefix overlap refused | Prefixes can't nest (`payments/` and `payments/eu/`). Pick disjoint prefixes. |
-| `writ repo add .` fails with a Git ownership error | `writ serve --dev` ignores global `safe.directory`. The repository must be owned by the user running it. |
-| Commit refused for symlinks or a missing lock file | Remove symlinks under `path` and commit `.terraform.lock.hcl` in every stack directory. |
-| `404` adding a GitHub repository | The repository doesn't exist, or the fine-grained token lacks access to it (GitHub returns `404` for both). |
-| `the forge limits the rate of calls until ...` | GitHub rate-limited this Git host (primary or secondary). `writ serve` waits until the time shown and resumes at the next poll. |
-| `404` adding a GitLab project | The project doesn't exist or the read token lacks Reporter + `read_api` access. Check `FORGE/PROJECT` and token permissions. |
+| `409 usage: the config pins the repositories with repos` | `repo` blocks disable `POST /v1/repos`. Edit config and restart. |
+| Stack collision (`409`) | Set `--prefix TEAM/` or `prefix = "TEAM/"`. |
+| Prefix overlap refused | Use non-nesting prefixes. |
+| `writ repo add .` Git ownership error | Repo must be owned by the `--dev` user (`safe.directory` is ignored). |
+| Refused for symlinks / missing lock file | Remove symlinks under `path` and commit `.terraform.lock.hcl`. |
+| `404` adding GitHub or GitLab repo | Check `FORGE/PROJECT` and read token permissions. |
+| `the forge limits the rate of calls until ...` | GitHub rate limit active; resumes after the shown time. |
 
 ## Next steps
 
-- [Set up GitHub Actions](../ci/github-actions.md) or [Set up GitLab CI](../ci/gitlab-ci.md): generate CI workflows and server config.
-- [Server config: forge and repo](config.md#forge-and-repo): full key reference.
-- [API: Repository routes](api.md#repository-routes): HTTP API behind `writ repo add`.
-
-## Default branch planning
-
-After a poll sees a new default-branch head, Writ compares each stack's sources and local modules. It plans changed stacks in environments where it has the stack's state or where a plan succeeded.
-
-Writ retries a stack source read error at the same head. If the read still fails after two failed polls and at least five minutes since the first failure, Writ treats the stack as changed and advances the repository's head. The plan reads the new head's stack sources and shows any error on the plan page.
-
-Writ checks tracked stacks again when a plan expires or an apply ends. A plan with no changes waits for the next source change or apply. A refusal waits for the next head. Writ retries failures and sends a `plan-failed` notification for the first failure in the series.
-
-Writ can replace a plan rejected in an older version by planning the same sources again.
-
-Only plans from the default branch can apply. The apply checks the live branch head and allows commits that leave the stack's sources alone.
+[GitHub Actions](../ci/github-actions.md) · [GitLab CI](../ci/gitlab-ci.md) · [Server config](config.md#forge-and-repo) · [API repository routes](api.md#repository-routes)

@@ -1,31 +1,27 @@
 # Errors
 
-Every error Writ prints carries a `class` (such as `saved-plan` or `denied`) so scripts and agents can branch reliably while humans read the message.
+Every error Writ prints carries a `class` (such as `saved-plan` or `denied`) so scripts can branch reliably while humans read the message.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | Succeeded. |
-| `1` | Operation failed: diagnostic, refused/failed plan or apply, server refusal, or runtime error. |
-| `2` | Invalid command line or preconditions (unknown flag, missing arg, non-stack directory, no control plane). |
+| `1` | Operation failed: diagnostic, refused or failed plan/apply, server refusal, or runtime error. |
+| `2` | Invalid command line or preconditions (unknown flag, missing arg, non-stack dir, no control plane). |
 | `130` | Interrupted by `SIGINT` or `SIGTERM`. |
 
-With `--json`, stdout always contains one JSON document on exit codes 0, 1, and 2 ([JSON output](json-output.md)).
+With `--json`, stdout carries one JSON document on exit codes `0`, `1`, and `2` ([JSON output](json-output.md)).
 
 ## How an error looks
 
-Server refusals print `error: CLASS: MESSAGE`. With `--json`, stdout carries the server document. See [Diagnostic](json-output.md#diagnostic).
-
-Local file checks (`writ serve --check`, `writ import bulk`) print `error[CLASS] FILE:LINE:COL`:
+Server refusals print `error: CLASS: MESSAGE` ([Diagnostic](json-output.md#diagnostic)). Local file checks (`writ serve --check`, `writ import bulk`) print `error[CLASS] FILE:LINE:COL`, and invalid CLI invocations print to stderr and exit `2`:
 
 ```
 $ writ serve --config bad.hcl --check
 error[syntax] bad.hcl:1:6
   unclosed configuration block: There is no closing brace for this block before the end of the file. This may be caused by incorrect brace nesting elsewhere in this file
 ```
-
-Invalid CLI invocations print to stderr and exit 2:
 
 ```
 $ writ plan
@@ -37,123 +33,62 @@ Output of real runs, 2026-11-16.
 
 ## Classes at a glance
 
-| Class | Meaning | Exit code | HTTP status |
+| Class | Meaning | Exit | HTTP status |
 | --- | --- | --- | --- |
-| [`usage`](#usage) | Caller's CLI arguments or request are wrong | `2` for bad CLI flags, arguments, or preconditions; `1` for server refusals or timeouts | `400`, `404`, `405`, `409`, `413`, `429` |
-| [`auth`](#auth) | Missing or invalid token, or spent CI token | `1` | `401` |
-| [`denied`](#denied) | Grant required | `1` | `403` |
-| [`policy`](#policy) | Mandatory Rego policy refused the apply | `1` | `403` |
-| [`state`](#state) | Plan stale/expired/`no-changes`, stack busy, or key closed | `1` | `409` (`404` when `writ state adopt` specifies an unknown version or serial) |
-| [`saved-plan`](#saved-plan) | Plan sources don't match or branch moved | `1` | `409` |
-| [`state-io`](#state-io) | Database/audit write failed or apply response lost | `1` | `503` (`502` when an IdP fails to start sign-in) |
-| [`provider`](#provider) | Provider, lock file, S3 read, or Git host failed | `1` | `502` (Git host failure), `503` with `Retry-After` (Git host rate limit), or `409` (S3 adoption read failure) |
-| [`tofu-error`](#tofu-error) | An OpenTofu step failed | `1` | Plan or run document |
-| [`internal`](#internal) | Local I/O error or bug | `1` | `500` |
-| [`syntax`](#syntax) | Server config HCL failed to parse | `1` | none |
+| [`usage`](#usage) | Bad CLI args, request, timeout, or rate/concurrency limit | `2` / `1` | `400`, `404`, `405`, `409`, `413`, `429` |
+| [`auth`](#auth) | Missing, invalid, expired, or spent token | `1` | `401` |
+| [`denied`](#denied) | Missing grant or CI attempted apply | `1` | `403` |
+| [`policy`](#policy) | Rego policy refused apply | `1` | `403` |
+| [`state`](#state) | Stale/expired/`no-changes` plan, busy stack, or version mismatch | `1` | `409` (`404` on unknown version/serial in `adopt`) |
+| [`saved-plan`](#saved-plan) | No saved plan, or sources/branch moved | `1` | `409` |
+| [`state-io`](#state-io) | Control DB/audit write failed, IdP start failed, or reply lost | `1` | `503` (`502` on IdP start failure) |
+| [`provider`](#provider) | Provider, lock file, S3 read, or Git host failed | `1` | `502`, `503` + `Retry-After`, `409` (S3 adoption) |
+| [`tofu-error`](#tofu-error) | OpenTofu plan or apply failed | `1` | Plan or run document |
+| [`internal`](#internal) | Local I/O error or server bug | `1` | `500` |
+| [`syntax`](#syntax) | Server config HCL parse error | `1` | none |
 
-Capitalized words in the messages below are placeholders. See [API](../server/api.md) for HTTP error details.
+See [API](../server/api.md) for HTTP error details.
 
 ## `usage`
 
-Common messages:
-
-- `plan runs on the control plane: writ plan --remote`
-- `no control plane: start one with writ serve --dev, or sign in to your team's with writ login URL`
-- `no plan ID`, `no route METHOD PATH`, `limit must be 1 to 200`
-- `plan ID is of env ENV, which this config no longer serves`
-- `the config pins the repositories with repos, so they are added there and reviewed with the config`
-- `more than N requests a second from PRINCIPAL`
-- `writ serve is running N applies; try again when one ends`
-- `the apply ran past limits.apply_timeout, DURATION: OpenTofu was interrupted, started no more changes, and wrote the state it reached; plan again`
-
-**Recovery:** Fix the flags or request per the message (`writ help`), or retry after `429`.
+Bad CLI flags or preconditions (missing `--remote`, no control plane), unknown plan/route, `limit` outside `1` to `200`, unserved env, pinned `repos` config, rate limit (`429`), `limits.applies` cap, or `limits.apply_timeout` (OpenTofu stops starting new changes and saves reached state). Fix flags (`writ help`), plan again after an apply timeout, or retry after `429`.
 
 ## `auth`
 
-Common messages:
-
-- `no token: sign in with writ login, or send Authorization: Bearer with the OIDC token of a CI job`
-- `the Authorization header is not Bearer TOKEN`
-- `the session ended, ran out, or is not one writ login gave: sign in again with writ login URL`
-- `the sign-in is unknown, finished, or ran out: run writ login again`
-
-**Recovery:** Re-run `writ login`, or re-run the CI job for a fresh OIDC token ([API](../server/api.md)).
+Missing token, non-`Bearer` `Authorization` header, expired/revoked session, spent CI token, or expired sign-in flow. Run `writ login URL`, or re-run the CI job for a fresh OIDC token ([API](../server/api.md)).
 
 ## `denied`
 
-Common messages:
-
-- `You may not apply to STACK@ENV. Ask an administrator to check your apply grants and risk classes.`
-- `A person applies merged plans in Writ. Remove the CI apply job. Open the default-branch plan in Writ, or run writ apply --remote PLAN_ID from a signed-in session.`
-
-**Recovery:** Check your apply grants ([Plan and apply](../use/plan-and-apply.md)).
+Missing `apply` grant on the stack, environment, or plan risk classes, or a CI job tried to apply (only people apply merged plans). Check `writ whoami` and apply from a signed-in session ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `policy`
 
-The apply refusal gives the policy decision and one diagnostic per result (`OUTCOME: [SET] MESSAGE`).
-
-Update the stack code to satisfy the rule, or give a reason for an [eligible override](../use/plan-and-apply.md#apply-with-an-override).
+Returns the verdict and one diagnostic per rule (`OUTCOME: [SET] MESSAGE`). Fix code for mandatory denies, or pass a reason for an [eligible override](../use/plan-and-apply.md#apply-with-an-override).
 
 ## `state`
 
-Common messages:
-
-- `A newer plan replaced this one. Open the newer plan.`
-- `This plan expired. Plan again.`
-- `This plan changes no resource`
-- `Writ could not verify that plan ID still matches state. Plan again.`
-- `Another run is applying to STACK@ENV. Try again when it ends.`
-- `plan ID is a drift check of STACK@ENV, which writ serve never applies: plan the stack to change it`
-- `state version N of STACK@ENV is not its newest, version N: adopt the newest`
-- `an apply of STACK@ENV runs, which may write a newer state: adopt after it ends`
-
-**Recovery:** Plan again, wait for the active apply, or adopt the newest state. See [Why a ready plan can still be refused](../concepts/how-writ-works.md#why-a-ready-plan-can-still-be-refused).
+Replaced, expired, or `no-changes` plan; moved state; active apply on `STACK@ENV`; attempting to apply a drift check; or `writ state adopt` on an older state version or during an apply. Plan again, wait for the apply, or adopt the newest state ([Why a ready plan can still be refused](../concepts/how-writ-works.md#why-a-ready-plan-can-still-be-refused)).
 
 ## `saved-plan`
 
-Common messages:
-
-- `This plan has no saved plan. Plan the commit again.`
-
-**Recovery:** Plan the current default branch ([Plan and apply](../use/plan-and-apply.md)).
+The plan has no saved plan (such as a `preview` plan) or sources no longer match the default branch. Plan the current default branch ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `state-io`
 
-Common messages:
-
-- `the control database failed; the request id is ID`
-- `the control database failed as run ID began, and no run started: run the command again; the request id is ID`
-- `the control database failed as run ID began, and writ serve cannot tell whether it started: run the command again, which answers with the run if it started; the request id is ID`
-- `the apply request got no answer after 5 tries: ERROR; run the command again, which starts no second run`
-- `the identity provider of issuer ISSUER did not start a sign-in: REASON`
-
-**Recovery:** Retry later. An apply sent again starts no second run ([Plan and apply](../use/plan-and-apply.md)). Give admins the request ID.
+Control DB or audit write failed (`request id`), apply got no answer after 5 tries, or an IdP failed to start sign-in. Retry later and share the request ID with admins; re-running `writ apply --remote` never starts a second run ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `provider`
 
-Common messages:
-
-- `WHAT: the forge answered STATUS`
-- `WHAT: the forge limits the rate of calls until TIME, so writ serve sends it none before then` (GitHub's rate limit: `writ serve` won't call that Git host before `TIME`, at most an hour away)
-- `the lock file is over N bytes, so a plan of the stack is refused`
-- `provider SOURCE finds no TYPE with that import id`
-- `N objects could not be imported, so nothing was written`
-
-**Recovery:** Check Git host availability and read token, refresh `.terraform.lock.hcl` with `tofu providers lock`, or fix the `writ import bulk` selection ([Import existing objects](../use/import.md)).
+Git host error or GitHub rate limit (paused until `TIME`, at most 1h), oversized `.terraform.lock.hcl`, S3 adoption read error, or missing `writ import bulk` target. Check Git host access, run `tofu providers lock`, or fix import targets ([Import existing objects](../use/import.md)).
 
 ## `tofu-error`
 
-OpenTofu returned an error while planning or applying. Open the plan or run to read the masked diagnostics, then fix the reported cause and plan again.
+OpenTofu failed while planning or applying. Open the plan or run to read masked diagnostics, fix the cause, and plan again.
 
 ## `internal`
 
-Common messages:
-
-- `writ serve hit a bug; the request id is ID`
-- `the mask could not read the saved plan, so the run keeps none of OpenTofu's events: REASON`
-
-**Recovery:** Fix any local file permission reported, or report bugs with the request ID and server log or stderr stack trace.
+Local I/O error, server bug (`request id`), or mask failure reading a saved plan. Fix local permissions, or report the bug with the request ID and server log or stack trace.
 
 ## `syntax`
 
-HCL parse error in server config. Fix the reported file, line, and column and verify with `writ serve --config FILE --check` ([Server config](../server/config.md)).
+HCL parse error in server config. Fix the file, line, and column, then run `writ serve --config FILE --check` ([Server config](../server/config.md)).

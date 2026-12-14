@@ -1,56 +1,44 @@
 # Plan and apply
 
-Plan a change before you merge it. After the merge, Writ plans the default branch. A person with an apply grant opens the plan and applies the [saved plan](../concepts/glossary.md).
-
-See [How Writ works](../concepts/how-writ-works.md) for plan statuses, staleness checks, and risk classes.
+Plan a change before you merge it. After merging, Writ plans the default branch so someone with an `apply` grant can apply the [saved plan](../concepts/glossary.md). See [How Writ works](../concepts/how-writ-works.md) for plan statuses, staleness checks, and risk classes.
 
 ## Before you begin
 
-- A running `writ serve` (or `writ serve --dev`) with your [repository added](../server/repositories.md).
-- A [`writ login`](../cli/using-the-cli.md) session, a dev server, or a GitHub Actions or GitLab CI ID token.
-- Grants for the action (`plan`, `apply`, or `override`) and for the plan's [risk classes](../concepts/glossary.md). Check your grants with `writ whoami`.
+- Running `writ serve` (or dev server from [Quick start](../get-started/quick-start.md)) with a [registered repository](../server/repositories.md).
+- A [`writ login`](../cli/using-the-cli.md) session, dev server, or GitHub Actions / GitLab CI ID token.
+- Grants for `plan`, `apply`, or `override` plus the plan's [risk classes](../concepts/glossary.md) (`writ whoami`).
 
 ## 1. Plan a commit
 
-1. From a clean Git working tree of a registered repository, run:
+- **Local checkout** (from the stack's directory):
 
-   ```sh
-   writ plan --remote --env prod
-   ```
+  ```sh
+  writ plan --remote --env prod
+  ```
 
-   Run it from the stack's directory. Writ sends the checked-out commit when:
+  Writ derives repo and stack from the directory; omit `--env` when one readable environment has state (defaults to `dev` under `--dev`). The working tree must be clean under the repo's `path` with `HEAD` on a remote branch (`git branch -r --contains HEAD`). Don't pass `--repo` or `--commit` locally. Branch plans end `preview` and never apply.
 
-   - the repository is registered and the stack sits under its `path`;
-   - no file under the repository's `path` differs from `HEAD`;
-   - for a remote Git host, a remote branch in your clone contains the commit (`git branch -r --contains HEAD`). Push the commit, or run `git fetch` if someone else pushed it.
+- **In CI** (no checkout needed; on GitLab CI pass `--commit "$CI_COMMIT_SHA"`, `--repo` optional):
 
-   Writ works out the repository and the stack from the directory. If you pass `--stack`, it must match the stack's name there. Don't pass `--repo` or `--commit`: either one selects a commit to plan, which only a CI job can do. You can leave out `--env` when exactly one environment has state you can read for the stack. Under `writ serve --dev`, `--env` defaults to `dev`.
+  ```sh
+  writ plan --remote --env prod --stack app --repo infra --commit "$GITHUB_SHA" --slot-wait 15m
+  ```
 
-   A plan of a branch is a preview. Writ applies only plans of the default branch.
+- **Default branch** from anywhere (same as **Plan again** in the [control UI](control-ui.md); CI can't use `--default-branch`):
 
-2. In CI, with no checkout, pass `--stack` and `--commit`:
+  ```sh
+  writ plan --remote --env prod --stack app --repo infra --default-branch
+  ```
 
-   ```sh
-   writ plan --remote --env prod --stack app --repo infra --commit "$GITHUB_SHA" --slot-wait 15m
-   ```
+  `writ serve` reads the default branch's head from the Git host (`--repo` is optional when one repo has the stack).
 
-   On GitLab CI, pass `--commit "$CI_COMMIT_SHA"` (`--repo` is optional in GitLab CI).
-
-3. To plan what's merged, from anywhere, pass `--default-branch`:
-
-   ```sh
-   writ plan --remote --env prod --stack app --repo infra --default-branch
-   ```
-
-   `writ serve` reads the newest commit of the repository's default branch from the Git host itself, so you send no commit and it never plans a stale one. The plan records that branch as its ref. `--repo` is optional when one repository has the stack. **Plan again** in the [control UI](control-ui.md) sends the same request. A CI job always plans its own commit and can't use the flag.
-
-`writ serve` fetches the commit from the Git host, runs `tofu plan -lock=false`, masks secrets, evaluates policies, and returns the plan ID.
+Every plan fetches the commit, runs `tofu plan -lock=false`, masks secrets, evaluates policies, and returns a plan ID.
 
 ## 2. Apply a plan
 
-Applying requires `apply` on the plan's `stack@env` and on every risk class in the plan, from one grant or several. `writ serve` decrypts the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan and runs `tofu apply` with `apply_role` and its own UID from `provider_uids`.
+After merging, Writ plans each changed stack (including local modules) in environments with state or a prior successful plan; for a new environment, run `writ plan --remote --default-branch` ([Add a repository](../server/repositories.md#default-branch-planning)).
 
-### Apply by ID
+Apply from the [control UI](control-ui.md) (**Apply this plan**) or by ID from a signed-in CLI:
 
 ```
 $ writ apply --remote 931d8c004160c9e54cd554d70d1df149
@@ -61,58 +49,41 @@ Run VL7RNRTHG3SYT7GRXC5O23VWV6 of plan 931d8c004160c9e54cd554d70d1df149 for dev 
 
 Excerpt under `writ serve --dev`, 2026-11-16.
 
-The CLI follows the run until it finishes, and writes the run's log to stderr as it goes: one line when OpenTofu starts, completes, or fails each resource, such as `random_pet.p: create complete after 2s`. Stdout still gets the run once it ends, so `--json` output is unchanged.
-
-Each poll asks `writ serve` to hold the request for at most 25 seconds, under the 60 seconds after which a load balancer commonly ends a request. When a poll gets no answer, or a `502`, `503`, or `504` page from a proxy, the CLI says so on stderr and polls again after 2 to 16 seconds; it stops after 10 such polls in a row. It exits 0 when the run applied and 1 when it failed. One Ctrl-C detaches without stopping the run on the server; inspect it later with `writ show --remote RUN`.
-
-### Apply only the default branch's plan
-
-Review and merge the change on the Git host. Writ plans each changed stack in the environments where it has state or a prior successful plan. This includes changes to local modules.
-
-Open the default-branch plan in the [control UI](control-ui.md) and choose **Apply this plan**. From a signed-in CLI, run `writ apply --remote PLAN_ID`. The stack's sources must still match the default branch's current head. Writ won't apply a review-branch plan: it ends `preview` and keeps no saved plan. A newer review-branch plan leaves the default-branch plan applicable.
-
-If an environment has no prior plan or state, choose **Plan again** or run `writ plan --remote --default-branch`. Writ also plans again when a tracked plan expires or an apply ends. See [Add a repository](../server/repositories.md#default-branch-planning).
-
-## When an answer is lost
-
-A network drop or the 30-second request timeout can cut off an apply request after the server starts the run. A plan applies at most once, so `writ apply --remote` sends the same request again and follows the run the server answers with. If it still gets no answer, run the same command again: it starts no second run. The retry rules are in [API](../server/api.md#repeating-an-apply-request).
+- **Grants and isolation:** Needs `apply` on `stack@env` and every plan risk class. Writ decrypts the [sealed](../concepts/glossary.md) (encrypted with the environment's key) saved plan and runs `tofu apply` with `apply_role` and a `provider_uids` UID.
+- **Default branch only:** Review-branch plans save no plan and never apply; sources must still match the default branch's head.
+- **Follow, detach, retry:** Progress streams to stderr (keeping stdout clean for `--json`), exiting `0` on apply or `1` on failure. Ctrl-C detaches without stopping the run (`writ show --remote RUN` inspects it). Polls wait at most 25s and retry up to 10 consecutive `502`/`503`/`504` or dropped responses (2s to 16s backoff). A plan applies at most once: if a connection drops or hits the 30s timeout mid-request, re-running `writ apply --remote` returns the started run ([API](../server/api.md#repeating-an-apply-request)).
 
 ## Apply with an override
 
-Use an [override](../concepts/glossary.md) when an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies the apply. Your `apply` and `override` grants must each cover the stack, environment, and every risk class in the plan. Only people can use an override.
-
-On the plan page, enter a reason of 10 to 500 characters and choose **Apply with override**. From the CLI, use the plan ID and pass the reason.
+When an [overridable policy](../policies/reference.md#how-policy-decisions-work) denies an apply, a person holding `apply` and `override` grants for the target and risk classes can give a 10 to 500 character reason via **Apply with override** or the CLI:
 
 ```sh
 writ apply --remote ID --override "Emergency certificate rotation, OPS-112"
 ```
 
-Mandatory policy denies and policy evaluation errors block an override. A plan that is ready to apply needs the normal apply action.
-
-Writ shows the reason on the plan and run pages, records it in the audit log, and includes it in configured run notifications.
+Mandatory denies and evaluation errors can't be overridden. The reason appears on plan/run pages, in the audit log, and in run notifications.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| Plan status is `no-changes` | Nothing to apply. |
-| A plan is stale or expired | A newer plan exists, state moved, or `plan_ttl` elapsed. Plan again. |
-| `... is not in a Git work tree` | The directory isn't inside a Git clone. Run `writ plan` from the stack's directory in your clone. |
-| `... is not in a Git work tree that git will read: ...` | The error ends with what git printed. For `detected dubious ownership`, such as a repository on a container mount that another user owns, run `git config --global --add safe.directory PATH`. |
-| `commit 1a2b3c4d is on no remote branch; push it` | Push the commit. If it is pushed already, run `git fetch` so a remote branch in your clone contains it. |
-| `the work tree differs from commit ...` | Commit or stash the changes under the repository's `path`. |
-| `--commit is for CI jobs` | Leave out `--repo` and `--commit`, and run `writ plan` from the stack's directory, or plan the default branch with `--default-branch`. |
-| The server refuses a review branch plan | Merge the change and apply the plan Writ creates from the default branch. |
-| The default branch changed the stack's sources after planning | In the control UI, follow the link to the current plan or choose **Plan again**. In the CLI, use the command in the refusal. |
-| A branch plan failed in CI | Fix the cause and rerun the plan on the branch. The CLI suggests `--default-branch` when retrying a plan of the default branch. |
-| `writ serve, or a proxy before it, answered 504; following run ID again in 4s.` on stderr | A load balancer ended a poll. The CLI keeps following the run; nothing to do. |
-| A policy denies the apply | Read the policy results. Fix a mandatory deny and plan again. For eligible denies, use an override with a reason. |
-| A historical plan has status `rejected` | Read the plan timeline for the reason and plan again. |
+| `no-changes` plan | Nothing to apply. |
+| Stale or expired plan | Newer plan exists, state moved, or `plan_ttl` elapsed; plan again. |
+| `... is not in a Git work tree` | Run `writ plan` from the stack directory in a Git clone. |
+| `... not in a Git work tree that git will read` | Follow git's message (for `dubious ownership`, run `git config --global --add safe.directory PATH`). |
+| `commit ... is on no remote branch; push it` | Push the commit or run `git fetch`. |
+| `the work tree differs from commit ...` | Commit or stash changes under the repo's `path`. |
+| `--commit is for CI jobs` | Omit `--repo` and `--commit` locally, or use `--default-branch`. |
+| Review-branch plan refused | Merge first, then apply the default-branch plan. |
+| Default branch changed after planning | Open the newer plan, click **Plan again**, or run the refusal's command. |
+| `answered 504; following run ID again` | A proxy ended a poll; the CLI keeps following. |
+| Policy denies apply | Fix mandatory denies and plan again, or override eligible denies. |
+| Historical `rejected` plan | Read the plan timeline and plan again. |
 | `429` on apply | `limits.applies` concurrent applies are running ([API](../server/api.md)). |
-| Connection dropped mid-request | Run the same `writ apply --remote PLAN_ID` again. It returns the plan's run if one started. |
+| Connection dropped mid-request | Re-run `writ apply --remote PLAN_ID`; it returns the started run. |
 
 ## Next steps
 
-- [Control UI](control-ui.md): review masked plan diffs and apply merged changes in a browser.
-- [How Writ works](../concepts/how-writ-works.md): plan statuses, staleness checks, risk classes, and runs.
+- [Control UI](control-ui.md): review masked diffs and apply in a browser.
+- [How Writ works](../concepts/how-writ-works.md): plan statuses, staleness, risk classes, and runs.
 - [Errors](../cli/errors.md): error classes and exit codes.

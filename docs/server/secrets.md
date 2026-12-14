@@ -1,67 +1,49 @@
 # Secrets and the mask
 
-`tofu plan` and `tofu apply` can emit sensitive variable values in plan JSON and provider errors. `writ serve` never stores raw OpenTofu output; every document leaving a run passes through Writ's mask.
+`writ serve` never stores raw OpenTofu output. Every document leaving a run passes through Writ's mask, which hides OpenTofu `sensitive` marks and every secret Writ knows. Unmarked values show to anyone who can read the plan or state, whatever the attribute name.
 
-The mask hides what OpenTofu marks sensitive and the secrets Writ knows, wherever they appear. A value OpenTofu doesn't mark shows to anyone who can read the plan, as it would to anyone holding the state, whatever its attribute is named.
-
-> **Warning:** read [Limits](#limits) before relying on the mask for sensitive stacks.
+> **Warning:** Read [Limits](#limits) before relying on the mask for sensitive stacks.
 
 ## Keep secrets out of output
 
-1. Declare every secret variable `sensitive = true`. The mask learns every string value and every number of 6 or more characters, and scrubs them in plain and encoded forms. Shorter numbers and booleans are hidden only where marked, and strings under 6 bytes are replaced only on a whole-value match.
-2. Pass provider credentials and other secrets through `provider_env` files, not HCL literals ([AWS roles, credentials, and S3 state](aws-credentials.md)). The mask learns `provider_env` values on every run.
-3. Don't wrap hashed, encoded, or derived secret values in `nonsensitive()`. The mask can't invert them.
-4. Review plans normally: known secrets display as `(sensitive)`, and changed sensitive paths are listed so reviewers know a secret changed without seeing its value.
+1. Mark every secret variable `sensitive = true`.
+2. Pass provider credentials through `provider_env` files instead of HCL literals ([AWS roles, credentials, and S3 state](aws-credentials.md)).
+3. Don't wrap hashed, encoded, or derived secrets in `nonsensitive()`, since the mask can't invert them.
+4. Review plans normally: known secrets show as `(sensitive)`, while changed sensitive paths stay listed.
 
 ## How it works
 
-The mask produces every output stored or displayed from an OpenTofu run:
+The mask filters masked plans (API, UI, CLI, policy input), plan and apply text/events, [state index](../concepts/how-writ-works.md) rows, [state reads](#state-reads), failure diagnostics, and [egress](run-isolation.md#configure-egress-filtering) hostnames.
 
-- Masked plan documents (API, control UI, CLI, and policy input).
-- Plan text, [OpenTofu's text of each plan](#opentofus-plan-text), apply text, and apply events.
-- [State index](../concepts/how-writ-works.md) rows.
-- State that `writ state list`, `writ state show`, `writ output`, and the control UI's resource page print ([State reads](#state-reads)).
-- Failure diagnostics from plans and applies.
-- Recorded hostnames under [egress](run-isolation.md#configure-egress-filtering).
+Each run seeds a fresh mask with `provider_env` (or `TF_VAR_*` under `--dev`), the state version's [sealed](../concepts/glossary.md) (encrypted with the environment's key) secret set, and temporary AWS `SecretAccessKey`/`SessionToken` values from the [credential broker](aws-credentials.md#loopback-credential-endpoint-and-cloudtrail) (`AccessKeyId` stays visible for CloudTrail; STS credentials aren't saved in secret sets).
 
-Each run creates its own mask loaded with:
+The mask then applies three rules:
 
-- the run's environment values (`provider_env`, or `TF_VAR_*` under `--dev`);
-- the state version's [sealed](../concepts/glossary.md) (encrypted with the environment's key) secret set;
-- every temporary AWS `SecretAccessKey` and `SessionToken` issued by the [credential broker](aws-credentials.md#loopback-credential-endpoint-and-cloudtrail), refreshed before each sweep (`AccessKeyId` stays visible for CloudTrail lookups, and temporary credentials are never saved in state secret sets).
+| Rule | Behavior |
+| --- | --- |
+| 1. OpenTofu's marks | Replaces `sensitive` values (before/after) with `(sensitive)` and learns them plus every `sensitive = true` variable (all strings, numbers >= 6 chars; booleans and shorter numbers hide only where marked). |
+| 2. Value sweep | Sweeps strings, map keys, and numbers for learned secrets in plain, URL, JSON, hex, and base64 forms (catching `nonsensitive(base64encode(var.token))`). Strings < 6 bytes match whole values only. Skips HCL-only structural fields (versions, variable/output names, provider/module blocks, resource types, names, actions, reasons, first replace-path step) so secrets can't skew policy or risk classes; sweeps instance keys as `["(sensitive)"]`. |
+| 3. Key allow-list | Drops plan JSON keys not on Writ's allow-list. |
 
-The mask then applies three rules.
+OpenTofu hides `sensitive` values only in human text, leaving `tofu show -json` and state in plain text. Its marks also miss `nonsensitive()`, `provider_env`, and prior values that lost their mark, which Rule 2 catches.
 
-### Rule 1: OpenTofu's marks
+### Fail-closed bounds and early failures
 
-Any value under a `sensitive` mark (before or after) becomes `(sensitive)`. The mask learns those values and every variable declared `sensitive = true` (all strings, and numbers of 6 or more characters; booleans and shorter numbers are hidden only where marked). Changed sensitive paths are listed so reviewers see that a secret changed.
-
-### Rule 2: value sweep
-
-The mask sweeps every string, map key, and number for every learned secret in plain form plus URL-escaped, JSON-escaped, hex, and base64 encodings, catching values unmarked with `nonsensitive()` (for example `nonsensitive(base64encode(var.token))`). Strings shorter than 6 bytes are replaced only when they match an entire value.
-
-Structural fields set only by HCL config (versions, variable and output names, provider and module definitions, resource types, names, actions, action reasons, and the first step of replace paths) are excluded from value sweeping so a secret spelling `delete` can't corrupt policy inputs or risk classes. Resource instance index keys are parsed and swept as decoded values (`["(sensitive)"]`), because data can populate them.
-
-### Rule 3: key allow-list
-
-Masked plan documents keep only explicitly allow-listed keys; unknown keys are dropped.
+- The mask drops the entire document if distinct learned secrets exceed `4 MiB` or decoding/matching one string costs over `32 MiB`.
+- If a plan fails before JSON exists, Writ keeps only masked severity, summary, file, line, and column (no details or snippets). On S3 stacks, a refused plan loads every secret set Writ keeps for `stack@env` (failing above `4 MiB`) and rewrites quoted instance keys (`["KEY"]`, `[\"KEY\"]`) to `["(sensitive)"]`.
 
 ### State reads
 
-A state read hides what OpenTofu marks sensitive and the secrets Writ knows, and nothing else. Its mask knows the environment's values and the state version's secret set. It hides each path the state's `sensitive_attributes` lists and each sensitive output, then sweeps every secret it knows from the rest. A sensitive output shows only the kind of its type, such as `object`, and never the names of its attributes.
+`writ state list`, `writ state show`, `writ output`, and the UI resource page seed the mask with `provider_env` and the state version's secret set. They hide `sensitive_attributes` and sensitive outputs (showing only the output's type kind, such as `object`, never attribute names), then sweep the rest.
 
-A value OpenTofu doesn't mark shows to anyone with `read` on the stack, as it would to anyone holding the state. Some providers keep a secret unmarked, such as the `result` of a `random_string`. Mark such a value `sensitive` where the stack uses it, or keep it out of state.
-
-Two rules keep a read narrower than the state:
-
-- A read lists a data source's address and shows none of its attributes, and `writ state show` refuses its address. OpenTofu marks nothing a data source read, so `data.terraform_remote_state` holds another stack's sensitive outputs in plain text. A copy of such a value in a resource or an output shows.
-- A person reads a resource's attributes. A CI job's token reads the list of addresses and the outputs, and is refused an address's attributes.
+- **Data sources:** Addresses list, but attributes never show and `writ state show` refuses them (OpenTofu leaves data sources like `data.terraform_remote_state` unmarked; copies in resources or outputs still show).
+- **CI tokens:** Can read addresses and outputs only; resource attributes require a signed-in person.
 
 ### OpenTofu's plan text
 
-Writ keeps the text `tofu show` prints for each OpenTofu plan and shows it on the plan page and in `writ plan --remote` and `writ show ID`. OpenTofu already prints `(sensitive value)` there for every value under a `sensitive` mark. Writ adds one step: it sweeps every line for the secrets the mask knows, as Rule 2 does for the masked plan. It has no rule of its own for what counts as a secret.
+Writ runs `tofu show` inside the [run sandbox](run-isolation.md) on the sealed saved plan (without cloud credentials) for the UI, `writ plan --remote`, and `writ show ID`, then sweeps every line for learned secrets.
 
-OpenTofu prints a secret wherever its mark is gone. This `terraform_data` resource takes a variable declared `sensitive = true`, and OpenTofu prints the prior value of its `output` in full:
+When a prior value loses its mark, OpenTofu prints it in full:
 
 ```text
       ~ output = {
@@ -85,86 +67,42 @@ Writ stores and shows:
 
 The same lines after the mask, in `TestPlanTextHidesWhatTheDocumentHides`, 2026-12-10.
 
-Writ compares the raw plan with the masked plan, value by value. Where the line sweep alone can't hide what the masked plan hides, the whole attribute reads `(sensitive)`:
+Writ also compares raw and masked plans value by value and runs a second verification pass:
 
-- a secret of several lines, which OpenTofu prints as a heredoc;
-- a secret inside a JSON string, which OpenTofu prints through `jsonencode`;
-- a secret shorter than 6 bytes that is a whole value.
+- **Whole-attribute hiding:** Multiline heredoc secrets, secrets inside `jsonencode` strings, and whole-value secrets under 6 bytes replace the entire attribute with `(sensitive)` everywhere it appears. Control characters are escaped.
+- **Comment rewrites:** Masked addresses, raw `# (imported from "ID")` import IDs, and JSON-escaped keys in change reasons (like `a\u0026b`) are rewritten as OpenTofu formats them.
+- **Second pass:** Checks every line (OpenTofu, Go, JSON, and HCL encodings, including `$${` / `%%{`, multiline lines, and JSON strings/keys) for hidden attribute values, rewritten import IDs, and rewritten keys. Values >= 6 bytes can't appear anywhere; shorter values can't appear quoted or as a map key before `=`.
 
-An attribute hidden this way reads `(sensitive)` everywhere that attribute name appears in the plan's text. Control characters in a value are written as escapes, so a value can't act on your terminal.
-
-OpenTofu's comments write a value three ways, and Writ rewrites each one as OpenTofu wrote it:
-
-- a resource address, as the plan's JSON has it;
-- an import ID, with no escaping at all, in `# (imported from "ID")`;
-- an instance key in the reason for a change, as JSON, so `a&b` prints as `a\u0026b` in `# (because key ["a\u0026b"] is not in for_each map)`.
-
-A second pass then reads the result without trusting the first. It looks in every line for three things: each value the first pass hid under an attribute, each import ID it rewrote, and each instance key it rewrote. It doesn't look for the values the line sweep hides, because every line is swept.
-
-For each of the three, it looks for the value, each line of a value with several lines, each string and key inside a JSON value, and each string and key under a map key the mask rewrote. It looks for them as OpenTofu, Go, JSON, and HCL write a string. HCL is how OpenTofu writes an instance key in an address, where `${` prints as `$${` and `%{` as `%%{`.
-
-A value of 6 bytes or more can't appear anywhere in a line. A shorter value can't appear in two places:
-
-- between quotes, which is how OpenTofu prints a whole string;
-- first on a line, after the change symbol and before `=`, which is how OpenTofu prints a map key that reads as a name, as in `+ zq7   = "value"`.
-
-Shorter values are checked only there because the masked plan also replaces a short secret only where it is a whole value: three bytes are part of many ordinary words. If the first pass misreads a line, the second pass drops the text.
-
-The step fails closed. Writ withholds the whole text of a plan when:
-
-- the text isn't in the form OpenTofu 1.13 writes, is not UTF-8, or is larger than 16 MiB;
-- the masked plan hides something with no attribute to hide it under, such as an attribute's own name;
-- an import ID has a line break or another control character, whether or not it is a secret, because OpenTofu prints it raw and its lines could read as anything;
-- the plan imports by resource identity, which OpenTofu prints and the masked plan doesn't contain;
-- the second pass finds a hidden value, a rewritten address, or a rewritten key.
-
-The plan page and the CLI then show a diff Writ builds from the masked plan, and say why. The plan itself is unaffected: its masked plan, policy decision, and saved plan don't depend on the text.
-
-The `tofu show` step that prints the text runs in the [run sandbox](run-isolation.md) on the same sealed copy of the saved plan as `tofu show -json`. Like `tofu init`, it runs without the run's cloud credentials.
-
-### Why Writ masks when OpenTofu already hides sensitive values
-
-OpenTofu hides a `sensitive` value only in the text it prints for people. `tofu show -json` and the state contain the same value in plain text, with the mark stored next to it. Writ stores and serves the JSON as the masked plan, runs policy on it, and builds the state index from state, so Writ has to hide those values itself.
-
-OpenTofu's marks also miss secrets Writ knows. A value passed through `nonsensitive()`, a `provider_env` value, and a prior value that lost its mark all print in full, as the example above shows. The sweep hides them because the mask learned the value, not because OpenTofu marked the place.
-
-### Fail-closed bounds and early failures
-
-Two fail-closed limits drop the entire document rather than risk a leak:
-
-- distinct learned secrets exceeding `4 MiB`;
-- decoding or matching a single string costing over `32 MiB`.
-
-If a plan fails before JSON output exists, Writ keeps only masked diagnostic severity, summary, file, line, and column, never details or snippets (which `error_message` with `nonsensitive()` can populate). On S3 stacks, a refused plan saved no plan so Writ doesn't know which serial it read: its mask loads every secret set Writ keeps for that `stack@env` (failing the plan if distinct secrets exceed `4 MiB`), and quoted instance keys (`["KEY"]` and `[\"KEY\"]`) in failure summaries become `["(sensitive)"]`.
+Writ fails closed and withholds the entire plan text (falling back to a diff from the masked plan, without affecting policy or the saved plan) if the output isn't valid OpenTofu 1.13 UTF-8 or exceeds `16 MiB`, hides something with no enclosing attribute (such as an attribute name), contains a newline or control character in an import ID, imports by resource identity, or fails the second pass.
 
 ## Limits
 
-The mask is an output filter. It catches a secret only if OpenTofu marks it or the mask learned its value. An attribute's name never hides its value. Seven cases remain outside its reach:
+The mask is an output filter: it catches only marked or learned values. Seven cases stay outside its reach:
 
-- **Unmarked secret in an unmarked attribute:** A non-sensitive variable written to a non-sensitive attribute looks like plain text, even under a name such as `password`. So does a secret a provider computes but doesn't mark, such as the `result` of a `random_string`. Mark such a value `sensitive` where the stack uses it.
-- **Transformed secret passed to `nonsensitive()`:** `nonsensitive(sha256(var.token))` produces a derived value the mask can't invert.
-- **Line-wrapped base64:** Base64 decoding runs per line; secrets of 6 bytes or more whose base64 wraps across lines (such as a 64-column PEM body) aren't matched unless marked.
-- **Reformatted numbers:** Numbers match by literal text (`150000` matches `150000.0`, not `1.5e5` or `150,000`).
-- **Prior value of an unmarked `nonsensitive()` attribute:** On update, `before` is swept only against known secrets (the state's secret set, values marked in the plan, and run env).
-- **Unmarked provider return value after apply:** Sealed in state, but visible in the state index if the provider puts it in an indexed attribute such as `id`, and in any attribute that `writ state show` and the control UI's resource page print. So is a copy of a data source's value in a resource's unmarked attribute.
-- **Refused S3 plan against a state with no secret set:** The mask knows nothing of a state with no secret set. If a refused plan's summary quotes a value from such a state outside a quoted instance key (for example an attribute set through `nonsensitive()`, an attribute marked sensitive in state, or a name built from `each.key`), or quotes a key three times or more, that value shows.
+- **Unmarked secrets:** Non-sensitive variables and unmarked provider outputs (like `random_string.result`) show in plain text regardless of attribute name. Mark them `sensitive`.
+- **Transformed secrets in `nonsensitive()`:** Derived values like `nonsensitive(sha256(var.token))` can't be inverted.
+- **Line-wrapped base64:** Matching runs per line, missing wrapped base64 (like 64-column PEM bodies) unless marked.
+- **Reformatted numbers:** Match literal text only (`150000` matches `150000.0`, not `1.5e5` or `150,000`).
+- **Prior unmarked `nonsensitive()` values:** On update, `before` sweeps only against known secrets (secret set, plan marks, run env).
+- **Unmarked provider return values:** Sealed in state, but visible in the state index (if placed in an indexed field like `id`) and in state reads, along with data source copies in unmarked attributes.
+- **Refused S3 plans without a secret set:** Failure summaries can expose unadopted values outside a quoted instance key, or keys quoted three or more times.
 
-The mask is checked by differential and fuzz tests, not formally proven, and those tests don't cover policy messages, notifications, or control UI HTML. The mask of OpenTofu's plan text is checked against recorded `tofu show` output of OpenTofu 1.13.9: each kind of secret (several lines, a backslash, a quote, `&`, `<`, `>`, control characters, short) in each place the text prints a value. A fuzz target mutates those recordings and checks that a text is either refused or free of the plan's secrets.
+Differential and fuzz tests verify the mask and plan-text filter against OpenTofu 1.13.9 recordings, not formal proof, and don't cover policy messages, notifications, or UI HTML.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| A plan or run stores no document | Distinct learned secrets exceeded `4 MiB`, or one string cost over `32 MiB` to decode, so the mask failed closed. Move large sensitive blobs out of inline variables. |
-| A non-secret field shows `(sensitive)` | OpenTofu marks it, or its value matches a secret the mask knows: a sensitive variable, a `provider_env` value, or the state's secret set. A secret shorter than 6 bytes hides only values equal to it. |
-| A secret field shows its value | OpenTofu doesn't mark it and the mask doesn't know it. Declare the variable it comes from `sensitive = true`, or mark the output or the value with `sensitive()`. |
-| A plan page says Writ withheld OpenTofu's text | The mask couldn't hide a value in the text safely, so it kept the text back ([OpenTofu's plan text](#opentofus-plan-text)). Review the diff the page shows. It comes from the masked plan. |
-| `no secret set for state version N` | The state was written outside Writ, before secret sets, or by an apply whose mask couldn't read its plan. Inspect the stack code and run [`writ state adopt`](../use/adopt-state.md). |
-| A derived secret appeared in output | Remove `nonsensitive()` around hashed or multi-line base64 values, and mark source variables `sensitive = true`. |
+| Plan/run stores no document | Learned secrets exceeded `4 MiB` or one string cost > `32 MiB` to decode. Move large secrets out of inline variables. |
+| Non-secret shows `(sensitive)` | Marked by OpenTofu or matches a learned secret (secrets < 6 bytes match whole values only). |
+| Secret shows in plain text | Set `sensitive = true` on its variable or wrap it in `sensitive()`. |
+| Plan text withheld | Text filter failed closed ([OpenTofu's plan text](#opentofus-plan-text)); review the masked-plan diff instead. |
+| `no secret set for state version N` | State came from outside Writ, before secret sets, or a failed mask. Inspect the stack and run [`writ state adopt`](../use/adopt-state.md). |
+| Derived secret leaked | Remove `nonsensitive()` around hashed or multiline base64 values; mark source variables `sensitive = true`. |
 
 ## Next steps
 
-- [Adopt existing state](../use/adopt-state.md): seal secret sets for externally written state.
-- [Security model](../concepts/security-model.md): how masking pairs with credential isolation and audit logging.
-- [Run isolation and egress](run-isolation.md): run sandbox and filesystem view.
-- [How Writ works](../concepts/how-writ-works.md): masked plan review and apply-point checks.
+- [Adopt existing state](../use/adopt-state.md)
+- [Security model](../concepts/security-model.md)
+- [Run isolation and egress](run-isolation.md)
+- [How Writ works](../concepts/how-writ-works.md)

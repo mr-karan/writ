@@ -1,95 +1,49 @@
 # Audit log
 
-Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace any change from plan through apply and state writes without querying Postgres directly.
+Query Writ's [audit log](../concepts/glossary.md) from `/ui/audit`, the CLI, or `GET /v1/audit` to trace plans, applies, and state writes without querying Postgres directly.
 
 ## Before you begin
 
-- A running `writ serve` (or `writ serve --dev`) and a token from `writ login` or CI.
-- Grants matching the rows you want to read:
-  - Rows listing stacks require `read` on every stack in the row.
-  - Environment-only rows require `read` on at least one stack in that environment.
-  - Server-wide rows (server starts, sign-ins and sign-outs, `GET /v1/whoami`, failed auth, repository additions, and older webhook deliveries) require global `admin` (`envs = ["*"]`, `stacks = ["**"]`).
+- Running `writ serve` (or dev server from [Quick start](../get-started/quick-start.md)) with a `writ login` or CI token.
+- Grants: stack rows need `read` on every listed stack; env-only rows need `read` on one stack in that env; server-wide rows (starts, auth events, `/v1/whoami`, repo additions, older webhooks) need global `admin` (`envs = ["*"]`, `stacks = ["**"]`).
 
-## 1. List the newest audit rows
+## 1. Query from the CLI
 
 ```sh
-writ audit --remote
-```
-
-This prints the newest 50 rows your token can read.
-
-## 2. Narrow the log with filters
-
-```sh
-# Follow one plan through apply, and state writes
-writ audit --remote --plan 927b69ec7af23641c68c3ce3cce370ec
-
-# Follow one apply run
-writ audit --remote --run I3EP3I6DTYNC5PMVULSW6JYINL
-
-# Filter by stack and environment (--stack requires --env)
-writ audit --remote --env prod --stack app
-
-# Filter by person ID (from writ whoami)
-writ audit --remote --person gitlab/user/1001
-
-# Filter by operation and RFC 3339 time window
+writ audit --remote                                              # newest 50 readable rows
+writ audit --remote --changes                                    # hide routine reads
+writ audit --remote --plan 927b69ec7af23641c68c3ce3cce370ec      # plan through apply & state
+writ audit --remote --run I3EP3I6DTYNC5PMVULSW6JYINL             # single apply run
+writ audit --remote --env prod --stack app                       # --stack requires --env
+writ audit --remote --person gitlab/user/1001                    # stable person ID
 writ audit --remote --op apply --since 2026-11-19T00:00:00Z --until 2026-11-19T23:59:59Z
 ```
 
-Pass `--changes` to hide routine reads (`op` of `read` or `state-read`, allowed/no-decision `GET`/`HEAD` requests without an op such as `/v1/whoami` or UI page loads, and sign-ins and sign-outs that succeeded) while keeping all writes, webhooks, failed sign-ins, server starts, and refused requests:
+`--changes` hides `read`, `state-read`, allowed read-only `GET`/`HEAD`, and successful sign-ins/sign-outs; it can't combine with `--op read` or `--op state-read`. Valid `--op` values are `read`, `plan`, `apply`, `approve` (historical approvals/rejections), `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, and `hook`.
 
-```sh
-writ audit --remote --changes
-```
+## 2. Page through older rows
 
-`--changes` can't be combined with `--op read` or `--op state-read`. Valid `--op` values are `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, and `hook`. Use `--op approve` to find historical approvals and rejections.
+Pass `--limit` (`1` to `200`, default `50`) and re-run with the printed `--cursor` to fetch the next page.
 
-## 3. Page through older rows
-
-Set `--limit` (1 to 200, default 50). When more rows match, the last line prints a `--cursor` value for the next page:
-
-```sh
-writ audit --remote --limit 2
-writ audit --remote --limit 2 --cursor CURSOR_FROM_PREVIOUS_OUTPUT
-```
-
-## 4. Read the audit log in the control UI
-
-Open **Audit** from the sidebar to see the newest changes. Select **Show reads** to include read requests. Selecting an operation shows all rows for that operation.
-
-Open **Plan timeline** on a plan to see its rows oldest first, including the plan request, policy decision, refusals, and apply outcome. Open **Audit trail** on a run to filter the log to that run. Historical approvals and rejections still appear in the timeline and audit log.
-
-Use **More filters** to choose a stack, person, plan, run, or time range. The person filter displays the name from a matching row beside the stable person ID. The filter URLs are shareable.
-
-Expand a row to see its request and links. A browser plan action and its API request appear as one row. Refusals show a short summary written by Writ. If you made the request or have `admin` on every stack in the row, expand it to see the full reason.
-
-## 5. Query JSON or the HTTP API
+## 3. Query JSON or the HTTP API
 
 ```sh
 writ audit --remote --env prod --stack app --json
-```
-
-```sh
 curl -sS "https://writ.example.com/v1/audit?env=prod&stack=app&limit=50" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /v1/audit` returns `writ.audit/v0`, newest first by default.
+`GET /v1/audit` returns `writ.audit/v0`, newest first by default:
 
 | Parameter | Filter |
 | --- | --- |
-| `plan` | Plan (by ID or ref) plus its historical actions, run, and run state requests |
-| `run` | Single apply run |
+| `plan`, `run` | Plan (ID or ref, plus run and state ops) or single apply run |
 | `env`, `stack` | Environment and stack (`stack` requires `env`) |
-| `person` | Stable person ID (for example `gitlab/user/1001`) |
-| `op` | `read`, `plan`, `apply`, `approve`, `override`, `adopt`, `admin`, `state-read`, `state-write`, `state-lock`, `state-unlock`, `hook` |
-| `changes` | `true` hides routine reads (`read`, `state-read`, allowed read-only `GET`/`HEAD`); incompatible with `op=read` or `op=state-read` |
+| `person`, `op` | Stable person ID (`gitlab/user/1001`) or operation (same values as `--op`) |
+| `changes` | `true` hides routine reads (incompatible with `op=read` or `op=state-read`) |
 | `since`, `until` | RFC 3339 inclusive start and exclusive end |
-| `order` | `newest` (default) or `oldest` |
-| `fold` | `true` omits a browser plan action row when its linked API row also matches |
-| `limit` | `1` to `200` (default `50`) |
-| `cursor` | Opaque encrypted cursor from `next` (invalidated on server restart) |
+| `order`, `fold` | `newest` (default) or `oldest`; `fold=true` omits browser plan rows when their API row matches |
+| `limit`, `cursor` | `1` to `200` (default `50`); encrypted cursor from `next` (invalidated on restart) |
 
 ### Expected output
 
@@ -105,39 +59,37 @@ $ curl -sS "$SERVER/v1/audit?env=dev&stack=app&limit=1" -H "Authorization: Beare
 
 Output under `writ serve --dev` in a loopback-only user namespace, 2026-11-19.
 
+## 4. Read the audit log in the control UI
+
+Open **Audit** (`/ui/audit`) for newest changes first (toggle **Show reads** to include reads; **More filters** adds stack, person, plan, run, and time range with shareable URLs). **Plan timeline** shows a plan's rows oldest first, and **Audit trail** on a run filters to that run. Browser plan actions fold with their API row; expand any row for details.
+
 ## What every row guarantees
 
-`writ serve` commits an audit row before it sends any response. The timeout, the few requests that write no row, and which rows commit with their change are in [API: Every answer waits for its audit row](../server/api.md#every-answer-waits-for-its-audit-row).
+`writ serve` commits each audit row before responding ([API](../server/api.md#every-answer-waits-for-its-audit-row)).
 
-To avoid echoing untrusted input or leaking state:
-
-- Refused rows (`refused`, `denied`, `auth-failed`, `error`) include a `summary`. The API returns it in `reason` and sets `reason_withheld` when it replaces the full reason. The row's principal and admins of every stack in the row can read the full reason.
-- A request made by the control UI includes the browser request ID in `parent_request`.
-- Non-standard HTTP methods are reported as `OTHER`.
-- `state-write` rows omit the state SHA-256 hash from API responses.
-- Client IP addresses are omitted from API responses.
-- Filtering on an unauthorized `env` or `stack` returns an empty page immediately without scanning.
-- Reading the audit log writes its own `read` audit row.
+- Refusals (`refused`, `denied`, `auth-failed`, `error`) return a safe `summary` in `reason` (`reason_withheld: true`) unless you are the principal or `admin` on every listed stack.
+- UI calls carry `parent_request`; non-standard HTTP methods record as `OTHER`; reading the log writes its own `read` row.
+- API responses omit client IPs and `state-write` SHA-256 hashes (both stay in Postgres); unauthorized `env`/`stack` filters return an empty page without scanning.
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
-| Empty result when filtering by `--env` or `--stack` | Your token lacks `read` on that target. Check `writ whoami`. |
-| `400 usage` on `--cursor` | Cursors are encrypted with an ephemeral per-process key. Restart queries without `--cursor` after a server restart. |
-| Fewer rows than `--limit` with `--cursor` returned | Each request scans at most 5,000 database rows and skips unauthorized rows. Pass `--cursor` to continue scanning. |
-| `--stack` rejected without `--env` | Always pass `--env` with `--stack`. |
-| Missing `/healthz` or per-IP `429` rows | Exempt by design so floods can't fill the audit table. |
+| Empty result for `--env`/`--stack` | Token lacks `read`; check `writ whoami`. |
+| `400 usage` on `--cursor` | Cursors use a per-process key; restart without `--cursor` after a restart. |
+| Fewer rows than `--limit` with `--cursor` | Scans at most 5,000 rows per request; pass `--cursor` to continue. |
+| `--stack` rejected without `--env` | Pass `--env` with `--stack`. |
+| Missing `/healthz` or per-IP `429` rows | Exempt so floods can't fill the audit table. |
 
 ## Limits
 
-- `/ui/audit` displays 50 rows per page; `writ audit --remote` supports up to `--limit 200`.
-- Client IPs and state SHA-256 hashes are available in the control database. HTTP state backend operations (`state-read`, `state-lock`, `state-unlock`, `state-write`) generate roughly 2 rows per plan and 7 per apply.
-- Writ keeps audit rows indefinitely unless you configure `retention.audit` ([Server config](../server/config.md)).
+- `/ui/audit` shows 50 rows/page; CLI and API allow up to `200`.
+- HTTP state ops (`state-read`, `state-lock`, `state-unlock`, `state-write`) write roughly 2 rows per plan and 7 per apply.
+- Rows stay indefinitely unless `retention.audit` is configured ([Server config](../server/config.md)).
 
 ## Next steps
 
-- [Control UI](control-ui.md): browse the audit log and other operational views in a browser.
+- [Control UI](control-ui.md): browse the audit log in a browser.
 - [API](../server/api.md): full HTTP API, rate limits, and audit commit rules.
 - [Deploy and upgrade](../server/deploy.md): retention and Postgres backups.
-- [Security model](../concepts/security-model.md): how audit logging pairs with secret masking.
+- [Security model](../concepts/security-model.md): audit logging and secret masking.

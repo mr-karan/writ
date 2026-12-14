@@ -1,21 +1,16 @@
 # Write and test a policy
 
-Write a Rego [policy](../concepts/glossary.md), test it locally with `conftest`, and load it into `writ serve`, which evaluates it on each plan's masked document at plan time and again before apply. See [Policy reference](reference.md#how-policy-decisions-work) for how verdicts work.
+Write a Rego [policy](../concepts/glossary.md), test it with `conftest`, and load it in `writ serve`. Writ evaluates policies against each masked plan at plan creation and again before apply ([Policy reference](reference.md#how-policy-decisions-work)).
 
-> **Warning:** a mandatory deny blocks apply, even with `writ apply --remote --override`. Policies load only from server config directories, never from a stack's repository, so a merge request can't weaken them.
-
-> **Warning:** never put secrets in Rego files. Policy text isn't masked, and anyone who can read any stack can read it through `GET /v1/policy`.
+> **Warning:** Mandatory denies block apply even with `--override`. Policies load only from server config directories, never from stack repos. Never put secrets in Rego files; policy text isn't masked and any reader can fetch `GET /v1/policy`.
 
 ## Before you begin
 
-- [`conftest`](https://www.conftest.dev/) installed locally for `conftest verify` and `conftest test`.
-- OpenTofu 1.13.9 and a stack you can plan locally or on `writ serve --dev`.
+- [`conftest`](https://www.conftest.dev/) and OpenTofu 1.13.9 installed locally, plus a stack to plan.
 
 ## 1. Write a rule
 
-Create a policy set directory (for example `policy/baseline`) with rules in `package main`. `deny*` and `violation*` rules block when the set is `mandatory`; `warn*` rules warn. Naming and refusal rules are in [Rules a policy set must follow](reference.md#rules-a-policy-set-must-follow).
-
-Write `policy/baseline/tls.rego` and `policy/baseline/files.rego`:
+Create a policy directory (e.g. `policy/baseline`) in `package main`. `deny*`/`violation*` rules block in `mandatory` sets; `warn*` rules warn ([naming and refusal rules](reference.md#rules-a-policy-set-must-follow)).
 
 ```rego
 package main
@@ -40,9 +35,9 @@ warn_file_permission contains msg if {
 }
 ```
 
-## 2. Unit-test it with `conftest verify`
+## 2. Unit-test with `conftest verify`
 
-Put unit tests in `*_test.rego` files beside your rules. `conftest verify` runs them; `writ serve` ignores them:
+Put unit tests in `*_test.rego` beside your rules (`writ serve` ignores them):
 
 ```rego
 package main
@@ -64,8 +59,6 @@ test_rsa_4096_allowed if {
 }
 ```
 
-Run the bundled examples with `conftest verify`:
-
 ```
 $ conftest verify --policy examples/policy
 57 tests, 57 passed, 0 warnings, 0 failures, 0 exceptions, 0 skipped
@@ -73,30 +66,25 @@ $ conftest verify --policy examples/policy
 
 Output of `conftest verify` 0.71.0, 2026-12-01.
 
-## 3. Test it with `conftest` on an OpenTofu plan
-
-Export a local plan as JSON and run `conftest test`:
+## 3. Test against an OpenTofu plan
 
 ```sh
 tofu show -json plan.out > plan.json
 conftest test --policy policy/baseline plan.json
 ```
 
-For rules that read non-secret fields the mask keeps, `conftest` and `writ serve` return the same verdicts and messages:
+For non-secret fields kept by the mask, `conftest` and `writ serve` return identical verdicts:
 
 ```
 writ serve: deny local_file.key: file_permission is 0777; set 0600, so only its owner reads it | tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
 conftest:   deny local_file.key: file_permission is 0777; set 0600, so only its owner reads it | tls_private_key.key: an RSA key needs 4096 bits, and this one has 2048
 ```
 
-Output of a real run, 2026-11-15.
+Real run, 2026-11-15. `writ serve` masks secrets, adds `input.writ`, and enforces stricter built-ins ([differences](reference.md#writ-serve-and-conftest)).
 
-`writ serve` masks sensitive values, adds `input.writ`, and is stricter about built-in errors, so a rule can pass in `conftest` and deny in `writ serve` ([writ serve and conftest](reference.md#writ-serve-and-conftest)).
+## 4. Load in `writ serve`
 
-## 4. Load it in `writ serve`
-
-1. Place the policy directory on the `writ serve` host (for example `/etc/writ/policy/baseline`).
-2. Add a `policy` block to your [server config](../server/config.md):
+1. Copy the policy directory onto the server (e.g. `/etc/writ/policy/baseline`) and add a `policy` block to your [server config](../server/config.md):
 
    ```hcl
    policy {
@@ -107,17 +95,15 @@ Output of a real run, 2026-11-15.
    }
    ```
 
-3. Check the config and compile every policy set against Writ's input schema:
+2. Validate against Writ's input schema, restart `writ serve` (or use `--dev --config FILE`), and verify with `GET /v1/policy`:
 
    ```sh
    writ serve --config /etc/writ/serve --check
    ```
 
-4. Restart `writ serve` (or pass the config to `writ serve --dev --config FILE` locally) and verify loaded sets with `GET /v1/policy`.
-
 ## 5. See a plan denied and a warning shown
 
-Planning a commit with a 2048-bit RSA key and a `0777` file triggers both `deny` and `warn` and exits 1:
+Planning a 2048-bit RSA key and a `0777` file triggers `deny` and `warn`, exits 1, sets `status = "refused"`, and discards the saved plan:
 
 ```
 OpenTofu 1.13.9 plan of net@dev
@@ -132,34 +118,23 @@ Plan: 3 to add, 0 to change, 0 to destroy.
   warn: [examples] local_file.note: file_permission is 0777; set 0600, so only its owner reads it
 ```
 
-Excerpt from a real run, 2026-11-15.
+Excerpt from a real run, 2026-11-15. Raising `rsa_bits` to `4096` leaves only the warning and produces a `ready` plan.
 
-A mandatory deny stores the masked document and decision with `status = "refused"` and discards the saved plan. Raise `rsa_bits` to `4096` and plan again. Only the warning remains and the saved plan has status `ready`.
+## Start from examples
 
-## Start from the examples
-
-`examples/policy` contains a full policy set and unit tests. The [Policy cookbook](cookbook.md) explains each rule, grouped by what it protects:
-
-- [Network](cookbook.md#network): no SSH or RDP from the internet, public ingress only on 80 and 443, no default VPC.
-- [Data](cookbook.md#data): no public S3, encryption at rest, no delete or replace of stateful resources in prod.
-- [Identity](cookbook.md#identity): no administrator policies, IAM users, or `*` principals in trust policies.
-- [Cost and hygiene](cookbook.md#cost-and-hygiene): instance families, regions, tags, and volume sizes.
-- [Change safety](cookbook.md#change-safety): change windows and deletes in prod.
-- [Writ-aware rules](cookbook.md#writ-aware-rules): rules scoped by environment, stack, and team through `input.writ`.
-
-Its files and rules are listed in [Files in `examples/policy`](cookbook.md#files-in-examplespolicy).
+Copy tested rules for network, data, identity, cost, change safety, and `input.writ` scoping from `examples/policy` ([Policy cookbook](cookbook.md), [file list](cookbook.md#files-in-examplespolicy)).
 
 ## Troubleshooting
 
 | Problem | Fix |
 | --- | --- |
 | `rego_type_error: undefined ref: input.planned_values` | Writ omits `planned_values` and `prior_state`. Read `input.resource_changes`, `input.resource_drift`, and `input.output_changes` ([Input](reference.md#input)). |
-| `undefined function ...` in `writ serve --check` | The rule calls a disallowed built-in, such as `http.send`, `time.now_ns`, or `print`. Use `input.writ.now` for time; see [Built-ins](reference.md#built-ins). |
-| Passes in `conftest`, denies in `writ serve` | The rule reads a sensitive value (`"(sensitive)"`), hits a strict built-in error, or reads `input.writ`. |
-| Rule never fires | Check exact strings (`input.writ.environment == "prod"`, not `"production"`) and test with `conftest verify`. |
+| `undefined function ...` on `--check` | Disallowed built-in (`http.send`, `time.now_ns`, `print`). Use `input.writ.now` ([Built-ins](reference.md#built-ins)). |
+| Passes in `conftest`, denies in `writ serve` | Rule reads a masked value (`"(sensitive)"`), hits a strict built-in error, or reads `input.writ`. |
+| Rule never fires | Check exact strings (`input.writ.environment == "prod"`) and test with `conftest verify`. |
 
 ## Next steps
 
-- [Policy cookbook](cookbook.md): tested Rego rules to copy, grouped by what they protect.
-- [Policy reference](reference.md): server config, input schema, allowed built-ins, and process limits.
-- [Server config](../server/config.md): full server configuration reference.
+- [Policy cookbook](cookbook.md): tested rules to copy.
+- [Policy reference](reference.md): config, input schema, built-ins, and limits.
+- [Server config](../server/config.md): full server configuration.

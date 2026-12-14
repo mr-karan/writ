@@ -1,31 +1,26 @@
 # Rotate or merge state keys
 
-Use `writ serve rekey` to reseal HTTP state, saved plans, and secret sets with the current state key. Writ can serve plans and applies while the command runs.
+`writ serve rekey` reseals HTTP state, saved plans, and secret sets with the current state key while Writ stays online. Run it as the Writ OS user so it can read key files and authenticate to Postgres (including peer auth).
 
-Run `rekey` as the Writ user. It needs access to the key files and the control database. With Postgres peer authentication, the operating system user also determines the database identity.
+## Rotate or merge keys
 
-1. Back up the control database and every state key file. Keep encrypted offline copies of the keys. A database backup without its keys is useless for recovering [sealed data](../concepts/glossary.md).
-2. Create a file of 32 random bytes. Store an encrypted offline copy of the new key before continuing. Give the file to the Writ user with mode `0600` and set the top-level `state_key` to its path.
-3. Add the old environment key paths to the top-level `previous_state_keys` list. Remove `key` from each `env` block that should use the shared key. If you replace an existing shared key or move an environment from it to its own `key`, add the shared key's old path to the list too.
-4. Deploy the new config. A missing previous key file stops `writ serve` from starting. Wait for the old server process to stop writing with the previous keys before you start resealing.
-5. Check which data needs resealing.
+1. Back up the control database and all key files offline (encrypted); backups can't recover [sealed](../concepts/glossary.md) (encrypted with the environment's key) data without them.
+2. Create a 32-byte random key file (`0600`, owned by the Writ user), back it up offline, and set top-level `state_key` to its path.
+3. Add retiring keys (old env keys, plus any replaced or split shared key) to top-level `previous_state_keys`, and remove `key` from each `env` moving to `state_key`.
+4. Deploy (missing previous keys block startup) and wait for old server processes to stop writing.
+5. Preview, reseal, and verify:
 
    ```sh
    writ serve rekey --config writ.hcl --dry-run
-   ```
-
-6. Reseal the data.
-
-   ```sh
    writ serve rekey --config writ.hcl
    ```
 
-7. Run the same command again. Wait for every environment and data kind to report zero resealed, raced, opened by no key, and failed. A race means a writer changed or removed a row during the scan. If no key opens a row, add the missing key to `previous_state_keys` and retry.
-8. Remove `previous_state_keys` and deploy. Keep the original keys offline for database backups from before the rotation. Keep them with any archived state or plans from Writ's retired language, which use their original key format.
+   Re-run `writ serve rekey --config writ.hcl` until every environment and data kind reports zero resealed, raced, opened by no key, and failed. (Races are concurrent writes; if no key opens a row, add it to `previous_state_keys` and retry.)
+6. Remove `previous_state_keys` and deploy. Keep old keys offline for pre-rotation backups and archived state or plans from Writ's retired language.
 
-Use `--env NAME` to check or reseal one environment. Omit the flag for the final verification pass. `rekey` ignores `WRIT_ENV`.
+Pass `--env NAME` to target one environment, and omit it for final verification (`rekey` ignores `WRIT_ENV`).
 
-For a dev server, set `state_key` and `previous_state_keys` in its `--config` file and restart it. Give `rekey` a separate HCL file with the same key paths and a `database` setting that points to the dev server's SQLite file or Postgres URL. Relative paths resolve from the config file that contains them.
+For a dev server, set `state_key` and `previous_state_keys` in its `--config`, restart it, and pass `rekey` a separate HCL file with `database` (SQLite path or Postgres URL; relative paths resolve from that file):
 
 ```hcl
 database = "/path/to/dev/control.db"
@@ -35,13 +30,10 @@ previous_state_keys = ["/path/to/dev/keys/dev.key", "/path/to/dev/keys/test.key"
 
 ## Roll back to per-environment keys
 
-Keep the new key from the step 4 deploy onward. As soon as that config is active, Writ uses the new key to seal state versions, saved plans, and secret sets for the environments that switch to it.
+Keep the new shared key from step 4 onward, since new writes use it immediately.
 
-1. Restore each environment's `key`, remove `state_key`, and add the shared key's path to `previous_state_keys`. Keep any previous keys the rotation still needs. Create and back up an individual key for each environment added during the rotation.
-2. Deploy that config with the current binary. Wait for the server process using the shared key for writes to stop.
-3. Run `writ serve rekey --config writ.hcl`, then run it again. Confirm that every count for resealed, raced, opened by no key, and failed is zero on the verification pass.
-4. Remove `previous_state_keys` and deploy. Key rotation preserves the database schema, so you can use an older binary that supports that schema.
+1. Restore per-env `key` paths (adding backed-up keys for new environments), remove `state_key`, and list the shared key plus any needed old keys in `previous_state_keys`.
+2. Deploy on the current binary, wait for shared-key writers to stop, and run `writ serve rekey --config writ.hcl` twice until all four counts are zero.
+3. Remove `previous_state_keys` and deploy (the schema is unchanged, so older compatible binaries work).
 
-For a dev server, removing `state_key` from its dev config restores the `keys/ENV.key` paths. Remove `state_key` from the separate rekey config too, and list each environment's path as an `env` key override there.
-
-Restoring the pre-rotation database backup discards every state version written after that backup. Restore it with its original keys only if no apply or other state write ran after the backup.
+On a dev server, remove `state_key` from both dev and rekey configs (restoring `keys/ENV.key`) and list per-env `key` overrides in the rekey config. Restoring a pre-rotation database backup discards later state versions; use it with original keys only if no writes ran afterward.
