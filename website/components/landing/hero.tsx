@@ -12,11 +12,8 @@ export function Hero() {
             Self-hosted control plane for OpenTofu
           </h1>
           <p className="hero-sub">
-            Review plans in CI without giving it cloud credentials. After you merge, sign in to apply the new plan from
-            the default branch.
-          </p>
-          <p className="hero-bridge">
-            You can keep your Terraform lock file and existing S3 state when switching to OpenTofu 1.13.9.
+            Review plans in CI without giving it cloud credentials. After you merge, Writ creates a fresh plan that only
+            an authorized teammate can apply.
           </p>
           <div className="hero-actions">
             <Link
@@ -38,7 +35,7 @@ export function Hero() {
         <div id="try" className="hero-try">
           <div className="try-box">
             <div className="try-head">
-              <h2 className="try-heading">Start without a cloud account</h2>
+              <h2 className="try-heading">Run locally</h2>
               <CopyButton text={landing.setupCommands} className="copy-btn" event="copy-setup" />
             </div>
             <pre className="try-pre" tabIndex={0} role="group" aria-label="Install and start Writ locally">
@@ -46,11 +43,11 @@ export function Hero() {
             </pre>
           </div>
           <p className="try-prereq">
-            On Linux or macOS, install curl,{' '}
+            Linux or macOS with curl,{' '}
             <Link className="inline-link" href="/docs/get-started/quick-start#before-you-begin">
               Git
             </Link>
-            , minisign and OpenTofu 1.13.9. The example needs access to registry.opentofu.org.
+            , minisign, and OpenTofu.
           </p>
           <div className="try-links">
             <Link className="link-under" href="/docs/get-started/install">
