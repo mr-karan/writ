@@ -14,18 +14,14 @@
 {{end}}
 
 <section class="card" aria-labelledby="h-pending">
-<div class="card-head"><h2 id="h-pending">Waiting to apply <span class="count">{{template "n" (exact (len .Pending))}}</span></h2></div>
+<div class="card-head"><h2 id="h-pending">Waiting to apply <span class="count">{{template "n" (exact (len .Pending))}}</span></h2><span class="end"><a class="button small" href="{{link "/ui/pending" "env" .Env}}">View waiting plans</a></span></div>
 {{if .Pending}}{{template "pending" .Pending}}{{else}}<p class="empty">{{none "no-apply"}}</p>{{end}}
 </section>
 
 <section class="card" aria-labelledby="h-alerts">
-<div class="card-head"><h2 id="h-alerts">Alerts <span class="count">{{template "n" .AlertCount}}</span></h2></div>
+<div class="card-head"><h2 id="h-alerts">Alerts <span class="count">{{template "n" .AlertCount}}</span></h2><span class="end"><a class="button small" href="{{link "/ui/drift" "env" .Env}}">View drift</a></span></div>
 {{if .Alerts}}
-<ul class="rows alerts">
-{{- range .Alerts}}
-<li><a class="row" href="{{.Href}}"><span class="tone-{{.Tone}}">{{if eq .Tone "bad"}}{{template "icon" "fail"}}{{else}}{{template "icon" "warn"}}{{end}}</span><span class="row-main"><span class="row-title">{{.Kind}}</span> <span class="muted">{{.Subject}}</span>{{if .Detail}}<span class="row-sub msg" data-record="{{.Record}}" data-field="message">{{.Detail}}</span>{{end}}</span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}">{{if eq .AtWord "expires"}}{{since .At}}{{else}}{{ago .At}}{{end}}</time></span>{{end}}</a></li>
-{{- end}}
-</ul>
+{{template "alert-rows" .Alerts}}
 {{if .AlertsMore}}<p class="card-foot">Writ lists the drift alerts of the first 200 stacks and the newest 200 failed runs of each environment, and leaves more out.</p>{{end}}
 {{if .PlansMore}}<p class="card-foot">An environment holds more than 200 plans of one status and Writ read the newest 200, so a plan about to expire may not show here.</p>{{end}}
 {{else if .AlertsMore}}

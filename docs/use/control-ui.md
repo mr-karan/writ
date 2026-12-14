@@ -12,7 +12,9 @@ To turn off `/ui/` on a team server, set `ui { enabled = false }` in [Server con
 
 ## Navigation and pages
 
-The sidebar links to nine sections: **Overview**, **Stacks**, **Runs**, **Plans**, **Repositories**, **Access**, **Policies**, **Audit**, and **Settings**. Live counts appear beside **Stacks** (stacks needing action), **Runs** (plans applying), and **Repositories**. The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button. On screens narrower than `64rem`, the sidebar collapses behind a **Menu** button that opens as an overlay drawer; press `Esc` or click the backdrop to close it.
+The sidebar starts with **Overview**, **Waiting to apply**, and **Drift**. Live counts show the default-branch plans waiting to apply and the stacks with drift or failed drift checks across environments you can read. **Stacks**, **Runs**, and **Repositories** also show counts for stacks needing action, plans applying, and repositories.
+
+The sidebar footer shows the last repository poll time or poll failure count, a link to your permissions (`/ui/whoami`), and the sign-out button. On screens narrower than `64rem`, the sidebar collapses behind a **Menu** button that opens as an overlay drawer; press `Esc` or click the backdrop to close it.
 
 Press `Ctrl K` (`Cmd K` on macOS), press `/` outside a text field, or click the shortcut button in the sidebar header to open the command palette on any signed-in page. Type to filter pages, the `stack@env` pairs you can read, and recent plans and runs, or paste a full plan ID, plan ref, or run ID to jump straight to it. Move with the arrow keys, open with `Enter`, and close with `Esc`. The palette reads from `GET /ui/palette` through your browser session, so it lists only stacks, plans, and runs your `read` grants cover. It lists the stacks the Overview lists, at most 200, plus those of the 30 newest plans and runs. When the Overview cuts its list, the palette ends its stacks with a link to the Stacks page.
 
@@ -21,6 +23,8 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 | Page | Path | Shows |
 | --- | --- | --- |
 | Overview | `/ui/` | Environment counts, plans waiting to apply, alerts, active plans, and up to 200 stacks with state |
+| Waiting to apply | `/ui/pending` | Default-branch plans waiting to apply, with an environment filter |
+| Drift | `/ui/drift` | Drifted stacks and failed drift checks, with an environment filter |
 | Stacks | `/ui/stacks` | Searchable list of stacks across environments, with stacks needing action first |
 | Stack | `/ui/stack?stack=STACK&env=ENV` | One stack's **Resources** (state index), **Drift**, **Runs**, and **Plans** |
 | Resource | `/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS` | One resource instance's attributes from the newest `http` backend state, masked |
@@ -38,7 +42,15 @@ Every page footer shows when the page loaded (and its auto-reload interval when 
 
 **Overview** (`/ui/`) has environment filter tabs (**All** plus each environment you can read) and three summary cards: **Applying** (plus planning), **Failed** (runs in the last 24 hours), and **Drifted** (out of checked stacks). Below the cards, **Waiting to apply** lists each stack whose default branch's newest plan has not applied yet: one row per `stack@env` with the plan's status (`planning`, `ready`, or `applying`), its change count and risks, the merge request it came from and who merged it (or who started it), the commit, and a **Review and apply** button on a `ready` plan. A stack drops out of the list once its plan applies, fails, expires, or is refused. A stale plan counts as neither waiting nor expiring: the **Plans** column of Stacks, the live counts, and the **Plan expires soon** alerts leave it out. A plan of an older commit made after it, or another attempt at the same commit that fails before Writ saves a plan, leaves the plan in the list. **Alerts** lists drift, failed drift checks, outside writes, failed runs, expiring plans, and failed repository polls. Code drift from the default branch reads "merged code not applied yet: apply the default branch's plan". A change that only undoes an outside change counts as outside. **Applying now**, **Planning now** (when active), and **Stacks with state** appear below **Alerts**.
 
-**Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
+**Stacks** (`/ui/stacks`) lists every readable `stack@env` that has state or a live plan, except a stack whose drift checks stopped because no default branch has it (see [Drift](drift.md)), ordered so stacks needing action come first: running work, failed drift checks, waiting plans, drifted stacks, then the rest. Filter by environment tabs (**All** or one environment) and search by stack name.
+
+### Waiting to apply and Drift
+
+Open **Waiting to apply** or **Drift** from the sidebar, command palette, or the Overview's **Waiting to apply** and **Alerts** cards. Both pages let you filter by environment.
+
+**Waiting to apply** lists every default-branch plan you can read that waits for an apply. Open a row to review the plan.
+
+**Drift** puts outside changes and merged code that still needs an apply under **Drifted**. The **Check failed** group shows why each check failed, including when a stack is missing from its repository's default branch. Open a row for the check's details. Writ lists drift alerts for up to 200 stacks with alerts per environment and says when it leaves checks out.
 
 ### Stack pages
 
@@ -58,7 +70,7 @@ A resource page (`/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS`) shows
 ### Plans
 
 
-**Plans** (`/ui/plans`) lists every plan newest first across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Filter by stack name (the full name), status, and starter (`person`, `ci`, or `writ`), and page through older plans with cursors. The plans that wait for an apply are on the Overview, under **Waiting to apply**.
+**Plans** (`/ui/plans`) lists every plan newest first across environment tabs (**All** and each environment, with live plan counts on each tab). An environment with no stack, no live plan, and no failed run in the last 24 hours gets no tab of its own: **All** still counts it, and `?env=NAME` still opens it. Filter by stack name (the full name), status, and starter (`person`, `ci`, or `writ`), and page through older plans with cursors. Open **Waiting to apply** from the sidebar to see the plans that wait for an apply.
 
 A plan that a newer plan replaced shows `stale` on its page. The page says what replaced it, for example "A newer plan replaced this one. `9c41f0aa`, a plan of `main` made by alice from the CLI." `writ serve` decides which plan replaces which ([How Writ works](../concepts/how-writ-works.md)); the page reports it.
 

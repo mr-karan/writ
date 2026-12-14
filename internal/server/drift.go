@@ -122,15 +122,24 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		return
 	}
 	if errors.Is(err, errDriftNotAtHead) {
-		// A stack that only plans of a merge request's branch read the
-		// state of is no drift target: stop tracking it, with no alert.
-		untracked, uerr := s.store.UntrackUnheld(rctx, c.Ref, c.Env, c.Stack, c.MadeAt)
-		switch {
-		case uerr != nil:
+		action, movedTo, uerr := s.store.UntrackMissing(rctx, c.Ref, c.Env, c.Stack, c.MadeAt)
+		if uerr != nil {
 			log.Error("stop tracking a stack that no default branch holds", "err", uerr)
-		case untracked:
-			log.Info("no default branch holds the stack, and only plans of other branches read its state on S3, so writ serve stops tracking it")
-			return
+		} else {
+			switch action {
+			case control.DriftRetired:
+				log.Info("stopped checking drift for an empty stack and kept its state records")
+				return
+			case control.DriftMigrated:
+				log.Info("stopped checking drift after the S3 state migrated to another stack", "moved_to", movedTo+"@"+c.Env)
+				return
+			case control.DriftBranchOnly:
+				log.Info("stopped tracking S3 state read only by plans of other branches")
+				return
+			case control.DriftHeadChanged:
+				log.Info("discarded the drift check after the poll found the stack at the default head")
+				return
+			}
 		}
 	}
 	var backend string
@@ -162,6 +171,20 @@ func (s *Server) runDrift(c control.DriftCheck) {
 	default:
 		log.Info("drift check found no drift", "plan", c.PlanID, "commit", c.Commit)
 		s.notifyDrift(c, prev, backend)
+	}
+}
+
+func (s *Server) resumeDrift(ctx context.Context, env, stack string, rp control.Repo, dir string) {
+	at, err := s.store.DriftRetiredAt(ctx, env, stack)
+	if err == nil && at > 0 {
+		var head control.Repo
+		head, err = s.driftRepoHead(ctx, rp, dir)
+		if err == nil && head.Name != "" {
+			err = s.store.ResumeDrift(ctx, env, stack, at)
+		}
+	}
+	if err != nil {
+		s.log.Warn("resume drift checks", "stack", stack, "env", env, "err", err)
 	}
 }
 
@@ -206,7 +229,7 @@ func (s *Server) driftFailureFix(message, stack, env, backend string) string {
 // role, and fills c with what the masked plan changes. The saved plan is
 // dropped: no API names it, and nothing applies it.
 func (s *Server) driftPlan(ctx context.Context, c *control.DriftCheck) error {
-	rp, dir, err := s.currentDriftRepo(ctx, c.Env, c.Stack)
+	rp, dir, err := s.currentDriftRepo(ctx, c.Env, c.Stack, true)
 	if err != nil {
 		return err
 	}
@@ -303,12 +326,15 @@ func (e *driftNotAtHead) Unwrap() error { return errDriftNotAtHead }
 // A check can beat the repository poll after a merge. Resolve the live
 // head without publishing it as the indexed head or queuing default
 // branch plans, which the poll owns.
-func (s *Server) currentDriftRepo(ctx context.Context, env, stack string) (control.Repo, string, error) {
+func (s *Server) currentDriftRepo(ctx context.Context, env, stack string, fallbackToIndexed bool) (control.Repo, string, error) {
 	indexed, dir, err := s.driftRepo(ctx, env, stack)
 	switch {
 	case err == nil:
 		fresh, err := s.driftRepoHead(ctx, indexed, dir)
 		if err != nil {
+			if !fallbackToIndexed {
+				return control.Repo{}, "", err
+			}
 			s.log.Warn("check drift at the indexed head", "repo", indexed.Name, "commit", indexed.Head, "err", err)
 			return indexed, dir, nil
 		}

@@ -2,6 +2,17 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.2.1 - 2026-12-14
+
+### Added
+
+- **Waiting to apply** and **Drift** in the control UI sidebar and command palette. Both pages filter by environment and show only plans and stacks you can read. The Drift page lists drifted stacks and shows the reason for each failed check.
+
+### Fixed
+
+- Writ stops checking a stack removed from every default branch when its newest state is indexed and empty. It keeps the state versions and resumes checks when the stack returns to a default branch.
+- Writ stops checking an old stack name when its newest S3 state was migrated to another stack in the same environment. The audit log records why Writ stopped checking a stack.
+
 ## 0.2.0 - 2026-12-12
 
 ### Changed

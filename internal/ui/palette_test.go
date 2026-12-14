@@ -3,6 +3,7 @@ package ui_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,6 +92,9 @@ grant {
 	platform := f.browser()
 	platform.signIn("/ui/")
 	full := readPalette(platform)
+	if want := []paletteEntry{{Label: "Overview", Href: "/ui/"}, {Label: "Waiting to apply", Href: "/ui/pending"}, {Label: "Drift", Href: "/ui/drift"}}; len(full.Pages) < len(want) || !slices.Equal(full.Pages[:len(want)], want) {
+		t.Errorf("palette pages start with %+v, want %+v", full.Pages[:min(len(full.Pages), len(want))], want)
+	}
 	for _, page := range []string{"Overview", "Stacks", "Runs", "Plans", "Repositories", "Access", "Policies", "Audit", "Settings", "Who you are"} {
 		if !hasLabel(full.Pages, page) {
 			t.Errorf("palette pages missing %q", page)
@@ -132,6 +136,14 @@ grant {
 	none := readPalette(outsider)
 	if len(none.Stacks) != 0 || len(none.Plans) != 0 || len(none.Runs) != 0 {
 		t.Errorf("user without read grant saw stacks=%+v plans=%+v runs=%+v", none.Stacks, none.Plans, none.Runs)
+	}
+
+	if _, err := controltest.Raw(t, f.loc).ExecContext(t.Context(), "UPDATE stack_turns SET drift_retired_at = 1 WHERE env = 'prod' AND stack = 'network'"); err != nil {
+		t.Fatal(err)
+	}
+	retired := readPalette(platform)
+	if hasLabel(retired.Stacks, "network@prod") || !hasID(retired.Plans, planID) || !hasID(retired.Runs, runID) {
+		t.Fatalf("retired stack in palette: stacks=%+v plans=%+v runs=%+v", retired.Stacks, retired.Plans, retired.Runs)
 	}
 }
 
@@ -190,10 +202,12 @@ func TestSidebarHighlight(t *testing.T) {
 		wantHref string
 	}{
 		{"/ui/", "/ui/"},
+		{"/ui/pending", "/ui/pending"},
+		{"/ui/drift", "/ui/drift"},
 		{"/ui/stacks", "/ui/stacks"},
 		{"/ui/stack?stack=network&env=prod", "/ui/stacks"},
 		{"/ui/stack/resource?stack=network&env=prod&address=tls_private_key.ca_key", "/ui/stacks"},
-		{"/ui/drift/" + driftRef, "/ui/stacks"},
+		{"/ui/drift/" + driftRef, "/ui/drift"},
 		{"/ui/plans", "/ui/plans"},
 		{"/ui/plans/" + planID, "/ui/plans"},
 		{"/ui/runs", "/ui/runs"},

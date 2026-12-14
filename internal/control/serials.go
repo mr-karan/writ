@@ -96,10 +96,8 @@ type SerialRead struct {
 	// At is when the run read the serial, and Since when it started.
 	At, Since time.Time
 	// NotAtHead is set for a read by a plan of a stack that no default
-	// branch's head holds, such as a merge request's that adds the
-	// stack. It records nothing of a stack@env whose state on S3 writ
-	// serve does not track yet: a stack@env tracked here is a drift
-	// target, and a drift check plans the head of a default branch.
+	// branch's head holds, or by a state index refresh. Such reads
+	// can record a serial only for a stack Writ already tracks.
 	NotAtHead bool
 }
 
@@ -121,23 +119,29 @@ var (
 // It records nothing, and returns place 0, when an apply of the stack@env
 // ran at or after r.Since or runs now: the apply may have written the
 // serial, and the next read judges it. It records nothing either, and
-// returns place 0, for a NotAtHead read of a stack@env whose state no
-// earlier read, apply, or adoption started tracking. The check and the
-// place are taken in one transaction that first locks the stack@env's
-// row of state_s3_stacks, which an apply's PutSerial locks too, so an
-// apply that ends while this read is recorded either is seen by the
-// check or takes a later place than it.
+// returns place 0, for a NotAtHead read of a stack Writ does not track
+// or retired. A read at the head resumes tracking in the same transaction.
 func (s *Store) ObserveSerial(ctx context.Context, r SerialRead) (Judged, int64, error) {
 	var j Judged
 	var seq int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, r.Env, r.Stack); err != nil {
+			return err
+		}
 		if r.NotAtHead {
-			var tracked int
-			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM state_s3_stacks WHERE env = ? AND stack = ?", r.Env, r.Stack).Scan(&tracked); err != nil {
+			var track bool
+			err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM state_s3_stacks c
+				JOIN stack_turns t ON t.env = c.env AND t.stack = c.stack
+				WHERE c.env = ? AND c.stack = ? AND t.drift_retired_at = 0)`, r.Env, r.Stack).Scan(&track)
+			if err != nil {
 				return err
 			}
-			if tracked == 0 {
+			if !track {
 				return errUntracked
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = 0 WHERE env = ? AND stack = ? AND drift_retired_at > 0", r.Env, r.Stack); err != nil {
+				return err
 			}
 		}
 		var err error
@@ -187,6 +191,9 @@ func (s *Store) ObserveSerial(ctx context.Context, r SerialRead) (Judged, int64,
 func (s *Store) PutSerial(ctx context.Context, v StateSerial, secrets []byte) (int64, error) {
 	var seq int64
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		if err := takeTurn(ctx, tx, v.Env, v.Stack); err != nil {
+			return err
+		}
 		var err error
 		if seq, err = nextRead(ctx, tx, v.Env, v.Stack); err != nil {
 			return err
@@ -289,7 +296,7 @@ type S3Stack struct {
 // S3Stacks returns up to limit stack@envs on S3 whose state an apply of
 // writ serve wrote, each with the newest such apply, leaving out those
 // with an apply running, whose own read of the state follows it, and
-// those whose state writ state migrate moved to the http backend. Those
+// those retired or whose state moved to the http backend. Those
 // never checked come first, then those CheckedS3 recorded longest ago.
 func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.env, c.stack,
@@ -299,6 +306,7 @@ func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = c.env AND r.stack = c.stack AND r.ended_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM state_migrations m WHERE m.env = c.env AND m.stack = c.stack)
 		AND NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = c.env AND m.stack = c.stack)
+		AND NOT EXISTS (SELECT 1 FROM stack_turns t WHERE t.env = c.env AND t.stack = c.stack AND t.drift_retired_at > 0)
 		ORDER BY c.checked_at, c.env, c.stack LIMIT ?`, limit)
 	if err != nil {
 		return nil, err

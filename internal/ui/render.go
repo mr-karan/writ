@@ -416,6 +416,8 @@ type section struct{ Key, Name, Href string }
 
 var sections = []section{
 	{"overview", "Overview", "/ui/"},
+	{"pending", "Waiting to apply", "/ui/pending"},
+	{"drift", "Drift", "/ui/drift"},
 	{"stacks", "Stacks", "/ui/stacks"},
 	{"runs", "Runs", "/ui/runs"},
 	{"plans", "Plans", "/ui/plans"},

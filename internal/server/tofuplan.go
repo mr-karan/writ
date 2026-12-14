@@ -133,6 +133,8 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	kind := kindPlan
 	if p == driftPrincipal {
 		kind = kindDrift
+	} else if !onS3 {
+		s.resumeDrift(ctx, env, stack, in.repo, in.dir)
 	}
 	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch)
 	// A commit on the default branch may be an old one whose code the
@@ -164,7 +166,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	read := planRead{key: key, env: env, stack: stack, run: run, started: started}
 	if onS3 {
 		read.s3 = ts.Backend
-		read.notAtHead = s.notAtHead(ctx, in, env, stack)
+		read.notAtHead = kind != kindDrift && s.notAtHead(ctx, in, env, stack)
 	} else {
 		v, err := s.store.LatestStateHead(ctx, env, stack)
 		if err != nil && !errors.Is(err, control.ErrNotFound) {
@@ -254,14 +256,25 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 // notAtHead reports whether a plan of stack is of a commit off its
 // repository's default branch, and no repository's default branch holds
 // the stack at its indexed head, as for a merge request that adds the
-// stack. A drift check plans only a default branch's head. An error
-// reading the heads reports false, as the read is then recorded as
-// before.
+// stack. For a retired stack, verify the live head before the plan can
+// resume S3 tracking. A commit on the branch can predate its removal.
 func (s *Server) notAtHead(ctx context.Context, in planInput, env, stack string) bool {
+	at, err := s.store.DriftRetiredAt(ctx, env, stack)
+	if err != nil {
+		s.log.Warn("read drift retirement before planning", "stack", stack, "env", env, "err", err)
+		return true
+	}
+	if at > 0 {
+		head, err := s.driftRepoHead(ctx, in.repo, in.dir)
+		if err != nil {
+			s.log.Warn("check the default head before resuming S3 tracking", "stack", stack, "env", env, "err", err)
+		}
+		return err != nil || head.Name == ""
+	}
 	if in.source.Ref == "refs/heads/"+in.repo.DefaultBranch && in.source.RefCheck == control.OnRef {
 		return false
 	}
-	_, _, err := s.driftRepo(ctx, env, stack)
+	_, _, err = s.driftRepo(ctx, env, stack)
 	return errors.Is(err, errDriftNotAtHead)
 }
 

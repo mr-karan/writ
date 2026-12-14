@@ -74,6 +74,14 @@
 </ul>
 {{end}}
 
+{{define "alert-rows"}}
+<ul class="rows alerts">
+{{- range .}}
+<li><a class="row" href="{{.Href}}"><span class="tone-{{.Tone}}">{{if eq .Tone "bad"}}{{template "icon" "fail"}}{{else}}{{template "icon" "warn"}}{{end}}</span><span class="row-main">{{if .Kind}}<span class="row-title">{{.Kind}}</span> <span class="muted">{{.Subject}}</span>{{else}}<span class="row-title">{{.Subject}}</span>{{end}}{{if .Detail}}<span class="row-sub msg" data-record="{{.Record}}" data-field="message">{{.Detail}}</span>{{end}}</span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}">{{if eq .AtWord "expires"}}{{since .At}}{{else}}{{ago .At}}{{end}}</time></span>{{end}}</a></li>
+{{- end}}
+</ul>
+{{end}}
+
 {{define "rows"}}
 <ul class="rows">
 {{- range .}}

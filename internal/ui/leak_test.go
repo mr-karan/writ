@@ -826,6 +826,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 		"/ui/runs/" + run.Run.ID, "/ui/runs/" + failed.Run.ID, "/ui/runs", "/ui/stacks", "/ui/stacks?find=app", "/ui/runs?env=dev&stack=app", "/ui/plans?env=dev", "/ui/plans?env=dev",
 		"/ui/stack?stack=app&env=dev", "/ui/stack?stack=app&env=dev&view=drift", "/ui/drift/" + driftRef, "/ui/access", "/ui/policies", "/ui/policies?view=source", "/ui/audit", "/ui/whoami", "/ui/start", "/ui/repos", "/ui/repos/demo",
 		"/ui/repos/new", "/ui/settings", "/ui/stack/resource?stack=app&env=dev&address=random_pet.kept",
+		"/ui/drift",
 	} {
 		x.page(path)
 	}
@@ -838,6 +839,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 	if !strings.Contains(words(home), "Planning now") {
 		t.Errorf("the overview lists no plan that plans: %s", words(home))
 	}
+	x.page("/ui/pending")
 	close(gate)
 	var ended server.RemotePlan
 	x.wait("/v1/plans/"+planning, "plan", "planning", &ended)
@@ -848,6 +850,7 @@ func TestTofuSensitiveValuesNeverRender(t *testing.T) {
 		"/ui/plans/" + p.Plan.ID + "?as=json", "/ui/runs/" + run.Run.ID + "?as=json", "/ui/runs/" + failed.Run.ID + "?as=json", "/ui/runs/" + run.Run.ID + "/log", "/ui/runs/" + failed.Run.ID + "/log?after=1",
 		"/ui/plans/" + p3.Plan.ID + "?as=json", "/ui/plans/" + unsealed.Plan.Ref + "?as=json", "/ui/drift/" + driftRef + "?as=json", "/ui/audit?as=json", "/ui/policies?as=json", "/ui/stack?stack=app&env=dev&as=json", "/ui/stack/resource?stack=app&env=dev&address=random_pet.kept&as=json", "/ui/?as=json", "/ui/palette", "/ui/no-such-page", "/",
 		"/ui/login/start?issuer=sso", "/ui/callback?state=s&code=c",
+		"/ui/pending?as=json", "/ui/drift?as=json",
 	} {
 		visit(t, x.c, "GET", x.base+path, nil)
 	}

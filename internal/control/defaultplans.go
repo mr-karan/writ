@@ -35,6 +35,8 @@ type DefaultPlanChanges struct {
 	// Replace drops targets for stacks outside Keep before storing Changed.
 	Replace bool
 	Keep    []string
+	// Present is every stack at the new head. A retired one resumes.
+	Present []string
 }
 
 func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, changes *DefaultPlanChanges, now time.Time) error {
@@ -72,7 +74,39 @@ func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, ch
 			return err
 		}
 	}
-	return nil
+	// Lock the turns in one order, as MoveState does, so the updates below
+	// can't deadlock with a move on Postgres.
+	query := `SELECT stack FROM stack_turns WHERE stack IN (
+		SELECT stack FROM default_plan_targets WHERE repo = ? AND changed_at = ?
+	)`
+	args := []any{repo, now.UnixMilli()}
+	if len(changes.Present) > 0 {
+		query += " OR drift_retired_at > 0 AND stack IN (" + marks(len(changes.Present)) + ")"
+		for _, stack := range changes.Present {
+			args = append(args, stack)
+		}
+	}
+	if _, err := strings1(ctx, tx, query+" ORDER BY env, stack"+forUpdate(tx), args...); err != nil {
+		return err
+	}
+	if len(changes.Changed) > 0 {
+		// Take the turn even for a stack that is not retired yet. An
+		// untrack that wins the turn is cleared by this poll. One that
+		// runs later sees the changed target and discards its check.
+		if _, err := tx.ExecContext(ctx, `UPDATE stack_turns SET drift_retired_at = 0 WHERE stack IN (
+			SELECT stack FROM default_plan_targets WHERE repo = ? AND changed_at = ?
+		)`, repo, now.UnixMilli()); err != nil {
+			return err
+		}
+	}
+	// A removal and a revert between two polls leave a stack's target
+	// unchanged, so also resume every retired stack at this head.
+	if len(changes.Present) == 0 {
+		return nil
+	}
+	args = args[2:]
+	_, err := tx.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = 0 WHERE drift_retired_at > 0 AND stack IN ("+marks(len(changes.Present))+")", args...)
+	return err
 }
 
 // DefaultPlanDigest prefers a target over a plan because the target can

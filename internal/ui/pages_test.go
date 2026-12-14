@@ -46,6 +46,8 @@ func TestNoScriptWalk(t *testing.T) {
 	pages := []struct{ path, want string }{
 		{"/ui/", "Applying now"},
 		{"/ui/?env=prod", "Applying now"},
+		{"/ui/pending", "Review and apply"},
+		{"/ui/drift", ui.Nones["no-drift"]},
 		{"/ui/stacks", "1 ready"},
 		{"/ui/stacks?env=prod&find=net", "1 stack matches “net”"},
 		{"/ui/stack?stack=network&env=prod", ui.Nones["no-state"]},

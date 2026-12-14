@@ -47,6 +47,7 @@ var guards = map[string]func(c sayCtx) bool{
 
 	"no-plan":       func(c sayCtx) bool { return c.zero("plans") },
 	"no-apply":      func(c sayCtx) bool { return c.view.pending == 0 },
+	"no-drift":      func(c sayCtx) bool { return c.view.drifted+c.view.checkFailed == 0 },
 	"no-run":        func(c sayCtx) bool { return c.zero("runs") },
 	"no-stack-plan": func(c sayCtx) bool { return c.zero("plans") },
 	"no-state":      func(c sayCtx) bool { return c.zero("state") },
@@ -65,7 +66,7 @@ var guards = map[string]func(c sayCtx) bool{
 
 // noneTemplates are the templates of the pages of noneScope and the parts
 // they call.
-var noneTemplates = []string{"overview", "stacks", "plans", "runs", "stack", "repos", "repo", "access", "policies", "audit", "whoami", "settings", "start"}
+var noneTemplates = []string{"overview", "pending-list", "drift-list", "stacks", "plans", "runs", "stack", "repos", "repo", "access", "policies", "audit", "whoami", "settings", "start"}
 
 // TestPagesSayNoneOnlyThroughNone holds the pages of noneScope and the
 // sidebar to saying a thing is absent only through template func none,
@@ -106,9 +107,10 @@ func checkRender(t *testing.T, b *browser, rd overviewReader, w *truth, finds []
 		find   string
 		stacks bool
 	}
-	views := []view{{"/ui/", rd.envs, "", false}, {"/ui/stacks", rd.envs, "", true}}
+	views := []view{{"/ui/", rd.envs, "", false}, {"/ui/stacks", rd.envs, "", true}, {"/ui/pending", rd.envs, "", false}, {"/ui/drift", rd.envs, "", false}}
 	for _, env := range rd.envs {
-		views = append(views, view{"/ui/?env=" + env, []string{env}, "", false}, view{"/ui/stacks?env=" + env, []string{env}, "", true})
+		views = append(views, view{"/ui/?env=" + env, []string{env}, "", false}, view{"/ui/stacks?env=" + env, []string{env}, "", true},
+			view{"/ui/pending?env=" + env, []string{env}, "", false}, view{"/ui/drift?env=" + env, []string{env}, "", false})
 	}
 	for _, f := range finds {
 		views = append(views, view{"/ui/stacks?find=" + url.QueryEscape(f), rd.envs, f, true})
@@ -247,6 +249,10 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 		switch id {
 		case "h-pending":
 			return "plans waiting to apply", v.pending, true
+		case "h-drifted":
+			return "drifted stacks", v.drifted, true
+		case "h-check-failed":
+			return "stacks whose drift check failed", v.checkFailed, true
 		case "h-alerts":
 			return "active alerts", v.driftAlerts + v.failed + v.expiring + w.pollsFailed, true
 		case "h-applying":
@@ -283,6 +289,10 @@ func (r *reading) figureTruth(n *html.Node) (string, int, bool) {
 	}
 	if a := up(n, isTag("a")); a != nil && up(a, classed("sections")) != nil {
 		switch href, _ := attr(a, "href"); href {
+		case "/ui/pending":
+			return "the sidebar's plans waiting to apply", all.pending, true
+		case "/ui/drift":
+			return "the sidebar's stacks with drift or failed checks", all.drifted + all.checkFailed, true
 		case "/ui/runs":
 			return "the sidebar's plans applying", all.plans["applying"], true
 		case "/ui/repos":
@@ -652,6 +662,10 @@ func (r *reading) lists() {
 		if rows != f.n {
 			r.errorf("%s says %s and lists %d", id, f, rows)
 		}
+	}
+	// Only the Overview and the Stacks page hold the table of stacks.
+	if strings.HasPrefix(r.path, "/ui/pending") || strings.HasPrefix(r.path, "/ui/drift") {
+		return
 	}
 	if rows := len(everyOf(r.main, func(n *html.Node) bool { return n.Data == "tr" && up(n, isTag("tbody")) != nil })); rows != r.listedIn(r.viewEnvs...) {
 		r.errorf("the table lists %d stacks with state, of %d writ serve lists", rows, r.listedIn(r.viewEnvs...))

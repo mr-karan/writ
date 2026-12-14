@@ -1,0 +1,34 @@
+{{define "pending-list"}}{{template "head" .}}
+{{with .Data}}
+<div class="page-head"><h1>Waiting to apply</h1></div>
+{{template "env-filter" .Filter}}
+<section class="card" aria-labelledby="h-pending">
+<div class="card-head"><h2 id="h-pending">Plans <span class="count">{{template "n" (exact (len .Rows))}}</span></h2></div>
+{{if .Rows}}{{template "pending" .Rows}}{{else}}<p class="empty">{{none "no-apply"}}</p>{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}
+
+{{define "drift-list"}}{{template "head" .}}
+{{with .Data}}
+<div class="page-head"><h1>Drift</h1></div>
+{{template "env-filter" .Filter}}
+{{with none "no-drift" .Drifted .CheckFailed}}
+<div class="card"><p class="empty">{{.}}</p></div>
+{{end}}
+{{if .Drifted.N}}
+<section class="card" aria-labelledby="h-drifted">
+<div class="card-head"><h2 id="h-drifted">Drifted <span class="count">{{template "n" .Drifted}}</span></h2></div>
+{{if .DriftRows}}{{template "alert-rows" .DriftRows}}{{end}}
+{{if gt .Drifted.N (len .DriftRows)}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
+</section>
+{{end}}
+{{if .CheckFailed.N}}
+<section class="card" aria-labelledby="h-check-failed">
+<div class="card-head"><h2 id="h-check-failed">Check failed <span class="count">{{template "n" .CheckFailed}}</span></h2></div>
+{{if .FailRows}}{{template "alert-rows" .FailRows}}{{end}}
+{{if gt .CheckFailed.N (len .FailRows)}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
+</section>
+{{end}}
+{{end}}
+{{template "foot" .}}{{end}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -201,7 +202,7 @@ func TestWaitingToApply(t *testing.T) {
 		})
 		return rows
 	}
-	for _, path := range []string{"/ui/", "/ui/stack?env=prod&stack=network"} {
+	for _, path := range []string{"/ui/", "/ui/pending", "/ui/stack?env=prod&stack=network"} {
 		got := waiting(path)
 		if len(got) != 1 || !strings.HasPrefix(got[0], "/ui/plans/"+id+" network@prod ready") || !strings.Contains(got[0], "Review and apply") {
 			t.Errorf("%s lists %q, want the plan %s of main", path, got, id)
@@ -220,7 +221,112 @@ func TestWaitingToApply(t *testing.T) {
 	if got := waiting("/ui/"); len(got) != 0 {
 		t.Errorf("the overview lists %q after the plan's run failed", got)
 	}
+	if got := waiting("/ui/pending"); len(got) != 0 {
+		t.Errorf("the pending page lists %q after the plan's run failed", got)
+	}
 	if got := waiting("/ui/stack?env=prod&stack=network"); got != nil {
 		t.Errorf("the stack page has a list %q after the plan's run failed", got)
+	}
+}
+
+func TestActivityPages(t *testing.T) {
+	f := newFixtureOn(t, controltest.SQLite, "")
+	plan := f.planMain()
+	f.driftCheck()
+	b := f.browser()
+	b.signIn("/ui/")
+
+	links := func(root *html.Node, match func(*html.Node) bool) []string {
+		var hrefs []string
+		for _, a := range everyOf(root, isTag("a")) {
+			if match(a) {
+				href, _ := attr(a, "href")
+				hrefs = append(hrefs, href)
+			}
+		}
+		return hrefs
+	}
+	home := b.get("/ui/?env=prod")
+	nav := first(home.doc, classed("sections"))
+	entries := everyOf(nav, isTag("a"))
+	if len(entries) < 3 {
+		t.Fatalf("sidebar has %d links, want at least three", len(entries))
+	}
+	for i, want := range []struct{ href, label, count string }{
+		{"/ui/", "Overview", ""},
+		{"/ui/pending", "Waiting to apply", "1"},
+		{"/ui/drift", "Drift", "2"},
+	} {
+		a := entries[i]
+		if href, _ := attr(a, "href"); href != want.href || folded(first(a, classed("sec-name"))) != want.label || folded(first(a, classed("n"))) != want.count {
+			t.Errorf("sidebar link %d is %q (%s), want %s (%s, count %q)", i, folded(a), href, want.href, want.label, want.count)
+		}
+	}
+	for _, group := range []struct{ id, href string }{
+		{"h-pending", "/ui/pending?env=prod"}, {"h-alerts", "/ui/drift?env=prod"},
+	} {
+		card := first(home.doc, labelledBy(group.id))
+		if got := links(first(card, classed("card-head")), isTag("a")); !slices.Equal(got, []string{group.href}) {
+			t.Errorf("Overview %s links = %q, want %s", group.id, got, group.href)
+		}
+	}
+
+	for _, tc := range []struct {
+		path, pending, drifted, failed string
+	}{
+		{path: "/ui/pending", pending: plan},
+		{path: "/ui/pending?env=prod", pending: plan},
+		{path: "/ui/pending?env=staging"},
+		{path: "/ui/drift", drifted: "network@prod", failed: "network@staging"},
+		{path: "/ui/drift?env=prod", drifted: "network@prod"},
+		{path: "/ui/drift?env=staging", failed: "network@staging"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			p := b.get(tc.path)
+			if p.status != http.StatusOK || len(p.served) != 1 {
+				t.Fatalf("GET %s: %d with %d API reads, want 200 with one read", tc.path, p.status, len(p.served))
+			}
+			checkPage(t, p, "")
+			main := byID(t, p.doc, "main")
+			if got := links(first(main, classed("pending")), classed("row")); tc.pending == "" && len(got) != 0 || tc.pending != "" && !slices.Equal(got, []string{"/ui/plans/" + tc.pending}) {
+				t.Errorf("pending links = %q, want plan %q", got, tc.pending)
+			}
+			for _, group := range []struct{ id, subject string }{{"h-drifted", tc.drifted}, {"h-check-failed", tc.failed}} {
+				rows := everyOf(first(main, labelledBy(group.id)), classed("row"))
+				if group.subject == "" {
+					if len(rows) != 0 {
+						t.Errorf("%s has %d rows, want zero", group.id, len(rows))
+					}
+					continue
+				}
+				if len(rows) != 1 {
+					t.Fatalf("%s has %d rows, want one", group.id, len(rows))
+				}
+				if href, _ := attr(rows[0], "href"); folded(first(rows[0], classed("row-title"))) != group.subject || !strings.HasPrefix(href, "/ui/drift/") {
+					t.Errorf("%s row = %q (%s), want %s linked to its drift check", group.id, folded(rows[0]), href, group.subject)
+				}
+			}
+		})
+	}
+
+	reader := signInGroup(f, "reader", "reader", "readers")
+	for _, tc := range []struct{ path, empty string }{
+		{"/ui/pending", "No plan of a default branch waits for an apply here."},
+		{"/ui/drift", "No drift or failed drift check here."},
+	} {
+		p := reader.get(tc.path)
+		if p.status != http.StatusOK {
+			t.Fatalf("GET %s without grants: %d", tc.path, p.status)
+		}
+		main := byID(t, p.doc, "main")
+		if !slices.Contains(classTexts(main, "empty"), tc.empty) || len(everyOf(main, classed("row"))) != 0 {
+			t.Errorf("GET %s without grants did not show the empty state: %q", tc.path, folded(main))
+		}
+		if counts := classTexts(first(p.doc, classed("sections")), "count"); len(counts) != 0 {
+			t.Errorf("GET %s without grants shows sidebar counts %q", tc.path, counts)
+		}
+		if p := reader.get(tc.path + "?env=prod"); p.status != http.StatusBadRequest {
+			t.Errorf("GET %s?env=prod without grants: %d, want 400", tc.path, p.status)
+		}
 	}
 }

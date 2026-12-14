@@ -197,6 +197,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		s.dbFailed(w, r, FormatOverview, err)
 		return
 	}
+	retired, err := s.store.DriftRetirements(ctx)
+	if err != nil {
+		s.dbFailed(w, r, FormatOverview, err)
+		return
+	}
 	type key struct{ env, stack string }
 	hasState := map[key]bool{}
 	for _, t := range drift.Targets {
@@ -223,7 +228,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	// that the list left out.
 	at := func(env, stack string) *OverviewStack {
 		k := key{env, stack}
-		if stacks[k] == nil && !hasState[k] {
+		if stacks[k] == nil && !hasState[k] && !retired[control.StackEnv{Env: env, Stack: stack}] {
 			stacks[k] = &OverviewStack{Env: env, Stack: stack}
 		}
 		return stacks[k]
@@ -414,6 +419,15 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	slices.Sort(req.entry.Stacks)
 	req.entry.Stacks = slices.Compact(req.entry.Stacks)
 	s.reply(w, http.StatusOK, doc)
+}
+
+// BrowserDriftRetirements lets the command palette leave retired stacks
+// out of its stack entries. Their plans and runs stay listed.
+func (s *Server) BrowserDriftRetirements(ctx context.Context) (func(env, stack string) bool, error) {
+	retired, err := s.store.DriftRetirements(ctx)
+	return func(env, stack string) bool {
+		return retired[control.StackEnv{Env: env, Stack: stack}]
+	}, err
 }
 
 // pendingApplies are the plans of the default branch that wait for a

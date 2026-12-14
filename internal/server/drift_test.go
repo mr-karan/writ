@@ -1023,3 +1023,195 @@ func TestDriftCheckUntracksABranchOnlyStack(t *testing.T) {
 		t.Fatalf("a later look planned %q, want nothing", got)
 	}
 }
+
+func TestDriftCheckMissingAppliedStack(t *testing.T) {
+	for _, retired := range []bool{true, false} {
+		name := "orphaned"
+		if retired {
+			name = "retired"
+		}
+		t.Run(name, func(t *testing.T) {
+			chat := newHookSink(t)
+			runner := &fakeTofu{}
+			if retired {
+				runner.state = `{"format_version":"1.0","values":{"root_module":{}}}`
+			}
+			f := tofuApplyFixtureEdit(t, runner, func(cfg string) string {
+				return cfg + peopleUI(t) + failureChat(t, chat, notify.EventDrift)
+			})
+			p, tok := f.planCommit(tofuFiles(), "main")
+			f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID})
+			if retired {
+				files := tofuFiles()
+				files["infra/app/pending.tf"] = forgetest.File{Content: "# plan awaiting apply\n"}
+				if pending, _ := f.planCommit(files, "main"); pending.Plan.Status != "ready" {
+					t.Fatalf("plan before retirement: %+v", pending.Plan)
+				}
+			}
+			f.gitlab.Commit(4242, "main", tofuStack("infra/other"))
+			f.srv.Poll()
+
+			f.srv.LookForDrift(time.Hour)
+			doc := f.drift(tok, "?env=prod&stack=app")
+			if !retired {
+				failed := checkOf(t, doc, "app")
+				if failed.Status != server.DriftFailed {
+					t.Fatalf("drift status: %s", failed.Status)
+				}
+				checkFailureChat(t, chat.waitFor(notify.EventDrift).raw,
+					"no repository of this control plane holds app as an OpenTofu stack at the head of its default branch\nAdd the stack back to the default branch. Writ retries after 15m.",
+					f.cfg.URL+"/ui/drift/"+failed.Ref)
+				assertMissingStackOverview(t, f, tok, true)
+				return
+			}
+			if len(doc.Stacks) != 0 {
+				t.Fatalf("retired stack still appears in drift: %+v", doc.Stacks)
+			}
+			chat.quiet()
+			assertMissingStackOverview(t, f, tok, false)
+			if r := f.do("GET", "/v1/state/resources?env=prod&stack=app", tok, nil); r.status != http.StatusOK {
+				t.Fatalf("state of retired stack: %d %s", r.status, r.body)
+			}
+
+			runner.mu.Lock()
+			runner.plan = driftPlan(false)
+			runner.mu.Unlock()
+			if p, _ := f.planCommit(tofuFiles(), "return"); p.Plan.Status != "no-changes" {
+				t.Fatalf("plan of the branch: %+v", p.Plan)
+			}
+			if doc := f.drift(tok, "?env=prod&stack=app"); len(doc.Stacks) != 0 {
+				t.Fatalf("a branch plan resumed drift: %+v", doc.Stacks)
+			}
+			// The plan can see the stack back on the default branch before
+			// the repository poll publishes the new head.
+			if p, _ := f.planCommit(tofuFiles(), "main"); p.Plan.Status != "no-changes" {
+				t.Fatalf("plan of the restored stack: %+v", p.Plan)
+			}
+			f.srv.LookForDrift(time.Hour)
+			if check := checkOf(t, f.drift(tok, "?env=prod&stack=app"), "app"); check.Status != server.DriftClean {
+				t.Fatalf("check of the restored stack: %+v", check)
+			}
+		})
+	}
+}
+
+func TestDriftCheckUntracksMigratedS3Stack(t *testing.T) {
+	chat := newHookSink(t)
+	log := &syncBuffer{}
+	f := tofuApplyFixtureEdit(t, &fakeTofu{plan: driftPlan(false)}, func(cfg string) string {
+		return cfg + peopleUI(t) + failureChat(t, chat, notify.EventDrift)
+	}, frozen(log))
+	f.gitlab.Commit(4242, "main", tofuStack("infra/next"))
+	f.srv.Poll()
+	at := time.Now().Add(-time.Hour)
+	ctx := t.Context()
+	seq, err := f.store.PutSerial(ctx, control.StateSerial{
+		Env: "prod", Stack: "app", Lineage: "L", Serial: 6, RunID: "apply", SeenAt: at,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.srv.FillS3Index("prod", "app", tofu.Serial{Lineage: "L", Serial: 6}, seq, []byte(tofuStateJSON)); err != nil || !ok {
+		t.Fatalf("index the S3 state: %v %v", ok, err)
+	}
+	raw := controltest.Raw(t, f.loc)
+	if _, err := raw.ExecContext(ctx, `INSERT INTO state_migrations (env, stack, lineage, serial, person, migrated_at)
+		VALUES ('prod', 'next', 'L', 6, 'test', ?)`, at.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO tfstate_versions (env, stack, version, serial, lineage, sha256, run_id, created_at, sealed)
+		VALUES ('prod', 'next', 1, 6, 'L', 'sha', '', ?, ?)`, at.UnixMilli(), []byte("migrated")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.BeginDrift(ctx, "next-check", "prod", "next", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.store.FinishDrift(ctx, control.DriftCheck{Ref: "next-check", Status: control.DriftClean, MadeAt: at}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.srv.LookForDrift(2 * time.Hour)
+	tok := f.token(nil)
+	if doc := f.drift(tok, "?env=prod"); len(doc.Stacks) != 1 || doc.Stacks[0].Stack != "next" {
+		t.Fatalf("drift targets after migration: %+v, want next", doc.Stacks)
+	}
+	chat.quiet()
+	assertMissingStackOverview(t, f, tok, false)
+	if !strings.Contains(log.String(), "moved_to=next@prod") {
+		t.Fatal("the drift log did not name the migration destination")
+	}
+}
+
+func TestRetiredS3StateCanBeAdoptedOrMigrated(t *testing.T) {
+	for _, op := range []string{"adopt", "migrate"} {
+		t.Run(op, func(t *testing.T) {
+			const rawState = `{"version":4,"serial":5,"lineage":"L","outputs":{},"resources":[]}`
+			const emptyIndex = `{"format_version":"1.0","values":{"root_module":{}}}`
+			serial := tofu.Serial{Lineage: "L", Serial: 5}
+			runner := &fakeTofu{pull: func() (tofu.State, error) {
+				return tofu.State{Serial: serial, Unmasked: []byte(emptyIndex), Pulled: []byte(rawState)}, nil
+			}}
+			f := tofuS3Fixture(t, runner, migratePeople(t))
+			f.gitlab.Commit(4242, "main", tofuS3Files())
+			f.srv.Poll()
+			ctx := t.Context()
+			at := time.Now().Add(-time.Hour)
+			seq, err := f.store.PutSerial(ctx, control.StateSerial{Env: "prod", Stack: "app", Lineage: serial.Lineage, Serial: serial.Serial, SeenAt: at}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := f.srv.FillS3Index("prod", "app", serial, seq, []byte(emptyIndex)); err != nil || !ok {
+				t.Fatalf("index: %v %v", ok, err)
+			}
+			stewards := []string{"stewards"}
+			adoptNewest := func() response {
+				return adopt(f, "", stewards, map[string]any{"version": nil, "serial": serial.Serial})
+			}
+			if op == "migrate" {
+				if r := adoptNewest(); r.status != http.StatusOK {
+					t.Fatalf("adoption before migration: %d %s", r.status, r.body)
+				}
+			}
+			// Record the removal, then restore the stack without another
+			// poll so the state command itself must resume tracking.
+			f.gitlab.Commit(4242, "main", tofuStack("infra/other"))
+			f.srv.Poll()
+			f.srv.LookForDrift(time.Hour)
+			if at, err := f.store.DriftRetiredAt(ctx, "prod", "app"); err != nil || at == 0 {
+				t.Fatalf("retirement: %v %v", at, err)
+			}
+			stateCommand := adoptNewest
+			if op == "migrate" {
+				stateCommand = func() response { return migrate(f, "", stewards) }
+			}
+			if r := stateCommand(); r.status != http.StatusConflict || !strings.Contains(string(r.body), "head of its default branch") {
+				t.Fatalf("state command while the stack is absent: %d %s", r.status, r.body)
+			}
+			f.gitlab.Commit(4242, "main", tofuS3Files())
+			if r := stateCommand(); r.status != http.StatusOK {
+				t.Fatalf("state command after restoring the stack: %d %s", r.status, r.body)
+			}
+			if at, err := f.store.DriftRetiredAt(ctx, "prod", "app"); err != nil || at != 0 {
+				t.Fatalf("retirement after %s: %v %v", op, at, err)
+			}
+		})
+	}
+}
+
+func assertMissingStackOverview(t *testing.T, f *fixture, tok string, wantAlert bool) {
+	t.Helper()
+	r := f.do("GET", "/v1/overview", tok, nil)
+	var overview server.OverviewDoc
+	if err := json.Unmarshal(r.body, &overview); r.status != http.StatusOK || err != nil {
+		t.Fatalf("overview: %d %s", r.status, r.body)
+	}
+	alert := slices.ContainsFunc(overview.Alerts, func(a server.Alert) bool {
+		return a.Env == "prod" && a.Stack == "app" && a.Kind == server.AlertDriftCheckFailed
+	})
+	listed := slices.ContainsFunc(overview.Stacks, func(st server.OverviewStack) bool {
+		return st.Env == "prod" && st.Stack == "app"
+	})
+	if alert != wantAlert || listed != wantAlert {
+		t.Fatalf("missing stack in Overview: listed %v, alert %v, want %v", listed, alert, wantAlert)
+	}
+}

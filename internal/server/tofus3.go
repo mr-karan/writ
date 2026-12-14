@@ -140,9 +140,9 @@ func (s *Server) observeSerial(ctx context.Context, env, stack string, be *repo.
 	case err != nil:
 		return j, 0, err
 	case seq == 0 && notAtHead:
-		s.log.Debug("a plan of a stack that no default branch holds read a state on S3 that writ serve does not track, or an apply ran while it read; it records nothing", "stack", stack, "env", env, "serial", read.Serial)
+		s.log.Debug("the S3 read kept no serial because the stack is untracked or an apply overlapped the read", "stack", stack, "env", env, "serial", read.Serial)
 	case seq == 0:
-		s.log.Debug("an apply ran while a run read the state; the next read judges its serial", "stack", stack, "env", env, "serial", read.Serial)
+		s.log.Debug("the S3 read kept no serial because an apply overlapped it", "stack", stack, "env", env, "serial", read.Serial)
 	case j.Writer == control.SerialOutside:
 		s.log.Warn("state written outside writ", "stack", stack, "env", env, "serial", read.Serial, "lineage", read.Lineage, "object", s3Object(stack, be))
 		s.notifyOutsideWrite(env, stack, read.Serial)
@@ -258,7 +258,8 @@ func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) error {
 	}
 	state := out.State
 	read := state.Serial
-	j, seq, err := s.observeSerial(ctx, st.Env, st.Stack, ts.Backend, read, started, false)
+	// A refresh that overlapped untracking must not start tracking again.
+	j, seq, err := s.observeSerial(ctx, st.Env, st.Stack, ts.Backend, read, started, true)
 	if err != nil || seq == 0 {
 		return err
 	}

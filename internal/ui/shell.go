@@ -99,6 +99,7 @@ var nones = map[string]string{
 
 	"no-plan":       "No plan matches.",
 	"no-apply":      "No plan of a default branch waits for an apply here.",
+	"no-drift":      "No drift or failed drift check here.",
 	"no-run":        "Writ has started no run here.",
 	"no-stack-plan": "No plan of this stack.",
 	"no-state":      "Writ keeps or reads no state of this stack yet.",
@@ -172,6 +173,9 @@ func (f *fetch) shell() *shell {
 		return sh
 	}
 	more := plansMore(a, "")
+	sh.Counts["pending"] = count{exact(len(a.Pending)), "plans"}
+	drifted, failed := driftCounts(a.Envs, "")
+	sh.Counts["drift"] = count{exact(drifted.N + failed.N), "stacks with drift or failed checks"}
 	sh.Counts["runs"] = count{figure{len(a.Applying), more}, server.PlanApplying}
 	// The stacks writ serve did not list, and those only a plan it did
 	// not read names, may need action too.
@@ -187,6 +191,16 @@ func (f *fetch) shell() *shell {
 		sh.Counts["repos"] = count{exact(r.Count), "repositories"}
 	}
 	return sh
+}
+
+func driftCounts(envs []server.OverviewEnv, env string) (drifted, failed figure) {
+	for _, e := range envs {
+		if env == "" || e.Name == env {
+			drifted.N += e.Drifted
+			failed.N += e.CheckFailed
+		}
+	}
+	return drifted, failed
 }
 
 // plansMore reports whether writ serve read only some of the live plans

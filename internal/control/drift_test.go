@@ -3,6 +3,7 @@ package control_test
 import (
 	"cmp"
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -253,10 +254,13 @@ func TestUntrackUnheld(t *testing.T) {
 		}
 		for stack := range backing {
 			want := stack == "movein" || stack == "outsideonly"
-			got, err := s.UntrackUnheld(ctx, "CHK-"+stack, "prod", stack, t0.Add(time.Minute))
-			if err != nil || got != want {
-				t.Errorf("untrack %s: %v %v, want %v", stack, got, err, want)
+			got, moved, err := s.UntrackMissing(ctx, "CHK-"+stack, "prod", stack, t0.Add(time.Minute))
+			if err != nil || (got == control.DriftBranchOnly) != want || moved != "" {
+				t.Errorf("untrack %s: %v %q %v, want %v and no destination", stack, got, moved, err, want)
 				continue
+			}
+			if want {
+				assertDriftAudit(t, loc, stack, "drift-untracked", "only plans of other branches")
 			}
 			for _, table := range []string{"state_s3_stacks", "state_serials", "drift_checks", "state_index_stacks"} {
 				if n := count(table, stack); want && n != 0 || !want && table != "state_index_stacks" && n == 0 {
@@ -273,8 +277,270 @@ func TestUntrackUnheld(t *testing.T) {
 				t.Errorf("%s is still a drift target", tg.Stack)
 			}
 		}
-		if _, err := s.UntrackUnheld(ctx, "CHK-movein", "prod", "movein", t0.Add(time.Minute)); err == nil {
+		if _, _, err := s.UntrackMissing(ctx, "CHK-movein", "prod", "movein", t0.Add(time.Minute)); err == nil {
 			t.Error("an untrack of a check that no longer plans succeeded")
+		}
+	})
+}
+
+func TestUntrackMissingState(t *testing.T) {
+	for _, tc := range []struct {
+		name, backend, destinationEnv, forward string
+		indexVersion, migratedSerial           int64
+		resources, newerRead, destinationState bool
+		retired, moved, otherLineage           bool
+	}{
+		{name: "empty HTTP", backend: control.BackendHTTP, indexVersion: 2, retired: true},
+		{name: "stale empty HTTP index", backend: control.BackendHTTP, indexVersion: 1},
+		{name: "unindexed HTTP", backend: control.BackendHTTP},
+		{name: "HTTP with resources", backend: control.BackendHTTP, indexVersion: 2, resources: true},
+		{name: "newer S3 read than HTTP index", backend: control.BackendHTTP, indexVersion: 2, newerRead: true},
+		{name: "empty S3", backend: control.BackendS3, indexVersion: 5, retired: true},
+		{name: "stale empty S3 index", backend: control.BackendS3, indexVersion: 5, newerRead: true},
+		{name: "migrated S3", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "prod", migratedSerial: 5, destinationState: true, moved: true},
+		{name: "migrated destination moved again", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "prod", migratedSerial: 5, destinationState: true, moved: true, forward: "service"},
+		{name: "migration with new destination lineage", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "prod", migratedSerial: 5, destinationState: true, otherLineage: true},
+		{name: "empty S3 also migrated", backend: control.BackendS3, indexVersion: 5, destinationEnv: "prod", migratedSerial: 5, destinationState: true, retired: true},
+		{name: "older S3 state migrated", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "prod", migratedSerial: 4, destinationState: true},
+		{name: "S3 state migrated in another environment", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "test", migratedSerial: 5, destinationState: true},
+		{name: "migration without destination state", backend: control.BackendS3, indexVersion: 5, resources: true, destinationEnv: "prod", migratedSerial: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			each(t, func(t *testing.T, s *control.Store, loc string) {
+				ctx := t.Context()
+				raw := controltest.Raw(t, loc)
+				const env, stack = "prod", "app"
+				exec := func(q string, args ...any) {
+					t.Helper()
+					if _, err := raw.ExecContext(ctx, q, args...); err != nil {
+						t.Fatal(err)
+					}
+				}
+				putHTTP := func(env, stack string, version, serial int64, sealed string) {
+					t.Helper()
+					exec(`INSERT INTO tfstate_versions (env, stack, version, serial, lineage, sha256, run_id, created_at, sealed)
+						VALUES (?, ?, ?, ?, 'L', 'sha', '', ?, ?)`, env, stack, version, serial, t0.UnixMilli(), []byte(sealed))
+				}
+				w := control.IndexWrite{Env: env, Stack: stack, Backend: tc.backend, Version: tc.indexVersion, At: t0}
+				if tc.resources {
+					w.Rows = []control.IndexRow{{Address: "random_pet.app"}}
+				}
+				switch tc.backend {
+				case control.BackendHTTP:
+					putHTTP(env, stack, 1, 1, "previous")
+					putHTTP(env, stack, 2, 2, "latest")
+				case control.BackendS3:
+					var err error
+					w.Lineage = "L"
+					v := control.StateSerial{Env: env, Stack: stack, Lineage: w.Lineage, Serial: 4, RunID: "older-apply", SeenAt: t0.Add(-time.Minute)}
+					if _, err := s.PutSerial(ctx, v, nil); err != nil {
+						t.Fatal(err)
+					}
+					v.Serial, v.RunID, v.SeenAt = 5, "apply", t0
+					w.Seq, err = s.PutSerial(ctx, v, []byte("sealed set"))
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.indexVersion > 0 {
+					if replaced, err := s.ReplaceIndex(ctx, w); err != nil || !replaced {
+						t.Fatalf("index state: %v %v", replaced, err)
+					}
+				}
+				if tc.backend == control.BackendS3 {
+					read := control.SerialRead{Env: env, Stack: stack, Lineage: "L", Serial: 5, At: t0.Add(time.Second), Since: t0}
+					if tc.newerRead {
+						read.Lineage = "new"
+					}
+					if _, _, err := s.ObserveSerial(ctx, read); err != nil {
+						t.Fatal(err)
+					}
+				} else if tc.newerRead {
+					_, _, err := s.ObserveSerial(ctx, control.SerialRead{Env: env, Stack: stack, Lineage: "S3", Serial: 5, At: t0.Add(time.Second), Since: t0})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.destinationEnv != "" {
+					exec(`INSERT INTO state_migrations (env, stack, lineage, serial, person, migrated_at)
+						VALUES (?, 'next', 'L', ?, 'test', ?)`, tc.destinationEnv, tc.migratedSerial, t0.UnixMilli())
+					if tc.destinationState {
+						putHTTP(tc.destinationEnv, "next", 1, tc.migratedSerial, "migrated")
+						putHTTP(tc.destinationEnv, "next", 2, tc.migratedSerial+1, "after migration")
+						if tc.otherLineage {
+							exec("UPDATE tfstate_versions SET lineage = 'new' WHERE env = ? AND stack = 'next' AND version = 2", tc.destinationEnv)
+						}
+						if tc.forward != "" {
+							if _, err := moveStateUnchanged(newLifecycle(t, s), "next", tc.forward); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+				}
+				for _, check := range []struct {
+					ref    string
+					status control.DriftStatus
+				}{{"clean", control.DriftClean}, {"failed", control.DriftFailed}, {"current", control.DriftPlanning}} {
+					if err := s.BeginDrift(ctx, check.ref, env, stack, t0.Add(time.Minute)); err != nil {
+						t.Fatal(err)
+					}
+					if check.status != control.DriftPlanning {
+						if _, _, err := s.FinishDrift(ctx, control.DriftCheck{Ref: check.ref, Status: check.status, MadeAt: t0.Add(time.Minute)}); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+
+				now := t0.Add(time.Hour)
+				action, destination, err := s.UntrackMissing(ctx, "current", env, stack, now)
+				wantStopped := tc.retired || tc.moved
+				var wantAction control.DriftMissingAction
+				wantDestination := ""
+				if tc.retired {
+					wantAction = control.DriftRetired
+				}
+				if tc.moved {
+					wantAction = control.DriftMigrated
+					wantDestination = cmp.Or(tc.forward, "next")
+				}
+				if err != nil || action != wantAction || destination != wantDestination {
+					t.Fatalf("untrack: %q %q %v, want %q %q", action, destination, err, wantAction, wantDestination)
+				}
+				keep := func(e, st string) bool { return e == env && st == stack }
+				ov, err := s.DriftOverview(ctx, 10, keep)
+				if err != nil || (len(ov.Targets) == 0) != wantStopped || (len(ov.Alerts[env]) == 0) != wantStopped {
+					t.Fatalf("Overview targets %+v, alerts %+v, error %v", ov.Targets, ov.Alerts, err)
+				}
+				if !wantStopped {
+					return
+				}
+				due, err := s.DriftDue(ctx, now, time.Minute, nil, 10)
+				if err != nil || slices.Contains(due, control.StackEnv{Env: env, Stack: stack}) {
+					t.Fatalf("untracked stack is due: %v %v", due, err)
+				}
+				for _, ref := range []string{"current", "failed"} {
+					if _, err := s.DriftCheck(ctx, ref); !errors.Is(err, control.ErrNotFound) {
+						t.Fatalf("untracked check %s: %v, want not found", ref, err)
+					}
+				}
+				if tc.retired {
+					assertDriftAudit(t, loc, stack, "drift-retired", "state index has no resources")
+					if _, err := s.DriftCheck(ctx, "clean"); err != nil {
+						t.Fatal(err)
+					}
+					if ix, err := s.Index(ctx, env, stack); err != nil || ix.Version != tc.indexVersion || len(ix.Rows) != 0 {
+						t.Fatalf("empty index after retirement: %+v %v", ix, err)
+					}
+				}
+				if tc.retired && tc.backend == control.BackendHTTP {
+					if envs, err := s.Environments(ctx); err != nil || !slices.Contains(envs, env) {
+						t.Fatalf("environment with retained state: %v %v", envs, err)
+					}
+					previous, err := s.SealedState(ctx, env, stack, 1)
+					if err != nil || string(previous) != "previous" {
+						t.Fatalf("previous HTTP state: %q %v", previous, err)
+					}
+					if v, err := s.LatestState(ctx, env, stack); err != nil || v.Version != 2 || string(v.Sealed) != "latest" {
+						t.Fatalf("latest HTTP state: %+v %v", v, err)
+					}
+				}
+				if tc.retired && tc.backend == control.BackendS3 {
+					set, err := s.SerialSecrets(ctx, env, stack, "L", 5)
+					if err != nil || string(set) != "sealed set" {
+						t.Fatalf("retired S3 serial's secret set: %q %v", set, err)
+					}
+					if stacks, err := s.S3Stacks(ctx, 10); err != nil || len(stacks) != 0 {
+						t.Fatalf("S3 refresh targets: %+v %v", stacks, err)
+					}
+					if _, seq, err := s.ObserveSerial(ctx, control.SerialRead{
+						Env: env, Stack: stack, Lineage: "L", Serial: 6, At: now, Since: now, NotAtHead: true,
+					}); err != nil || seq != 0 {
+						t.Fatalf("S3 read of retired stack: %d %v, want no recorded read", seq, err)
+					}
+				}
+				if tc.moved {
+					assertDriftAudit(t, loc, stack, "drift-untracked", destination+"@"+env)
+					if _, err := s.NewestStateOf(ctx, env, stack, control.BackendS3); !errors.Is(err, control.ErrNotFound) {
+						t.Fatalf("old S3 serial: %v, want not found", err)
+					}
+					if v, err := s.LatestState(ctx, env, destination); err != nil || string(v.Sealed) != "after migration" {
+						t.Fatalf("destination state: %+v %v", v, err)
+					}
+				}
+			})
+		})
+	}
+}
+
+func assertDriftAudit(t *testing.T, loc, stack, kind, reason string) {
+	t.Helper()
+	rows := controltest.Audit(t, loc, controltest.AuditFilter{Stack: stack})
+	if len(rows) == 0 || rows[0].Kind != kind || rows[0].PrincipalKind != control.StartedByDrift || !strings.Contains(rows[0].Reason, reason) {
+		t.Fatalf("drift audit for %s: %+v, want %s with %q", stack, rows, kind, reason)
+	}
+}
+
+func TestRetirementAndApply(t *testing.T) {
+	for _, overlap := range []bool{false, true} {
+		t.Run(map[bool]string{false: "apply resumes drift", true: "overlapping apply prevents retirement"}[overlap], func(t *testing.T) {
+			each(t, func(t *testing.T, s *control.Store, _ string) {
+				ctx := t.Context()
+				l := newLifecycle(t, s)
+				writeState(t, l, "app", "first", 1)
+				if ok, err := s.ReplaceIndex(ctx, indexWrite("app", 1)); !ok || err != nil {
+					t.Fatalf("index empty state: %v %v", ok, err)
+				}
+				at := t0.Add(time.Hour)
+				plan := l.plan("app", at, control.Ready)
+				if err := s.BeginDrift(ctx, "check", "prod", "app", at); err != nil {
+					t.Fatal(err)
+				}
+				apply := func() {
+					t.Helper()
+					if _, err := l.begin(plan, "apply", "", at.Add(time.Minute)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if overlap {
+					apply()
+					if _, err := s.FinishRun(ctx, "apply", control.RunResult{Status: control.RunApplied, EndedAt: at.Add(90 * time.Second)}, l.entry("apply")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				want := control.DriftRetired
+				if overlap {
+					want = ""
+				}
+				if action, _, err := s.UntrackMissing(ctx, "check", "prod", "app", at.Add(2*time.Minute)); err != nil || action != want {
+					t.Fatalf("untrack: %q %v, want %q", action, err, want)
+				}
+				if !overlap {
+					apply()
+				}
+				if at, err := s.DriftRetiredAt(ctx, "prod", "app"); err != nil || at != 0 {
+					t.Fatalf("retirement after apply: %v %v", at, err)
+				}
+			})
+		})
+	}
+}
+
+func TestResumeDriftKeepsLaterRetirement(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := t.Context()
+		if err := s.BeginDrift(ctx, "check", "prod", "app", t0); err != nil {
+			t.Fatal(err)
+		}
+		raw := controltest.Raw(t, loc)
+		later := t0.Add(time.Minute).UnixMilli()
+		if _, err := raw.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = ? WHERE env = 'prod' AND stack = 'app'", later); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ResumeDrift(ctx, "prod", "app", t0.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if at, err := s.DriftRetiredAt(ctx, "prod", "app"); err != nil || at != later {
+			t.Fatalf("retirement after an older plan: %v %v, want %v", at, err, later)
 		}
 	})
 }

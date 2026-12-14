@@ -145,7 +145,7 @@ func fromMS(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
 // Environments lists environments with a state, indexed or not, or plans,
 // including plans that have not reached state preparation yet.
 func (s *Store) Environments(ctx context.Context) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT env FROM ("+driftTargets+") t UNION SELECT env FROM plans ORDER BY env")
+	rows, err := s.db.QueryContext(ctx, "SELECT env FROM ("+stateStacks+") t UNION SELECT env FROM plans ORDER BY env")
 	if err != nil {
 		return nil, err
 	}

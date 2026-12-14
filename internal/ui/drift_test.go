@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,11 +207,55 @@ func TestDriftFailureMessages(t *testing.T) {
 			if want := server.DriftFailureMessage(tc.raw); !strings.Contains(home, want) {
 				t.Errorf("home needs %q", want)
 			}
+			list, _ := x.page("/ui/drift")
+			if want := server.DriftFailureMessage(tc.raw); !strings.Contains(list, want) || !strings.Contains(list, `href="/ui/drift/`+ref+`"`) {
+				t.Errorf("drift list needs %q and a link to %s", want, ref)
+			}
 			_, page := x.page("/ui/drift/" + ref)
 			if got := words(page); !strings.Contains(got, tc.summary) || !strings.Contains(got, firstLine) {
 				t.Errorf("drift detail needs %q and %q: %s", tc.summary, firstLine, got)
 			}
 		})
+	}
+}
+
+func TestDriftListReportsOmittedChecks(t *testing.T) {
+	f := newFixtureOn(t, controltest.SQLite, "")
+	ctx, now := t.Context(), f.clock.Now()
+	var names []string
+	for i := range 201 {
+		stack, ref := fmt.Sprintf("stack-%03d", i), fmt.Sprintf("check-%03d", i)
+		names = append(names, stack)
+		if _, err := f.store.ReplaceIndex(ctx, control.IndexWrite{Env: "prod", Stack: stack, Backend: control.BackendHTTP, Version: 1, At: now}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.BeginDrift(ctx, ref, "prod", stack, now); err != nil {
+			t.Fatal(err)
+		}
+		if stored, _, err := f.store.FinishDrift(ctx, control.DriftCheck{Ref: ref, Status: control.DriftDrifted, MadeAt: now, Code: 1}); err != nil || !stored {
+			t.Fatalf("finish drift check: stored %v, %v", stored, err)
+		}
+	}
+	b := f.browser()
+	b.signIn("/ui/")
+	p := b.get("/ui/drift?env=prod")
+	if p.status != http.StatusOK {
+		t.Fatalf("GET /ui/drift?env=prod: %d", p.status)
+	}
+	checkWords(t, p.url.RequestURI(), p.doc, p.served, names, nil)
+	main := byID(t, p.doc, "main")
+	if n := len(everyOf(main, classed("row"))); n != 200 {
+		t.Errorf("drift list has %d rows, want 200", n)
+	}
+	if !strings.Contains(folded(main), "so this list leaves some out.") {
+		t.Error("the drift list doesn't say some checks were left out")
+	}
+	if counts := classTexts(first(p.doc, classed("sections")), "count"); !slices.Contains(counts, "201 stacks with drift or failed checks") {
+		t.Errorf("sidebar counts = %q, want the full drift count of 201", counts)
+	}
+	staging := b.get("/ui/drift?env=staging")
+	if staging.status != http.StatusOK || !slices.Contains(classTexts(staging.doc, "empty"), "No drift or failed drift check here.") {
+		t.Errorf("GET /ui/drift?env=staging: %d, want 200 with the empty state", staging.status)
 	}
 }
 

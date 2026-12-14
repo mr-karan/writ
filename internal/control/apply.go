@@ -416,6 +416,9 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return cmpErr(err, ErrBusy)
 		}
+		if _, err := tx.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = 0 WHERE env = ? AND stack = ? AND drift_retired_at > 0", p.Env, p.Stack); err != nil {
+			return err
+		}
 		return insertAudit(ctx, tx, r.Audit)
 	}, step)
 	if _, ok := errors.AsType[*sqldb.CommitError](err); ok && stale == nil {

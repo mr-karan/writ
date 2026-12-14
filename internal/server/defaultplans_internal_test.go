@@ -177,6 +177,92 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 	}
 }
 
+func TestPollResumesDrift(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		retirementFirst bool
+		// revert keeps the stack at both heads, as when it was removed
+		// and restored between two polls, so its target never changes.
+		revert bool
+	}{{"retirement wins", true, false}, {"poll wins", false, false}, {"removed and restored between polls", true, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, now := t.Context(), time.Now()
+			store, loc := controltest.Open(t, controltest.Default())
+			r := control.Repo{Name: "infra", Forge: "git", Kind: control.GitLab, ProjectID: "42",
+				DefaultBranch: "main", Head: "old", Origin: control.FromAPI, AddedAt: now}
+			git := &defaultPlanGit{head: "old", blobs: map[string][]byte{}}
+			addStack := func(stack string) {
+				for path, text := range map[string]string{"main.tf": "terraform {}\n", ".terraform.lock.hcl": "# lock\n"} {
+					id := forge.BlobID([]byte(text))
+					git.tree = append(git.tree, forge.File{Path: stack + "/" + path, Blob: id})
+					git.blobs[id] = []byte(text)
+				}
+			}
+			addStack("other")
+			if tc.revert {
+				addStack("app")
+			}
+			// Run the real poll without starting the default branch planner.
+			s := &Server{ctx: ctx, cfg: &Config{}, store: store, now: func() time.Time { return now }, log: slog.New(slog.DiscardHandler),
+				exec: &runner.Local{}, forges: map[string]forgeClient{"git": {cfg: Forge{Kind: r.Kind}, client: git}}}
+			before, err := repo.Read(ctx, git, r.ProjectID, r.Head, "", nil, store, repo.DefaultLimits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, err := s.discover(before, r.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.AddRepo(ctx, r, old, control.Entry{Kind: "test", Decision: control.Allowed, At: now}, nil); err != nil {
+				t.Fatal(err)
+			}
+			raw := controltest.Raw(t, loc)
+			for _, env := range []string{"prod", "test"} {
+				if _, err := raw.ExecContext(ctx, `INSERT INTO tfstate_versions (env, stack, version, serial, lineage, sha256, run_id, created_at, sealed)
+					VALUES (?, 'app', 1, 1, 'L', 'sha', '', ?, ?)`, env, now.UnixMilli(), []byte("sealed")); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := store.ReplaceIndex(ctx, control.IndexWrite{Env: env, Stack: "app", Backend: control.BackendHTTP, Version: 1, At: now}); err != nil || !ok {
+					t.Fatalf("empty index: %v %v", ok, err)
+				}
+				if err := store.BeginDrift(ctx, env+"-check", env, "app", now.Add(time.Second)); err != nil {
+					t.Fatal(err)
+				}
+				if tc.retirementFirst {
+					if action, _, err := store.UntrackMissing(ctx, env+"-check", env, "app", now.Add(2*time.Second)); err != nil || action != control.DriftRetired {
+						t.Fatalf("retirement before poll: %q %v", action, err)
+					}
+				}
+			}
+
+			if tc.revert {
+				id := forge.BlobID([]byte("# changed\n"))
+				git.tree = append(git.tree, forge.File{Path: "other/extra.tf", Blob: id})
+				git.blobs[id] = []byte("# changed\n")
+			} else {
+				addStack("app")
+			}
+			git.head = "new"
+			now = now.Add(time.Minute)
+			s.pollRepo(ctx, r, make(map[string]pollSourceFailures))
+			if got, err := store.Repo(ctx, r.Name); err != nil || got.Head != git.head {
+				t.Fatalf("stored head: %q %q %v", got.Head, got.Error, err)
+			}
+			if !tc.retirementFirst {
+				for _, env := range []string{"prod", "test"} {
+					if action, _, err := store.UntrackMissing(ctx, env+"-check", env, "app", now.Add(time.Second)); err != nil || action != control.DriftHeadChanged {
+						t.Fatalf("missing result after poll: %q %v", action, err)
+					}
+				}
+			}
+			want := []control.StackEnv{{Env: "prod", Stack: "app"}, {Env: "test", Stack: "app"}}
+			if got, err := store.DriftDue(ctx, now, time.Hour, nil, 10); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("drift after the poll: %v %v, want %v", got, err, want)
+			}
+		})
+	}
+}
+
 func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
 	ctx, now := t.Context(), time.Now()
 	store, _ := controltest.Open(t, controltest.Default())

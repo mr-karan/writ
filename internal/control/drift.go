@@ -88,10 +88,10 @@ type DriftCheck struct {
 // StackEnv names one stack@env.
 type StackEnv struct{ Env, Stack string }
 
-// driftTargets are the stack@envs drift checks plan: each OpenTofu
-// stack@env whose state writ serve indexed, keeps on the http backend, or
-// read from S3.
-const driftTargets = `SELECT env, stack FROM state_index_stacks UNION SELECT env, stack FROM tfstate_versions UNION SELECT env, stack FROM state_s3_stacks`
+const stateStacks = `SELECT env, stack FROM state_index_stacks UNION SELECT env, stack FROM tfstate_versions UNION SELECT env, stack FROM state_s3_stacks`
+
+const driftTargets = `SELECT t.env, t.stack FROM (` + stateStacks + `) t
+	WHERE NOT EXISTS (SELECT 1 FROM stack_turns s WHERE s.env = t.env AND s.stack = t.stack AND s.drift_retired_at > 0)`
 
 // DriftDue returns up to limit stack@envs of envs, or of any environment
 // when envs is nil, whose drift check is due, those checked longest ago
@@ -275,42 +275,165 @@ const unheldS3 = `NOT EXISTS (SELECT 1 FROM drift_checks d WHERE d.env = c.env A
 	AND NOT EXISTS (SELECT 1 FROM plans p JOIN repos g ON g.name = p.repo
 		WHERE p.env = c.env AND p.stack = c.stack AND p.source_ref = 'refs/heads/' || g.default_branch)`
 
-// UntrackUnheld ends the drift check ref of stack@env, which found the
-// stack at no default branch's head, by dropping what writ serve tracks
-// of the stack@env when only reads of its state on S3 back it, as reads
-// by plans of a merge request that added the stack left before writ
-// serve stopped recording them: its serials, an outside write's mark,
-// and its drift checks, ref among them, whose state access it revokes.
-// The stack@env is then no drift target. It reports false, and changes
-// nothing, when anything else backs the stack@env: the check then fails
-// as before, and says to add the stack back to the default branch.
-func (s *Store) UntrackUnheld(ctx context.Context, ref, env, stack string, at time.Time) (bool, error) {
-	untracked := false
+// emptyDriftState requires an index of the newest known state, not just
+// an absence of resource rows. A repeat S3 read of the same lineage and
+// serial can be newer than the index without making the index stale.
+const emptyDriftState = `SELECT EXISTS (
+	SELECT 1 FROM state_index_stacks i WHERE i.env = ? AND i.stack = ? AND i.indexed_at > 0
+	AND NOT EXISTS (SELECT 1 FROM state_index r WHERE r.env = i.env AND r.stack = i.stack)
+	AND ((i.backend = 'http' AND i.version = (
+		SELECT max(v.version) FROM tfstate_versions v WHERE v.env = i.env AND v.stack = i.stack
+	) AND NOT EXISTS (
+		SELECT 1 FROM state_serials s WHERE s.env = i.env AND s.stack = i.stack AND s.seen_at > i.indexed_at
+	)) OR (i.backend = 's3' AND EXISTS (
+		SELECT 1 FROM state_serials s JOIN state_s3_stacks c ON c.env = s.env AND c.stack = s.stack AND c.read_seq = s.read_seq
+		WHERE s.env = i.env AND s.stack = i.stack AND s.lineage = i.lineage AND s.serial = i.version
+	) AND NOT EXISTS (
+		SELECT 1 FROM tfstate_versions v WHERE v.env = i.env AND v.stack = i.stack AND v.created_at > i.indexed_at
+	)))
+)`
+
+// migratedDriftState finds a migration of the newest S3 read to another
+// stack in the same environment. The destination must still have HTTP
+// state of that lineage, even if it has applied since the migration.
+const migratedDriftState = `SELECT m.stack FROM state_s3_stacks c
+	JOIN state_serials s ON s.env = c.env AND s.stack = c.stack AND s.read_seq = c.read_seq
+	JOIN state_migrations m ON m.env = s.env AND m.stack <> s.stack AND m.lineage = s.lineage AND m.serial = s.serial
+	JOIN tfstate_versions v ON v.env = m.env AND v.stack = m.stack AND v.lineage = m.lineage AND v.serial >= m.serial
+	WHERE c.env = ? AND c.stack = ?
+	AND v.version = (SELECT max(h.version) FROM tfstate_versions h WHERE h.env = v.env AND h.stack = v.stack)
+	AND NOT EXISTS (SELECT 1 FROM tfstate_versions h WHERE h.env = c.env AND h.stack = c.stack)
+	ORDER BY m.stack LIMIT 1`
+
+// DriftMissingAction is what UntrackMissing did with a stack that no
+// default branch has.
+type DriftMissingAction string
+
+const (
+	DriftRetired     DriftMissingAction = "retired"
+	DriftMigrated    DriftMissingAction = "migrated"
+	DriftBranchOnly  DriftMissingAction = "branch-only"
+	DriftHeadChanged DriftMissingAction = "head-changed"
+)
+
+// UntrackMissing handles a planning drift check that found the stack
+// at no default branch's head. An empty action leaves the check to
+// finish as usual. A migrated action also names the destination.
+func (s *Store) UntrackMissing(ctx context.Context, ref, env, stack string, at time.Time) (DriftMissingAction, string, error) {
+	var action DriftMissingAction
+	var destination string
 	err := s.db.Write(ctx, func(tx *sqldb.Tx) error {
-		var planning int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM drift_checks WHERE ref = ? AND env = ? AND stack = ? AND status = 'planning'", ref, env, stack).Scan(&planning); err != nil {
+		if err := takeTurn(ctx, tx, env, stack); err != nil {
 			return err
 		}
-		if planning == 0 {
+		var started int64
+		err := tx.QueryRowContext(ctx, "SELECT started_at FROM drift_checks WHERE ref = ? AND env = ? AND stack = ? AND status = 'planning'"+forUpdate(tx), ref, env, stack).Scan(&started)
+		if errors.Is(err, sqldb.ErrNoRows) {
 			return fmt.Errorf("drift check %s of %s@%s is not planning", ref, stack, env)
 		}
-		var unheld int
-		err := tx.QueryRowContext(ctx, "SELECT count(*) FROM state_s3_stacks c WHERE c.env = ? AND c.stack = ? AND "+unheldS3, env, stack).Scan(&unheld)
-		if err != nil || unheld == 0 {
+		if err != nil {
 			return err
 		}
-		if _, err := forceEndState(ctx, tx, "run_id = ?", []any{ref}, at, endedWithLock); err != nil {
+		// FinishDrift discards the result if an apply overlapped the check.
+		if run, err := overlappingRun(ctx, tx, env, stack, "", started); err != nil || run != "" {
 			return err
 		}
-		for _, table := range []string{"drift_checks", "state_serials", "state_index", "state_index_stacks", "state_s3_stacks"} {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE env = ? AND stack = ?", env, stack); err != nil {
+		// The poll takes the same turn to resume drift. If it got here
+		// first, the live-head lookup may predate the new default head.
+		var headChanged bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM default_plan_targets WHERE stack = ? AND changed_at >= ?)`, stack, started).Scan(&headChanged); err != nil {
+			return err
+		}
+		if headChanged {
+			action = DriftHeadChanged
+			return discardDrift(ctx, tx, ref, at)
+		}
+		var empty bool
+		if err := tx.QueryRowContext(ctx, emptyDriftState, env, stack).Scan(&empty); err != nil {
+			return err
+		}
+		if !empty {
+			if err := tx.QueryRowContext(ctx, migratedDriftState, env, stack).Scan(&destination); err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 				return err
 			}
 		}
-		untracked = true
-		return nil
+		if !empty && destination == "" {
+			var unheld bool
+			err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM state_s3_stacks c WHERE c.env = ? AND c.stack = ? AND "+unheldS3+")", env, stack).Scan(&unheld)
+			if err != nil || !unheld {
+				return err
+			}
+		}
+		if err := discardDrift(ctx, tx, ref, at); err != nil {
+			return err
+		}
+		e := Entry{At: at, Request: ref, Kind: "drift-untracked", Op: "drift", Env: env, Stacks: []string{stack},
+			Person: "writ-serve-drift", Principal: "drift", PrincipalKind: StartedByDrift, Decision: NoDecision}
+		if empty {
+			if _, err := tx.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = ? WHERE env = ? AND stack = ?", at.UnixMilli(), env, stack); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM drift_checks WHERE env = ? AND stack = ? AND status = 'failed'", env, stack); err != nil {
+				return err
+			}
+			action, e.Kind = DriftRetired, "drift-retired"
+			e.Reason = "no default branch has the stack and its newest state index has no resources"
+		} else {
+			for _, table := range []string{"drift_checks", "state_serials", "state_index", "state_index_stacks", "state_s3_stacks"} {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE env = ? AND stack = ?", env, stack); err != nil {
+					return err
+				}
+			}
+			if destination == "" {
+				action = DriftBranchOnly
+				e.Reason = "only plans of other branches read the stack's S3 state"
+			} else {
+				action = DriftMigrated
+				e.Stacks = append(e.Stacks, destination)
+				e.Reason = "the stack's newest S3 state migrated to " + destination + "@" + env
+			}
+		}
+		return insertAudit(ctx, tx, e)
 	})
-	return untracked, err
+	if err != nil {
+		return "", "", err
+	}
+	return action, destination, nil
+}
+
+// DriftRetiredAt identifies the current retirement of a stack, or 0.
+func (s *Store) DriftRetiredAt(ctx context.Context, env, stack string) (int64, error) {
+	var at int64
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE((SELECT drift_retired_at FROM stack_turns WHERE env = ? AND stack = ?), 0)", env, stack).Scan(&at)
+	return at, err
+}
+
+// DriftRetirements lists stacks whose state Writ keeps out of the drift
+// and stack lists.
+func (s *Store) DriftRetirements(ctx context.Context) (map[StackEnv]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT env, stack FROM stack_turns WHERE drift_retired_at > 0")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[StackEnv]bool{}
+	for rows.Next() {
+		var st StackEnv
+		if err := rows.Scan(&st.Env, &st.Stack); err != nil {
+			return nil, err
+		}
+		out[st] = true
+	}
+	return out, rows.Err()
+}
+
+// ResumeDrift tracks the stack again once a plan finds it on a default
+// branch. The timestamp protects a later retirement from an older plan.
+func (s *Store) ResumeDrift(ctx context.Context, env, stack string, retiredAt int64) error {
+	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE stack_turns SET drift_retired_at = 0 WHERE env = ? AND stack = ? AND drift_retired_at = ?", env, stack, retiredAt)
+		return err
+	})
 }
 
 func discardDrift(ctx context.Context, tx *sqldb.Tx, ref string, at time.Time) error {

@@ -26,9 +26,8 @@ type paletteItem struct {
 	Href  string `json:"href"`
 }
 
-// palette answers the command palette with every page, stack@env, and recent
-// plan and run the signed-in person may read. Every read goes through the /v1
-// handlers with the browser session, so grants apply as on the HTML pages.
+// palette lists pages, stacks, and recent plans and runs for the signed-in
+// person. Its /v1 reads use the browser session and the HTML pages' grants.
 func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	doc := paletteDoc{
@@ -43,8 +42,12 @@ func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) 
 	doc.Pages = append(doc.Pages, paletteItem{Label: "Who you are", Sub: "Access", Href: "/ui/whoami"})
 
 	seenStack := map[string]bool{}
+	isRetired, err := u.srv.BrowserDriftRetirements(r.Context())
+	if err != nil {
+		u.log.Warn("read drift retirements for the command palette", "err", err)
+	}
 	addStack := func(stack, env, sub string) {
-		if stack == "" || env == "" {
+		if stack == "" || env == "" || isRetired(env, stack) {
 			return
 		}
 		key := stack + "@" + env

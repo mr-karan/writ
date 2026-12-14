@@ -50,6 +50,7 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		if err := CheckStackName(stack); err != nil {
 			continue
 		}
+		changes.Present = append(changes.Present, stack)
 		after, readErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
 		if changes.Replace && readErr == nil {
 			digest, err := s.store.DefaultPlanDigest(ctx, r.Name, stack, ref)

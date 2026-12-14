@@ -233,7 +233,22 @@ type adopted struct {
 // learns every value it marks sensitive, and that set is sealed with
 // the state. Nothing else of the run is kept.
 func (s *Server) adoptRun(ctx context.Context, a adoption) (adopted, error) {
-	rp, dir, err := s.driftRepo(ctx, a.env, a.stack)
+	var retired bool
+	if a.backend == control.BackendS3 {
+		at, err := s.store.DriftRetiredAt(ctx, a.env, a.stack)
+		if err != nil {
+			return adopted{}, err
+		}
+		retired = at > 0
+	}
+	var rp control.Repo
+	var dir string
+	var err error
+	if retired {
+		rp, dir, err = s.currentDriftRepo(ctx, a.env, a.stack, false)
+	} else {
+		rp, dir, err = s.driftRepo(ctx, a.env, a.stack)
+	}
 	if err != nil {
 		return adopted{}, err
 	}
