@@ -495,6 +495,10 @@ notify "other-stacks" {
 			ev.Summary != "drifted: 1 change outside Writ, 2 changes in code" || ev.URL != stackDrift {
 			t.Errorf("drift: %s", got.raw)
 		}
+		if d := got.event.Drift; len(d) != 3 || d[0].Kind != "outside" || d[0].Address != "random_pet.p" || d[0].Action != "update" || len(d[0].Attributes) == 0 ||
+			d[1].Kind != "code" || d[2].Kind != "code" {
+			t.Errorf("drift changes: %s", got.raw)
+		}
 		every.waitFor(notify.EventDrift)
 		look()
 		every.waitFor(notify.EventDrift)
@@ -865,7 +869,7 @@ notify "drift" {
 	chat.quiet()
 	look(driftPlan(true))
 	got := chat.waitFor(notify.EventDrift)
-	if !strings.Contains(string(got.raw), "1 change was made outside OpenTofu.") ||
+	if !strings.Contains(string(got.raw), "1 change was made outside OpenTofu:\\n• changed `random_pet.p`: `keepers`, `length`") ||
 		strings.Contains(string(got.raw), "Merged code not applied yet") {
 		t.Fatalf("outside drift notification: %s", got.raw)
 	}

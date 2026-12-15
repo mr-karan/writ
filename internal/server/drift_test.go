@@ -922,7 +922,7 @@ func TestDriftRevertIsNotMergedCode(t *testing.T) {
 		t.Fatalf("the check of a plan that sets back an outside change: %+v", c)
 	}
 	raw := string(chat.waitFor(notify.EventDrift).raw)
-	if !strings.Contains(raw, "1 change was made outside OpenTofu.") || strings.Contains(raw, "Merged code") {
+	if !strings.Contains(raw, "1 change was made outside OpenTofu:\\n• changed `random_pet.p`: `length`") || strings.Contains(raw, "Merged code") {
 		t.Fatalf("the drift alert: %s", raw)
 	}
 }

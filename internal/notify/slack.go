@@ -106,12 +106,12 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 			a.Color, a.Title = colorAmber, "Drift found"
 			var s []string
 			if c.Outside > 0 {
-				s = append(s, changesWere(c.Outside)+" made outside OpenTofu.")
+				s = append(s, driftText(changesWere(c.Outside)+" made outside OpenTofu", ev.Drift, "outside", c.Outside))
 			}
 			if c.Code > 0 && !ev.CodeDriftCovered {
-				s = append(s, "Merged code not applied yet: apply the default branch's plan, which makes "+changes(c.Code)+".")
+				s = append(s, driftText("Merged code not applied yet: apply the default branch's plan, which makes "+changes(c.Code), ev.Drift, "code", c.Code))
 			}
-			a.Text = strings.Join(s, " ")
+			a.Text = strings.Join(s, "\n")
 		}
 		stackFields()
 	case EventReadyToApply:
@@ -216,6 +216,66 @@ func planText(r *Resources, past bool, line string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// driftText is sentence, then a line for each change of ds of kind,
+// each its action word, its address in a code span, and the attributes
+// it changes, then how many of the n changes of kind it leaves out.
+// Without a change of kind to list, it is the sentence alone.
+func driftText(sentence string, ds []DriftChange, kind string, n int) string {
+	var lines []string
+	for _, d := range ds {
+		if d.Kind != kind {
+			continue
+		}
+		line := "• " + driftAction(d) + " " + code(oneLine(d.Address))
+		if attrs := driftAttributes(d.Attributes); attrs != "" {
+			line += ": " + attrs
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return sentence + "."
+	}
+	if n > len(lines) {
+		lines = append(lines, fmt.Sprintf("and %d more.", n-len(lines)))
+	}
+	return sentence + ":\n" + strings.Join(lines, "\n")
+}
+
+// driftAction is the word for what d does. A change made outside
+// OpenTofu is described by what happened to the object, a change of code
+// by what an apply does.
+func driftAction(d DriftChange) string {
+	if d.Kind == "outside" {
+		switch d.Action {
+		case "update":
+			return "changed"
+		case "delete":
+			return "deleted"
+		}
+	}
+	if slices.Contains(actions, d.Action) {
+		return d.Action
+	}
+	return code(oneLine(d.Action))
+}
+
+// maxDriftAttributes is how many attribute names a drift change lists.
+const maxDriftAttributes = 4
+
+// driftAttributes is up to maxDriftAttributes attribute names, each in a
+// code span, and how many it leaves out.
+func driftAttributes(names []string) string {
+	var out []string
+	for i, n := range names {
+		if i == maxDriftAttributes {
+			out = append(out, fmt.Sprintf("and %d more", len(names)-i))
+			break
+		}
+		out = append(out, code(oneLine(n)))
+	}
+	return strings.Join(out, ", ")
 }
 
 // actions are the action words of a ResourceChange.

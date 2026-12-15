@@ -286,6 +286,7 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.PreviousDrift, b
 		}
 		ev.Summary = fmt.Sprintf("drifted: %s outside Writ, %s in code", changeWords(c.Outside), changeWords(c.Code))
 		ev.Counts = &notify.Counts{Outside: c.Outside, Code: c.Code}
+		ev.Drift = driftNotifyChanges(c.Changes, ev.CodeDriftCovered)
 	case control.DriftClean:
 		if prev.Status != control.DriftDrifted {
 			// Clean after clean, or a first check that finds nothing, is
@@ -306,6 +307,26 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.PreviousDrift, b
 		return
 	}
 	s.emit(ev)
+}
+
+// driftNotifyChanges is what a drift notification lists of a check's
+// changes: the first notify.MaxChanges of each kind, and none of code
+// when a ready notification already explains them.
+func driftNotifyChanges(changes []control.DriftChange, codeCovered bool) []notify.DriftChange {
+	var out []notify.DriftChange
+	listed := map[string]int{}
+	for _, c := range changes {
+		if (c.Kind == control.DriftCode && codeCovered) || listed[c.Kind] == notify.MaxChanges {
+			continue
+		}
+		listed[c.Kind]++
+		attrs := make([]string, 0, len(c.Attributes))
+		for _, a := range c.Attributes {
+			attrs = append(attrs, clip(a, maxNotifyAddress))
+		}
+		out = append(out, notify.DriftChange{Address: clip(c.Address, maxNotifyAddress), Kind: c.Kind, Action: c.Action, Attributes: attrs})
+	}
+	return out
 }
 
 // planContext fills ev with what plan does to its resources and the

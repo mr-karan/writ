@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.2.3 - 2026-12-15
+
+### Changed
+
+- A "Drift found" message in Slack or Mattermost lists what drifted: up to five changes made outside OpenTofu, each with its address and the attributes that changed, then up to five changes of merged code not applied yet. A `webhook` notifier receives the same list as `drift`.
+
 ## 0.2.2 - 2026-12-14
 
 ### Fixed

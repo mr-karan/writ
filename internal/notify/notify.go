@@ -174,9 +174,14 @@ type Event struct {
 	// Resources is what the plan does to its resources, counted from its
 	// masked plan, on ready-to-apply and applied. nil on other
 	// events, and on a plan whose masked plan Writ could not read.
-	Resources    *Resources `json:"resources,omitempty"`
-	Override     string     `json:"override,omitempty"`
-	ApplyBlocked string     `json:"apply_blocked,omitempty"`
+	Resources *Resources `json:"resources,omitempty"`
+	// Drift lists what a drift check found, on drift events of a drifted
+	// stack: the first MaxChanges changes made outside OpenTofu, then the
+	// first MaxChanges changes of merged code not applied yet. nil on
+	// other events.
+	Drift        []DriftChange `json:"drift,omitempty"`
+	Override     string        `json:"override,omitempty"`
+	ApplyBlocked string        `json:"apply_blocked,omitempty"`
 	// Source is the commit the plan was made from. It is nil on a plan of
 	// sources a client sent.
 	Source *Source `json:"source,omitempty"`
@@ -215,6 +220,17 @@ type Resources struct {
 type ResourceChange struct {
 	Address string `json:"address"`
 	Action  string `json:"action"`
+}
+
+// DriftChange is one change a drift check found: its address, its kind,
+// outside for a change made outside OpenTofu or code for one merged code
+// makes, its action, one of create, update, replace, delete, forget, or
+// import, and the top-level attributes it changes.
+type DriftChange struct {
+	Address    string   `json:"address"`
+	Kind       string   `json:"kind"`
+	Action     string   `json:"action"`
+	Attributes []string `json:"attributes,omitempty"`
 }
 
 // Source is the commit a plan was made from.

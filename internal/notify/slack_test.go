@@ -45,6 +45,32 @@ func TestFormatSlack(t *testing.T) {
 			ev.Status, ev.Summary = "drifted", "drifted: 1 change outside Writ, 2 changes in code"
 			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
 			ev.Counts = &notify.Counts{Outside: 1, Code: 2}
+			ev.Drift = []notify.DriftChange{
+				{Address: `aws_ebs_volume.data["vol-0a1b2c3d"]`, Kind: "outside", Action: "update", Attributes: []string{"iops", "type"}},
+				{Address: "aws_security_group.web", Kind: "code", Action: "update", Attributes: []string{"tags", "tags_all"}},
+				{Address: "aws_s3_bucket.logs", Kind: "code", Action: "create"},
+			}
+			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
+		})},
+		{"drift-outside-more", slackEvent(notify.EventDrift, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "drifted", "drifted: 7 changes outside Writ, 0 changes in code"
+			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
+			ev.Counts = &notify.Counts{Outside: 7}
+			ev.Drift = []notify.DriftChange{
+				{Address: "aws_instance.db", Kind: "outside", Action: "update", Attributes: []string{"ebs_block_device", "root_block_device", "instance_type", "tags", "tags_all", "monitoring"}},
+				{Address: "aws_eip.db", Kind: "outside", Action: "delete"},
+				{Address: "null_resource.x[\"<!channel>`\n*[apply-failed]*\"]", Kind: "outside", Action: "update", Attributes: []string{"<@U123>`x`"}},
+				{Address: "aws_route.a", Kind: "outside", Action: "<b>bogus"},
+				{Address: "aws_route.b", Kind: "outside", Action: "update"},
+			}
+			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
+		})},
+		{"drift-code-covered", slackEvent(notify.EventDrift, func(ev *notify.Event) {
+			ev.Status, ev.Summary = "drifted", "drifted: 1 change outside Writ, 2 changes in code"
+			ev.StartedBy = notify.Actor{Kind: "drift", Display: "drift check"}
+			ev.Counts = &notify.Counts{Outside: 1, Code: 2}
+			ev.CodeDriftCovered = true
+			ev.Drift = []notify.DriftChange{{Address: "aws_eip.db", Kind: "outside", Action: "delete"}}
 			ev.URL = "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift"
 		})},
 		{"drift-failed", slackEvent(notify.EventDrift, func(ev *notify.Event) {

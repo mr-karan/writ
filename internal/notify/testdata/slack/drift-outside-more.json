@@ -1,0 +1,29 @@
+{
+  "attachments": [
+    {
+      "fallback": "Drift found: payments/api@prod",
+      "color": "#d4a72c",
+      "title": "Drift found",
+      "title_link": "https://writ.example.com/ui/stack?env=prod&stack=payments%2Fapi&view=drift",
+      "text": "7 changes were made outside OpenTofu:\n• changed `aws_instance.db`: `ebs_block_device`, `root_block_device`, `instance_type`, `tags`, and 2 more\n• deleted `aws_eip.db`\n• changed `null_resource.x[\"&lt;!channel&gt;' *[apply-failed]*\"]`: `&lt;@U123&gt;'x'`\n• `&lt;b&gt;bogus` `aws_route.a`\n• changed `aws_route.b`\nand 2 more.",
+      "fields": [
+        {
+          "title": "Stack",
+          "value": "`payments/api`",
+          "short": true
+        },
+        {
+          "title": "Env",
+          "value": "`prod`",
+          "short": true
+        }
+      ],
+      "footer": "Writ · writ.example.com",
+      "ts": 1796117400,
+      "mrkdwn_in": [
+        "text",
+        "fields"
+      ]
+    }
+  ]
+}

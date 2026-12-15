@@ -45,6 +45,7 @@ notify "ready" {
 
 - **Grouping:** `ready-to-apply` alerts group by repo and MR/PR (or commit) after a 60s quiet window, with one line per stack and environment.
 - **Details:** Single-plan alerts list up to 5 [masked plan](../concepts/glossary.md) addresses and show `import` for import-only plans (apply grants still use `create`).
+- **Drift:** "Drift found" lists up to 5 changes made outside OpenTofu, then up to 5 changes of merged code not applied yet, each with what happened, the address, and up to 4 changed attributes.
 - **Failures:** Include up to 300 characters of the masked diagnostic plus a recovery command when known; open the linked plan, run, or title for full output.
 
 ```text
@@ -54,6 +55,17 @@ no secret set for state version 24 of app@prod
 ```
 
 Title and body received by `TestFailureAlertSamples/adoption`, 2026-12-08.
+
+```text
+Drift found
+1 change was made outside OpenTofu:
+• changed `aws_ebs_volume.data["vol-0a1b2c3d"]`: `iops`, `type`
+Merged code not applied yet: apply the default branch's plan, which makes 2 changes:
+• update `aws_security_group.web`: `tags`, `tags_all`
+• create `aws_s3_bucket.logs`
+```
+
+Text of the payload `TestFormatSlack/drift` holds, 2026-12-15.
 
 ## Send to a custom webhook
 

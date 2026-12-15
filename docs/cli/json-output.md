@@ -196,6 +196,7 @@ A `webhook` notifier sends a JSON `POST` with headers `X-Writ-Event`, `X-Writ-De
 | `reason` | A one-line masked diagnostic on a failed plan, apply, or drift check. Writ shortens it to 300 characters. |
 | `fix` | A recovery command or action when Writ knows one (omitted otherwise). |
 | `resources` | What the plan does, counted from its masked plan (`ready-to-apply`, and `applied`): `create`, `update`, `replace`, `delete`, `forget`, and `import` counts, `changes` (the first five changes, each `address` and `action`), and `more` (how many `changes` leaves out). A change that imports counts toward `import`, and toward its action when it also changes the object. `replace` isn't counted again in `create` or `delete`. |
+| `drift` | What a drift check found (`drift` with status `drifted`): up to five changes made outside OpenTofu, then up to five changes of merged code not applied yet, each `address`, `kind` (`outside` or `code`), `action`, and `attributes` (the top-level attributes it changes). Code changes are left out when a `ready-to-apply` notification already covers them. |
 | `source` | The commit the plan was created from (`ready-to-apply`, and `applied`): `repo`, full `commit`, `forge` (`gitlab` or `github`), and `merge_request` and `merge_request_url` when the plan is linked to a merge request. For `ready-to-apply`, `merge_request_title` is present when Writ has the title of the merge that changed the stack. Omitted for a plan of sources a client sent. |
 | `url` | Control UI link (omitted when the control UI is disabled). |
 
