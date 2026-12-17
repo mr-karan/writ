@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.2.6 - 2026-12-17
+
+### Changed
+
+- When more drift checks or plans of a default branch are due than Writ has plan slots for, Writ starts the next one as soon as a slot frees. Before, a drift check waited up to 30 seconds and a default-branch plan up to 10 seconds for the next scan. How long one plan takes is unchanged.
+
 ## 0.2.5 - 2026-12-17
 
 ### Added
