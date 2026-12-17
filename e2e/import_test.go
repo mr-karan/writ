@@ -18,6 +18,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/mr-karan/writ/internal/importer"
+	"github.com/mr-karan/writ/internal/provider"
+	"github.com/mr-karan/writ/internal/tofu"
 )
 
 // importCommandTimeout bounds one tofu or writ invocation. The first tofu
@@ -62,6 +66,26 @@ func newImportHarness(t *testing.T, tofu string) *importHarness {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// fillCache installs the providers that lock, the text of an OpenTofu lock
+// file, pins into Writ's provider cache, which writ import bulk reads where
+// no network exists.
+func (h *importHarness) fillCache(t *testing.T, lock string) {
+	t.Helper()
+	locked, err := tofu.LockedProviders([]byte(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs, err := importer.TofuRequirements("", locked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), importCommandTimeout)
+	defer cancel()
+	if _, err := provider.Install(ctx, provider.InstallOptions{Dirs: provider.Dirs{Cache: h.cache}}, reqs); err != nil {
+		t.Fatalf("fill Writ's provider cache: %v", err)
+	}
 }
 
 // env is the environment for tofu and writ: no Nomad or Terraform settings

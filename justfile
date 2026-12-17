@@ -132,8 +132,8 @@ e2e-import:
 # template that a stand-in of the AWS API serves to hashicorp/aws 6.70.0.
 # The Nomad job plans an update of the provider's own settings, which
 # writ import accept must allow from the saved plan and print. OpenTofu, which must be 1.13.9, comes from the flake's
-# nixpkgs; nomad comes from PATH. Fills TF_PLUGIN_CACHE_DIR, and the AWS
-# provider in it, on first run, then runs the random and AWS steps in a
+# nixpkgs; nomad comes from PATH. Fills Writ's provider cache and
+# TF_PLUGIN_CACHE_DIR on first run, then runs the random and AWS steps in a
 # network namespace with only loopback. Needs unshare and ip.
 e2e-import-hcl:
 	nix shell --inputs-from . nixpkgs#opentofu -c go test -tags e2e,e2e_import -count=1 -v -timeout 15m -run '^(TestImportHCL|TestImportHCLAWS)$' ./e2e

@@ -36,6 +36,7 @@ func TestImportHCL(t *testing.T) {
 		t.Fatalf("unshare -rn: %v", err)
 	}
 	h := newImportHarness(t, tofu)
+	h.fillCache(t, tofuLockFile(t))
 	t.Run("random", h.testHCLRandom)
 	t.Run("nomad", h.testHCLNomad)
 }
@@ -390,8 +391,10 @@ func TestImportHCLAWS(t *testing.T) {
 	}
 	if os.Getenv(child) == "" {
 		h := newImportHarness(t, tofu)
+		lock := readFile(t, "testdata/import-hcl/aws.lock.hcl")
+		h.fillCache(t, lock)
 		fill := t.TempDir()
-		writeFiles(t, fill, map[string]string{".terraform.lock.hcl": readFile(t, "testdata/import-hcl/aws.lock.hcl"), "main.tf": awsHCLProviders})
+		writeFiles(t, fill, map[string]string{".terraform.lock.hcl": lock, "main.tf": awsHCLProviders})
 		h.must(t, fill, h.tofu, "init", "-input=false", "-lockfile=readonly", "-backend=false", "-no-color")
 		self, err := os.Executable()
 		if err != nil {
