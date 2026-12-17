@@ -194,6 +194,7 @@ func (s *Server) release(key string) {
 func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, done chan struct{}) {
 	defer func() {
 		s.release(p.key())
+		s.wakePlanners()
 		s.mu.Lock()
 		delete(s.done, ref)
 		s.mu.Unlock()

@@ -194,8 +194,27 @@ func (s *Server) wakeDefaultPlans() {
 	}
 }
 
+// wakePlanners has the default branch planner and the drift checks look
+// again, once a plan or a drift check gave its slot back, when their last
+// look left work waiting for one. Without such work a look only costs the
+// forge a call. release does not call it: a look that fails to store a
+// plan releases its slot too, and would wake itself at once, again and
+// again, while the control database fails.
+func (s *Server) wakePlanners() {
+	if s.defaultPlansWait.Load() {
+		s.wakeDefaultPlans()
+	}
+	if s.driftWaits.Load() {
+		select {
+		case s.driftWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // planDefaultBranches reconciles stored targets at startup, when a head
-// moves or an apply ends, and on a timer for expiry and retries.
+// moves, an apply ends, or a slot frees that a target waits for, and on a
+// timer for expiry and retries.
 func (s *Server) planDefaultBranches(ctx context.Context) {
 	tick := time.NewTicker(defaultPlanTick)
 	defer tick.Stop()
@@ -248,6 +267,11 @@ func (s *Server) defaultPlanLook(ctx context.Context, skipped map[string]string)
 	}
 	p := defaultPlanPrincipal
 	live := map[string]bool{}
+	// A plan this look starts may end before the look does, so work waits
+	// until the look has seen that none does.
+	wait := len(due) == s.cfg.Limits.PlansPerPrincipal
+	s.defaultPlansWait.Store(len(due) > 0)
+	defer func() { s.defaultPlansWait.Store(wait) }()
 	for _, w := range due {
 		target := byName[w.Repo]
 		r := target.repo
@@ -264,6 +288,7 @@ func (s *Server) defaultPlanLook(ctx context.Context, skipped map[string]string)
 			continue
 		}
 		if ctx.Err() != nil || !s.claimSpare(p.key(), min(1, s.cfg.Limits.Plans-1)) {
+			wait = true
 			break
 		}
 		source := control.PlanSource{Repo: r.Name, Ref: w.Ref, Commit: w.Head, RefCheck: control.OnRef}

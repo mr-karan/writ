@@ -46,8 +46,9 @@ const maxDriftTick = 30 * time.Second
 // share of the plan slots.
 var driftPrincipal = &principal{info: Principal{Display: "drift", Person: "writ-serve-drift"}}
 
-// checkDrift looks for due drift checks at start and then every tick
-// until ctx ends. Close waits for it and for the checks it starts.
+// checkDrift looks for due drift checks at start, when a slot frees that a
+// due check waits for, and every tick until ctx ends. Close waits for it
+// and for the checks it starts.
 func (s *Server) checkDrift(ctx context.Context) {
 	t := time.NewTicker(min(s.cfg.DriftEvery/4, maxDriftTick))
 	defer t.Stop()
@@ -56,6 +57,7 @@ func (s *Server) checkDrift(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.driftWake:
 		case <-t.C:
 		}
 	}
@@ -66,7 +68,7 @@ func (s *Server) checkDrift(ctx context.Context) {
 // limits.plans with every other plan, take at most
 // limits.plans_per_principal of them, and never the last free one, which
 // stays for people's plans. A stack@env that finds no slot waits for the
-// next look.
+// next look, which comes when a slot frees.
 func (s *Server) driftLook(ctx context.Context) {
 	var envs []string
 	if !s.cfg.Dev {
@@ -83,8 +85,13 @@ func (s *Server) driftLook(ctx context.Context) {
 		return
 	}
 	key := driftPrincipal.key()
+	// As in defaultPlanLook, a check may end before the look does.
+	wait := len(due) == s.cfg.Limits.PlansPerPrincipal
+	s.driftWaits.Store(len(due) > 0)
+	defer func() { s.driftWaits.Store(wait) }()
 	for _, st := range due {
 		if ctx.Err() != nil || !s.claimSpare(key, 1) {
+			wait = true
 			return
 		}
 		ref, started := newID(), s.now()
@@ -99,7 +106,10 @@ func (s *Server) driftLook(ctx context.Context) {
 			return
 		}
 		s.wg.Go(func() {
-			defer s.release(key)
+			defer func() {
+				s.release(key)
+				s.wakePlanners()
+			}()
 			s.runDrift(control.DriftCheck{Ref: ref, Env: st.Env, Stack: st.Stack, StartedAt: started})
 		})
 	}

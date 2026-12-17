@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
@@ -128,6 +129,11 @@ type Server struct {
 	// forges are the config's forges with their clients, by name.
 	forges          map[string]forgeClient
 	defaultPlanWake chan struct{}
+	// driftWake asks the drift checks to look for due stacks now.
+	driftWake chan struct{}
+	// defaultPlansWait and driftWaits report that the last look of each
+	// may have left due work waiting for a plan slot.
+	defaultPlansWait, driftWaits atomic.Bool
 	// pollWake asks the poll to read the repositories in pollQueue.
 	pollWake          chan struct{}
 	pollMu            sync.Mutex
@@ -205,7 +211,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		clients: newLimiter(cfg.Limits.RequestsPerAddress, maxBuckets, opts.Now),
 		running: map[string]int{}, done: map[string]chan struct{}{}, runDone: map[string]chan struct{}{}, runLogs: map[string]*runLog{}, devCodes: map[string]time.Time{}, logins: map[[32]byte]*login{}, browserLogins: map[[32]byte]*browserLogin{},
 		pending: map[string]struct{}{}, boot: newID(),
-		defaultPlanWake: make(chan struct{}, 1), pollWake: make(chan struct{}, 1), pollQueue: map[string]bool{}, reads: newStateReads(),
+		defaultPlanWake: make(chan struct{}, 1), driftWake: make(chan struct{}, 1), pollWake: make(chan struct{}, 1), pollQueue: map[string]bool{}, reads: newStateReads(),
 	}
 	var err error
 	if s.cursorKey, err = newCursorKey(); err != nil {

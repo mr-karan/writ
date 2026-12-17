@@ -154,3 +154,15 @@ func (s *Server) StatesMasked() (masked, kept int) {
 	defer s.reads.mu.Unlock()
 	return s.reads.masked, s.reads.order.Len()
 }
+
+// DriftWoken reports whether something asks the drift checks to look,
+// since the last call or in the next 10 seconds. No look takes the ask on
+// a server whose drift checks are off, as a fixture's are.
+func (s *Server) DriftWoken() bool {
+	select {
+	case <-s.driftWake:
+		return true
+	case <-time.After(10 * time.Second):
+		return false
+	}
+}

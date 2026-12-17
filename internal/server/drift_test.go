@@ -582,6 +582,23 @@ func TestDriftLeavesAPlanSlot(t *testing.T) {
 	f.srv.WaitDrift()
 }
 
+// A look starts at most plans_per_principal checks, so while more may be
+// due, the end of each check, and of each plan, has the drift checks look
+// again at once: otherwise its slot stays empty until the next tick.
+func TestFreedPlanSlotWakesDriftChecks(t *testing.T) {
+	t.Parallel()
+	runner := &fakeTofu{}
+	f := driftFixture(t, runner)
+	f.srv.LookForDrift(time.Hour)
+	if !f.srv.DriftWoken() {
+		t.Error("a drift check ended and freed its plan slot, and the drift checks were not asked to look again")
+	}
+	f.planCommit(tofuFiles(), "change")
+	if !f.srv.DriftWoken() {
+		t.Error("a plan ended and freed its slot, and the drift checks were not asked to look again")
+	}
+}
+
 // tofuRotated is the value app's sensitive variable has after it changed
 // from tofuCanary.
 const tofuRotated = "canary-rotated-var-3a7c"
