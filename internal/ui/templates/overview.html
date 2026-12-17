@@ -59,11 +59,11 @@
 {{- range .Stacks}}
 <tr>
 <th scope="row" class="c-main"><a href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a></th>
-<td data-label="Env">{{.Env}}</td>
+<td data-label="Env"><span class="env-token">{{.Env}}</span></td>
 <td data-label="Backend">{{.Backend}}</td>
 <td class="num" data-label="Resources">{{template "n" (exact .Resources)}}</td>
 <td class="drift">{{template "drift-status" .}}</td>
-<td class="end">{{with .Check}}{{template "when" .CheckedAt}}{{end}}</td>
+<td class="end" data-label="Checked">{{with .Check}}{{template "when" .CheckedAt}}{{end}}</td>
 </tr>
 {{- end}}
 </tbody>

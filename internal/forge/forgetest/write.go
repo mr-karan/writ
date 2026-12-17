@@ -37,10 +37,31 @@ type Status struct {
 	SHA, State, Context, Description, TargetURL string
 }
 
+// MergeUser is a user on a merged merge request or pull request.
+type MergeUser struct {
+	ID    int64
+	Name  string
+	Login string
+}
+
+// MergeInfo describes a merged merge request or pull request for MergeWith.
+type MergeInfo struct {
+	Number            int64
+	MergeCommit, Head string
+	Title             string
+	Author, Merger    MergeUser
+	// ListMerger puts the merger on the commit association list response so
+	// MergeOfCommit needs no second call.
+	ListMerger bool
+}
+
 // merged is a merged merge request or pull request.
 type merged struct {
 	number            int64
 	mergeCommit, head string
+	title             string
+	author, merger    MergeUser
+	listMerger        bool
 }
 
 // writes is what a stand-in keeps of the write side.
@@ -134,15 +155,37 @@ func (g *host) Statuses() []Status {
 }
 
 // Merge records that number of a project was merged as mergeCommit, from
-// a branch whose head was head.
+// a branch whose head was head, with default author Alice (1001) and
+// merger Carol (2002).
 func (g *host) Merge(projectID int, number int64, mergeCommit, head string) {
+	g.MergeWith(projectID, MergeInfo{
+		Number:      number,
+		MergeCommit: mergeCommit,
+		Head:        head,
+		Title:       "Update network",
+		Author:      MergeUser{ID: 1001, Name: "Alice", Login: "alice"},
+		Merger:      MergeUser{ID: 2002, Name: "Carol", Login: "carol"},
+	})
+}
+
+// MergeWith records a merged merge request or pull request with explicit
+// metadata.
+func (g *host) MergeWith(projectID int, m MergeInfo) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.merges == nil {
 		g.merges = map[string][]merged{}
 	}
 	k := strconv.Itoa(projectID)
-	g.merges[k] = append(g.merges[k], merged{number: number, mergeCommit: mergeCommit, head: head})
+	g.merges[k] = append(g.merges[k], merged{
+		number:      m.Number,
+		mergeCommit: m.MergeCommit,
+		head:        m.Head,
+		title:       m.Title,
+		author:      m.Author,
+		merger:      m.Merger,
+		listMerger:  m.ListMerger,
+	})
 }
 
 // Label is a project's or repository's label, with the color as the

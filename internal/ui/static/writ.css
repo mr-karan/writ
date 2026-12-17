@@ -293,10 +293,11 @@ label { font-size: var(--fs-2); font-weight: 500; }
 .seg a:hover, .seg label:hover { color: var(--foreground); }
 .seg a[aria-current], .seg label:has(:checked) { background: var(--card); color: var(--foreground); font-weight: 500; box-shadow: 0 0 0 1px var(--border); }
 .seg input { position: absolute; opacity: 0; width: 0; height: 0; }
+.seg input:checked::after { content: none; mask-image: none; background: none; }
 .seg label:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 /* Tabs: the views of a page, or the environment a list is of. */
-.tabs { position: relative; display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tabs { position: relative; display: flex; gap: var(--space-1); border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; background: linear-gradient(to right, var(--background) 50%, transparent) left center / 3rem 100% no-repeat local, linear-gradient(to left, var(--background) 50%, transparent) right center / 3rem 100% no-repeat local, radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--foreground) 22%, transparent), transparent) left center / 0.875rem 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--foreground) 22%, transparent), transparent) right center / 0.875rem 100% no-repeat scroll; }
 .tabs a { display: inline-flex; align-items: center; gap: 0.375rem; height: 2.375rem; padding: 0 var(--space-3); margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted-foreground); font-size: var(--fs-2); font-weight: 500; text-decoration: none; white-space: nowrap; transition: color var(--ease), border-color var(--ease); }
 .tabs a:hover { color: var(--foreground); }
 .tabs a[aria-current] { color: var(--foreground); border-color: var(--foreground); font-weight: 600; }
@@ -449,14 +450,15 @@ summary::-webkit-details-marker { display: none; }
    change, with the copy button at the end of the fold's row, or in the
    corner of one change's block. */
 .raw, .as-text, .own { position: relative; }
+.own { min-width: 0; }
 .raw { border-bottom: 1px solid var(--border); }
 .raw > .copy, .as-text > .copy { position: absolute; top: 0.625rem; right: var(--inset); }
 .raw[open] > pre, .as-text[open] > pre { max-height: 40rem; }
 /* One change as OpenTofu prints it, whole: a reader scrolls the page, not
    a box, to read a long one. */
-.own > pre { margin: 0; padding: var(--space-3) var(--space-4); overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
+.own > pre { margin: 0; padding: var(--space-3) 2.5rem var(--space-3) var(--space-4); overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--faint); font-size: var(--fs-1); line-height: 1.6; }
 .card > .own { margin: var(--space-3) var(--inset); }
-.own > .copy { position: absolute; top: var(--space-2); right: var(--space-2); }
+.own > .copy { position: absolute; top: var(--space-2); right: var(--space-2); background: var(--faint); }
 .as-table > .change-body { padding: var(--space-2) 0 0; }
 .card > .as-table { padding: 0 var(--inset) var(--space-3); }
 /* A resource's attributes, as tofu state show prints them: the lines
@@ -494,7 +496,7 @@ pre.diff .d-note { color: var(--muted-foreground); }
 .change[open][data-kind="update"], .change[open][data-kind="forget"] { box-shadow: inset 3px 0 0 var(--chg); }
 .change[open][data-kind="delete"], .change[open][data-kind="replace"] { box-shadow: inset 3px 0 0 var(--del); }
 .change:target > summary { box-shadow: inset 3px 0 0 var(--ring); }
-.change-body { display: grid; gap: var(--space-3); padding: var(--space-1) var(--inset) var(--space-5) 3.625rem; }
+.change-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-1) var(--inset) var(--space-5) 3.625rem; }
 .change-body > p { color: var(--muted-foreground); font-size: var(--fs-2); }
 table.attrs { table-layout: fixed; font-size: var(--fs-2); }
 table.attrs th, table.attrs td { padding: 0.4375rem var(--space-3); vertical-align: top; }
@@ -610,7 +612,8 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
 .checklist .item-done::before { background: var(--add); border-color: var(--add); color: var(--card); }
 .checklist .item-next::before { border-color: var(--chg); border-width: 2px; color: var(--chg); }
 .checklist .item-later { color: var(--muted-foreground); }
-.checklist strong { font-weight: 600; margin-right: var(--space-2); }
+.checklist strong { font-weight: 600; }
+.checklist li > strong:first-child { margin-right: var(--space-2); }
 .checklist .cmd-line { margin-top: var(--space-2); }
 .card > .bar:has(+ .empty) { border-bottom: 1px solid var(--border); }
 
@@ -780,3 +783,31 @@ pre.rego .ln { display: inline-block; min-width: 2rem; padding-right: var(--spac
 .pal-sub { flex: none; }
 .pal-foot { justify-content: flex-start; font-size: var(--fs-1); }
 @media (max-width: 40rem) { .pal-wrap { padding-top: var(--space-6); } }
+
+/* Merge request page and links. */
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pending li.row-with-mr { display: flex; align-items: stretch; }
+.pending li.row-with-mr > .row { flex: 1; min-width: 0; }
+.pending .row-mr { display: flex; align-items: center; padding: 0 var(--space-3); color: var(--muted-foreground); font-size: var(--fs-1); text-decoration: none; border-left: 1px solid var(--border); white-space: nowrap; }
+.pending .row-mr:hover { background: var(--faint); color: var(--foreground); }
+.mr-row { display: flex; align-items: flex-start; gap: var(--space-3); padding: 0.75rem var(--inset); }
+.mr-row > .dot { margin-top: 0.45rem; flex: none; }
+.mr-main { flex: 1; min-width: 0; }
+.mr-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.mr-counts { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); font-family: var(--font-mono); font-size: var(--fs-1); }
+.mr-add { color: var(--add); }
+.mr-chg { color: var(--chg); }
+.mr-rep { color: var(--chg); }
+.mr-del { color: var(--del); }
+.mr-next { margin: var(--space-1) 0 0; color: var(--muted-foreground); font-size: var(--fs-2); overflow-wrap: anywhere; }
+.mr-act { flex: none; margin-left: auto; }
+.mr-unchanged { padding: var(--space-3) var(--inset); border-top: 1px solid var(--border); background: var(--faint); }
+.mr-subhead { margin: 0 0 var(--space-2); font-size: var(--fs-2); font-weight: 600; color: var(--muted-foreground); }
+.mr-unchanged-list { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-2); }
+.mr-commit { border-top: 1px solid var(--border); }
+.mr-commit:first-of-type { border-top: 0; }
+@media (max-width: 40rem) {
+  .mr-row { flex-wrap: wrap; }
+  .mr-main { flex-basis: calc(100% - 1.5rem); }
+  .mr-act { margin-left: 1.5rem; }
+}

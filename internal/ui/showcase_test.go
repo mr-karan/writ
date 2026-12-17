@@ -480,8 +480,10 @@ func (x *showcase) seed() map[string]string {
 	merged := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
 	x.apply(merged.ID, true)
 	x.recommit("edge")
+	mr57FirstCommit := x.commit
 	x.ciPlanOf(merged, "GL1850001GL1850001GL185000", "7a10c4e95b3d4f02a6e8d1c35f9b2e47", "1850001", 57, "replica-count", true)
 	x.recommit("edge")
+	mr57SecondCommit := x.commit
 	replaced := x.ciPlanOf(merged, "GL1850002GL1850002GL185000", "c93f5e1ab2d74c68905e3fa17d40b6e2", "1850002", 57, "replica-count", true)
 	waiting := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
 	reviewer.Close()
@@ -526,6 +528,19 @@ func (x *showcase) seed() map[string]string {
 	// The preview is refused at apply and appears in the audit log.
 	if status := x.call(x.srv, http.MethodPost, "/v1/runs", map[string]any{"format": "writ.run-request/v1", "plan": ci}, nil); status != http.StatusConflict {
 		t.Fatalf("apply the preview: %d", status)
+	}
+
+	// Extra plans for showcase merge requests: !57 (open, multi-commit, with a
+	// dropped stack on commit 1 and an unchanged stack on commit 2) and !58
+	// (merged, with one stack waiting to apply and one already applied).
+	x.ciPlanOfStatus(approved, "alerts", "GL1850003GL1850003GL185000", "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b", "1850001", 57, "replica-count", mr57FirstCommit, control.Preview)
+	x.ciPlanOfStatus(unchanged, "", "GL1850004GL1850004GL185000", "2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c", "1850002", 57, "replica-count", mr57SecondCommit, control.NoChanges)
+	x.ciPlanOfStatus(merged, "", "GL1850011GL1850011GL185001", "4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e", "1850010", 58, "regional-failover", mr57SecondCommit, control.Preview)
+	if err := x.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: "demo", Number: 58, Ref: waiting.Ref, Kind: control.MergeRequestMerged, At: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.store.LinkMergeRequest(ctx, control.MergeRequestPlan{Repo: "demo", Number: 58, Ref: applied.Ref, Kind: control.MergeRequestMerged, At: time.Now()}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Another control plane that starts on the same database ends what it
@@ -577,6 +592,8 @@ func (x *showcase) seed() map[string]string {
 		"stack-root-flat": "/ui/stack?stack=alerts&env=" + server.DevEnv + "&group=flat",
 		"repos":           "/ui/repos",
 		"repo":            "/ui/repos/demo",
+		"mr-open":         "/ui/repos/demo/merge-requests/57",
+		"mr-merged":       "/ui/repos/demo/merge-requests/58",
 		"repo-new":        "/ui/repos/new",
 		"access":          "/ui/access",
 		"policies":        "/ui/policies",
@@ -631,6 +648,43 @@ func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr 
 	}
 	res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: now, ExpiresAt: src.ExpiresAt, Risks: src.Risks, Changes: src.Changes,
 		Document: src.Document, Text: src.Text, Saved: []byte("saved"), Tofu: src.Tofu}
+	if err := x.store.FinishPlan(ctx, ref, res, control.Entry{At: now, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
+		x.t.Fatal(err)
+	}
+	return id
+}
+
+func (x *showcase) ciPlanOfStatus(from *server.PlanInfo, stack, ref, id, pipeline string, mr int, branch, commit string, status control.PlanStatus) string {
+	x.t.Helper()
+	ctx := context.Background()
+	src, err := x.store.Plan(ctx, from.ID, time.Now())
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	if stack == "" {
+		stack = src.Stack
+	}
+	now := time.Now()
+	subject, display := "project_path:acme/infra:ref_type:branch:ref:"+branch, "gitlab acme/infra #"+pipeline+" (alice)"
+	source := src.Source
+	source.Ref, source.Commit = "refs/heads/"+branch, commit
+	p := control.Plan{Ref: ref, Env: server.DevEnv, Stack: stack, RequestedAt: now, SourceDigest: src.SourceDigest, ConfigID: src.ConfigID, Source: source,
+		Author: control.Principal{Issuer: "gitlab", Subject: subject, Person: "gitlab/user/1001",
+			Display: display, Detail: json.RawMessage(`{"kind":"ci-job","issuer":"gitlab","subject":"` + subject + `",` +
+				`"display":"` + display + `","person":"gitlab/user/1001","teams":["infra_mr"],"matched":{}}`)},
+		Teams: []string{"infra_mr"},
+		Origin: json.RawMessage(fmt.Sprintf(`{"kind":"gitlab-merge-request","issuer":"https://gitlab.example.com","project_id":"4242","project":"acme/infra",`+
+			`"pipeline":%q,"job":"9922140","merge_request":%d,"sha":%q,"ref":"refs/merge-requests/%d/head"}`, pipeline, mr, source.Commit, mr))}
+	e := control.Entry{At: now, Request: ref, Kind: "request", Method: http.MethodPost, Route: "/v1/plans", Status: http.StatusAccepted,
+		Principal: p.Author.Display, PrincipalKind: "ci-job", Person: p.Author.Person, Issuer: p.Author.Issuer, Subject: p.Author.Subject,
+		Op: "plan", Env: p.Env, Stacks: []string{p.Stack}, Plan: ref, Decision: control.Allowed}
+	if err := x.store.CreatePlan(ctx, p, control.TokenUse{}, e); err != nil {
+		x.t.Fatal(err)
+	}
+	// Preview plans on showcase MR 57 / 58 use distinct commit SHAs and never
+	// carry a saved plan, so they never supersede unrelated showcase plans.
+	res := control.PlanResult{ID: id, Status: status, MadeAt: now, Risks: src.Risks, Changes: src.Changes,
+		Document: src.Document, Text: src.Text, Tofu: src.Tofu}
 	if err := x.store.FinishPlan(ctx, ref, res, control.Entry{At: now, Request: ref, Kind: "plan-finished", Decision: control.NoDecision}); err != nil {
 		x.t.Fatal(err)
 	}

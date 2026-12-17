@@ -104,8 +104,9 @@ type resourceRow struct {
 
 type resourceSub struct {
 	// Name is "" when the group has one sub-group.
-	Name string
-	Rows []resourceRow
+	Name  string
+	Count figure
+	Rows  []resourceRow
 }
 
 // resourceGroup is a card of the view: a category, a module, or for the
@@ -117,8 +118,11 @@ type resourceGroup struct {
 	ID     string
 	Module bool
 	Count  figure
-	Subs   []resourceSub
-	Open   bool
+	// StartPage is the 1-based page where this category begins in the
+	// service view, set on items of Strip.
+	StartPage int
+	Subs      []resourceSub
+	Open      bool
 }
 
 // resourcesView is the resources view of a stack: the strip of
@@ -130,6 +134,9 @@ type resourcesView struct {
 	Query                string
 	// GroupBy is service, module, or flat.
 	GroupBy string
+	// Page and Pages are the 1-based page number and total pages of
+	// matching resources, paged at resourcesPerPage.
+	Page, Pages int
 	// Strip is every category with a row shown, by count, with no Subs.
 	Strip  []resourceGroup
 	Groups []resourceGroup
@@ -142,11 +149,22 @@ const driftOutside = "outside"
 // openUpTo is how many resources a stack lists with its groups open.
 const openUpTo = 60
 
+// resourcesPerPage bounds the resources one stack page lists. The strip,
+// search, grouping, and counts cover the whole matching set.
+const resourcesPerPage = 200
+
 // groupResources sorts the resources rs of a stack into the groups of by,
-// keeping those whose address, type, or ID holds query, case folded.
-// check is the stack's last drift check, nil when none ended; a row it
-// names is marked.
+// keeping those whose address, type, or ID holds query, case folded, and
+// returns the first page.
 func groupResources(rs []server.IndexResource, check *server.DriftCheckInfo, query, by string) resourcesView {
+	return groupResourcesPage(rs, check, query, by, 1)
+}
+
+// groupResourcesPage sorts the resources rs of a stack into the groups of
+// by, keeping those whose address, type, or ID holds query, case folded,
+// and returns pageNo (clamped to 1..Pages) of resourcesPerPage rows while
+// keeping strip, grouping, and counts over the whole matching set.
+func groupResourcesPage(rs []server.IndexResource, check *server.DriftCheckInfo, query, by string, pageNo int) resourcesView {
 	drift := map[string]string{}
 	if check != nil {
 		for _, c := range check.Changes {
@@ -173,6 +191,8 @@ func groupResources(rs []server.IndexResource, check *server.DriftCheckInfo, que
 	}
 	slices.SortStableFunc(rows, func(a, b resourceRow) int { return strings.Compare(a.Address, b.Address) })
 	v.Shown, v.Marked = exact(len(rows)), exact(marked)
+	v.Pages = max(1, (len(rows)+resourcesPerPage-1)/resourcesPerPage)
+	v.Page = min(max(pageNo, 1), v.Pages)
 	open := len(rs) <= openUpTo || query != ""
 
 	byCat := map[string][]resourceRow{}
@@ -194,7 +214,13 @@ func groupResources(rs []server.IndexResource, check *server.DriftCheckInfo, que
 		}
 		return b.Count.N - a.Count.N
 	})
+	catOffset := 0
+	for i := range v.Strip {
+		v.Strip[i].StartPage = catOffset/resourcesPerPage + 1
+		catOffset += v.Strip[i].Count.N
+	}
 
+	var allGroups []resourceGroup
 	switch by {
 	case "module":
 		mods := map[string][]resourceRow{}
@@ -215,11 +241,13 @@ func groupResources(rs []server.IndexResource, check *server.DriftCheckInfo, que
 			return strings.Compare(a, b)
 		})
 		for i, m := range names {
-			v.Groups = append(v.Groups, resourceGroup{resourceCategory: resourceCategory{Key: "other", Name: m}, ID: "mod-" + strconv.Itoa(i), Module: true, Count: exact(len(mods[m])), Subs: []resourceSub{{Rows: mods[m]}}, Open: open})
+			n := exact(len(mods[m]))
+			allGroups = append(allGroups, resourceGroup{resourceCategory: resourceCategory{Key: "other", Name: m}, ID: "mod-" + strconv.Itoa(i), Module: true, Count: n, Subs: []resourceSub{{Count: n, Rows: mods[m]}}, Open: open})
 		}
 	case "flat":
 		if len(rows) > 0 {
-			v.Groups = []resourceGroup{{Count: exact(len(rows)), Subs: []resourceSub{{Rows: rows}}, Open: true}}
+			n := exact(len(rows))
+			allGroups = []resourceGroup{{Count: n, Subs: []resourceSub{{Count: n, Rows: rows}}, Open: true}}
 		}
 	default:
 		for _, s := range v.Strip {
@@ -241,13 +269,47 @@ func groupResources(rs []server.IndexResource, check *server.DriftCheckInfo, que
 				g.Subs[subs[rule.Group]].Rows = append(g.Subs[subs[rule.Group]].Rows, r)
 			}
 			g.Subs = slices.DeleteFunc(g.Subs, func(s resourceSub) bool { return len(s.Rows) == 0 })
+			for i := range g.Subs {
+				g.Subs[i].Count = exact(len(g.Subs[i].Rows))
+			}
 			if len(g.Subs) == 1 {
 				g.Subs[0].Name = ""
 			}
-			v.Groups = append(v.Groups, g)
+			allGroups = append(allGroups, g)
 		}
 	}
+	v.Groups = sliceResourceGroups(allGroups, (v.Page-1)*resourcesPerPage, min(v.Page*resourcesPerPage, len(rows)))
 	return v
+}
+
+// sliceResourceGroups keeps only the rows in [start, end) across groups
+// while retaining each group's and sub-group's whole-set Count.
+func sliceResourceGroups(groups []resourceGroup, start, end int) []resourceGroup {
+	if start >= end {
+		return nil
+	}
+	var out []resourceGroup
+	pos := 0
+	for _, g := range groups {
+		var kept []resourceSub
+		for _, sub := range g.Subs {
+			subStart, subEnd := pos, pos+len(sub.Rows)
+			pos = subEnd
+			lo, hi := max(start, subStart), min(end, subEnd)
+			if lo < hi {
+				kept = append(kept, resourceSub{
+					Name:  sub.Name,
+					Count: sub.Count,
+					Rows:  sub.Rows[lo-subStart : hi-subStart],
+				})
+			}
+		}
+		if len(kept) > 0 {
+			g.Subs = kept
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // moduleOf is the module of an address: the address up to its last

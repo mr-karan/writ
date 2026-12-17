@@ -393,6 +393,11 @@ func (s *Store) BeginApply(ctx context.Context, r ApplyRequest) (Run, error) {
 		}
 		if conflict != (ApplyConflict{}) {
 			ev.Run, ev.Reason = conflict.Run, conflict.reason(p)
+			if conflict.Newer != "" && conflict.Newer != p.ID {
+				if _, err := tx.ExecContext(ctx, "UPDATE plans SET superseded_by = ? WHERE ref = ? AND superseded_by IS NULL", conflict.Newer, p.Ref); err != nil {
+					return err
+				}
+			}
 			if err := move(ctx, tx, p.Ref, p.Status, Superseded, ev); err != nil {
 				return err
 			}
@@ -508,6 +513,11 @@ func (s *Store) SettleApplyConflict(ctx context.Context, id, ref string, actor P
 			return err
 		}
 		ev.Run, ev.Reason = conflict.Run, conflict.reason(p)
+		if conflict.Newer != "" && conflict.Newer != p.ID {
+			if _, err := tx.ExecContext(ctx, "UPDATE plans SET superseded_by = ? WHERE ref = ? AND superseded_by IS NULL", conflict.Newer, p.Ref); err != nil {
+				return err
+			}
+		}
 		return move(ctx, tx, p.Ref, p.Status, Superseded, ev)
 	})
 }
@@ -805,8 +815,14 @@ type ListedRun struct {
 
 // RunFilter narrows Runs. Empty fields match every run.
 type RunFilter struct {
-	Env, Stack string
-	Limit      int
+	Env, Stack    string
+	StackContains string
+	Status        string
+	ActorPerson   string
+	Override      bool
+	Limit         int
+	// Cursor is the opaque value Runs returned as next.
+	Cursor string
 	// Readable, when set, keeps only the runs of a stack@env it gives, in
 	// SQL.
 	Readable *Readable
@@ -817,10 +833,8 @@ type RunFilter struct {
 // Runs lists the runs f matches, newest first, at most f.Limit of them,
 // without their documents and texts. Only runs that f.Keep accepts count,
 // so a run the caller may not see neither takes a place in the limit nor
-// shows in more. more reports whether older runs that f.Keep accepts may
-// have been left out: it is set when one was found, or when Runs read
-// listScan runs before it found the limit and one more.
-func (s *Store) Runs(ctx context.Context, f RunFilter) (runs []ListedRun, more bool, err error) {
+// sets next. next is the cursor of the following page, "" on the last.
+func (s *Store) Runs(ctx context.Context, f RunFilter) (runs []ListedRun, next string, err error) {
 	var where []string
 	var args []any
 	if f.Env != "" {
@@ -829,17 +843,39 @@ func (s *Store) Runs(ctx context.Context, f RunFilter) (runs []ListedRun, more b
 	if f.Stack != "" {
 		where, args = append(where, "stack = ?"), append(args, f.Stack)
 	}
+	if f.StackContains != "" {
+		where, args = append(where, "lower(stack) LIKE ? ESCAPE '!'"), append(args, likeContains(f.StackContains))
+	}
+	if f.Status != "" {
+		where, args = append(where, "status = ?"), append(args, f.Status)
+	}
+	if f.ActorPerson != "" {
+		where, args = append(where, "actor_person = ?"), append(args, f.ActorPerson)
+	}
+	if f.Override {
+		where = append(where, "override <> ''")
+	}
 	if f.Readable != nil {
 		cond, v := s.readableWhere(f.Readable)
 		where, args = append(where, cond), append(args, v...)
 	}
+	type runKey struct {
+		at int64
+		id string
+	}
+	var after *runKey
+	if f.Cursor != "" {
+		at, id, err := decodeCursor(f.Cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		after = &runKey{at, id}
+	}
 	batch := max(f.Limit+1, listBatch)
-	var after *Run
 	for read := 0; ; {
 		cond, condArgs := slices.Clip(where), slices.Clip(args)
 		if after != nil {
-			at := after.StartedAt.UnixMilli()
-			cond, condArgs = append(cond, "(started_at < ? OR started_at = ? AND id < ?)"), append(condArgs, at, at, after.ID)
+			cond, condArgs = append(cond, "(started_at < ? OR started_at = ? AND id < ?)"), append(condArgs, after.at, after.at, after.id)
 		}
 		q := "SELECT " + runSummaryColumns + `, coalesce((SELECT source_digest FROM plans WHERE plans.id = runs.plan_id), '') FROM runs`
 		if len(cond) > 0 {
@@ -847,25 +883,27 @@ func (s *Store) Runs(ctx context.Context, f RunFilter) (runs []ListedRun, more b
 		}
 		page, err := s.runPass(ctx, q+" ORDER BY started_at DESC, id DESC LIMIT ?", append(condArgs, batch))
 		if err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
 		for _, r := range page {
 			if f.Keep != nil && !f.Keep(r.Run) {
 				continue
 			}
 			if len(runs) == f.Limit {
-				return runs, true, nil
+				last := runs[len(runs)-1]
+				return runs, encodeCursor(last.StartedAt, last.ID), nil
 			}
 			runs = append(runs, r)
 		}
 		read += len(page)
 		if len(page) < batch {
-			return runs, false, nil
+			return runs, "", nil
 		}
+		end := page[len(page)-1]
+		after = &runKey{end.StartedAt.UnixMilli(), end.ID}
 		if read >= listScan {
-			return runs, true, nil
+			return runs, encodeCursor(end.StartedAt, end.ID), nil
 		}
-		after = &page[len(page)-1].Run
 	}
 }
 

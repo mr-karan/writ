@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -65,8 +66,12 @@ type DB struct {
 	db *sql.DB
 	pg bool
 	// what names the database in errors, such as "postgres state".
-	what string
+	what       string
+	statements atomic.Int64
 }
+
+// Statements returns the number of SQL statements sent through this pool.
+func (d *DB) Statements() int64 { return d.statements.Load() }
 
 // OpenSQLite opens the SQLite file at path. Every connection gets the same
 // pragmas, foreign keys are on, and every write transaction is BEGIN
@@ -294,12 +299,14 @@ func Rebind(query string, pg bool) string {
 
 // ExecContext runs a statement.
 func (d *DB) ExecContext(ctx context.Context, q string, args ...any) (Result, error) {
+	d.statements.Add(1)
 	r, err := d.db.ExecContext(ctx, Rebind(q, d.pg), args...)
 	return r, d.Error(err)
 }
 
 // QueryContext runs a query.
 func (d *DB) QueryContext(ctx context.Context, q string, args ...any) (*Rows, error) {
+	d.statements.Add(1)
 	return d.rows(d.db.QueryContext(ctx, Rebind(q, d.pg), args...))
 }
 
@@ -339,6 +346,7 @@ func (r *Rows) Columns() ([]string, error) {
 
 // QueryRowContext runs a query that returns at most one row.
 func (d *DB) QueryRowContext(ctx context.Context, q string, args ...any) Row {
+	d.statements.Add(1)
 	return Row{row: d.db.QueryRowContext(ctx, Rebind(q, d.pg), args...), db: d}
 }
 
@@ -376,17 +384,20 @@ func (t *Tx) Postgres() bool { return t.db.pg }
 
 // ExecContext runs a statement in the transaction.
 func (t *Tx) ExecContext(_ context.Context, q string, args ...any) (Result, error) {
+	t.db.statements.Add(1)
 	r, err := t.tx.ExecContext(t.ctx, Rebind(q, t.db.pg), args...)
 	return r, t.db.Error(err)
 }
 
 // QueryContext runs a query in the transaction.
 func (t *Tx) QueryContext(_ context.Context, q string, args ...any) (*Rows, error) {
+	t.db.statements.Add(1)
 	return t.db.rows(t.tx.QueryContext(t.ctx, Rebind(q, t.db.pg), args...))
 }
 
 // QueryRowContext runs a query that returns at most one row.
 func (t *Tx) QueryRowContext(_ context.Context, q string, args ...any) Row {
+	t.db.statements.Add(1)
 	return Row{row: t.tx.QueryRowContext(t.ctx, Rebind(q, t.db.pg), args...), db: t.db}
 }
 

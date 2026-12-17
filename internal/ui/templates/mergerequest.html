@@ -1,0 +1,111 @@
+{{define "merge-request"}}{{template "head" .}}
+{{with .Data}}{{$doc := .Doc}}{{$ref := .Ref}}
+<div class="page-head">
+<h1>{{$ref.KindCap}} <code class="id">{{$ref.Label}}</code>{{if $doc.Merged}} <span class="stamp stamp-ok"><span class="dot" aria-hidden="true"></span>merged</span>{{end}}</h1>
+{{with .ExternalURL}}<a class="button" href="{{.}}" rel="noopener noreferrer">{{$.Data.HostLabel}}</a>{{end}}
+</div>
+<p class="meta" data-record="format=writ.merge-request/v0">{{with $doc.Title}}<span class="msg" data-field="title">{{.}}</span> · {{end}}<a href="/ui/repos/{{$doc.Repo}}">{{$doc.Repo}}</a>{{if and (ne $doc.Kind "dir") $doc.Project (ne $doc.Project $doc.Repo)}} (<span class="ref" data-field="project">{{$doc.Project}}</span>){{end}}{{if $doc.Merged}}{{with $doc.MergedBy}} · merged by <span class="ref" data-field="merged_by">{{.}}</span>{{end}}{{else}}{{with $doc.NewestCommit}} · newest commit <code>{{short .}}</code>{{end}}{{end}}</p>
+
+<section class="card" aria-labelledby="h-current" data-record="format=writ.merge-request/v0">
+<div class="card-head"><h2 id="h-current">Current plans <span class="count">{{template "n" (exact .TotalStacks)}}</span></h2>{{if $doc.Merged}}<span class="muted">Default-branch plans after merge</span>{{else}}{{with $doc.NewestCommit}}<span class="muted">Commit <code>{{short .}}</code></span>{{end}}{{end}}</div>
+{{if $doc.Current}}
+<ul class="rows mr-rows">
+{{- range $doc.Current}}{{$st := mrStackStatus .}}{{$name := mrStackPlanName .}}
+<li class="mr-row">
+<span class="dot dot-{{tone $st}}" aria-hidden="true"></span>
+<div class="mr-main">
+<div class="mr-head">
+<span><a class="stack" href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a><span class="muted">@{{.Env}}</span></span>
+{{template "status" $st}}
+{{if .Counts}}{{with .Counts}}{{if or .Create .Update .Replace .Delete .Import .Forget}}<span class="mr-counts">{{if .Create}}<span class="mr-c mr-add">+{{template "n" (exact .Create)}}</span>{{end}}{{if .Update}}<span class="mr-c mr-chg">~{{template "n" (exact .Update)}}</span>{{end}}{{if .Replace}}<span class="mr-c mr-rep">±{{template "n" (exact .Replace)}}</span>{{end}}{{if .Delete}}<span class="mr-c mr-del">-{{template "n" (exact .Delete)}}</span>{{end}}{{if .Import}}<span class="mr-c">{{template "n" (exact .Import)}} import</span>{{end}}{{if .Forget}}<span class="mr-c">{{template "n" (exact .Forget)}} forget</span>{{end}}</span>{{end}}{{end}}{{else if and .ID .Changes}}<span class="pl-changes">{{template "n" (exact .Changes)}} {{noun (exact .Changes) "change" "changes"}}</span>{{end}}
+{{template "risks" .Risks}}
+{{if eq .Policy "denied"}}<span class="chip chip-bad">policy denied</span>{{else if eq .Policy "passed with warnings"}}<span class="chip chip-warn">policy warnings</span>{{else if eq .Policy "passed"}}<span class="chip">policy passed</span>{{end}}
+{{if .Warnings}}<span class="chip chip-warn">{{template "n" (exact .Warnings)}} {{noun (exact .Warnings) "warning" "warnings"}}</span>{{end}}
+{{if .SkippedGate}}<span class="chip chip-warn">merge gate skipped</span>{{end}}
+</div>
+<p class="mr-next">
+{{- if .Run}}{{$run := .Run}}
+{{- if eq $run.Status "applied"}}Applied{{with $run.By}} by <span class="ref" data-field="current[].run.by">{{.}}</span>{{end}}{{with $run.EndedAt}} at {{template "time" .}}{{end}} · <a href="{{link (print "/ui/runs/" $run.ID) "stack" .Stack "env" .Env}}">Open run <code class="id">{{short $run.ID}}</code></a>
+{{- else if eq $run.Status "applying"}}Applying{{with $run.By}}, started by <span class="ref" data-field="current[].run.by">{{.}}</span>{{end}} · <a href="{{link (print "/ui/runs/" $run.ID) "stack" .Stack "env" .Env}}">Open run <code class="id">{{short $run.ID}}</code></a>
+{{- else}}Apply failed{{with $run.By}} by <span class="ref" data-field="current[].run.by">{{.}}</span>{{end}}{{with $run.EndedAt}} at {{template "time" .}}{{end}}. Open the <a href="{{link (print "/ui/runs/" $run.ID) "stack" .Stack "env" .Env}}">run <code class="id">{{short $run.ID}}</code></a>. For a transient failure, choose Retry to create a new plan.
+{{- end}}
+{{- else}}
+<span class="msg" data-field="current[].next">{{.Next}}</span>{{with .NewerPlan}} <a href="/ui/plans/{{.}}">Open the newer plan <code class="id">{{short .}}</code></a>{{end}}{{with .Compare}} <span class="muted msg" data-field="current[].compare">{{.}}</span>{{end}}
+{{- end}}
+</p>
+</div>
+<div class="mr-act">
+{{if mrReadyToApply .}}<a class="button primary small" href="/ui/plans/{{$name}}">Review and apply</a>{{else}}<a class="button small" href="/ui/plans/{{$name}}">Open plan <code class="id">{{short $name}}</code></a>{{end}}
+</div>
+</li>
+{{- end}}
+</ul>
+{{else if not $doc.Unchanged}}
+<p class="empty">The newest commit hasn't planned a stack you can read.</p>
+{{end}}
+{{if $doc.Unchanged}}
+<div class="mr-unchanged">
+<h3 class="mr-subhead">No changes in {{template "n" (exact (len $doc.Unchanged))}} {{noun (exact (len $doc.Unchanged)) "stack" "stacks"}}</h3>
+<ul class="mr-unchanged-list">
+{{- range $doc.Unchanged}}{{$name := mrStackPlanName .}}
+<li><a href="/ui/plans/{{$name}}"><code>{{.Stack}}</code><span class="muted">@{{.Env}}</span></a></li>
+{{- end}}
+</ul>
+</div>
+{{end}}
+</section>
+
+{{if $doc.Dropped}}
+<section class="card" aria-labelledby="h-dropped" data-record="format=writ.merge-request/v0">
+<div class="card-head"><h2 id="h-dropped">Not planned on newest commit <code class="id">{{short $doc.NewestCommit}}</code> <span class="count">{{template "n" (exact (len $doc.Dropped))}}</span></h2></div>
+<p class="pad muted">An earlier commit planned these stacks. The newest commit hasn't.</p>
+<div class="scroll">
+<table class="list">
+<caption class="sr-only">Stacks planned on earlier commits that the newest commit hasn't planned</caption>
+<thead><tr><th scope="col">Stack</th><th scope="col">Env</th><th scope="col">Last commit</th><th scope="col">Last status</th><th scope="col">Last plan</th><th scope="col" class="end">Made</th></tr></thead>
+<tbody>
+{{- range $doc.Dropped}}{{$name := mrStackPlanName .}}
+<tr>
+<td><a class="stack" href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a></td>
+<td data-label="Env"><span class="env-token">{{.Env}}</span></td>
+<td data-label="Last commit">{{with .Commit}}<code>{{short .}}</code>{{end}}</td>
+<td data-label="Last status">{{template "status" (mrStackStatus .)}}</td>
+<td data-label="Last plan"><a class="id" href="/ui/plans/{{$name}}">{{short $name}}</a></td>
+<td class="end" data-label="Made">{{template "when" (or .MadeAt .RequestedAt)}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</section>
+{{end}}
+
+<section class="card" aria-labelledby="h-commits">
+<div class="card-head"><h2 id="h-commits">Commits <span class="count">{{template "n" (exact (len $doc.Commits))}}</span></h2></div>
+{{- range $i, $c := .Commits}}
+<details class="fold mr-commit"{{if eq $i 0}} open{{end}}>
+<summary><span>{{if $c.Commit}}<code class="id">{{short $c.Commit}}</code>{{else}}<span class="muted">no commit</span>{{end}}{{if $c.Merged}} <span class="chip">merged</span>{{end}} <span class="count">{{template "n" (exact (len $c.Plans))}} {{noun (exact (len $c.Plans)) "plan" "plans"}}</span></span>{{template "when" $c.At}}</summary>
+<div class="scroll">
+<table class="list">
+<caption class="sr-only">Plans of commit <code>{{short $c.Commit}}</code></caption>
+<thead><tr><th scope="col">Status</th><th scope="col">Plan</th><th scope="col">Stack</th><th scope="col">Env</th><th scope="col">Changes</th><th scope="col" class="end">Made</th></tr></thead>
+<tbody>
+{{- range $c.Plans}}{{$pl := .}}{{$name := mrHistPlanName .}}{{$st := mrHistStatus .}}
+<tr>
+<td>{{template "status" $st}}</td>
+<td><a class="id" href="/ui/plans/{{$name}}">{{short $name}}</a>{{with .Run}} · <a href="{{link (print "/ui/runs/" .ID) "stack" $pl.Stack "env" $pl.Env}}">run</a>{{end}}</td>
+<td><a class="stack" href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a></td>
+<td data-label="Env"><span class="env-token">{{.Env}}</span></td>
+<td class="c-wide">{{if .ID}}{{template "n" (exact .Changes)}}{{end}} {{template "risks" .Risks}}{{if eq .Policy "denied"}} <span class="chip chip-bad">policy denied</span>{{else if eq .Policy "passed with warnings"}} <span class="chip chip-warn">policy warnings</span>{{end}}</td>
+<td class="end" data-label="Made">{{template "when" (or .MadeAt .RequestedAt)}}</td>
+</tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</details>
+{{- end}}
+{{if .Older}}<p class="card-foot"><a href="{{$ref.Href}}?commits=all#h-commits">Show {{template "n" (exact .Older)}} older {{noun (exact .Older) "commit" "commits"}}</a></p>{{end}}
+</section>
+{{end}}
+{{template "foot" .}}{{end}}

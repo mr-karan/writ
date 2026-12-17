@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -252,7 +253,9 @@ func (s *Server) driftPlan(ctx context.Context, c *control.DriftCheck) error {
 		return errors.New(cmp.Or(strings.TrimSpace(strings.TrimPrefix(res.Text, "writ: ")), "OpenTofu returned an errored plan without a diagnostic"))
 	}
 	var doc mask.Plan
-	if err := json.Unmarshal(res.Document, &doc); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(res.Document))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil {
 		return fmt.Errorf("read the masked plan: %w", err)
 	}
 	c.PlanID = res.ID
@@ -404,6 +407,7 @@ func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code in
 	for _, rc := range drifted {
 		before[object{rc.Address, rc.Deposed}] = rc.Change
 	}
+	valBytes := 0
 	for _, kind := range []string{control.DriftOutside, control.DriftCode} {
 		rcs := p.ResourceChanges
 		if kind == control.DriftOutside {
@@ -426,7 +430,14 @@ func driftChanges(p *mask.Plan) (changes []control.DriftChange, outside, code in
 				code++
 			}
 			if len(changes) < maxDriftChanges {
-				changes = append(changes, control.DriftChange{Address: rc.Address, Kind: kind, Action: action, Attributes: changedAttributes(rc.Change)})
+				ch := control.DriftChange{Address: rc.Address, Kind: kind, Action: action, Attributes: changedAttributes(rc.Change)}
+				if vals := changedAttrValues(rc.Change); len(vals) > 0 {
+					if n := driftValuesSize(vals); valBytes+n <= maxDriftValuesBytes {
+						ch.Values = vals
+						valBytes += n
+					}
+				}
+				changes = append(changes, ch)
 			}
 		}
 	}
@@ -622,6 +633,10 @@ type OutsideWrite struct {
 	SeenAt string `json:"seen_at"`
 }
 
+// DriftAttr is an alias for control.DriftAttr so internal/ui can format
+// masked drift values without importing internal/control.
+type DriftAttr = control.DriftAttr
+
 // DriftCheckInfo is a drift check as writ.drift/v0 and writ.drift-check/v0 name it.
 type DriftCheckInfo struct {
 	// Ref is the check's stable identifier.
@@ -775,7 +790,9 @@ func driftRow(st control.DriftStack) *DriftStack {
 		row.OutsideWrite = &OutsideWrite{Serial: st.OutsideSerial, SeenAt: stamp(st.OutsideAt)}
 	}
 	if c := st.Last; c != nil {
-		row.Check = driftCheckInfo(*c)
+		info := driftCheckInfo(*c)
+		info.Changes = stripDriftValues(info.Changes)
+		row.Check = info
 		if st.AdoptedAt.After(c.StartedAt) {
 			if version, ok := UnadoptedStateVersion(c.Error); ok && version == st.Version {
 				row.Check.Error, row.Check.Reason = adoptedAfterDrift, adoptedAfterDrift

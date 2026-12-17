@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
@@ -42,6 +43,10 @@ type commentView struct {
 	Older int
 	// More counts the stack@envs past maxCommentStacks.
 	More int
+	// MRURL links to the control UI page for all plans of this merge request
+	// or pull request, "" when the UI is disabled.
+	MRURL       string
+	PullRequest bool
 }
 
 // stackView is one plan as the comment shows it.
@@ -108,7 +113,7 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	if err != nil {
 		return "", err
 	}
-	v := commentView{AfterMerge: commit == ""}
+	v := commentView{AfterMerge: commit == "", MRURL: s.mergeRequestLink(repo.Name, n), PullRequest: repo.Kind == control.GitHub}
 	if commit != "" {
 		v.Stacks, v.Unchanged = splitUnchanged(views)
 		v.Older = older
@@ -375,7 +380,61 @@ func renderComment(v commentView) string {
 	for _, n := range notes {
 		b.WriteString("_" + n + "_\n\n")
 	}
+	if line := mrLinkLine(v); line != "" {
+		b.WriteString(line + "\n\n")
+	}
 	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+func mrLinkLine(v commentView) string {
+	if v.MRURL == "" {
+		return ""
+	}
+	label := "All plans of this merge request"
+	if v.PullRequest {
+		label = "All plans of this pull request"
+	}
+	return markdownLink(label, v.MRURL)
+}
+
+// fitComment prepends marker to body within limit bytes, keeping footer
+// intact when the comment must be cut.
+func fitComment(marker, body, footer string, limit int) string {
+	prefix := marker + "\n"
+	if len(prefix)+len(body) <= limit {
+		return prefix + body
+	}
+	trimmed := body
+	if footer != "" {
+		trimmed = strings.TrimRight(strings.TrimSuffix(trimmed, footer+"\n"), "\n")
+	}
+	suffix := "\n\n_Comment truncated._\n"
+	if footer != "" {
+		suffix = "\n\n_Comment truncated._\n\n" + footer + "\n"
+	}
+	budget := limit - len(prefix) - len(suffix)
+	if budget <= 0 {
+		if footer != "" && len(prefix)+len(footer)+1 <= limit {
+			return prefix + footer + "\n"
+		}
+		return prefix
+	}
+	cut := cutUTF8(trimmed, budget)
+	if nl := strings.LastIndexByte(cut, '\n'); nl > 0 {
+		cut = cut[:nl]
+	}
+	return prefix + strings.TrimRight(cut, "\n") + suffix
+}
+
+func cutUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 func writeMoves(b *strings.Builder, st stackView, source string) {

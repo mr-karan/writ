@@ -19,6 +19,7 @@ const (
 
 	RunApplying = string(control.RunApplying)
 	RunApplied  = string(control.RunApplied)
+	RunFailed   = string(control.RunFailed)
 
 	DriftClean   = string(control.DriftClean)
 	DriftDrifted = string(control.DriftDrifted)
@@ -41,6 +42,9 @@ var PlanStartedBy = []string{StartedByPerson, StartedByCI, StartedByWrit}
 
 // PlanStatuses are the statuses of a plan in the order of its lifecycle.
 var PlanStatuses = []string{PlanPlanning, PlanReady, PlanPreview, PlanApplying, PlanApplied, PlanNoChanges, PlanRefused, PlanFailed, PlanExpired, PlanSuperseded, PlanRejected}
+
+// RunStatuses are the statuses of an apply run.
+var RunStatuses = []string{RunApplying, RunApplied, RunFailed}
 
 // PlanLive reports whether a plan of status is ready for the apply checks.
 func PlanLive(status string) bool { return control.PlanStatus(status).Live() }

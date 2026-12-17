@@ -637,13 +637,14 @@ func TestTofuRunPages(t *testing.T) {
 		t.Errorf("the failed run's page repeats the failure in a banner:\n%s", body)
 	}
 
-	// Each list is of one environment, dev, so a row names the stack alone,
-	// and a list of one stack's runs leaves the stack out.
+	// /ui/runs filters by partial stack name so it keeps the Stack column;
+	// a stack page's Runs tab lists one stack and leaves the Stack column out.
 	for _, c := range []struct {
 		path, stack string
 	}{
 		{"/ui/runs", " app"},
-		{"/ui/runs?env=dev&stack=app", ""},
+		{"/ui/runs?env=dev&stack=app", " app"},
+		{"/ui/stack?stack=app&env=dev&view=runs", ""},
 	} {
 		_, doc := x.page(c.path)
 		body := words(doc)

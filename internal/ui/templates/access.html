@@ -38,7 +38,7 @@
 <div><dt>Issuer</dt><dd>{{.Issuer}}</dd></div>
 <div><dt>Subject</dt><dd><code>{{.Subject}}</code></dd></div>
 <div><dt>Person</dt><dd><code>{{.Person}}</code></dd></div>
-<div><dt>Session ends</dt><dd>{{template "time" .Expires}} <time class="muted" datetime="{{.Expires}}">{{since .Expires}}</time></dd></div>
+<div><dt>Session ends</dt><dd>{{template "time" .Expires}} <time class="muted" datetime="{{.Expires}}" data-relative="since">{{since .Expires}}</time></dd></div>
 {{- end}}
 <div><dt>Teams</dt><dd>{{if .Teams}}<span class="chips">{{range .Teams}}<span class="chip">{{.}}</span>{{end}}</span>{{else}}{{none "no-team"}}{{end}}</dd></div>
 </dl>

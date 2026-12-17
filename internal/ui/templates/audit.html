@@ -29,6 +29,7 @@
 <div class="bar">
 {{template "pick" .EnvPick}}
 {{template "pick" .OpPick}}
+{{template "pick" .ResultPick}}
 {{template "pick" .TimePick}}
 {{- if not .Op}}
 <span class="seg" role="group" aria-label="Entries"><a href="{{.ChangesHref}}"{{if not .Reads}} aria-current="true"{{end}}>Changes</a><a href="{{.ReadsHref}}"{{if .Reads}} aria-current="true"{{end}}>Show reads</a></span>
@@ -49,16 +50,35 @@
 {{- end}}
 <details class="fold audit-filters"{{if .MoreOpen}} open{{end}}>
 <summary><span>More filters</span></summary>
+{{- if or .Errors .APIErrors}}
+<div class="pad">
+<div class="note note-error" role="alert">{{template "icon" "fail"}}<div>
+{{- range .Errors}}<p>{{.Message}}{{with .Code}} <code>{{.}}</code>{{end}}</p>{{end -}}
+{{- range .APIErrors}}<p data-record="format=writ.audit/v0"><span class="msg" data-field="diagnostics[].message">{{.Message}}</span></p>{{end -}}
+</div></div>
+</div>
+{{- end}}
+{{- if .PersonChoices}}
+<div class="pad">
+<div class="note" role="status"><div>
+<p>Several people match <code>{{.Person}}</code>. Choose one:</p>
+<ul>
+{{- range .PersonChoices}}<li><a href="{{.Href}}">{{if .Display}}<code>{{.Display}}</code> <code class="muted">{{.Person}}</code>{{else}}<code>{{.Person}}</code>{{end}}</a></li>{{end -}}
+</ul>
+</div></div>
+</div>
+{{- end}}
 <form method="get" action="/ui/audit" class="audit-form" role="search">
 {{- if .Reads}}<input type="hidden" name="reads" value="1">{{end}}
 <div><label for="af-env">Environment</label><select id="af-env" name="env"><option value="">All environments</option>{{range .Envs}}<option value="{{.}}"{{if eq $.Data.Env .}} selected{{end}}>{{.}}</option>{{end}}</select></div>
 <div><label for="af-stack">Stack</label><input id="af-stack" name="stack" type="search" value="{{.Stack}}" placeholder="Stack name" autocomplete="off"></div>
-<div><label for="af-person">Person</label><input id="af-person" name="person" type="search" value="{{.Person}}" placeholder="Person id" autocomplete="off"></div>
+<div><label for="af-person">Person</label><input id="af-person" name="person" type="search" value="{{.Person}}" placeholder="Name or person id" autocomplete="off"></div>
 <div><label for="af-op">Operation</label><select id="af-op" name="op"><option value="">All operations</option>{{range .Ops}}<option value="{{.}}"{{if eq $.Data.Op .}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+<div><label for="af-result">Result</label><select id="af-result" name="result"><option value="">All results</option>{{range .Results}}<option value="{{.}}"{{if eq $.Data.Result .}} selected{{end}}>{{.}}</option>{{end}}</select></div>
 <div><label for="af-plan">Plan</label><input id="af-plan" name="plan" type="search" value="{{.Plan}}" placeholder="Plan id or ref" autocomplete="off"></div>
 <div><label for="af-run">Run</label><input id="af-run" name="run" type="search" value="{{.Run}}" placeholder="Run id" autocomplete="off"></div>
-<div><label for="af-since">Since</label><input id="af-since" name="since" type="search" value="{{.Since}}" placeholder="Start time (UTC)" autocomplete="off"></div>
-<div><label for="af-until">Until</label><input id="af-until" name="until" type="search" value="{{.Until}}" placeholder="End time (UTC)" autocomplete="off"></div>
+<div><label for="af-since">Since (UTC)</label><input id="af-since" name="since" type="search" value="{{.Since}}" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+<div><label for="af-until">Until (UTC)</label><input id="af-until" name="until" type="search" value="{{.Until}}" placeholder="YYYY-MM-DD" autocomplete="off"></div>
 <div class="audit-actions"><button type="submit" class="primary">Filter entries</button></div>
 </form>
 </details>
@@ -78,12 +98,12 @@
 </tbody>
 </table>
 </div>
-{{if .Next}}<p class="card-foot"><a href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>{{end}}
+{{if .Next}}<p class="card-foot"><a href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "result" .Result "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>{{end}}
 {{else if .Next}}
-<p class="empty">This page is empty.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>
+<p class="empty">This page is empty.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "result" .Result "plan" .Plan "run" .Run "since" .Since "until" .Until "cursor" .Next "reads" .ReadsParam}}">{{.PageLabel}}</a></p>
 {{else if .Cursor}}
-<p class="empty">End of matching entries.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "plan" .Plan "run" .Run "since" .Since "until" .Until "reads" .ReadsParam}}">First page</a></p>
-{{else}}
+<p class="empty">End of matching entries.<br><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack "person" .Person "op" .Op "result" .Result "plan" .Plan "run" .Run "since" .Since "until" .Until "reads" .ReadsParam}}">First page</a></p>
+{{else if and (not .Errors) (not .APIErrors) (not .PersonChoices)}}
 <p class="empty">{{none "no-audit" (exact (len .Rows))}}{{if .Filtered}}<br><a class="button" href="/ui/audit">Clear filters</a>{{end}}</p>
 {{end}}
 </div>

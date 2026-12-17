@@ -139,7 +139,7 @@ func TestDevAddRepository(t *testing.T) {
 	if _, _, body := visit(t, c, "GET", base+"/ui/repos", nil); !strings.Contains(body, `<a href="/ui/repos/demo">demo</a>`) {
 		t.Fatalf("repositories: %s", body)
 	}
-	if _, _, body := visit(t, c, "GET", base+"/ui/start", nil); !strings.Contains(tagless(body), "1 stack, 1 served") {
+	if _, _, body := visit(t, c, "GET", base+"/ui/start", nil); !strings.Contains(tagless(body), "1 stack in repositories, 1 served") {
 		t.Fatalf("getting started after the add: %s", body)
 	}
 	// A plan of the commit shows on the Plans page, under the environment

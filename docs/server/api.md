@@ -22,7 +22,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `DELETE /v1/sessions/{id}` | `admin` | `writ.sessions/v0` with the revoked session |
 | `GET /v1/whoami` | any token | `writ.whoami/v0`: principal, teams, grants |
 | `POST /v1/plans` | `plan` | `202` and `writ.remote-plan/v0` for a new or reused plan. For a merge request's pipeline, `200` with `merge_gate` and no plan when the merge request leaves the stack unchanged, and `409` with `merge_gate` while the default branch has merged changes to the stack that aren't applied |
-| `GET /v1/plans?env=&stack=&status=&started_by=&hide_stale=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`status` uses current plan statuses, including `ready`; `started_by` is `person`, `ci`, or `writ`; `hide_stale=true` leaves out the ready plans that carry `newer_plan` or whose `superseded_by` names another plan, before the page is cut, so a page stays full; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status`, `started_by`, or `hide_stale`) |
+| `GET /v1/plans?env=&stack=&stack_contains=&mine=&status=&started_by=&hide_stale=&policy_set=&limit=&cursor=` | `read` | `writ.remote-plans/v0`, newest first, across every environment the token can read when `env` is omitted (`stack_contains` matches part of a stack name case-insensitively and can't be combined with `stack`; `mine=true` keeps plans the caller started, opened the merge request for, or merged; `status` uses current plan statuses, including `ready`; `started_by` is `person`, `ci`, or `writ`; `hide_stale=true` leaves out the ready plans that carry `newer_plan` or whose `superseded_by` names another plan, before the page is cut, so a page stays full; `policy_set` lists only the plans that set denied or warned on at the plan point, each with `policy_outcome`, and takes no `status`, `started_by`, `hide_stale`, `stack_contains`, or `mine`) |
 | `GET /v1/plans?pending=true&env=&stack=` | `read` | `writ.remote-plans/v0` with the plans that wait for an apply: for each readable `stack@env`, its default branch's newest plan while it is `planning`, `ready`, or `applying`. Takes only `env` and `stack`, and has no cursor |
 | `GET /v1/plans/{id}?wait=60s` | `read` | `writ.remote-plan/v0` by ID or ref (`wait` up to `120s`) |
 | `POST /v1/state/adopt` | `adopt` (person) | `writ.state-adopt/v0` ([Adopt existing state](../use/adopt-state.md)) |
@@ -33,6 +33,7 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `GET /v1/policy` | `read` or `admin` on any stack | `writ.policy/v0`: active policy sets and `.rego` text ([Policy reference](../policies/reference.md)) |
 | `POST /v1/repos` | global `admin` | `201` and `writ.repo/v0` ([Repository routes](#repository-routes)) |
 | `GET /v1/repos`, `GET /v1/repos/{name}` | `read` on any stack | `writ.repos/v0`, `writ.repo/v0` |
+| `GET /v1/repos/{name}/merge-requests/{number}` | `read` | `writ.merge-request/v0`: all readable plans of one merge or pull request, with current stacks, unchanged stacks, dropped stacks, and commit history (`404` when unknown or no plan is readable) |
 | `POST /v1/dev/ui-link` | dev token | `writ.ui-link/v0` (`writ serve --dev` only) |
 | `GET /v1/drift?env=&stack=&limit=` | `read` | `writ.drift/v0` (up to `limit`, default 50, max 200; adds `checks` history when both `env` and `stack` are set) |
 | `GET /v1/drift/{id}` | `read` | `writ.drift-check/v0` by check `ref` or plan ID (`404` once pruned past 20 kept checks) |
@@ -43,10 +44,10 @@ HTTP REST API of `writ serve`, used by the CLI, the control UI, and CI jobs.
 | `POST /v1/runs` | Signed-in person with `apply` for the risk classes | `202` and `writ.remote-run/v0` (`applying`), or the plan's run when it has one |
 | `GET /v1/runs/{id}?wait=60s` | `read` | `writ.remote-run/v0` (`wait` up to `120s`) |
 | `GET /v1/runs/{id}/log?after=N&wait=25s` | `read` | `writ.run-log/v0`: the run's masked log lines past the first `N`. With `wait` (up to `120s`), a read of a run that is applying waits until a new line arrives or the run ends |
-| `GET /v1/applies?env=&stack=&limit=` | `read` | `writ.remote-runs/v0`, newest first, across every environment the token can read when `env` is omitted |
-| `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` ([Read the audit log](../use/audit-log.md)) |
+| `GET /v1/applies?env=&stack=&stack_contains=&status=&mine=&override=&limit=&cursor=` | `read` | `writ.remote-runs/v0`, newest first, across every environment the token can read when `env` is omitted (`stack_contains` matches part of a stack name case-insensitively and can't be combined with `stack`; `status` is `applying`, `applied`, or `failed`; `mine=true` keeps runs the caller started; `override=true` keeps runs applied with an override; `cursor` pages with `next`) |
+| `GET /v1/audit?plan=&run=&env=&stack=&person=&op=&result=&changes=&since=&until=&limit=&cursor=` | any token | `writ.audit/v0` (`result` is `all`, `done`, or `refused`; [Read the audit log](../use/audit-log.md)) |
 | `GET`, `POST`, `LOCK`, `UNLOCK /v1/tfstate/{stack}` (and `/lock`) | run state token | OpenTofu `http` backend (`plan` tokens: `GET` only; `apply` tokens: `GET`/`POST`/`LOCK`/`UNLOCK`) |
-| `GET`, `POST /ui/...` | browser session | [Control UI](../use/control-ui.md) (`/ui/`, `/ui/stack?stack=&env=`, `/ui/plans`, `/ui/plans/{id}`, `POST /ui/plans/{id}/apply`, `/ui/runs`, `/ui/runs/{id}`, `/ui/drift/{id}`, `/ui/access`, `/ui/whoami`, `/ui/audit`, `/ui/repos`, `/ui/repos/new`, `/ui/repos/{name}`, `/ui/settings`, `/ui/start`, `/ui/login`, `/ui/login/dev`, `/ui/callback`, `/ui/logout`) |
+| `GET`, `POST /ui/...` | browser session | [Control UI](../use/control-ui.md) (`/ui/`, `/ui/stack?stack=&env=`, `/ui/plans`, `/ui/plans/{id}`, `POST /ui/plans/{id}/apply`, `/ui/runs`, `/ui/runs/{id}`, `/ui/drift/{id}`, `/ui/access`, `/ui/whoami`, `/ui/audit`, `/ui/repos`, `/ui/repos/new`, `/ui/repos/{name}`, `/ui/repos/{name}/merge-requests/{number}`, `/ui/settings`, `/ui/start`, `/ui/login`, `/ui/login/dev`, `/ui/callback`, `/ui/logout`) |
 
 ### Error classes
 
@@ -140,6 +141,7 @@ When the commit of a run's start returns an error, `writ serve` reads whether th
 | --- | --- | --- |
 | `POST /v1/repos` | global `admin` | `201` `writ.repo/v0` (`409` if pinned or colliding; `404` if missing on Git host) |
 | `GET /v1/repos`, `GET /v1/repos/{name}` | `read` on any stack | `writ.repos/v0`, `writ.repo/v0` |
+| `GET /v1/repos/{name}/merge-requests/{number}` | `read` | `writ.merge-request/v0` (`404` when unknown or no plan is readable) |
 | `POST /v1/dev/ui-link` | dev token | `writ.ui-link/v0` (`--dev` only) |
 
 ```json

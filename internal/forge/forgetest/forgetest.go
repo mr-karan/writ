@@ -246,10 +246,14 @@ func (g *GitLab) serve(w http.ResponseWriter, r *http.Request) {
 		labels := orEmpty(g.requestLabels[strconv.Itoa(p.id)+"/"+rest[1]])
 		for _, m := range g.merges[strconv.Itoa(p.id)] {
 			if m.number == number {
-				writeJSON(w, http.StatusOK, map[string]any{
-					"iid": m.number, "state": "merged", "labels": labels,
-					"merge_user": map[string]any{"id": 2002, "name": "Carol", "username": "carol"},
-				})
+				doc := map[string]any{"iid": m.number, "state": "merged", "labels": labels}
+				if m.author.ID > 0 {
+					doc["author"] = map[string]any{"id": m.author.ID, "name": m.author.Name, "username": m.author.Login}
+				}
+				if m.merger.ID > 0 {
+					doc["merge_user"] = map[string]any{"id": m.merger.ID, "name": m.merger.Name, "username": m.merger.Login}
+				}
+				writeJSON(w, http.StatusOK, doc)
 				return
 			}
 		}
@@ -536,10 +540,17 @@ func (g *GitLab) write(w http.ResponseWriter, r *http.Request, p *project, rest 
 		list := []map[string]any{}
 		for _, m := range g.merges[key] {
 			if m.mergeCommit == rest[2] || m.head == rest[2] {
-				list = append(list, map[string]any{"id": 10000 + m.number, "iid": m.number, "project_id": p.id, "state": "merged",
+				item := map[string]any{"id": 10000 + m.number, "iid": m.number, "project_id": p.id, "state": "merged",
 					"sha": m.head, "merge_commit_sha": m.mergeCommit, "squash_commit_sha": nil, "target_branch": p.defaultBranch,
-					"title":   "Update network",
-					"web_url": g.URL + "/" + p.path + "/-/merge_requests/" + strconv.FormatInt(m.number, 10)})
+					"title":   m.title,
+					"web_url": g.URL + "/" + p.path + "/-/merge_requests/" + strconv.FormatInt(m.number, 10)}
+				if m.author.ID > 0 {
+					item["author"] = map[string]any{"id": m.author.ID, "name": m.author.Name, "username": m.author.Login}
+				}
+				if m.listMerger && m.merger.ID > 0 {
+					item["merge_user"] = map[string]any{"id": m.merger.ID, "name": m.merger.Name, "username": m.merger.Login}
+				}
+				list = append(list, item)
 			}
 		}
 		writeJSON(w, http.StatusOK, list)

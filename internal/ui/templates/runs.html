@@ -1,12 +1,37 @@
 {{define "runs"}}{{template "head" .}}
 {{with .Data}}
 <div class="page-head">
-<h1>Runs{{if .Stack}} <span class="muted">of {{.Stack}} in {{.Where}}</span>{{end}}</h1>
+<h1>Runs</h1>
 </div>
-{{if not .Stack}}{{template "env-filter" (.Tabs "/ui/runs" "")}}{{end}}
+{{template "env-filter" .EnvTabs}}
 <section class="card" aria-labelledby="h-applies">
-<h2 id="h-applies" class="sr-only">Runs <span class="count">{{template "n" (figure (len .Applies.Runs) .Applies.More)}}</span></h2>
-{{if .Applies.Runs}}{{template "applies-table" .Applies}}{{else}}<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>{{end}}
+<h2 id="h-applies" class="sr-only">Runs <span class="count">{{template "n" (figure (len .Applies.Runs) .More)}}</span></h2>
+<form method="get" action="/ui/runs" class="bar" role="search">
+<input type="hidden" name="env" value="{{.Env}}">
+{{- if .Mine}}
+<input type="hidden" name="show" value="mine">
+{{- end}}
+{{- with .Status}}
+<input type="hidden" name="status" value="{{.}}">
+{{- end}}
+{{- if .Override}}
+<input type="hidden" name="override" value="true">
+{{- end}}
+<div class="find"><label for="stack" class="sr-only">Filter stacks by name</label>{{template "icon" "search"}}<input id="stack" name="stack" type="search" value="{{.Stack}}" placeholder="Filter stacks by name" autocomplete="off"></div>
+{{template "pick" .ShowPick}}
+{{template "pick" .StatusPick}}
+{{template "pick" .OverridePick}}
+</form>
+{{if .Applies.Runs}}
+{{template "applies-table" .Applies}}
+{{if .Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Applies.Runs))}} runs that match</span> <a href="{{link "/ui/runs" "env" .Env "stack" .Stack "show" .Show "status" .Status "override" .OverrideParam "cursor" .Next}}">Older runs</a></p>{{end}}
+{{else if .Cursor}}
+<p class="empty">Every older run that matches is listed before this page.<br><a class="button" href="{{link "/ui/runs" "env" .Env "stack" .Stack "show" .Show "status" .Status "override" .OverrideParam}}">The newest runs</a></p>
+{{else if .Filtered}}
+<p class="empty">{{none "no-run-match" (exact (len .Applies.Runs))}}<br><a class="button" href="{{link "/ui/runs" "env" .Env}}">Clear filters</a></p>
+{{else}}
+<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>
+{{end}}
 </section>
 {{end}}
 {{template "foot" .}}{{end}}
@@ -72,7 +97,7 @@
 <thead><tr><th scope="col">Address</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col" class="end">Took</th></tr></thead>
 <tbody>
 {{- range $.Data.Resources}}
-<tr><th scope="row" class="c-main"><code>{{.Addr}}</code></th><td data-label="Action">{{.Action}}</td><td>{{if eq .Outcome "complete"}}complete{{else}}<span class="stamp stamp-bad"><span class="dot" aria-hidden="true"></span>{{.Outcome}}</span>{{end}}</td><td class="end" data-label="Took"><time datetime="{{iso .Elapsed}}">{{.Elapsed}} s</time></td></tr>
+<tr><th scope="row" class="c-main"><code>{{.Addr}}</code></th><td data-label="Action">{{.Action}}</td><td data-label="Outcome">{{if eq .Outcome "complete"}}complete{{else}}<span class="stamp stamp-bad"><span class="dot" aria-hidden="true"></span>{{.Outcome}}</span>{{end}}</td><td class="end" data-label="Took"><time datetime="{{iso .Elapsed}}">{{.Elapsed}} s</time></td></tr>
 {{- end}}
 </tbody>
 </table>

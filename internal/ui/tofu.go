@@ -279,10 +279,13 @@ func newTofuView(p *mask.Plan, v *planView) (*tofuView, error) {
 		}
 		return strings.Compare(a.c.Address, b.c.Address)
 	})
+	qLower := strings.ToLower(v.Filter.Query)
 	var shown []tofuChangeView
 	for i, e := range all {
 		t.addresses = append(t.addresses, e.c.Address)
-		if (v.Filter.Action == "" || e.kind == v.Filter.Action) && (v.Filter.Risk == "" || slices.Contains(e.risk, v.Filter.Risk)) {
+		if (v.Filter.Action == "" || e.kind == v.Filter.Action) &&
+			(v.Filter.Risk == "" || slices.Contains(e.risk, v.Filter.Risk)) &&
+			(qLower == "" || strings.Contains(strings.ToLower(e.c.Address), qLower)) {
 			shown = append(shown, tofuChange(e.c, e.kind, e.risk, "change-"+strconv.Itoa(i+1)))
 		}
 	}

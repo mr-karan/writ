@@ -186,10 +186,11 @@ func TestRunsReadable(t *testing.T) {
 					}
 				}
 				for _, limit := range []int{1, 3, 200} {
-					runs, more, err := s.Runs(ctx, control.RunFilter{Env: env, Limit: limit, Readable: scope, Keep: keep})
+					runs, next, err := s.Runs(ctx, control.RunFilter{Env: env, Limit: limit, Readable: scope, Keep: keep})
 					if err != nil {
 						t.Fatal(err)
 					}
+					more := next != ""
 					var got []string
 					for _, r := range runs {
 						got = append(got, r.ID)
@@ -207,7 +208,8 @@ func TestRunsReadable(t *testing.T) {
 		scope := readableScopes["class"]
 		// SQL reads every staging run for the class, and the newest four
 		// rows it reads hold one run the scope gives.
-		runs, more, err := s.Runs(ctx, control.RunFilter{Limit: 3, Readable: scope, Keep: func(r control.Run) bool { return gives(scope, r.Env, r.Stack) }})
+		runs, next, err := s.Runs(ctx, control.RunFilter{Limit: 3, Readable: scope, Keep: func(r control.Run) bool { return gives(scope, r.Env, r.Stack) }})
+		more := next != ""
 		if err != nil || !more || len(runs) != 1 {
 			t.Fatalf("runs past the scan bound: %d runs, more %v, %v; want one and more set", len(runs), more, err)
 		}

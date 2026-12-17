@@ -14,9 +14,10 @@ type paletteDoc struct {
 	Pages  []paletteItem `json:"pages"`
 	Stacks []paletteItem `json:"stacks"`
 	// StacksMore is set when the overview listed only some stacks.
-	StacksMore bool          `json:"stacks_more"`
-	Plans      []paletteItem `json:"plans"`
-	Runs       []paletteItem `json:"runs"`
+	StacksMore    bool          `json:"stacks_more"`
+	MergeRequests []paletteItem `json:"merge_requests"`
+	Plans         []paletteItem `json:"plans"`
+	Runs          []paletteItem `json:"runs"`
 }
 
 type paletteItem struct {
@@ -31,10 +32,11 @@ type paletteItem struct {
 func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	doc := paletteDoc{
-		Pages:  make([]paletteItem, 0, len(sections)+1),
-		Stacks: []paletteItem{},
-		Plans:  []paletteItem{},
-		Runs:   []paletteItem{},
+		Pages:         make([]paletteItem, 0, len(sections)+1),
+		Stacks:        []paletteItem{},
+		MergeRequests: []paletteItem{},
+		Plans:         []paletteItem{},
+		Runs:          []paletteItem{},
 	}
 	for _, sec := range sections {
 		doc.Pages = append(doc.Pages, paletteItem{Label: sec.Name, Href: sec.Href})
@@ -62,6 +64,30 @@ func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) 
 		})
 	}
 
+	seenMR := map[string]int{}
+	addMR := func(p *server.PlanInfo) {
+		mr := planMRLink(p)
+		if mr == nil {
+			return
+		}
+		label := mr.Repo + " " + mr.Label
+		if p.Merge != nil && p.Merge.Title != "" {
+			label += " " + p.Merge.Title
+		}
+		if idx, exists := seenMR[mr.Href]; exists {
+			if p.Merge != nil && p.Merge.Title != "" && len(label) > len(doc.MergeRequests[idx].Label) {
+				doc.MergeRequests[idx].Label = label
+			}
+			return
+		}
+		seenMR[mr.Href] = len(doc.MergeRequests)
+		doc.MergeRequests = append(doc.MergeRequests, paletteItem{
+			Label: label,
+			Sub:   mr.Kind,
+			Href:  mr.Href,
+		})
+	}
+
 	var ov server.OverviewDoc
 	if f.quiet("/v1/overview", &ov) {
 		doc.StacksMore = ov.StacksMore
@@ -73,11 +99,14 @@ func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) 
 			}
 			addStack(st.Stack, st.Env, sub)
 		}
+		for i := range ov.Pending {
+			addMR(&ov.Pending[i])
+		}
 	}
 
 	var plans server.RemotePlans
 	if f.quiet("/v1/plans?limit=30", &plans) {
-		for _, p := range plans.Plans {
+		for i, p := range plans.Plans {
 			name := planName(&p)
 			doc.Plans = append(doc.Plans, paletteItem{
 				ID:    name,
@@ -85,6 +114,7 @@ func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) 
 				Sub:   shownStatus(p),
 				Href:  "/ui/plans/" + url.PathEscape(name),
 			})
+			addMR(&plans.Plans[i])
 			for _, st := range p.Stacks {
 				addStack(st.Stack, p.Env, "")
 			}

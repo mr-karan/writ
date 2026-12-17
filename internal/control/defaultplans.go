@@ -11,14 +11,18 @@ import (
 )
 
 // PlanMerge attributes a default-branch plan to the merge that changed its
-// stack. UserID is the forge's stable ID. Display is for people to read.
+// stack. UserID and AuthorUserID are the forge's stable IDs for the merger
+// and the merge request's author. Display and AuthorDisplay are for people
+// to read.
 type PlanMerge struct {
-	Number   int64  `json:"number,omitempty"`
-	Title    string `json:"title,omitempty"`
-	URL      string `json:"url,omitempty"`
-	Display  string `json:"display,omitempty"`
-	UserID   string `json:"user_id,omitempty"`
-	ForgeURL string `json:"forge_url,omitempty"`
+	Number        int64  `json:"number,omitempty"`
+	Title         string `json:"title,omitempty"`
+	URL           string `json:"url,omitempty"`
+	Display       string `json:"display,omitempty"`
+	UserID        string `json:"user_id,omitempty"`
+	AuthorDisplay string `json:"author_display,omitempty"`
+	AuthorUserID  string `json:"author_user_id,omitempty"`
+	ForgeURL      string `json:"forge_url,omitempty"`
 }
 
 // DefaultPlanTarget remembers the last head that changed a stack, even if

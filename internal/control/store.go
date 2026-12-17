@@ -132,6 +132,9 @@ func CheckURL(rawURL string) error {
 
 func (s *Store) Close() { s.db.Close() }
 
+// Statements returns the number of SQL statements sent through this store.
+func (s *Store) Statements() int64 { return s.db.Statements() }
+
 // Ping checks the database answers.
 func (s *Store) Ping(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -129,6 +129,8 @@ type Alert struct {
 	Plan    string `json:"plan"`
 	Run     string `json:"run"`
 	Drift   string `json:"drift,omitempty"`
+	Outside int    `json:"outside,omitempty"`
+	Code    int    `json:"code,omitempty"`
 	Repo    string `json:"repo"`
 	Message string `json:"message"`
 	At      string `json:"at"`
@@ -244,7 +246,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 				switch c.Status {
 				case DriftDrifted:
 					a := alert
-					a.Kind, a.Drift, a.At = AlertDrifted, c.Ref, cmp.Or(c.DriftedSince, c.CheckedAt)
+					a.Kind, a.Drift, a.Outside, a.Code, a.At = AlertDrifted, c.Ref, c.Outside, c.Code, cmp.Or(c.DriftedSince, c.CheckedAt)
 					a.Message = driftWords(c.Outside, c.Code)
 					doc.Alerts = append(doc.Alerts, a)
 				case DriftFailed:
@@ -323,7 +325,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	live := map[string][]PlanInfo{}
 	for _, pl := range plans {
-		info := s.planInfo(pl)
+		info := s.planInfo(pl, p.info.Person)
 		info.NewerPlan = newer[pl.Ref]
 		// A plan a newer plan replaced can no longer apply: it is neither
 		// work waiting nor a plan that expires soon.
@@ -346,7 +348,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if doc.Pending, err = s.pendingApplies(ctx, "", "", reads); err != nil {
+	if doc.Pending, err = s.pendingApplies(ctx, "", "", p.info.Person, reads); err != nil {
 		s.dbFailed(w, r, FormatOverview, err)
 		return
 	}
@@ -433,7 +435,7 @@ func (s *Server) BrowserDriftRetirements(ctx context.Context) (func(env, stack s
 // pendingApplies are the plans of the default branch that wait for a
 // person to apply them, of env and stack when set, that reads keeps. An
 // applying plan names its run.
-func (s *Server) pendingApplies(ctx context.Context, env, stack string, reads func(env, stack string) bool) ([]PlanInfo, error) {
+func (s *Server) pendingApplies(ctx context.Context, env, stack, viewer string, reads func(env, stack string) bool) ([]PlanInfo, error) {
 	plans, err := s.store.PendingApplies(ctx, env, stack, reads, s.now())
 	if err != nil {
 		return nil, err
@@ -450,7 +452,7 @@ func (s *Server) pendingApplies(ctx context.Context, env, stack string, reads fu
 	}
 	out := []PlanInfo{}
 	for _, pl := range plans {
-		info := s.planInfo(pl)
+		info := s.planInfo(pl, viewer)
 		info.Run = runs[pl.ID].ID
 		out = append(out, *info)
 	}

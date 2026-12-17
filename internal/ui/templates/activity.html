@@ -4,7 +4,21 @@
 {{template "env-filter" .Filter}}
 <section class="card" aria-labelledby="h-pending">
 <div class="card-head"><h2 id="h-pending">Plans <span class="count">{{template "n" (exact (len .Rows))}}</span></h2></div>
-{{if .Rows}}{{template "pending" .Rows}}{{else}}<p class="empty">{{none "no-apply"}}</p>{{end}}
+<form method="get" action="/ui/pending" class="bar" role="search">
+{{- with .Filter.Env}}
+<input type="hidden" name="env" value="{{.}}">
+{{- end}}
+{{- if .Mine}}
+<input type="hidden" name="show" value="mine">
+{{- end}}
+{{- with .Status}}
+<input type="hidden" name="status" value="{{.}}">
+{{- end}}
+<div class="find"><label for="find" class="sr-only">Filter stacks by name</label>{{template "icon" "search"}}<input id="find" name="find" type="search" value="{{.Find}}" placeholder="Filter stacks by name" autocomplete="off"></div>
+{{template "pick" .ShowPick}}
+{{template "pick" .StatusPick}}
+</form>
+{{if .Rows}}{{template "pending" .Rows}}{{else if .Filtered}}<p class="empty">{{none "no-pending" (exact (len .Rows))}}<br><a class="button" href="{{link "/ui/pending" "env" .Filter.Env}}">Clear filters</a></p>{{else}}<p class="empty">{{none "no-apply"}}</p>{{end}}
 </section>
 {{end}}
 {{template "foot" .}}{{end}}
@@ -13,21 +27,37 @@
 {{with .Data}}
 <div class="page-head"><h1>Drift</h1></div>
 {{template "env-filter" .Filter}}
+<form method="get" action="/ui/drift" class="bar" role="search">
+{{- with .Filter.Env}}
+<input type="hidden" name="env" value="{{.}}">
+{{- end}}
+{{- with .Status}}
+<input type="hidden" name="status" value="{{.}}">
+{{- end}}
+<div class="find"><label for="find" class="sr-only">Filter stacks by name</label>{{template "icon" "search"}}<input id="find" name="find" type="search" value="{{.Find}}" placeholder="Filter stacks by name" autocomplete="off"></div>
+{{template "pick" .StatusPick}}
+</form>
+{{- if .Filtered}}
+{{- if and (not .DriftRows) (not .FailRows)}}
+<div class="card"><p class="empty">{{none "no-drift-match" (exact (len .DriftRows)) (exact (len .FailRows))}}<br><a class="button" href="{{link "/ui/drift" "env" .Filter.Env}}">Clear filters</a></p></div>
+{{- end}}
+{{- else}}
 {{with none "no-drift" .Drifted .CheckFailed}}
 <div class="card"><p class="empty">{{.}}</p></div>
 {{end}}
+{{- end}}
 {{if .Drifted.N}}
 <section class="card" aria-labelledby="h-drifted">
 <div class="card-head"><h2 id="h-drifted">Drifted <span class="count">{{template "n" .Drifted}}</span></h2></div>
 {{if .DriftRows}}{{template "alert-rows" .DriftRows}}{{end}}
-{{if gt .Drifted.N (len .DriftRows)}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
+{{if or (gt .Drifted.N (len .DriftRows)) .Drifted.Floor}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
 </section>
 {{end}}
 {{if .CheckFailed.N}}
 <section class="card" aria-labelledby="h-check-failed">
 <div class="card-head"><h2 id="h-check-failed">Check failed <span class="count">{{template "n" .CheckFailed}}</span></h2></div>
 {{if .FailRows}}{{template "alert-rows" .FailRows}}{{end}}
-{{if gt .CheckFailed.N (len .FailRows)}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
+{{if or (gt .CheckFailed.N (len .FailRows)) .CheckFailed.Floor}}<p class="card-foot">Writ reads drift alerts for the first 200 stacks with alerts in each environment, so this list leaves some out.</p>{{end}}
 </section>
 {{end}}
 {{end}}

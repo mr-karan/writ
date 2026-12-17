@@ -61,7 +61,7 @@ var fieldsRE = regexp.MustCompile(`(?s)<table\b.*?</table>|<ul class="(rows|aler
 
 // fields are the elements fieldsRE finds, on a rendered page.
 func fields(n *html.Node) bool {
-	return n.Data == "table" || n.Data == "dl" || n.Data == "ul" && (hasClass(n, "rows") || hasClass(n, "alerts")) || hasClass(n, "stamp") && up(n, isTag("h1")) != nil
+	return n.Data == "table" || n.Data == "dl" || n.Data == "details" && hasClass(n, "pick") || n.Data == "ul" && (hasClass(n, "rows") || hasClass(n, "alerts")) || hasClass(n, "stamp") && up(n, isTag("h1")) != nil
 }
 
 // noneScope are the pages whose own words checkWords holds to func none,
@@ -74,7 +74,7 @@ func noneScope(path string) bool {
 	case "/ui/", "/ui/pending", "/ui/drift", "/ui/stacks", "/ui/plans", "/ui/runs", "/ui/stack", "/ui/repos", "/ui/access", "/ui/policies", "/ui/audit", "/ui/whoami", "/ui/settings", "/ui/start":
 		return true
 	}
-	return strings.HasPrefix(p, "/ui/repos/") && p != "/ui/repos/new"
+	return strings.HasPrefix(p, "/ui/repos/") && p != "/ui/repos/new" && !strings.Contains(p, "/merge-requests/")
 }
 
 // reporter is where the render check reports: a *testing.T, or a test
@@ -255,7 +255,7 @@ func (c *wordCheck) stripNames(s string) string {
 // servedFields are the fields an element of servedText may render, by
 // its class: a message, an error, or why writ serve superseded a plan for
 // .msg, a display name or a project for .ref.
-var servedFields = map[string][]string{"msg": {"message", "error", "reason", "fix", "summary", "title", "description", "superseded_why"}, "ref": {"display", "project", "repository", "principal"}}
+var servedFields = map[string][]string{"msg": {"message", "error", "reason", "fix", "summary", "title", "description", "superseded_why"}, "ref": {"display", "author_display", "project", "repository", "principal"}}
 
 // servedText judges the text of an element of servedText. Its text
 // with a digit is never a number alone, and is a name, or the field its

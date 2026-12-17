@@ -104,6 +104,14 @@ func (s *Server) listAudit(w http.ResponseWriter, r *http.Request) {
 		bad("op must be one of " + strings.Join(AuditOps, ", "))
 		return
 	}
+	switch q.Get("result") {
+	case "", "all":
+	case "done", "refused":
+		f.Result = q.Get("result")
+	default:
+		bad("result must be all, done, or refused")
+		return
+	}
 	switch q.Get("changes") {
 	case "", "false":
 	case "true":
@@ -259,6 +267,9 @@ func (s *Server) auditVisible(teams []string, every bool, e control.Entry) bool 
 	}
 	return s.cfg.Policy.Decide(teams, authz.Read, e.Stacks, e.Env, nil).Allowed
 }
+
+// AuditResults are the result filter values GET /v1/audit accepts.
+var AuditResults = []string{"done", "refused"}
 
 // AuditOps are the operations an audit row can record: those of the
 // grants, those of the state backend's rows, which internal/tfstate

@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/mr-karan/writ/internal/server"
@@ -23,11 +24,13 @@ func (u *UI) devLogin(w http.ResponseWriter, r *http.Request) {
 type startData struct {
 	Server server.ServerInfo
 	Repos  []server.RepoInfo
-	// Stacks and Served are floors when a repository's read failed, and
-	// Plans when an environment holds more plans than writ serve read or
-	// a read of the environments or their plans failed.
-	Stacks, Served, Plans figure
-	FirstEnv              string
+	// Stacks and Served are floors when a repository's read failed,
+	// WithState when the overview failed, and Plans when an environment
+	// holds more plans than writ serve read or a read of the environments
+	// or their plans failed.
+	Stacks, Served, WithState, Plans figure
+	Applied                          bool
+	FirstEnv                         string
 }
 
 // start is Getting started: what the control plane has, step by step, and
@@ -56,12 +59,32 @@ func (u *UI) start(w http.ResponseWriter, r *http.Request, s *server.Session) {
 			}
 		}
 	}
-	envs, read := f.envNames()
+	var envs []string
+	a := f.activity(true)
+	read := a != nil
+	if a != nil {
+		for _, e := range a.Envs {
+			envs = append(envs, e.Name)
+			d.WithState.N += e.Stacks
+		}
+		if len(envs) == 0 && f.u.srv.Dev() {
+			envs = []string{server.DevEnv}
+		}
+	} else {
+		d.WithState.Floor = true
+	}
 	if len(envs) == 0 && d.FirstEnv != "" {
 		envs = []string{d.FirstEnv}
 	}
 	plans, cut := f.plansIn(envs, "")
 	d.Plans = figure{len(plans), cut || !read}
+	d.Applied = slices.ContainsFunc(plans, func(p server.PlanInfo) bool { return p.Status == server.PlanApplied })
+	if !d.Applied && (cut || !read) {
+		var applied server.RemotePlans
+		if f.also("/v1/plans?status=applied&limit=1", &applied) && len(applied.Plans) > 0 {
+			d.Applied = true
+		}
+	}
 	f.render("start", &page{Title: "Getting started", Data: d})
 }
 

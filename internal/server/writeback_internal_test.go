@@ -222,3 +222,46 @@ func TestCompareWords(t *testing.T) {
 		})
 	}
 }
+
+func TestCommentMergeRequestLinkAndCut(t *testing.T) {
+	url := "https://writ.example.com/ui/repos/infra/merge-requests/42"
+	gl := renderComment(commentView{
+		Stacks: []stackView{{Stack: "app", Env: "prod", Status: control.Preview}},
+		MRURL:  url,
+	})
+	if want := "[All plans of this merge request](" + url + ")"; !strings.Contains(gl, want) {
+		t.Errorf("GitLab comment lacks %q:\n%s", want, gl)
+	}
+	gh := renderComment(commentView{
+		Stacks:      []stackView{{Stack: "web/app", Env: "prod", Status: control.Preview}},
+		MRURL:       "https://writ.example.com/ui/repos/web/merge-requests/7",
+		PullRequest: true,
+	})
+	if want := "[All plans of this pull request](https://writ.example.com/ui/repos/web/merge-requests/7)"; !strings.Contains(gh, want) {
+		t.Errorf("GitHub comment lacks %q:\n%s", want, gh)
+	}
+
+	// Cutting an oversized comment must keep the marker, fit within the byte
+	// limit, stay valid UTF-8, and keep the merge request link intact.
+	marker := "<!-- writ:plans:0123456789abcdef0123456789abcdef01234567 -->"
+	footer := "[All plans of this merge request](" + url + ")"
+	bigBody := "### Writ plans\n\n" + strings.Repeat("- create `aws_s3_bucket.example_é`\n", 500) + "\n" + footer + "\n"
+	for _, limit := range []int{400, 1000, 5000} {
+		got := fitComment(marker, bigBody, footer, limit)
+		if len(got) > limit {
+			t.Errorf("limit %d: got %d bytes", limit, len(got))
+		}
+		if !strings.HasPrefix(got, marker+"\n") {
+			t.Errorf("limit %d: missing marker prefix", limit)
+		}
+		if !strings.Contains(got, footer) {
+			t.Errorf("limit %d: link did not survive the cut:\n%s", limit, got)
+		}
+		if !strings.Contains(got, "_Comment truncated._") {
+			t.Errorf("limit %d: missing truncation note:\n%s", limit, got)
+		}
+		if strings.Count(got, footer) != 1 {
+			t.Errorf("limit %d: link appeared %d times, want 1", limit, strings.Count(got, footer))
+		}
+	}
+}

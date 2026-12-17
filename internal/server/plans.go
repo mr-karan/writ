@@ -141,7 +141,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Location", "/v1/plans/"+existing.Ref)
 		if s.cfg.Policy.Decide(p.teams, authz.Read, []string{stack}, env, nil).Allowed {
-			s.reply(w, http.StatusAccepted, s.remotePlan(existing, nil))
+			s.reply(w, http.StatusAccepted, s.remotePlan(existing, p.info.Person, nil))
 		} else {
 			s.reply(w, http.StatusAccepted, RemotePlan{Format: FormatRemotePlan, OK: true, Plan: &PlanInfo{Ref: existing.Ref}, Diagnostics: []Diagnostic{}})
 		}
@@ -151,7 +151,7 @@ func (s *Server) createPlan(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("plan started", "request", req.id, "plan", ref, "env", env, "stack", stack, "author", p.info.Person, "repo", in.source.Repo, "commit", in.source.Commit)
 	w.Header().Set("Location", "/v1/plans/"+ref)
 	plan.Status = control.Planning
-	s.reply(w, http.StatusAccepted, s.remotePlan(plan, nil))
+	s.reply(w, http.StatusAccepted, s.remotePlan(plan, p.info.Person, nil))
 }
 
 func (s *Server) startPlan(plan control.Plan, in planInput, p *principal) {
@@ -281,12 +281,12 @@ func (s *Server) plan(ctx context.Context, ref, env, stack string, in planInput,
 }
 
 // remotePlan is the API's document of a kept plan, with its masked output.
-func (s *Server) remotePlan(p control.Plan, diags []Diagnostic) RemotePlan {
+func (s *Server) remotePlan(p control.Plan, viewer string, diags []Diagnostic) RemotePlan {
 	ok := p.Status != control.RefusedPlan && p.Status != control.Failed
 	if diags == nil {
 		diags = []Diagnostic{}
 	}
-	doc := RemotePlan{Format: FormatRemotePlan, OK: ok, Plan: s.planInfo(p), Document: p.Document, Text: p.Text, Policy: p.Policy, Network: p.Network, Diagnostics: diags}
+	doc := RemotePlan{Format: FormatRemotePlan, OK: ok, Plan: s.planInfo(p, viewer), Document: p.Document, Text: p.Text, Policy: p.Policy, Network: p.Network, Diagnostics: diags}
 	if doc.Document == nil {
 		doc.Document = json.RawMessage("null")
 	}
@@ -299,7 +299,7 @@ func (s *Server) remotePlan(p control.Plan, diags []Diagnostic) RemotePlan {
 	return doc
 }
 
-func (s *Server) planInfo(p control.Plan) *PlanInfo {
+func (s *Server) planInfo(p control.Plan, viewer string) *PlanInfo {
 	var author Principal
 	_ = json.Unmarshal(p.Author.Detail, &author)
 	info := &PlanInfo{
@@ -308,10 +308,16 @@ func (s *Server) planInfo(p control.Plan) *PlanInfo {
 		Author: author, StartedBy: control.StartedByOf(author.Kind),
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
-		NoRefresh: p.NoRefresh,
+		NoRefresh: p.NoRefresh, Yours: s.planIsYours(p, viewer),
 	}
 	if p.Merge.Number > 0 {
-		info.Merge = &PlanMergeInfo{Number: p.Merge.Number, Title: p.Merge.Title, URL: p.Merge.URL, Display: p.Merge.Display}
+		info.Merge = &PlanMergeInfo{
+			Number:        p.Merge.Number,
+			Title:         p.Merge.Title,
+			URL:           p.Merge.URL,
+			Display:       p.Merge.Display,
+			AuthorDisplay: p.Merge.AuthorDisplay,
+		}
 		if info.StartedBy == StartedByWrit {
 			info.Origin = fmt.Appendf(nil, `{"merged_request":%d}`, p.Merge.Number)
 		}
@@ -397,7 +403,11 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 // planDoc is GET /v1/plans/{id}'s document: the plan, its
 // history, and its run.
 func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal) (RemotePlan, error) {
-	doc := s.remotePlan(p, nil)
+	var person string
+	if viewer != nil {
+		person = viewer.info.Person
+	}
+	doc := s.remotePlan(p, person, nil)
 	if p.Tofu != nil {
 		if plan, ok := readPlanGuidance(p.Document); ok {
 			doc.Text += moveText(TofuMoves(plan))
@@ -497,8 +507,28 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	set := q.Get("policy_set")
-	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request") || q.Has("hide_stale")) {
-		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, merge_request, or hide_stale")
+	if q.Has("policy_set") && (set == "" || f.Status != "" || f.StartedBy != "" || q.Has("repo") || q.Has("commit") || q.Has("merge_request") || q.Has("hide_stale") || q.Has("stack_contains") || q.Has("mine")) {
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "policy_set names a policy set and takes no status, started_by, repo, commit, merge_request, hide_stale, stack_contains, or mine")
+		return
+	}
+	if q.Has("stack_contains") {
+		sc := strings.TrimSpace(q.Get("stack_contains"))
+		if len(sc) > 256 {
+			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "stack_contains is over 256 bytes")
+			return
+		}
+		if f.Stack != "" && sc != "" {
+			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "stack and stack_contains cannot be used together")
+			return
+		}
+		f.StackContains = sc
+	}
+	switch q.Get("mine") {
+	case "", "false":
+	case "true":
+		f.Mine = s.planOwnerOf(reqOf(r).principal.info.Person)
+	default:
+		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "mine must be true or false")
 		return
 	}
 	switch q.Get("hide_stale") {
@@ -582,8 +612,9 @@ func (s *Server) listPlans(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRemotePlans, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
 		return
 	}
+	viewer := req.principal.info.Person
 	for _, p := range plans {
-		info := s.planInfo(p)
+		info := s.planInfo(p, viewer)
 		info.PolicyOutcome, info.NewerPlan = outcomes[p.Ref], newer[p.Ref]
 		doc.Plans = append(doc.Plans, *info)
 	}
@@ -600,7 +631,7 @@ func (s *Server) listPendingApplies(w http.ResponseWriter, r *http.Request, f co
 		s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending must be true")
 		return
 	}
-	for _, key := range []string{"status", "started_by", "repo", "commit", "merge_request", "policy_set", "hide_stale", "cursor", "limit"} {
+	for _, key := range []string{"status", "started_by", "repo", "commit", "merge_request", "policy_set", "hide_stale", "stack_contains", "mine", "cursor", "limit"} {
 		if q.Has(key) {
 			s.refuse(w, r, FormatRemotePlans, diag.Usage, http.StatusBadRequest, "pending takes env and stack, not %s", key)
 			return
@@ -615,12 +646,12 @@ func (s *Server) listPendingApplies(w http.ResponseWriter, r *http.Request, f co
 		return slices.ContainsFunc(readable.Envs, func(e control.ReadableEnv) bool { return e.Env == env }) &&
 			s.cfg.Policy.Decide(teams, authz.Read, []string{stack}, env, nil).Allowed
 	}
-	plans, err := s.pendingApplies(r.Context(), f.Env, f.Stack, reads)
+	req := reqOf(r)
+	plans, err := s.pendingApplies(r.Context(), f.Env, f.Stack, req.principal.info.Person, reads)
 	if err != nil {
 		s.dbFailed(w, r, FormatRemotePlans, err)
 		return
 	}
-	req := reqOf(r)
 	req.entry.Op, req.entry.Env, req.entry.Decision = string(authz.Read), f.Env, control.Allowed
 	if f.Stack != "" {
 		req.entry.Stacks = []string{f.Stack}

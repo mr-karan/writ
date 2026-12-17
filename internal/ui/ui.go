@@ -146,6 +146,7 @@ func (u *UI) routes() []route {
 		{"GET /ui/repos/new", u.authed(u.newRepo)},
 		{"POST /ui/repos/new", u.authed(u.addRepo)},
 		{"GET /ui/repos/{name}", u.authed(u.repo)},
+		{"GET /ui/repos/{name}/merge-requests/{number}", u.authed(u.mergeRequest)},
 		{"GET /ui/settings", u.authed(u.settings)},
 		{"POST /ui/settings", u.authed(u.saveSettings)},
 		{"/ui/", u.authed(u.notFound)},

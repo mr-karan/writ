@@ -13,7 +13,7 @@
 {{define "diff-lines"}}{{range .}}{{if .Kind}}<span class="d-{{.Kind}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}
 {{end}}{{end}}
 
-{{define "tofu-plan"}}{{$t := .Tofu}}{{$filtered := or .Filter.Action .Filter.Risk}}
+{{define "tofu-plan"}}{{$t := .Tofu}}{{$filtered := or .Filter.Action .Filter.Risk .Filter.Query}}
 <section class="card" aria-labelledby="h-changes">
 <div class="card-head"><h2 id="h-changes">Changes <span class="count">{{template "n" (exact $t.Total)}}</span></h2>
 {{template "tally" $t}}
@@ -26,11 +26,22 @@
 </details>
 {{end}}
 {{if $t.Total}}
-<div class="bar">
+<form method="get" action="/ui/plans/{{planName .Plan}}" class="bar" role="search">
+{{- with .Filter.Action}}<input type="hidden" name="action" value="{{.}}">{{end}}
+{{- with .Filter.Risk}}<input type="hidden" name="risk" value="{{.}}">{{end}}
+<div class="find"><label for="q" class="sr-only">Filter changes by address</label>{{template "icon" "search"}}<input id="q" name="q" type="search" value="{{.Filter.Query}}" placeholder="Filter changes by address" autocomplete="off"></div>
 {{template "pick" .ActionPick}}
 {{template "pick" .RiskPick}}
-<span class="end"></span>
+</form>
+{{if gt .Pages 1}}
+<div class="card-foot">
+<span>{{if $filtered}}{{template "n" (exact .Shown)}} of {{template "n" (exact $t.Total)}} changes match. <a href="/ui/plans/{{planName .Plan}}">Clear filters</a>{{end}}</span>
+{{template "change-pages" .}}
 </div>
+{{end}}
+{{if eq .Shown 0}}
+<p class="empty">{{template "n" (exact .Shown)}} of {{template "n" (exact $t.Total)}} changes match.<br><a class="button" href="/ui/plans/{{planName .Plan}}">Clear filters</a></p>
+{{else}}
 {{range $i, $m := $t.Modules}}
 <section aria-labelledby="h-module-{{$i}}">
 <h3 id="h-module-{{$i}}" class="sub">{{if $m.Module}}Module <code>{{$m.Module}}</code>{{else}}Root module{{end}} <span class="count">{{template "n" (exact (len $m.Changes))}}</span></h3>
@@ -39,9 +50,10 @@
 {{end}}
 {{if or $filtered (gt .Pages 1)}}
 <div class="card-foot">
-{{if $filtered}}<span>{{template "n" (exact .Shown)}} of {{template "n" (exact $t.Total)}} changes match. <a href="/ui/plans/{{planName .Plan}}">Clear the filter</a></span>{{end}}
+{{if $filtered}}<span>{{template "n" (exact .Shown)}} of {{template "n" (exact $t.Total)}} changes match. <a href="/ui/plans/{{planName .Plan}}">Clear filters</a></span>{{end}}
 {{template "change-pages" .}}
 </div>
+{{end}}
 {{end}}
 {{else}}<p class="empty">This plan changes no resource.</p>{{end}}
 </section>

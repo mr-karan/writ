@@ -38,7 +38,7 @@
 {{- end}}{{end}}
 <div class="side-foot">
 {{- with .Shell}}{{with .Repos}}
-<p>{{if .Failed.N}}<span class="dot dot-bad" aria-hidden="true"></span><a href="/ui/repos">{{template "n" .Failed}} {{noun .Failed "repository poll" "repository polls"}} failed</a>{{else if .PolledAt}}<span class="dot dot-ok" aria-hidden="true"></span><span>Repositories checked <time datetime="{{.PolledAt}}">{{ago .PolledAt}}</time></span>{{else}}<span class="dot dot-none" aria-hidden="true"></span>{{with none "no-repo" .Count}}{{.}}{{else with none "no-poll"}}{{.}}{{end}}{{end}}</p>
+<p>{{if .Failed.N}}<span class="dot dot-bad" aria-hidden="true"></span><a href="/ui/repos">{{template "n" .Failed}} {{noun .Failed "repository poll" "repository polls"}} failed</a>{{else if .PolledAt}}<span class="dot dot-ok" aria-hidden="true"></span><span>Repositories checked <time datetime="{{.PolledAt}}" data-relative="ago">{{ago .PolledAt}}</time></span>{{else}}<span class="dot dot-none" aria-hidden="true"></span>{{with none "no-repo" .Count}}{{.}}{{else with none "no-poll"}}{{.}}{{end}}{{end}}</p>
 {{- end}}{{end}}
 <div><a class="who ref" href="/ui/whoami">{{.Session.Display}}</a><form method="post" action="/ui/logout"><button type="submit" class="ghost small icon-only" aria-label="Sign out">{{template "icon" "signout"}}</button></form></div>
 </div>
@@ -138,7 +138,7 @@
 
 {{define "time"}}{{if .}}<time datetime="{{.}}">{{when .}}</time>{{end}}{{end}}
 
-{{define "when"}}{{if .}}<time datetime="{{.}}">{{ago .}}</time>{{end}}{{end}}
+{{define "when"}}{{if .}}<time datetime="{{.}}" data-relative="ago">{{ago .}}</time>{{end}}{{end}}
 
 {{define "status"}}<span class="stamp{{with tone .}} stamp-{{.}}{{end}} status-{{.}}"><span class="dot" aria-hidden="true"></span>{{.}}</span>{{end}}
 

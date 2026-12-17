@@ -541,6 +541,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/runs", true, map[string]http.HandlerFunc{"POST": s.createRun}},
 		{"/v1/repos", true, map[string]http.HandlerFunc{"GET": s.listRepos, "POST": s.createRepo}},
 		{"/v1/repos/{name}", true, map[string]http.HandlerFunc{"GET": s.getRepo}},
+		{"/v1/repos/{name}/merge-requests/{number}", true, map[string]http.HandlerFunc{"GET": s.getMergeRequest}},
 		{"/v1/dev/ui-link", true, map[string]http.HandlerFunc{"POST": s.uiLink}},
 		{"/v1/drift", true, map[string]http.HandlerFunc{"GET": s.listDrift}},
 		{"/v1/drift/{id}", true, map[string]http.HandlerFunc{"GET": s.getDrift}},

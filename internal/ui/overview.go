@@ -2,7 +2,6 @@ package ui
 
 import (
 	"net/http"
-	"slices"
 
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -16,11 +15,11 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request, s *server.Session)
 	if !f.main("/v1/overview", doc) {
 		return
 	}
-	d := f.newOverview(env, doc)
-	if env != "" && !slices.Contains(d.Envs, env) {
+	if env != "" && !f.mayReadEnv(doc, env) {
 		f.badRequest("Writ has no environment " + env + " that you may read")
 		return
 	}
+	d := f.newOverview(env, doc)
 	p := &page{Title: "Overview", Section: "overview", Data: d}
 	if d.Planning.N > 0 || d.Applying.N > 0 {
 		p.Refresh = 30

@@ -15,7 +15,7 @@ func TestSettingsRetentionReadsShort(t *testing.T) {
 		t.Fatalf("settings: %d", p.status)
 	}
 	// A plan is spent for 90 days by default, a duration of 2160h0m0s.
-	if body := text(p.doc); !strings.Contains(body, "Spent plans kept2160h") || strings.Contains(body, "m0s") {
-		t.Errorf("settings do not write the retention as 2160h: %s", body)
+	if body := text(p.doc); !strings.Contains(body, "Spent plans kept90 days") || strings.Contains(body, "m0s") || !strings.Contains(body, "16 MiB") {
+		t.Errorf("settings do not write the retention in days and body limit in MiB: %s", body)
 	}
 }

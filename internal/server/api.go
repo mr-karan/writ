@@ -239,16 +239,21 @@ type PlanInfo struct {
 	// PolicyOutcome is what the set GET /v1/plans?policy_set= names did
 	// to the plan at the plan point, deny or warn. Only that list fills it.
 	PolicyOutcome string `json:"policy_outcome,omitempty"`
+	// Yours is true when the caller started the plan, opened its merge
+	// request, or merged it.
+	Yours bool `json:"yours,omitempty"`
 }
 
 // PlanMergeInfo is the merge request a default-branch plan stands for:
-// its number, title, and page, and who merged it.
+// its number, title, and page, who merged it, and who opened it.
 type PlanMergeInfo struct {
 	Number int64  `json:"number"`
 	Title  string `json:"title,omitempty"`
 	URL    string `json:"url,omitempty"`
 	// Display is who merged it, as the Git host names them.
 	Display string `json:"display,omitempty"`
+	// AuthorDisplay is who opened it, as the Git host names them.
+	AuthorDisplay string `json:"author_display,omitempty"`
 }
 
 // PlanEvent is one change of a plan's status.
@@ -297,7 +302,9 @@ type RemoteRuns struct {
 	OK     bool      `json:"ok"`
 	Runs   []RunInfo `json:"runs"`
 	// More is true when older runs were left out.
-	More        bool         `json:"more"`
+	More bool `json:"more"`
+	// Next is the cursor of the following page, "" on the last.
+	Next        string       `json:"next,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 

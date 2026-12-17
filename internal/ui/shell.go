@@ -56,6 +56,14 @@ func withEnv(envs []string, env string) []string {
 	return append(envs, env)
 }
 
+// mayReadEnv reports whether env is an environment the signed-in person may
+// read in doc, including the dev environment when a dev control plane has
+// none yet.
+func (f *fetch) mayReadEnv(doc *server.OverviewDoc, env string) bool {
+	return slices.ContainsFunc(doc.Envs, func(e server.OverviewEnv) bool { return e.Name == env }) ||
+		len(doc.Envs) == 0 && f.u.srv.Dev() && env == server.DevEnv
+}
+
 // idle reports whether an environment has nothing to show: no stack with
 // state, no live plan, and no failed run. Its tab is left out; the All tab
 // and a link with ?env= still show it.
@@ -88,32 +96,36 @@ func noun(f figure, one, many string) string {
 // all is well. A template says one only through none, and the render
 // checks hold each to what the reader may read.
 var nones = map[string]string{
-	"nothing":   "Nothing waits and Writ keeps no stack yet.",
-	"calm":      "No drift, no failed run in the last 24 hours, no plan about to expire, and no failed repository poll.",
-	"steady":    "No drift, no failed run in the last 24 hours, and no failed repository poll.",
-	"applying":  "No plan is applying.",
-	"stateless": "Writ keeps the state of no OpenTofu stack yet. A stack appears here after its first apply.",
-	"no-stack":  "No stack yet. A stack shows here once Writ keeps its state or a plan names it.",
-	"no-repo":   "No repository yet",
-	"no-poll":   "No repository polled yet",
+	"nothing":        "Nothing waits and Writ keeps no stack yet.",
+	"calm":           "No drift, no failed run in the last 24 hours, no plan about to expire, and no failed repository poll.",
+	"steady":         "No drift, no failed run in the last 24 hours, and no failed repository poll.",
+	"applying":       "No plan is applying.",
+	"stateless":      "Writ keeps the state of no OpenTofu stack yet. A stack appears here after its first apply.",
+	"no-stack":       "No stack yet. A stack shows here once Writ keeps its state or a live plan names it.",
+	"no-stack-match": "No stack matches.",
+	"no-repo":        "No repository yet",
+	"no-poll":        "No repository polled yet",
 
-	"no-plan":       "No plan matches.",
-	"no-apply":      "No plan of a default branch waits for an apply here.",
-	"no-drift":      "No drift or failed drift check here.",
-	"no-run":        "Writ has started no run here.",
-	"no-stack-plan": "No plan of this stack.",
-	"no-state":      "Writ keeps or reads no state of this stack yet.",
-	"unindexed":     "Writ has a state of this stack but has not indexed it yet, so it lists no resource.",
-	"no-resource":   "The state index holds no resource of this stack.",
-	"unchecked":     "No drift check of this stack has run.",
-	"no-secret":     "No secret set. Writ keeps no detail of a plan of this state and applies none.",
-	"no-found":      "The commit read holds no stack: no directory under the path has a committed .terraform.lock.hcl and .tf or .tofu files.",
-	"no-team":       "None. No team's rule matches your claims, so you may read nothing.",
-	"no-grant":      "No grant names one of your teams.",
-	"no-plan-yet":   "No plan yet.",
-	"no-audit":      "No audit entry matches.",
-	"no-policy":     "No policy set yet.",
-	"no-rule-hit":   "No hits yet.",
+	"no-plan":        "No plan matches.",
+	"no-apply":       "No plan of a default branch waits for an apply here.",
+	"no-pending":     "No waiting plan matches.",
+	"no-drift":       "No drift or failed drift check here.",
+	"no-drift-match": "No drifted stack or failed check matches.",
+	"no-run":         "Writ has started no run here.",
+	"no-run-match":   "No run matches.",
+	"no-stack-plan":  "No plan of this stack.",
+	"no-state":       "Writ keeps or reads no state of this stack yet.",
+	"unindexed":      "Writ has a state of this stack but has not indexed it yet, so it lists no resource.",
+	"no-resource":    "The state index holds no resource of this stack.",
+	"unchecked":      "No drift check of this stack has run.",
+	"no-secret":      "No secret set. Writ keeps no detail of a plan of this state and applies none.",
+	"no-found":       "The commit read holds no stack: no directory under the path has a committed .terraform.lock.hcl and .tf or .tofu files.",
+	"no-team":        "None. No team's rule matches your claims, so you may read nothing.",
+	"no-grant":       "No grant names one of your teams.",
+	"no-plan-yet":    "No plan yet.",
+	"no-audit":       "No audit entry matches.",
+	"no-policy":      "No policy set yet.",
+	"no-rule-hit":    "No hits yet.",
 }
 
 // none is the sentence of nones under key when each figure of on is known
@@ -267,10 +279,10 @@ type pendingRow struct {
 	Href  string
 }
 
-func pendingRows(plans []server.PlanInfo, in func(env string) bool) []pendingRow {
+func pendingRows(plans []server.PlanInfo, keep func(server.PlanInfo) bool) []pendingRow {
 	var out []pendingRow
 	for _, p := range plans {
-		if !in(p.Env) {
+		if keep != nil && !keep(p) {
 			continue
 		}
 		row := pendingRow{Plan: p, Where: planWhere(p), Href: "/ui/plans/" + planName(&p)}
@@ -297,7 +309,7 @@ type listRow struct {
 }
 
 func (f *fetch) row(p server.PlanInfo, tone, href, at, atWord string) listRow {
-	r := listRow{Href: href, Tone: tone, Title: planWhere(p), Author: p.Author.Display, Record: planRecord(&p), Field: "author.display", At: at, AtWord: atWord, Mine: p.Author.Person == f.sess.Person}
+	r := listRow{Href: href, Tone: tone, Title: planWhere(p), Author: p.Author.Display, Record: planRecord(&p), Field: "author.display", At: at, AtWord: atWord, Mine: p.Yours}
 	if p.Source.Commit != "" {
 		r.Commit = short(p.Source.Commit)
 	}
@@ -346,7 +358,7 @@ func alertOf(a server.Alert) alert {
 func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 	in := func(e string) bool { return env == "" || e == env }
 	more := plansMore(a, env)
-	d := overviewData{Env: env, Envs: f.envsOf(a), PlansMore: more}
+	d := overviewData{Env: env, Envs: withEnv(f.envsOf(a), env), PlansMore: more}
 	for _, fig := range []*figure{&d.Applying, &d.Planning, &d.Live} {
 		fig.Floor = more
 	}
@@ -392,7 +404,7 @@ func (f *fetch) newOverview(env string, a *server.OverviewDoc) overviewData {
 			}
 		}
 	}
-	d.Pending = pendingRows(a.Pending, in)
+	d.Pending = pendingRows(a.Pending, func(p server.PlanInfo) bool { return in(p.Env) })
 	d.AlertCount = figure{len(d.Alerts), d.AlertsMore || more}
 	d.Steady.Floor = d.AlertsMore
 	return d

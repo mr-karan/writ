@@ -36,10 +36,10 @@
 <td><a class="id" href="/ui/plans/{{planName .}}">{{short (planName .)}}</a>{{if and (not $.Status) (eq (shown .) "stale")}} <span class="chip">stale</span>{{end}}</td>
 {{- if $.Stack}}<td>{{range $i, $s := .Stacks}}{{if $i}}, {{end}}<a class="stack" href="{{link "/ui/stack" "stack" $s.Stack "env" $p.Env}}">{{$s.Stack}}</a>{{end}}</td>{{end -}}
 {{- if $.Env}}<td data-label="Env"><span class="env-token">{{.Env}}</span></td>{{end -}}
-<td class="c-wide">{{if .ID}}{{range $i, $s := .Stacks}}{{if $i}}, {{end}}{{template "n" (exact $s.Changes)}}{{end}}{{end}} {{template "risks" .Risks}}</td>
-<td data-record="{{planRecord .}}"><span class="by">{{template "started-by" .}}{{if ne .StartedBy "writ"}}<span class="ref" data-field="author.display">{{.Author.Display}}</span>{{end}}</span>{{with from .Origin}} <span class="under"><span class="ref" data-field="origin.{{.Field}}">{{.Where}}</span>{{with .Kind}} {{.}}{{end}} <span class="id">{{.ID}}</span></span>{{end}}</td>
+<td class="c-wide" data-label="Changes">{{if .ID}}{{range $i, $s := .Stacks}}{{if $i}}, {{end}}{{template "n" (exact $s.Changes)}}{{end}}{{if .Risks}} {{template "risks" .Risks}}{{end}}{{else}}{{template "risks" .Risks}}{{end}}</td>
+<td data-label="By" data-record="{{planRecord .}}">{{$mr := mrLink .}}<span class="by">{{template "started-by" .}}{{if ne .StartedBy "writ"}}<span class="ref" data-field="author.display">{{.Author.Display}}</span>{{end}}</span>{{with from .Origin}} <span class="under"><span class="ref" data-field="origin.{{.Field}}">{{.Where}}</span>{{with .Kind}} {{.}}{{end}} {{if and (not .Kind) $mr}}<a class="id" href="{{$mr.Href}}">{{.ID}}</a>{{else}}<span class="id">{{.ID}}</span>{{if $mr}} · <a class="id" href="{{$mr.Href}}">{{$mr.Label}}</a>{{end}}{{end}}</span>{{else}}{{with $mr}} <span class="under"><a href="{{.Href}}">{{.KindCap}} <code class="id">{{.Label}}</code></a></span>{{end}}{{end}}</td>
 <td class="end" data-label="Made">{{template "when" .MadeAt}}</td>
-<td class="end" data-label="Expires">{{if and .ExpiresAt (live (shown .))}}<time datetime="{{.ExpiresAt}}">{{since .ExpiresAt}}</time>{{end}}</td>
+<td class="end" data-label="Expires">{{if and .ExpiresAt (live (shown .))}}<time datetime="{{.ExpiresAt}}" data-relative="since">{{since .ExpiresAt}}</time>{{end}}</td>
 </tr>
 {{- end}}
 </tbody>
@@ -58,9 +58,9 @@
 <td>{{template "status" .Status}}</td>
 <th scope="row"><a class="id" href="{{link (print "/ui/runs/" .ID) "stack" .Stack "env" .Env}}">{{short .ID}}</a></th>
 {{- if $.Stack}}<td data-label="Stack"><a class="stack" href="{{link "/ui/stack" "stack" .Stack "env" .Env}}">{{.Stack}}</a></td>{{end}}
-{{- if $.Env}}<td data-label="Env">{{.Env}}</td>{{end}}
+{{- if $.Env}}<td data-label="Env"><span class="env-token">{{.Env}}</span></td>{{end}}
 <td data-label="Plan"><a class="id" href="/ui/plans/{{.Plan}}">{{short .Plan}}</a></td>
-<td><span class="ref" data-record="{{record "id" .ID}}" data-field="actor.display">{{.Actor.Display}}</span>{{if .Override}} <span class="chip chip-warn">override</span>{{end}}</td>
+<td data-label="Applied by"><span class="ref" data-record="{{record "id" .ID}}" data-field="actor.display">{{.Actor.Display}}</span>{{if .Override}} <span class="chip chip-warn">override</span>{{end}}</td>
 <td class="end" data-label="Started">{{template "when" .StartedAt}}</td>
 <td class="end" data-label="Took">{{with $took.Text}}<time datetime="{{$took.ISO}}">{{.}}</time>{{end}}</td>
 </tr>
@@ -77,8 +77,8 @@
 
 {{define "pending"}}
 <ul class="rows pending">
-{{- range .}}{{$r := .}}{{$p := .Plan}}
-<li><a class="row" href="{{.Href}}" data-record="{{planRecord $p}}"><span class="dot dot-{{tone $p.Status}}" aria-hidden="true"></span><span class="row-main"><span class="row-title">{{.Where}} {{template "status" $p.Status}}{{template "plan-changes" $p}}</span><span class="row-sub">{{with $p.Merge}}<code>{{$r.Merge}}</code>{{with .Title}} <span class="msg" data-field="merge.title">{{.}}</span>{{end}}{{with .Display}}, merged by <span class="ref" data-field="merge.display">{{.}}</span>{{end}}{{else}}{{template "started-by" $p}}{{if ne $p.StartedBy "writ"}}<span class="ref" data-field="author.display">{{$p.Author.Display}}</span>{{end}}{{end}}{{with $p.Source.Commit}} · commit <code>{{short .}}</code>{{end}}</span></span>{{if eq $p.Status "ready"}}<span class="button primary small">Review and apply</span>{{end}}<span class="row-time"><span class="sr-only">{{if eq $p.Status "planning"}}asked{{else}}made{{end}} </span>{{template "when" (or $p.MadeAt $p.RequestedAt)}}</span></a></li>
+{{- range .}}{{$r := .}}{{$p := .Plan}}{{$mr := mrLink $p}}
+<li{{if $mr}} class="row-with-mr"{{end}}><a class="row" href="{{.Href}}" data-record="{{planRecord $p}}"><span class="dot dot-{{tone $p.Status}}" aria-hidden="true"></span><span class="row-main"><span class="row-title">{{.Where}} {{template "status" $p.Status}}{{if $p.Yours}} <span class="chip">yours</span>{{end}}{{template "plan-changes" $p}}</span><span class="row-sub">{{with $p.Merge}}<code>{{$r.Merge}}</code>{{with .Title}} <span class="msg" data-field="merge.title">{{.}}</span>{{end}}{{if and .AuthorDisplay (ne .AuthorDisplay .Display)}}, opened by <span class="ref" data-field="merge.author_display">{{.AuthorDisplay}}</span>{{end}}{{with .Display}}, merged by <span class="ref" data-field="merge.display">{{.}}</span>{{end}}{{else}}{{template "started-by" $p}}{{if ne $p.StartedBy "writ"}}<span class="ref" data-field="author.display">{{$p.Author.Display}}</span>{{end}}{{end}}{{with $p.Source.Commit}} · commit <code>{{short .}}</code>{{end}}</span></span>{{if eq $p.Status "ready"}}<span class="button primary small">Review and apply</span>{{end}}<span class="row-time"><span class="sr-only">{{if eq $p.Status "planning"}}asked{{else}}made{{end}} </span>{{template "when" (or $p.MadeAt $p.RequestedAt)}}</span></a>{{with $mr}}<a class="row-mr" href="{{.Href}}" aria-label="All plans of {{.Kind}} {{.Label}}"><code>{{.Label}}</code></a>{{end}}</li>
 {{- end}}
 </ul>
 {{end}}
@@ -86,7 +86,7 @@
 {{define "alert-rows"}}
 <ul class="rows alerts">
 {{- range .}}
-<li><a class="row" href="{{.Href}}"><span class="tone-{{.Tone}}">{{if eq .Tone "bad"}}{{template "icon" "fail"}}{{else}}{{template "icon" "warn"}}{{end}}</span><span class="row-main">{{if .Kind}}<span class="row-title">{{.Kind}}</span> <span class="muted">{{.Subject}}</span>{{else}}<span class="row-title">{{.Subject}}</span>{{end}}{{if .Detail}}<span class="row-sub msg" data-record="{{.Record}}" data-field="message">{{.Detail}}</span>{{end}}</span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}">{{if eq .AtWord "expires"}}{{since .At}}{{else}}{{ago .At}}{{end}}</time></span>{{end}}</a></li>
+<li><a class="row" href="{{.Href}}"><span class="tone-{{.Tone}}">{{if eq .Tone "bad"}}{{template "icon" "fail"}}{{else}}{{template "icon" "warn"}}{{end}}</span><span class="row-main">{{if .Kind}}<span class="row-title">{{.Kind}}</span> <span class="muted">{{.Subject}}</span>{{else}}<span class="row-title">{{.Subject}}</span>{{end}}{{if .Detail}}<span class="row-sub msg" data-record="{{.Record}}" data-field="message">{{.Detail}}</span>{{end}}</span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}" data-relative="{{if eq .AtWord "expires"}}since{{else}}ago{{end}}">{{if eq .AtWord "expires"}}{{since .At}}{{else}}{{ago .At}}{{end}}</time></span>{{end}}</a></li>
 {{- end}}
 </ul>
 {{end}}
@@ -94,7 +94,7 @@
 {{define "rows"}}
 <ul class="rows">
 {{- range .}}
-<li><a class="row" href="{{.Href}}"><span class="dot dot-{{.Tone}}" aria-hidden="true"></span><span class="row-main"><span class="row-title">{{.Title}}{{if .Mine}} <span class="chip">yours</span>{{end}}</span><span class="row-sub">{{with .Commit}}<code>{{.}}</code> · {{end}}<span class="ref" data-record="{{.Record}}" data-field="{{.Field}}">{{.Author}}</span></span></span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}">{{ago .At}}</time></span>{{end}}</a></li>
+<li><a class="row" href="{{.Href}}"><span class="dot dot-{{.Tone}}" aria-hidden="true"></span><span class="row-main"><span class="row-title">{{.Title}}{{if .Mine}} <span class="chip">yours</span>{{end}}</span><span class="row-sub">{{with .Commit}}<code>{{.}}</code> · {{end}}<span class="ref" data-record="{{.Record}}" data-field="{{.Field}}">{{.Author}}</span></span></span>{{if .At}}<span class="row-time"><span class="sr-only">{{.AtWord}} </span><time datetime="{{.At}}" data-relative="ago">{{ago .At}}</time></span>{{end}}</a></li>
 {{- end}}
 </ul>
 {{end}}
@@ -109,7 +109,7 @@
 <thead><tr><th scope="col">Grant</th>{{if .Teams}}<th scope="col">Teams</th>{{end}}<th scope="col">Envs</th><th scope="col">Stacks</th><th scope="col">Can</th><th scope="col">Risks</th></tr></thead>
 <tbody>
 {{- range .Rows}}
-<tr><td><code>{{.Grant}}</code></td>{{if $.Teams}}<td data-label="Teams">{{join .Teams ", "}}</td>{{end}}<td data-label="Envs">{{range $i, $env := .Envs}}{{if $i}}, {{end}}<span class="env-token">{{$env}}</span>{{end}}</td><td data-label="Stacks"><code>{{join .Stacks " "}}</code></td><td data-label="Can">{{join .Can " "}}</td><td class="c-wide">{{template "risks" .Risks}}</td></tr>
+<tr><td><code>{{.Grant}}</code></td>{{if $.Teams}}<td data-label="Teams">{{join .Teams ", "}}</td>{{end}}<td data-label="Envs">{{range $i, $env := .Envs}}{{if $i}}, {{end}}<span class="env-token">{{$env}}</span>{{end}}</td><td data-label="Stacks"><code>{{join .Stacks " "}}</code></td><td data-label="Can">{{join .Can " "}}</td><td class="c-wide" data-label="Risks">{{template "risks" .Risks}}</td></tr>
 {{- end}}
 </tbody>
 </table>

@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
 
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/server"
@@ -18,7 +19,7 @@ type planView struct {
 	// Shown counts the changes that pass the filters; the page lists at
 	// most changesPerPage of them.
 	Shown, Page, Pages int
-	Filter             struct{ Action, Risk string }
+	Filter             struct{ Action, Risk, Query string }
 	Actions, Risks     []string
 	// ActionPick and RiskPick narrow the changes to one action or one
 	// risk class.
@@ -46,8 +47,13 @@ type planView struct {
 	// DocError says why the plan's document could not be read.
 	DocError string
 	// Policy is the decision of the plan point, nil when no policy judged
-	// the plan.
-	Policy *policyView
+	// the plan. ApplyPolicy is the apply-time policy decision that blocks
+	// applying this ready plan, nil when none blocks it.
+	Policy      *policyView
+	ApplyPolicy *policyView
+	// Superseded describes why a superseded plan ended, with verified links
+	// to the replacing run and plan when the reader may open them.
+	Superseded *supersededView
 	// Adopt is the command that adopts the state the plan read, when the
 	// plan failed because that state has no secret set.
 	Adopt string
@@ -68,9 +74,58 @@ type planView struct {
 	Newer *planRow
 }
 
+// supersededView describes why a superseded plan ended in one readable
+// sentence, linking only IDs the reader is allowed to open.
+type supersededView struct {
+	Kind      string
+	RunID     string
+	RunHref   string
+	RunFailed bool
+	PlanID    string
+	Raw       string
+	RawDot    bool
+}
+
+func newSupersededView(p *server.PlanInfo, run *server.RunInfo, planID string) *supersededView {
+	if p.Status != server.PlanSuperseded {
+		return nil
+	}
+	why := p.SupersededWhy
+	v := &supersededView{
+		PlanID: planID,
+		Raw:    why,
+		RawDot: why != "" && !strings.HasSuffix(why, "."),
+	}
+	if run != nil {
+		v.RunID = run.ID
+		v.RunHref = link("/ui/runs/"+run.ID, "stack", run.Stack, "env", run.Env)
+		v.RunFailed = run.Status == server.PlanFailed
+	}
+	switch {
+	case strings.HasSuffix(why, "while the plan was made"):
+		v.Kind = "run-while"
+	case strings.HasSuffix(why, "after the plan was requested"):
+		v.Kind = "run-after"
+	case run != nil || (strings.HasPrefix(why, "run ") && (strings.Contains(why, " applied plan ") || strings.Contains(why, " failed plan "))):
+		v.Kind = "run"
+		if run == nil && strings.Contains(why, " failed plan ") {
+			v.RunFailed = true
+		}
+	case strings.HasPrefix(why, "the same plan as "):
+		v.Kind = "same"
+	case (strings.HasPrefix(why, "plan ") && strings.HasSuffix(why, " is newer")) || (why == "" && planID != ""):
+		v.Kind = "newer"
+	case strings.HasPrefix(why, "the state of "):
+		v.Kind = "state"
+	case strings.Contains(why, "writ state move"):
+		v.Kind = "moved"
+	}
+	return v
+}
+
 // newPlanView is the plan page of p before its document is read.
 func newPlanView(p *server.PlanInfo, text string, page int) *planView {
-	v := &planView{Plan: p, Text: text, Page: page, Steps: planSteps(p)}
+	v := &planView{Plan: p, Text: text, Page: page, Steps: planSteps(p), Superseded: newSupersededView(p, nil, "")}
 	if p.Run != "" {
 		v.RunLine = runLine(v.Steps)
 	}

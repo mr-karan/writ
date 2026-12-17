@@ -29,6 +29,9 @@ type AuditFilter struct {
 	Env, Stack string
 	Person     string
 	Op         string
+	// Result narrows rows by outcome: "" for all, "done" for allowed/none,
+	// "refused" for denied, auth-failed, refused, and error.
+	Result string
 	// Changes leaves out the reads: the rows of op read and state-read,
 	// and the requests of no op, by GET or HEAD, that were allowed or
 	// needed no decision, such as GET /v1/whoami, a control UI page, or
@@ -94,6 +97,13 @@ func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, 
 	if f.Op != "" {
 		add("op = ?", f.Op)
 	}
+	switch f.Result {
+	case "":
+	case "done":
+		add("decision IN ('allowed', 'none')")
+	case "refused":
+		add("decision NOT IN ('allowed', 'none')")
+	}
 	if f.Changes {
 		add("NOT (op IN ('read', 'state-read') OR kind = 'request' AND op = '' AND method IN ('GET', 'HEAD') AND decision IN ('allowed', 'none') OR kind IN ('sign-in', 'sign-out') AND decision IN ('allowed', 'none'))")
 	}
@@ -111,7 +121,8 @@ func (s *Store) AuditRows(ctx context.Context, f AuditFilter) (entries []Entry, 
 			AND child.method = 'POST' AND child.op = audit.op
 			AND child.route = '/v1/runs'
 			AND child.plan = audit.plan AND child.run = audit.run
-			AND child.env = audit.env AND child.stacks = audit.stacks AND child.person = audit.person`
+			AND child.env = audit.env AND child.stacks = audit.stacks AND child.person = audit.person
+			AND child.decision = audit.decision`
 		var bounds []any
 		if !f.Since.IsZero() {
 			child += " AND child.at >= ?"

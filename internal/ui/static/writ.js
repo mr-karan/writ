@@ -145,12 +145,36 @@ const loaded = document.querySelector("time[data-loaded]");
 if (loaded) {
   // Counted from this page's load in this browser, so a clock that
   // differs from the server's does not shift it.
+  const base = Date.parse(loaded.dateTime);
+  const rels = [...document.querySelectorAll("time[data-relative][datetime]")];
+  const relative = (diff, kind) => {
+    const abs = Math.abs(diff);
+    if (abs < 60000) return kind === "ago" ? "just now" : "now";
+    const n = abs < 3600000 ? Math.floor(abs / 60000) + " min"
+      : abs < 172800000 ? Math.floor(abs / 3600000) + " h"
+      : Math.floor(abs / 86400000) + " days";
+    return diff > 0 ? "in " + n : n + " ago";
+  };
   const tick = () => {
-    const min = Math.floor(performance.now() / 60000);
-    loaded.textContent = min < 1 ? "just now" : min + " min ago";
+    const elapsed = performance.now();
+    loaded.textContent = relative(-elapsed, "ago");
+    if (Number.isNaN(base)) return;
+    const now = base + elapsed;
+    for (const el of rels) {
+      const at = Date.parse(el.dateTime);
+      if (!Number.isNaN(at)) el.textContent = relative(at - now, el.dataset.relative);
+    }
   };
   tick();
   setInterval(tick, 30000);
+}
+
+// Keep the active tab in view on load without scrolling the page.
+for (const tabs of document.querySelectorAll(".tabs")) {
+  const cur = tabs.querySelector("a[aria-current]");
+  if (cur) {
+    tabs.scrollLeft = Math.max(0, cur.offsetLeft - (tabs.clientWidth - cur.offsetWidth) / 2);
+  }
 }
 
 const menu = document.querySelector("details.menu");
@@ -243,7 +267,7 @@ if (palBtn && wrap) {
     const lim = terms.length ? 12 : 6;
     const d = data || { pages: [], stacks: [], plans: [], runs: [] };
     const groups = [];
-    for (const [title, items, max] of [["Pages", d.pages, 20], ["Stacks", d.stacks, lim], ["Plans", d.plans, lim], ["Runs", d.runs, lim]]) {
+    for (const [title, items, max] of [["Pages", d.pages, 20], ["Stacks", d.stacks, lim], ["Merge requests", d.merge_requests || [], lim], ["Plans", d.plans, lim], ["Runs", d.runs, lim]]) {
       const hit = items.filter((it) => terms.every((t) => `${it.label} ${it.id || ""} ${it.sub || ""} ${title}`.toLowerCase().includes(t))).slice(0, max);
       if (title == "Stacks" && d.stacks_more) hit.push({ label: "More on the Stacks page", href: "/ui/stacks?find=" + encodeURIComponent(raw) });
       if (hit.length) groups.push([title, hit]);

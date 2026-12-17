@@ -656,11 +656,12 @@ func (s *Store) HasSavedPlan(ctx context.Context, id string) (bool, error) {
 
 // PlanFilter narrows Plans. Empty fields match every plan.
 type PlanFilter struct {
-	Env, Stack   string
-	Repo, Commit string
-	MergeRequest int64
-	Status       string
-	Limit        int
+	Env, Stack    string
+	StackContains string
+	Repo, Commit  string
+	MergeRequest  int64
+	Status        string
+	Limit         int
 	// Cursor is the opaque value Plans returned as next.
 	Cursor string
 	// Keep, when set, drops each plan of a stack@env it reports false for
@@ -670,6 +671,9 @@ type PlanFilter struct {
 	// StartedBy, when set, keeps only the plans StartedByOf gives it:
 	// StartedByPerson or StartedByCI.
 	StartedBy string
+	// Mine, when set, keeps only plans the viewer started, or whose merge
+	// request the viewer opened or merged.
+	Mine *PlanOwner
 	// HideStale drops the ready plans that server.PlanStale calls stale,
 	// those with a newer plan by the rule NewerPlans reads or a
 	// superseded_by that names another plan, before the limit.
@@ -734,6 +738,13 @@ func (s *Store) Plans(ctx context.Context, f PlanFilter, now time.Time) (plans [
 	}
 	if f.Stack != "" {
 		add("stack = ?", f.Stack)
+	}
+	if f.StackContains != "" {
+		add("lower(p.stack) LIKE ? ESCAPE '!'", likeContains(f.StackContains))
+	}
+	if f.Mine != nil {
+		cond, v := s.planOwnerWhere(f.Mine)
+		add(cond, v...)
 	}
 	if f.Repo != "" {
 		add("repo = ?", f.Repo)

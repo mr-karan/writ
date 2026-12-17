@@ -1,6 +1,6 @@
 {{define "adopt-hint"}}<div class="note note-warning" id="adopt" role="note">{{template "icon" "warn"}}<div><p><strong>{{none "no-secret"}}</strong> Secrets without a sensitive mark can appear in later plans.</p><p class="cmd-line"><code class="cmd">{{.}}</code></p></div></div>{{end}}
 
-{{define "drift-box"}}{{$every := .Every}}{{$checks := .Checks}}
+{{define "drift-box"}}{{$every := .Every}}{{$checks := .Checks}}{{$changes := .Changes}}
 {{with .Drift}}{{$d := .}}{{with .Check}}
 <section class="card" aria-labelledby="h-check">
 <div class="card-head"><h2 id="h-check" class="by">{{template "icon" "timer"}}<span>Drift check{{with $every.Text}}, every <time datetime="{{$every.ISO}}">{{.}}</time>{{end}}</span></h2></div>
@@ -14,7 +14,7 @@
 </dl>
 </section>
 {{if eq .Status "failed"}}<div class="note note-error" role="alert">{{template "icon" "fail"}}<div><span class="msg" data-record="{{record "env" $d.Env "stack" $d.Stack "check.status" .Status}}" data-field="check.error">{{.Error}}</span></div></div>{{end}}
-{{template "drift-changes" .}}
+{{template "drift-changes" $changes}}
 {{if $checks}}
 <section class="card" aria-labelledby="h-drift-history">
 <div class="card-head"><h2 id="h-drift-history">Kept checks <span class="count">{{template "n" (exact (len $checks))}}</span></h2></div>
@@ -75,7 +75,7 @@
 <summary><span class="ic sm cat-{{.Key}}">{{template "icon" .Key}}</span><h2 class="t">{{if .Module}}<code>{{.Name}}</code>{{else}}{{.Name}}{{end}}</h2><span class="count">{{template "n" .Count}}</span></summary>
 {{- range .Subs}}
 {{- if .Name}}
-<h3 class="sub">{{.Name}} <span class="count">{{template "n" (exact (len .Rows))}}</span></h3>
+<h3 class="sub">{{.Name}} <span class="count">{{template "n" .Count}}</span></h3>
 {{- end}}
 {{- range .Rows}}
 {{template "res-row" .}}
@@ -91,13 +91,26 @@
 {{- end}}
 {{end}}
 
+{{define "resource-pages"}}
+{{- if gt .Resources.Pages 1}}
+<div class="card"><div class="card-foot">
+<span>{{template "counted" (of .Resources.Shown "resource" "resources")}}</span>
+<nav class="pages" aria-label="Pages of resources">
+{{if gt .Resources.Page 1}}<a href="{{link "/ui/stack" "stack" .Stack "env" .Env "q" .Query "group" .GroupParam "page" (print (sub .Resources.Page 1))}}">Previous 200</a>{{end}}
+<span>Page {{template "n" (exact .Resources.Page)}} of {{template "n" (exact .Resources.Pages)}}</span>
+{{if lt .Resources.Page .Resources.Pages}}<a href="{{link "/ui/stack" "stack" .Stack "env" .Env "q" .Query "group" .GroupParam "page" (print (add .Resources.Page 1))}}">Next 200</a>{{end}}
+</nav>
+</div></div>
+{{- end}}
+{{end}}
+
 {{define "resources"}}
 {{with .Resources}}{{$v := .}}
 {{if .Total.None}}<div class="card"><p class="empty">{{none "no-resource" .Total}}</p></div>
 {{else}}
 <nav class="svc-strip" aria-label="Categories">
 {{- range .Strip}}
-<a class="svc" href="{{if ne $v.GroupBy "service"}}{{link "/ui/stack" "stack" $.Stack "env" $.Env "q" $v.Query}}{{end}}#{{.ID}}"><span class="ic cat-{{.Key}}">{{template "icon" .Key}}</span><span><b>{{template "n" .Count}}</b><small>{{.Name}}</small></span></a>
+<a class="svc" href="{{if or (ne $v.GroupBy "service") (ne $v.Page .StartPage)}}{{if gt .StartPage 1}}{{link "/ui/stack" "stack" $.Stack "env" $.Env "q" $v.Query "page" (print .StartPage)}}{{else}}{{link "/ui/stack" "stack" $.Stack "env" $.Env "q" $v.Query}}{{end}}{{end}}#{{.ID}}"><span class="ic cat-{{.Key}}">{{template "icon" .Key}}</span><span><b>{{template "n" .Count}}</b><small>{{.Name}}</small></span></a>
 {{- end}}
 </nav>
 <form class="bar" method="get" action="/ui/stack" role="search">
@@ -108,12 +121,18 @@
 <span class="end"><a class="meta" href="{{link "/ui/stack" "stack" $.Stack "env" $.Env "view" "drift"}}"><span class="mark" aria-hidden="true"></span> {{template "n" .Marked}} in the last drift check</a></span>
 {{- end}}
 </form>
+{{if and .Query .Shown.None}}
+<div class="card"><p class="empty" id="matches">{{template "n" .Shown}} of {{template "n" .Total}} resources match.<br><a class="button" href="{{link "/ui/stack" "stack" $.Stack "env" $.Env "group" $.GroupParam}}">Clear filters</a></p></div>
+{{else}}
 {{if .Query}}<p class="meta" id="matches">{{template "n" .Shown}} of {{template "n" .Total}} resources match</p>{{end}}
+{{template "resource-pages" $}}
 <div id="index-rows">
 {{- range .Groups}}
 {{template "res-group" .}}
 {{- end}}
 </div>
+{{template "resource-pages" $}}
+{{end}}
 {{end}}
 {{else}}
 <div class="card"><p class="empty" id="no-index">{{if .Drift}}{{none "unindexed"}}{{else if .DriftFailed}}Writ could not read the drift record of this stack, so this page cannot say whether it keeps a state of it.{{else}}{{none "no-state"}}{{end}}</p></div>
@@ -127,7 +146,7 @@
 {{- with .Drift}}{{if .IndexedAt}}
 <p class="meta">{{template "counted" (of (exact .Resources) "resource" "resources")}} · {{if eq .Backend "s3"}}serial{{else}}version{{end}} <code>{{.IndexedVersion}}</code> · indexed {{template "when" .IndexedAt}}</p>
 {{- end}}{{end}}
-{{template "plan-again" (planAgain $ "Plan again")}}
+<div class="decide"><a class="button" href="{{link "/ui/audit" "env" .Env "stack" .Stack}}">Audit log</a>{{template "plan-again" (planAgain $ "Plan again")}}</div>
 </div>
 {{with .Drift}}{{with .OutsideWrite}}
 <div class="note note-warning"{{if $.Data.AdoptOutside}} id="adopt"{{end}} role="note">{{template "icon" "warn"}}<div>
@@ -146,13 +165,14 @@
 {{template "stack-tabs" .}}
 {{if eq .View "resources"}}{{template "shared" .Shared}}{{template "resources" .}}
 {{else if eq .View "drift"}}
-{{if .Drift}}{{template "drift-box" (driftBox .Drift .DriftEvery .DriftChecks)}}{{else}}<div class="card"><p class="empty">{{none "no-state"}}</p></div>{{end}}
+{{if .Drift}}{{template "drift-box" (driftBox .Drift .DriftEvery .DriftChecks .DriftChanges)}}{{else}}<div class="card"><p class="empty">{{none "no-state"}}</p></div>{{end}}
 {{else if eq .View "runs"}}
 <div class="card">{{if .Applies.Runs}}{{template "applies-table" .Applies}}{{else}}<p class="empty">{{none "no-run" (exact (len .Applies.Runs))}}</p>{{end}}</div>
 {{else}}
 <div class="card">{{if .Plans.Plans}}
 {{template "plan-table" (plans (print "Plans of " .Stack " in " .Env) .Plans.Plans "status")}}
-{{if .Plans.Next}}<p class="card-foot"><span class="muted">The newest {{template "n" (exact (len .Plans.Plans))}} plans of this stack</span> <a href="{{link "/ui/plans" "env" .Env "stack" .Stack "cursor" .Plans.Next}}">Older plans</a></p>{{end}}
+{{if .Plans.Next}}<p class="card-foot"><span class="muted">{{if not .Cursor}}The newest {{end}}{{template "n" (exact (len .Plans.Plans))}} plans of this stack</span> <a href="{{link "/ui/stack" "stack" .Stack "env" .Env "view" "plans" "cursor" .Plans.Next}}">Older plans</a></p>{{end}}
+{{else if .Cursor}}<p class="empty">Every older plan of this stack is listed before this page.<br><a class="button" href="{{link "/ui/stack" "stack" .Stack "env" .Env "view" "plans"}}">The newest plans</a></p>
 {{else}}<p class="empty">{{none "no-stack-plan" (exact (len .Plans.Plans))}}</p>{{end}}</div>
 {{end}}
 {{end}}

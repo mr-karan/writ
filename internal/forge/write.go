@@ -123,10 +123,12 @@ func mrPath(projectID string, number int64) string {
 	return projectPath(projectID) + "/merge_requests/" + strconv.FormatInt(number, 10)
 }
 
-// Merge is the request that merged a commit and the user who merged it.
+// Merge is the request that merged a commit, the user who merged it,
+// and the user who opened it.
 type Merge struct {
 	Number                              int64
 	Branch, Title, URL, UserID, Display string
+	AuthorUserID, AuthorDisplay         string
 }
 
 type gitLabMergeUser struct {
@@ -144,6 +146,7 @@ type gitLabMerge struct {
 	Branch      string          `json:"target_branch"`
 	Title       string          `json:"title"`
 	URL         string          `json:"web_url"`
+	Author      gitLabMergeUser `json:"author"`
 	MergeUser   gitLabMergeUser `json:"merge_user"`
 	MergedBy    gitLabMergeUser `json:"merged_by"`
 }
@@ -181,30 +184,43 @@ func (g *GitLab) mergedRequest(ctx context.Context, projectID, sha string) (gitL
 	return gitLabMerge{}, nil
 }
 
-// MergeOfCommit reads a merge request's detail for the merger when the
-// commit association only identifies the merge request.
+// MergeOfCommit reads a merge request's detail when the commit
+// association lacks the merger or author.
 func (g *GitLab) MergeOfCommit(ctx context.Context, projectID, sha string) (Merge, error) {
 	m, err := g.mergedRequest(ctx, projectID, sha)
 	if err != nil || m.IID == 0 {
 		return Merge{}, err
 	}
 	out := Merge{Number: m.IID, Branch: m.Branch, Title: m.Title, URL: m.URL}
-	u := m.merger()
-	if u.ID <= 0 {
+	u, a := m.merger(), m.Author
+	if u.ID <= 0 || a.ID <= 0 {
 		var detail gitLabMerge
 		err = g.rest.call(func(tok string) error {
 			_, err := g.rest.getJSON(ctx, tok, "read merge request "+strconv.FormatInt(m.IID, 10), mrPath(projectID, m.IID), nil, maxDoc, &detail)
 			return err
 		})
 		if err != nil {
+			setGitLabMergeUsers(&out, u, a)
 			return out, err
 		}
-		u = detail.merger()
+		if u.ID <= 0 {
+			u = detail.merger()
+		}
+		if a.ID <= 0 {
+			a = detail.Author
+		}
 	}
-	if u.ID > 0 {
-		out.UserID, out.Display = strconv.FormatInt(u.ID, 10), cmp.Or(u.Name, u.Login)
-	}
+	setGitLabMergeUsers(&out, u, a)
 	return out, nil
+}
+
+func setGitLabMergeUsers(out *Merge, merger, author gitLabMergeUser) {
+	if merger.ID > 0 {
+		out.UserID, out.Display = strconv.FormatInt(merger.ID, 10), cmp.Or(merger.Name, merger.Login)
+	}
+	if author.ID > 0 {
+		out.AuthorUserID, out.AuthorDisplay = strconv.FormatInt(author.ID, 10), cmp.Or(author.Name, author.Login)
+	}
 }
 
 // Comment finds the token's user, then reads the merge request's notes
@@ -295,6 +311,11 @@ func NewGitHubWriter(o GitHubOptions) (*GitHub, error) {
 	return g, nil
 }
 
+type githubMergeUser struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+}
+
 type githubMerge struct {
 	Number      int64   `json:"number"`
 	MergedAt    *string `json:"merged_at"`
@@ -305,12 +326,10 @@ type githubMerge struct {
 	Base struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
-	Title    string `json:"title"`
-	URL      string `json:"html_url"`
-	MergedBy struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
-	} `json:"merged_by"`
+	Title    string          `json:"title"`
+	URL      string          `json:"html_url"`
+	User     githubMergeUser `json:"user"`
+	MergedBy githubMergeUser `json:"merged_by"`
 }
 
 // MergedRequest returns the GitHub pull request that made sha.
@@ -339,15 +358,15 @@ func (g *GitHub) mergedPull(ctx context.Context, projectID, sha string) (githubM
 	return githubMerge{}, nil
 }
 
-// MergeOfCommit reads the full pull request for the merger, which the
-// commit's list of pull requests does not always include.
+// MergeOfCommit reads the full pull request when the commit's list of
+// pull requests lacks the merger or author.
 func (g *GitHub) MergeOfCommit(ctx context.Context, projectID, sha string) (Merge, error) {
 	p, err := g.mergedPull(ctx, projectID, sha)
 	if err != nil || p.Number == 0 {
 		return Merge{}, err
 	}
 	out := Merge{Number: p.Number, Branch: p.Base.Ref, Title: p.Title, URL: p.URL}
-	if p.MergedBy.ID == 0 {
+	if p.MergedBy.ID <= 0 || p.User.ID <= 0 {
 		var detail githubMerge
 		n := strconv.FormatInt(p.Number, 10)
 		err = g.rest.call(func(tok string) error {
@@ -355,14 +374,27 @@ func (g *GitHub) MergeOfCommit(ctx context.Context, projectID, sha string) (Merg
 			return err
 		})
 		if err != nil {
+			setGitHubMergeUsers(&out, p.MergedBy, p.User)
 			return out, err
 		}
-		p.MergedBy = detail.MergedBy
+		if p.MergedBy.ID <= 0 {
+			p.MergedBy = detail.MergedBy
+		}
+		if p.User.ID <= 0 {
+			p.User = detail.User
+		}
 	}
-	if p.MergedBy.ID > 0 {
-		out.UserID, out.Display = strconv.FormatInt(p.MergedBy.ID, 10), p.MergedBy.Login
-	}
+	setGitHubMergeUsers(&out, p.MergedBy, p.User)
 	return out, nil
+}
+
+func setGitHubMergeUsers(out *Merge, merger, author githubMergeUser) {
+	if merger.ID > 0 {
+		out.UserID, out.Display = strconv.FormatInt(merger.ID, 10), merger.Login
+	}
+	if author.ID > 0 {
+		out.AuthorUserID, out.AuthorDisplay = strconv.FormatInt(author.ID, 10), author.Login
+	}
 }
 
 // Comment finds the token's user, then reads the pull request's comments

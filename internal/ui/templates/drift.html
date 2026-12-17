@@ -9,7 +9,7 @@
 <tbody>
 {{- range .Changes}}
 <tr>
-<th scope="row" class="c-main"><code>{{.Address}}</code></th>
+<th scope="row" class="c-main">{{if .ResourceHref}}<a href="{{.ResourceHref}}"><code>{{.Address}}</code></a>{{else}}<code>{{.Address}}</code>{{end}}</th>
 <td data-label="Found">{{if eq .Kind "outside"}}changed outside OpenTofu{{else}}in the code{{end}}</td>
 <td data-label="Action"><span class="sign sign-{{.Action}}">{{sign .Action}}</span> {{.Action}}</td>
 <td data-label="Attributes">{{range $i, $a := .Attributes}}{{if $i}}, {{end}}<code>{{$a}}</code>{{end}}</td>
@@ -19,6 +19,17 @@
 </table>
 </div>
 </section>
+{{- if .HasValues}}
+<section class="card" aria-labelledby="h-drift-values">
+<div class="card-head"><h2 id="h-drift-values">Changed values</h2></div>
+{{- range .Changes}}{{- with .Detail}}
+<details class="change" id="{{.Anchor}}" data-kind="{{.Kind}}"{{if .Open}} open{{end}}>
+<summary><h3 id="{{.Anchor}}-h">{{template "tofu-change-head" .}}</h3></summary>
+<div class="change-body">{{template "tofu-change-attrs" .}}</div>
+</details>
+{{- end}}{{- end}}
+</section>
+{{- end}}
 {{- end}}
 {{end}}
 
@@ -45,7 +56,7 @@
 {{if $c.Plan}}<div class="wide"><dt>Plan</dt><dd><code class="id-full">{{$c.Plan}}</code>, never applied</dd></div>{{end}}
 </dl>
 </section>
-{{if $c.Changes}}{{template "drift-changes" $c}}
+{{if .Changes.Changes}}{{template "drift-changes" .Changes}}
 {{else if eq $c.Status "clean"}}<section class="card"><p class="calm"><span class="dot dot-ok" aria-hidden="true"></span>No drift, and the code at this commit changes nothing.</p></section>
 {{end}}
 {{end}}

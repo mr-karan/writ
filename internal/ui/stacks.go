@@ -9,17 +9,23 @@ import (
 	"github.com/mr-karan/writ/internal/server"
 )
 
+var stackListStatuses = []string{"waiting", "drifted", "failed", "clean"}
+
 // stacksData is the Stacks page: each stack@env the reader may read that
 // has state or that a live plan names, those that need action first.
 type stacksData struct {
 	// Env is the environment shown, "" for all of them.
 	Env  string
 	Envs []string
-	// Find filters the stacks by name, and Matches counts the rows that
-	// match, a floor when writ serve listed only some stacks.
-	Find    string
-	Matches figure
-	Rows    []stackRow
+	// Find filters the stacks by name, Status by status, and Matches
+	// counts the rows that match, a floor when writ serve listed only
+	// some stacks.
+	Find       string
+	Status     string
+	Filtered   bool
+	StatusPick picker
+	Matches    figure
+	Rows       []stackRow
 	// Count counts the stacks of the environments shown, a floor when
 	// writ serve read only some of their plans.
 	Count figure
@@ -27,6 +33,12 @@ type stacksData struct {
 	// serve did not list, and Cut those of which it read only some plans.
 	Left []envLeft
 	Cut  []string
+}
+
+// EnvTabs are the environment tabs of the Stacks page, preserving active
+// name and status filters across tab switches.
+func (d stacksData) EnvTabs() envFilter {
+	return envFilter{Base: "/ui/stacks", Env: d.Env, Envs: d.Envs, All: true, Keep: []string{"find", d.Find, "status", d.Status}}
 }
 
 // envLeft counts the stacks with state of an environment that writ serve
@@ -103,20 +115,47 @@ func newStackRow(st server.OverviewStack, more bool) stackRow {
 	return r
 }
 
+func stackMatchesStatus(st server.OverviewStack, row stackRow, status string) bool {
+	switch status {
+	case "":
+		return true
+	case "waiting":
+		return st.Plans.Ready > 0
+	case "drifted":
+		return st.Drift != nil && st.Drift.Check != nil && st.Drift.Check.Status == server.DriftDrifted
+	case "failed":
+		return st.Drift != nil && st.Drift.Check != nil && st.Drift.Check.Status == server.DriftFailed
+	case "clean":
+		return row.Status == server.DriftClean
+	default:
+		return false
+	}
+}
+
 // stacks lists each stack@env from GET /v1/overview, the read the sidebar
-// shares, of every environment or of ?env=, filtered by ?find=.
+// shares, of every environment or of ?env=, filtered by ?find= and ?status=.
 func (u *UI) stacks(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
+	status := q.Get("status")
+	if status != "" && !slices.Contains(stackListStatuses, status) {
+		f.badRequest("status must be waiting, drifted, failed, or clean")
+		return
+	}
 	a := &server.OverviewDoc{}
 	if !f.main("/v1/overview", a) {
 		return
 	}
-	d := stacksData{Env: q.Get("env"), Envs: withEnv(f.envsOf(a), q.Get("env")), Find: strings.TrimSpace(q.Get("find"))}
-	if d.Env != "" && !slices.Contains(d.Envs, d.Env) {
-		f.badRequest("Writ has no environment " + d.Env + " that you may read")
+	env := q.Get("env")
+	if env != "" && !f.mayReadEnv(a, env) {
+		f.badRequest("Writ has no environment " + env + " that you may read")
 		return
 	}
+	d := stacksData{Env: env, Envs: withEnv(f.envsOf(a), env), Find: strings.TrimSpace(q.Get("find")), Status: status}
+	d.Filtered = d.Find != "" || d.Status != ""
+	d.StatusPick = newPicker("Status", d.Status, stackListStatuses, func(st string) string {
+		return link("/ui/stacks", "env", d.Env, "find", d.Find, "status", st)
+	})
 	in := func(env string) bool { return d.Env == "" || env == d.Env }
 	find := strings.ToLower(d.Find)
 	for _, e := range a.Envs {
@@ -136,7 +175,10 @@ func (u *UI) stacks(w http.ResponseWriter, r *http.Request, s *server.Session) {
 				d.Count.N++
 			}
 			if find == "" || strings.Contains(strings.ToLower(st.Stack), find) {
-				d.Rows = append(d.Rows, newStackRow(st, e.PlansMore))
+				row := newStackRow(st, e.PlansMore)
+				if stackMatchesStatus(st, row, d.Status) {
+					d.Rows = append(d.Rows, row)
+				}
 			}
 		}
 		if left.N > 0 {

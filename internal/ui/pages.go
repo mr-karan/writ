@@ -89,13 +89,14 @@ func (l listEnvs) Tabs(base, what string) envFilter {
 }
 
 // listEnv is the environment a list page shows, env or else the busiest
-// the signed-in person may read, and the environments of its tabs, from
-// the overview document the sidebar reads too. busy scores an
-// environment, compared field by field; with no env, the page opens on
-// the highest score, the first environment on a tie. An env of allEnvs
-// shows every environment. tab, when set, is the count on each tab. With
-// no env and the overview failed, it renders the overview's refusal and
-// reports false.
+// tabbed environment the signed-in person may read, and the environments
+// of its tabs, from the overview document the sidebar reads too. busy
+// scores an environment, compared field by field; with no env, the page
+// opens on the highest non-zero score among tabbed environments (the first
+// on a tie), or allEnvs when every score is zero. An env of allEnvs shows
+// every environment. tab, when set, is the count on each tab. With no env
+// and the overview failed, it renders the overview's refusal and reports
+// false.
 func (f *fetch) listEnv(env string, busy func(server.OverviewEnv) []int, tab func(server.OverviewEnv) figure) (listEnvs, bool) {
 	a := f.activity(true)
 	if a == nil {
@@ -114,10 +115,17 @@ func (f *fetch) listEnv(env string, busy func(server.OverviewEnv) []int, tab fun
 	if env != "" || len(l.Envs) == 0 {
 		return l, true
 	}
-	l.Env = l.Envs[0]
+	l.Env = allEnvs
 	var top []int
 	for _, e := range a.Envs {
-		if score := busy(e); slices.Compare(score, top) > 0 {
+		if !slices.Contains(l.Envs, e.Name) {
+			continue
+		}
+		score := busy(e)
+		if !slices.ContainsFunc(score, func(n int) bool { return n > 0 }) {
+			continue
+		}
+		if slices.Compare(score, top) > 0 {
 			l.Env, top = e.Name, score
 		}
 	}

@@ -52,10 +52,11 @@ func parseTemplates(u *UI) (*template.Template, error) {
 			text, iso := took(start, end)
 			return span{text, iso}
 		},
-		"from": originOf,
-		"dur":  shortDuration,
-		"driftBox": func(d *server.DriftStack, every span, checks []server.DriftCheckSummary) driftBox {
-			return driftBox{d, every, checks}
+		"from":  originOf,
+		"dur":   shortDuration,
+		"bytes": formatBytes,
+		"driftBox": func(d *server.DriftStack, every span, checks []server.DriftCheckSummary, changes driftChangesView) driftBox {
+			return driftBox{d, every, checks, changes}
 		},
 		"auditRecord": auditRecord,
 		"add":         func(a, b int) int { return a + b },
@@ -79,28 +80,34 @@ func parseTemplates(u *UI) (*template.Template, error) {
 			}
 			return *p
 		},
-		"tone":          tone,
-		"shown":         shownStatus,
-		"live":          server.PlanLive,
-		"offer":         offerOf,
-		"planAgain":     planAgainOf,
-		"vclass":        valueClass,
-		"val":           newValueView,
-		"planName":      planName,
-		"planRecord":    planRecord,
-		"planDoc":       planDoc,
-		"mergedRequest": mergedRequest,
-		"sections":      func() []section { return sections },
-		"breaks":        breaks,
-		"provider":      shortProvider,
-		"sub":           func(a, b int) int { return a - b },
-		"none":          none,
-		"noun":          noun,
-		"exact":         exact,
-		"figure":        func(n int, floor bool) figure { return figure{n, floor} },
-		"of":            func(f figure, one, many string) part { return counted(f, noun(f, one, many)) },
-		"iso":           func(seconds int) string { return fmt.Sprintf("PT%dS", seconds) },
-		"hasMethod":     func(api string) bool { return strings.HasPrefix(api, "POST ") },
+		"tone":            tone,
+		"shown":           shownStatus,
+		"live":            server.PlanLive,
+		"offer":           offerOf,
+		"planAgain":       planAgainOf,
+		"vclass":          valueClass,
+		"val":             newValueView,
+		"planName":        planName,
+		"planRecord":      planRecord,
+		"planDoc":         planDoc,
+		"mergedRequest":   mergedRequest,
+		"mrLink":          planMRLink,
+		"mrStackPlanName": mrStackPlanName,
+		"mrStackStatus":   mrStackStatus,
+		"mrHistPlanName":  mrHistPlanName,
+		"mrHistStatus":    mrHistStatus,
+		"mrReadyToApply":  mrReadyToApply,
+		"sections":        func() []section { return sections },
+		"breaks":          breaks,
+		"provider":        shortProvider,
+		"sub":             func(a, b int) int { return a - b },
+		"none":            none,
+		"noun":            noun,
+		"exact":           exact,
+		"figure":          func(n int, floor bool) figure { return figure{n, floor} },
+		"of":              func(f figure, one, many string) part { return counted(f, noun(f, one, many)) },
+		"iso":             func(seconds int) string { return fmt.Sprintf("PT%dS", seconds) },
+		"hasMethod":       func(api string) bool { return strings.HasPrefix(api, "POST ") },
 		"envs": func(base, env string, names []string, all bool) envFilter {
 			return envFilter{Base: base, Env: env, Envs: names, All: all}
 		},
@@ -428,11 +435,17 @@ var sections = []section{
 	{"settings", "Settings", "/ui/settings"},
 }
 
-// shortDuration drops the zero units a Go duration's text ends with, so
-// 24h0m0s reads 24h and 1m0s reads 1m. Text that is not a duration stays.
+// shortDuration formats a Go duration compactly: whole multiples of 24
+// hours from 48 hours up read as days (720h0m0s -> 30 days), and shorter
+// durations drop trailing zero units (24h0m0s -> 24h, 1m0s -> 1m). Text
+// that is not a duration stays.
 func shortDuration(s string) string {
-	if _, err := time.ParseDuration(s); err != nil || s == "0s" {
+	d, err := time.ParseDuration(s)
+	if err != nil || s == "0s" {
 		return s
+	}
+	if d >= 48*time.Hour && d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("%d days", d/(24*time.Hour))
 	}
 	if t, ok := strings.CutSuffix(s, "m0s"); ok {
 		s = t + "m"
@@ -441,4 +454,21 @@ func shortDuration(s string) string {
 		s = t + "h"
 	}
 	return s
+}
+
+// formatBytes prints a byte limit as MiB or KiB when it divides evenly,
+// and in bytes otherwise.
+func formatBytes(n int64) string {
+	const mib = 1 << 20
+	const kib = 1 << 10
+	switch {
+	case n >= mib && n%mib == 0:
+		return fmt.Sprintf("%d MiB", n/mib)
+	case n >= kib && n%kib == 0:
+		return fmt.Sprintf("%d KiB", n/kib)
+	case n == 1:
+		return "1 byte"
+	default:
+		return fmt.Sprintf("%d bytes", n)
+	}
 }

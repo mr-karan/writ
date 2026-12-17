@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
@@ -120,7 +121,16 @@ func (s *Server) mergeOfCommit(ctx context.Context, r control.Repo, client forge
 	if m.Branch != r.DefaultBranch {
 		return control.PlanMerge{}
 	}
-	return control.PlanMerge{Number: m.Number, Title: m.Title, URL: m.URL, Display: m.Display, UserID: m.UserID, ForgeURL: r.ForgeURL}
+	return control.PlanMerge{
+		Number:        m.Number,
+		Title:         m.Title,
+		URL:           m.URL,
+		Display:       m.Display,
+		UserID:        m.UserID,
+		AuthorDisplay: m.AuthorDisplay,
+		AuthorUserID:  m.AuthorUserID,
+		ForgeURL:      r.ForgeURL,
+	}
 }
 
 func (s *Server) mergeOfPlan(ctx context.Context, in planInput, stack, digest string) control.PlanMerge {
@@ -138,10 +148,10 @@ func (s *Server) mergeOfPlan(ctx context.Context, in planInput, stack, digest st
 	return m
 }
 
-// mergePeople maps a forge account to the identities trusted for that
+// forgePeople maps a forge account to the identities trusted for that
 // forge. The stored ID keeps working if the config renames an identity.
-func (s *Server) mergePeople(m control.PlanMerge) []string {
-	if m.UserID == "" || m.ForgeURL == "" {
+func (s *Server) forgePeople(forgeURL, userID string) []string {
+	if userID == "" || forgeURL == "" {
 		return nil
 	}
 	var people []string
@@ -150,11 +160,31 @@ func (s *Server) mergePeople(m control.PlanMerge) []string {
 		if issuer.Kind == oidc.GitHubActions {
 			at = githubForgeOf(at)
 		}
-		if issuer.Identity != "" && hostKey(at) == hostKey(m.ForgeURL) {
-			people = append(people, personID(issuer.Identity, m.UserID))
+		if issuer.Identity != "" && hostKey(at) == hostKey(forgeURL) {
+			people = append(people, personID(issuer.Identity, userID))
 		}
 	}
 	return people
+}
+
+// mergePeople maps the merger's forge account to the identities trusted
+// for that forge.
+func (s *Server) mergePeople(m control.PlanMerge) []string {
+	return s.forgePeople(m.ForgeURL, m.UserID)
+}
+
+// planIsYours reports whether viewer started plan p, opened its merge
+// request, or merged it. It compares stable person ids, never display
+// names.
+func (s *Server) planIsYours(p control.Plan, viewer string) bool {
+	if viewer == "" {
+		return false
+	}
+	if p.Author.Person == viewer {
+		return true
+	}
+	return slices.Contains(s.forgePeople(p.Merge.ForgeURL, p.Merge.AuthorUserID), viewer) ||
+		slices.Contains(s.forgePeople(p.Merge.ForgeURL, p.Merge.UserID), viewer)
 }
 
 func (s *Server) wakeDefaultPlans() {

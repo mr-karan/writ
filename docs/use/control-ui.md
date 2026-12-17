@@ -13,7 +13,7 @@ Set `ui { enabled = false }` in [Server config](../server/config.md) to disable 
 ## Navigation and pages
 
 - **Sidebar:** Live counts for **Waiting to apply**, **Drift**, **Stacks**, **Runs**, and **Repositories**, plus a footer with repo poll status, `/ui/whoami`, and sign-out. Below `64rem`, it collapses behind a **Menu** drawer (`Esc` closes it).
-- **Command palette:** Press `Ctrl K` (`Cmd K` on macOS) or `/` outside inputs. Queries `GET /ui/palette` for readable pages, up to 200 stacks, and the 30 newest plans and runs, or jumps straight to a pasted plan ID, plan ref, or run ID.
+- **Command palette:** Press `Ctrl K` (`Cmd K` on macOS) or `/` outside inputs. Queries `GET /ui/palette` for readable pages, up to 200 stacks, recent merge and pull requests (matching `!N`, `#N`, or the number), and the 30 newest plans and runs, or jumps straight to a pasted plan ID, plan ref, or run ID.
 - **Page footer:** Load time, auto-reload interval, matching `/v1` routes and CLI commands under **API**, and a **JSON** (`?as=json`) link.
 
 | Page | Path | Shows |
@@ -26,6 +26,7 @@ Set `ui { enabled = false }` in [Server config](../server/config.md) to disable 
 | Resource | `/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS` | Masked attributes from newest `http` state |
 | Runs | `/ui/runs`, `/ui/runs/{id}` | Apply history and masked run logs |
 | Plans | `/ui/plans`, `/ui/plans/{id}` | Plan list and masked diffs with apply actions |
+| Merge request | `/ui/repos/{name}/merge-requests/{number}` | All readable plans of one merge or pull request, current status first and history by commit |
 | Drift check | `/ui/drift/{ref}` | Check timing, commit, changes, or failure |
 | Repositories | `/ui/repos`, `/ui/repos/{name}`, `/ui/repos/new` | Repos, poll status, stacks, Add repository form |
 | Access | `/ui/access`, `/ui/whoami` | Grants, teams, and your session |
@@ -38,16 +39,17 @@ Set `ui { enabled = false }` in [Server config](../server/config.md) to disable 
 
 **Overview** (`/ui/`) filters by environment and shows summary cards (**Applying**, **Failed** in 24h, **Drifted**), **Waiting to apply** (live default-branch plans with **Review and apply** on `ready` plans; rows clear once applied, failed, expired, stale, or refused), **Alerts** (drift, failed checks, outside writes, failed runs, expiring plans, failed repo polls), active work, and **Stacks with state**. Unapplied merges show as code drift, while edits that only revert outside changes count as outside drift.
 
-**Stacks** (`/ui/stacks`) lists readable targets with state or a live plan (excluding stacks whose drift checks stopped; see [Drift](drift.md)), searchable by name with action items first.
+**Stacks** (`/ui/stacks`) lists readable targets with state or a live plan (excluding stacks whose drift checks stopped; see [Drift](drift.md)), filterable by name and status (`waiting`, `drifted`, `failed`, or `clean`) with action items first. Both filters stay when you switch environment tabs.
 
 ### Waiting to apply and Drift
 
-- **Waiting to apply** (`/ui/pending`) lists readable default-branch plans waiting to apply, filterable by environment.
-- **Drift** (`/ui/drift`) groups outside edits and unapplied default-branch code under **Drifted**, and failures under **Check failed**. It lists drift alerts for up to 200 stacks with alerts per environment.
+- **Waiting to apply** (`/ui/pending`) lists readable default-branch plans waiting to apply, filterable by environment, **Show** (`everyone` or `mine`), stack name, and status (`planning`, `ready`, or `applying`). A plan counts as yours when you started it, opened its merge request, or merged it. Rows mark your plans with `yours` and show who opened the merge request when that differs from who merged it.
+- **Drift** (`/ui/drift`) groups outside edits and unapplied default-branch code under **Drifted**, and failures under **Check failed**. Filter by part of a stack name or by status (`drifted`, `outside`, `code`, or `failed`); both filters stay across environment tabs. It lists drift alerts for up to 200 stacks with alerts per environment.
+- **Drift check** (`/ui/drift/{ref}`) shows check timing, commit, changes, or failure. Each changed address links to its resource page when the stack uses Writ's `http` backend and the resource is in the index. Stored checks also show masked before and after attribute values through the same mask the plan page uses.
 
 ### Stack pages
 
-`/ui/stack?stack=STACK&env=ENV` shows drift status, resource count, HTTP state version or S3 serial, last indexed time, and any waiting default-branch plan above four tabs: **Resources** ([state index](../concepts/glossary.md) with search, **Service**/**Module**/**Flat** grouping, drift markers, a warning for resources [another stack also manages](plan-and-apply.md#two-stacks-manage-one-resource), and **Show in state** on `http` stacks), **Drift** (latest plus up to 20 kept checks linking to `/ui/drift/{ref}`), **Runs**, and **Plans**.
+`/ui/stack?stack=STACK&env=ENV` shows drift status, resource count, HTTP state version or S3 serial, last indexed time, an **Audit log** link filtered to that stack, and any waiting default-branch plan above four tabs: **Resources** ([state index](../concepts/glossary.md) paged at 200 resources per page with search, **Service**/**Module**/**Flat** grouping, whole-set category counts, drift markers, a warning for resources [another stack also manages](plan-and-apply.md#two-stacks-manage-one-resource), and **Show in state** on `http` stacks), **Drift** (latest plus up to 20 kept checks linking to `/ui/drift/{ref}`), **Runs**, and **Plans**.
 
 Click **Plan again** to plan the default branch's head as you (requires `plan`; also shown on failed, expired, superseded, or stale plans). When state changed outside Writ or lacks a [secret set](../concepts/glossary.md), a banner prints the `writ state adopt` command ([Adopt a state](adopt-state.md)).
 
@@ -55,22 +57,34 @@ A **resource page** (`/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS`) s
 
 ### Plans
 
-**Plans** (`/ui/plans`) lists plans newest first across environment tabs (idle environments omit a tab but stay in **All** and `?env=NAME`), filterable by exact stack name, status, and starter (`person`, `ci`, `writ`). Replaced plans show `stale` and what replaced them ([How Writ works](../concepts/how-writ-works.md)). The **Stale plans** picker (`hide_stale=true|false`) hides stale plans by default on **Status: ready**, filtering before pagination (matching `GET /v1/plans?hide_stale=true` and `writ plans --hide-stale`).
+**Plans** (`/ui/plans`) lists plans newest first across environment tabs (idle environments omit a tab but stay in **All** and `?env=NAME`), filterable by part of a stack name, **Show** (`everyone` or `mine`, using the same ownership rule as `yours`), status, and starter (`person`, `ci`, `writ`). Every filter runs before pages are cut and stays when you switch environment tabs. Replaced plans show `stale` and what replaced them ([How Writ works](../concepts/how-writ-works.md)). The **Stale plans** picker (`hide_stale=true|false`) hides stale plans by default on **Status: ready**, filtering before pagination (matching `GET /v1/plans?hide_stale=true` and `writ plans --hide-stale`).
 
 A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/glossary.md):
 
 - **Top warnings:** Deletes, replacements (with forcing attributes), resources [another stack also manages](plan-and-apply.md#two-stacks-manage-one-resource), and suggested `moved` blocks for unambiguous delete/create pairs.
 - **Progress:** The plan's run, who started it, and when. A plan you can apply rechecks its status every 15 seconds and when you return to its tab, and reloads if someone applied or replaced it.
 - **Actions:** **Apply this plan** for eligible default-branch plans, or **Apply with override** when an overridable policy denies.
-- **Diff and metadata:** Author, commit, teams that can apply, risk classes, diagnostics, Rego `deny`/`warn` messages under each rule's title and description (linked to the rule and to the resource it names), and changes paginated 200 per page with action/risk filters. Each change shows OpenTofu's masked plan text ([the mask](../server/secrets.md#opentofus-plan-text) replaces secrets with `(sensitive)`) plus a folded attribute table.
+- **Diff and metadata:** Author, commit, teams that can apply, risk classes, diagnostics, Rego `deny`/`warn` messages under each rule's title and description (linked to the rule and to the resource it names), and changes paginated 200 per page (with page controls above and below the list) combined with address search (`q`) and action/risk filters. Each change shows OpenTofu's masked plan text ([the mask](../server/secrets.md#opentofus-plan-text) replaces secrets with `(sensitive)`) plus a folded attribute table.
 - **Extra sections:** Collapsible **Changed outside OpenTofu**, **Outputs**, **Network** egress table (under `egress_mode` `report` or `enforce`), and complete **Plan as text** (matching `writ show ID`).
 
 When OpenTofu text isn't available (older plans, failed `tofu show`, or withheld by the mask), the page shows a **Raw diff** built from the masked plan (first 1 MiB inline, full text under **Plan as text**) with attribute tables open.
 
+### Merge requests and pull requests
+
+`/ui/repos/{name}/merge-requests/{number}` gives one stable URL for the life of a merge request (`!N` on GitLab) or pull request (`#N` on GitHub), even without a write token. Plan pages, **Plans**, **Waiting to apply**, and merge request comments link to it.
+
+- **Current plans:** At the top, each `stack@env`'s newest plan with status, change counts, policy outcome, next action, and plan link. Actionable plans come first, and stacks with no changes are grouped together at the end. After merge, each stack shows its default-branch plan and run (waiting to apply, applying, applied by whom and when, or failed).
+- **Dropped stacks:** A stack planned by an earlier commit that the newest commit hasn't planned appears in its own section so it doesn't look current.
+- **Commits:** Below, history grouped by commit, newest first, with older commits folded. The page lists the 10 newest commits, then a link to show the rest.
+- **External link and title:** Links back to the Git host, with the merge request title when Writ knows it, without contacting the Git host while rendering.
+- **Permissions and refresh:** Shows only plans you can read, without revealing hidden stacks. An unknown repository, an unknown number, and a request with no readable plans all return the same `404` page. Reloads every 30s while any plan is planning or applying.
+
 ### Runs
 
-- **Runs** (`/ui/runs`) lists apply runs newest first across **All** and per-environment tabs (opening on the busiest environment without `?env=`), showing status, IDs, actor (with an `override` chip when used), start time, and duration.
+- **Runs** (`/ui/runs`) lists apply runs newest first across **All** and per-environment tabs (opening on the busiest tabbed environment without `?env=`, or **All** when nothing is live), filterable by part of a stack name, **Show** (`everyone` or `mine`), status (`applying`, `applied`, or `failed`), and **Override** (`all` or `only`), with cursor pagination and filters preserved across environment tabs. Each row shows status, IDs, actor (with an `override` chip when used), start time, and duration.
 - **Run page** (`/ui/runs/{id}`) shows progress steps, linked plan and actor, override reason, state version, masked **Log**, diagnostics, per-resource events, **Network** egress table, **Run as text**, and an **Audit trail** link to `/ui/audit?run=ID`. Failed runs summarize resource outcomes and offer **Retry** to plan the default branch against current state.
+
+Opening `/ui/plans/{short}`, `/ui/runs/{short}`, or `/ui/drift/{short}` with at least 8 characters of an ID redirects to the full page when exactly one readable record starts with that prefix. Ambiguous, unknown, and unreadable prefixes return the same not found page. Write routes and `/v1/` API routes never accept short IDs.
 
 ### Policies
 
@@ -81,7 +95,7 @@ When OpenTofu text isn't available (older plans, failed `tofu show`, or withheld
 
 ### Audit
 
-**Audit** (`/ui/audit`) lists newest changes first, or oldest first when filtered by plan. Refusals show a short summary; expand the row for the full reason if you made the request or have `admin` on every listed stack ([Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui)).
+**Audit** (`/ui/audit`) lists newest changes first, or oldest first when filtered by plan. Filter by environment, stack, operation, **Result** (`all`, `done`, or `refused`; refusals stay visible by default), person (stable ID or display name shown in the list, listing matches to choose from when more than one person matches), plan or run (full ID or at least 8 characters of a readable ID), and **Since (UTC)** / **Until (UTC)** (accepting `YYYY-MM-DD`, `YYYY-MM-DD HH:MM`, or RFC 3339). Invalid filter inputs keep everything you typed and show the error beside the form instead of replacing the page. Refusals show a short summary; expand the row for the full reason if you made the request or have `admin` on every listed stack ([Audit log](audit-log.md#4-read-the-audit-log-in-the-control-ui)).
 
 ## Security headers and browser behavior
 
@@ -105,7 +119,7 @@ Headers from `/ui/whoami`, 2026-11-16.
 ## Limits
 
 - Active run pages stream masked resource addresses into **Log** and reload once when the run ends (every 5s without JavaScript).
-- Other active pages auto-reload: plans every 3s, drift checks every 5s, and overview, plans, and stack pages with active work every 30s.
+- Other active pages auto-reload: plans every 3s, drift checks every 5s, and overview, plans, stack, and merge request pages with active work every 30s.
 - Overview and Stacks list the first 200 stacks with state (inspecting the newest 200 plans per status and 200 failed runs per environment).
 
 ## Next steps

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/mr-karan/writ/internal/mask"
 	"github.com/mr-karan/writ/internal/server"
@@ -15,10 +16,11 @@ import (
 
 type plansData struct {
 	listEnvs
-	// Stack, Status, and StartedBy narrow the list, which writ serve
+	// Stack, Status, StartedBy, and Mine narrow the list, which writ serve
 	// reads a page at a time: Cursor is the page's own cursor, "" on the
 	// newest page, and Next the cursor of the older plans.
 	Stack, Status, StartedBy string
+	Mine                     bool
 	Cursor                   string
 	// StaleChoice is the hide_stale query value of the person's own
 	// choice, "true" or "false", "" for none. HideStale is what the page
@@ -28,6 +30,7 @@ type plansData struct {
 	// StaleHidden is set when the page lists no plan only because it
 	// hides the stale ones that match.
 	StaleHidden   bool
+	ShowPick      picker
 	StatusPick    picker
 	StartedByPick picker
 	StalePick     picker
@@ -35,11 +38,19 @@ type plansData struct {
 	Next          string
 }
 
+// Show is the show query parameter value: "mine" when Mine is set, "" otherwise.
+func (d plansData) Show() string {
+	if d.Mine {
+		return "mine"
+	}
+	return ""
+}
+
 // EnvTabs are the environment tabs of the page. Each keeps the filters,
 // which stay when the person changes environment.
 func (d plansData) EnvTabs() envFilter {
 	e := d.Tabs("/ui/plans", "live plans")
-	e.Keep = []string{"status", d.Status, "started_by", d.StartedBy, "hide_stale", d.StaleChoice}
+	e.Keep = []string{"stack", d.Stack, "show", d.Show(), "status", d.Status, "started_by", d.StartedBy, "hide_stale", d.StaleChoice}
 	return e
 }
 
@@ -69,7 +80,16 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		return
 	}
 	f := u.fetcher(w, r, s)
-	d := plansData{Stack: q.Get("stack"), Status: q.Get("status"), StartedBy: q.Get("started_by"), Cursor: q.Get("cursor")}
+	var mine bool
+	switch q.Get("show") {
+	case "", "everyone":
+	case "mine":
+		mine = true
+	default:
+		f.badRequest("show must be everyone or mine")
+		return
+	}
+	d := plansData{Stack: strings.TrimSpace(q.Get("stack")), Status: q.Get("status"), StartedBy: q.Get("started_by"), Mine: mine, Cursor: q.Get("cursor")}
 	if c := q.Get("hide_stale"); c == "true" || c == "false" {
 		d.StaleChoice = c
 	}
@@ -82,8 +102,12 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	p := &page{Title: "Plans", Section: "plans", Crumbs: []crumb{{Name: "Plans"}}}
 	here := func(kv ...string) string {
-		return link("/ui/plans", append([]string{"env", d.Env, "stack", d.Stack, "hide_stale", d.StaleChoice}, kv...)...)
+		return link("/ui/plans", append([]string{"env", d.Env, "stack", d.Stack, "show", d.Show(), "hide_stale", d.StaleChoice}, kv...)...)
 	}
+	d.ShowPick = picker{Label: "Show", Value: "everyone", Items: []pickItem{
+		{Name: "everyone", Href: here("show", "", "status", d.Status, "started_by", d.StartedBy), Current: !d.Mine},
+		{Name: "mine", Href: here("show", "mine", "status", d.Status, "started_by", d.StartedBy), Current: d.Mine},
+	}}
 	d.StatusPick = newPicker("Status", d.Status, server.PlanStatuses, func(s string) string {
 		return here("status", s, "started_by", d.StartedBy)
 	})
@@ -95,17 +119,20 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		{Name: "hidden", Href: here("status", d.Status, "started_by", d.StartedBy, "hide_stale", "true"), Current: d.HideStale},
 	}}
 	var doc server.RemotePlans
-	hide := ""
+	hide, mineParam := "", ""
 	if d.HideStale {
 		hide = "true"
 	}
-	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "hide_stale", hide, "cursor", d.Cursor), &doc) {
+	if d.Mine {
+		mineParam = "true"
+	}
+	if !f.main(link("/v1/plans", "env", d.APIEnv(), "stack_contains", d.Stack, "mine", mineParam, "status", d.Status, "started_by", d.StartedBy, "hide_stale", hide, "cursor", d.Cursor), &doc) {
 		return
 	}
 	d.Plans, d.Next = doc.Plans, doc.Next
 	if d.HideStale && len(d.Plans) == 0 && d.Cursor == "" {
 		var all server.RemotePlans
-		d.StaleHidden = f.also(link("/v1/plans", "env", d.APIEnv(), "stack", d.Stack, "status", d.Status, "started_by", d.StartedBy, "limit", "1"), &all) && len(all.Plans) > 0
+		d.StaleHidden = f.also(link("/v1/plans", "env", d.APIEnv(), "stack_contains", d.Stack, "mine", mineParam, "status", d.Status, "started_by", d.StartedBy, "limit", "1"), &all) && len(all.Plans) > 0
 	}
 	p.Data = d
 	if slices.ContainsFunc(d.Plans, func(p server.PlanInfo) bool { return p.Status == server.PlanPlanning }) {
@@ -114,12 +141,49 @@ func (u *UI) plans(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f.render("plans", p)
 }
 
+func redirectWithQuery(path, rawQuery string) string {
+	if rawQuery != "" {
+		return path + "?" + rawQuery
+	}
+	return path
+}
+
 // plan is plan review: the dangerous changes first, each with its cause
 // and the line of code behind it.
 func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	id := r.PathValue("id")
 	if r.URL.Query().Get("as") != "json" {
+		if !server.IsFullPlanKey(id) {
+			if len(id) >= server.MinShortIDLen {
+				full, ok, err := u.srv.BrowserResolvePlan(r.Context(), s, id)
+				if err != nil {
+					u.log.Error("resolve short plan id", "err", err)
+					u.errorPage(w, r, s, http.StatusServiceUnavailable, "unavailable", []server.Diagnostic{{Severity: "error", Class: "state-io", Message: "the control database failed"}}, nil)
+					return
+				}
+				if ok {
+					http.Redirect(w, r, redirectWithQuery("/ui/plans/"+url.PathEscape(full), r.URL.RawQuery), http.StatusSeeOther)
+					return
+				}
+				if ds, _ := f.call("/v1/drift/" + url.PathEscape(id)); ds == http.StatusOK {
+					http.Redirect(w, r, "/ui/drift/"+url.PathEscape(id), http.StatusSeeOther)
+					return
+				}
+				ref, ok, err := u.srv.BrowserResolveDrift(r.Context(), s, id)
+				if err != nil {
+					u.log.Error("resolve short drift id", "err", err)
+					u.errorPage(w, r, s, http.StatusServiceUnavailable, "unavailable", []server.Diagnostic{{Severity: "error", Class: "state-io", Message: "the control database failed"}}, nil)
+					return
+				}
+				if ok {
+					http.Redirect(w, r, "/ui/drift/"+url.PathEscape(ref), http.StatusSeeOther)
+					return
+				}
+			}
+			u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "no plan " + id}}, f.api)
+			return
+		}
 		if status, _ := f.call("/v1/plans/" + url.PathEscape(id)); status == http.StatusNotFound {
 			if ds, _ := f.call("/v1/drift/" + url.PathEscape(id)); ds == http.StatusOK {
 				http.Redirect(w, r, "/ui/drift/"+url.PathEscape(id), http.StatusSeeOther)
@@ -134,7 +198,7 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	q := r.URL.Query()
 	pageNo, _ := strconv.Atoi(q.Get("page"))
 	v := newPlanView(doc.Plan, doc.Text, pageNo)
-	v.Filter.Action, v.Filter.Risk = q.Get("action"), q.Get("risk")
+	v.Filter.Action, v.Filter.Risk, v.Filter.Query = q.Get("action"), q.Get("risk"), strings.TrimSpace(q.Get("q"))
 	var tofu *mask.Plan
 	var docErr error
 	if len(doc.Document) > 0 && string(doc.Document) != "null" {
@@ -153,10 +217,10 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		v.Moves = server.TofuMoves(tofu)
 		changes := "/ui/plans/" + planName(doc.Plan)
 		v.ActionPick = newPicker("Action", v.Filter.Action, v.Actions, func(a string) string {
-			return link(changes, "action", a, "risk", v.Filter.Risk)
+			return link(changes, "action", a, "risk", v.Filter.Risk, "q", v.Filter.Query)
 		})
 		v.RiskPick = newPicker("Risk", v.Filter.Risk, v.Risks, func(r string) string {
-			return link(changes, "action", v.Filter.Action, "risk", r)
+			return link(changes, "action", v.Filter.Action, "risk", r, "q", v.Filter.Query)
 		})
 	}
 	if docErr != nil {
@@ -168,10 +232,22 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		if err := json.Unmarshal(doc.Policy, v.Policy); err != nil {
 			v.DocError = fmt.Sprintf("read the plan's policy decision: %v", err)
 		}
-		if len(v.Policy.Results) > 0 {
-			var rules server.PolicyDoc
-			f.also("/v1/policy", &rules)
-			v.Policy.explain(rules.Sets, v.changeLinks())
+	}
+	if doc.Plan.ApplyVerdict != nil && len(doc.Plan.ApplyVerdict.Policy) > 0 && string(doc.Plan.ApplyVerdict.Policy) != "null" {
+		v.ApplyPolicy = &policyView{}
+		if err := json.Unmarshal(doc.Plan.ApplyVerdict.Policy, v.ApplyPolicy); err != nil {
+			v.DocError = fmt.Sprintf("read the apply policy decision: %v", err)
+		}
+	}
+	if (v.Policy != nil && len(v.Policy.Results) > 0) || (v.ApplyPolicy != nil && len(v.ApplyPolicy.Results) > 0) {
+		var rules server.PolicyDoc
+		f.also("/v1/policy", &rules)
+		links := v.changeLinks()
+		if v.Policy != nil && len(v.Policy.Results) > 0 {
+			v.Policy.explain(rules.Sets, links)
+		}
+		if v.ApplyPolicy != nil && len(v.ApplyPolicy.Results) > 0 {
+			v.ApplyPolicy.explain(rules.Sets, links)
 		}
 	}
 	var netErr error
@@ -180,6 +256,9 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	if len(doc.Plan.Stacks) == 1 {
 		v.Adopt = f.adoptHint(v.Diagnostics, doc.Plan.Stacks[0].Stack, doc.Plan.Env)
+	}
+	if doc.Plan.Status == server.PlanSuperseded {
+		v.Superseded = f.resolveSuperseded(doc.Plan)
 	}
 	// The page says what replaced a stale plan: the newer plan's source
 	// and who made it. A plan names its source by its ref, so the read
@@ -210,6 +289,46 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		p.Refresh = 3
 	}
 	f.render("plan", p)
+}
+
+// resolveSuperseded resolves the replacing run and plan of a superseded plan
+// through the API so no ID the reader may not open is ever linked.
+func (f *fetch) resolveSuperseded(p *server.PlanInfo) *supersededView {
+	if p.Status != server.PlanSuperseded {
+		return nil
+	}
+	var runID string
+	for i := len(p.History) - 1; i >= 0; i-- {
+		if p.History[i].To == server.PlanSuperseded && p.History[i].Run != "" {
+			runID = p.History[i].Run
+			break
+		}
+	}
+	var run *server.RunInfo
+	var planCandidate string
+	if runID != "" {
+		var rr server.RemoteRun
+		if f.also("/v1/runs/"+url.PathEscape(runID), &rr) && rr.Run != nil {
+			run = rr.Run
+			planCandidate = run.Plan
+		}
+	} else {
+		planCandidate = p.SupersededBy
+		if planCandidate == p.ID {
+			planCandidate = ""
+		}
+		if planCandidate == "" && p.ApplyVerdict != nil && p.ApplyVerdict.FixPlan != "" && p.ApplyVerdict.FixPlan != p.ID && p.ApplyVerdict.FixPlan != p.Ref {
+			planCandidate = p.ApplyVerdict.FixPlan
+		}
+	}
+	var planID string
+	if planCandidate != "" {
+		var pl server.RemotePlan
+		if f.also("/v1/plans/"+url.PathEscape(planCandidate), &pl) && pl.Plan != nil {
+			planID = planName(pl.Plan)
+		}
+	}
+	return newSupersededView(p, run, planID)
 }
 
 // adoptHint is the command that adopts the state a failed plan of

@@ -142,7 +142,8 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		body := mustCall(t, f, httptest.NewRequest("GET", "/ui/", nil), browser, "/v1/plans/"+id)
 		var viewed server.RemotePlan
 		if err := json.Unmarshal([]byte(body), &viewed); err != nil || viewed.Plan == nil ||
-			!strings.Contains(viewed.Plan.ApplyBlocked, "A policy denies this apply") || !strings.Contains(body, "app applied by bob near (sensitive)") ||
+			!strings.Contains(viewed.Plan.ApplyBlocked, "An apply-time policy denies this apply") || !strings.Contains(body, "app applied by bob near (sensitive)") ||
+			viewed.Plan.ApplyVerdict == nil || len(viewed.Plan.ApplyVerdict.Policy) == 0 ||
 			strings.Contains(body, tofuEnvSecret) {
 			t.Fatalf("the browser's apply refusal: %s", body)
 		}
@@ -150,7 +151,7 @@ func TestTofuPolicyJudgesApply(t *testing.T) {
 		if r.status != http.StatusForbidden || r.class() != "policy" {
 			t.Fatalf("the apply: %d %s", r.status, r.body)
 		}
-		if !strings.Contains(string(r.body), "A policy denies this apply") || !strings.Contains(string(r.body), "deny: [base] app applied by ") ||
+		if !strings.Contains(string(r.body), "An apply-time policy denies this apply") || !strings.Contains(string(r.body), "deny: [base] app applied by ") ||
 			!strings.Contains(string(r.body), "near (sensitive)") || strings.Contains(string(r.body), tofuEnvSecret) {
 			t.Fatalf("the refusal: %s", r.body)
 		}

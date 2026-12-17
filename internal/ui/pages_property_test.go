@@ -136,6 +136,28 @@ func TestListEmptyStates(t *testing.T) {
 	q.Set("status", "failed")
 	next.RawQuery = q.Encode()
 	check(next.String(), "Every older plan that matches is listed before this page.")
+
+	// The Plans list matches part of a stack name, so a stack's own older
+	// plans stay on its page, which lists no plan of network-edge.
+	copyRow(t, raw, "plans", id, 60, func(i int, col string, v any) any {
+		return planCopy(col, v, "prod", "network-edge", 2000+i)
+	})
+	at := "/ui/stack?env=prod&stack=network&view=plans"
+	for page := 1; page <= 2; page++ {
+		p := b.get(at)
+		main := folded(first(p.doc, isTag("main")))
+		if p.status != http.StatusOK || strings.Contains(main, "network-edge") {
+			t.Fatalf("page %d of the stack's plans answers %d or lists another stack's plan", page, p.status)
+		}
+		older := first(p.doc, func(n *html.Node) bool { return n.Data == "a" && folded(n) == "Older plans" })
+		if older == nil {
+			t.Fatalf("page %d of the stack's plans does not link the older plans", page)
+		}
+		at, _ = attr(older, "href")
+		if u := mustURL(at); u.Path != "/ui/stack" || u.Query().Get("stack") != "network" || u.Query().Get("view") != "plans" {
+			t.Fatalf("page %d of the stack's plans links its older plans at %s", page, at)
+		}
+	}
 }
 
 // pagesProperty checks the pages over estates, and the pages that read
@@ -367,6 +389,9 @@ func (pc *pageCheck) runs(env string) {
 		if up(n, labelledBy("h-applies")) != nil && up(n, isTag("h2")) != nil {
 			return "runs", count, true
 		}
+		if up(n, classed("muted")) != nil && up(n, isTag("table")) == nil {
+			return "the runs the page lists", min(count, runsPage), true
+		}
 		return "", 0, false
 	})
 	if got := rowsOf(main); got != min(count, runsPage) {
@@ -378,7 +403,10 @@ func (pc *pageCheck) runs(env string) {
 	if !ok || got != want {
 		pc.t.Errorf("(p) %s: runs count is %s, want %s", path, got, want)
 	}
-	pc.checkOlderRuns(path, main, count)
+	more := slices.ContainsFunc(everyOf(main, isTag("a")), func(a *html.Node) bool { return folded(a) == "Older runs" })
+	if more != (count > runsPage) {
+		pc.t.Errorf("(p) %s: %d runs and the page links older runs: %v", path, count, more)
+	}
 }
 
 func (pc *pageCheck) checkOlderRuns(path string, main *html.Node, count int) {
@@ -442,16 +470,20 @@ func (pc *pageCheck) opens() {
 				current = u.Query().Get("env")
 			}
 			if u.Query().Get("env") == "*" {
-				continue // the All tab, which a list never opens on
+				continue // the All tab, selected when every tabbed env scores zero
 			}
 			tabs = append(tabs, u.Query().Get("env"))
 		}
 		if len(pc.rd.envs) == 0 {
 			continue
 		}
-		want, top := "", []int(nil)
+		want, top := "*", []int(nil)
 		for _, env := range tabs {
-			if sc := c.score(env); want == "" || slices.Compare(sc, top) > 0 {
+			sc := c.score(env)
+			if !slices.ContainsFunc(sc, func(n int) bool { return n > 0 }) {
+				continue
+			}
+			if slices.Compare(sc, top) > 0 {
 				want, top = env, sc
 			}
 		}
@@ -596,6 +628,9 @@ func (pc *pageCheck) repos() {
 			if up(n, isTag("dd")) != nil {
 				return "files of the commit read", field, true
 			}
+			if up(n, isTag("td")) != nil {
+				return "environments served", field, true
+			}
 			return "", 0, false
 		})
 	}
@@ -662,8 +697,10 @@ func (pc *pageCheck) start() {
 		switch label := folded(first(li, isTag("strong"))); {
 		case label == "Stacks found" && slices.Index(everyOf(li, classed("n")), n) == 0:
 			return "stacks found", stacks, true
-		case label == "Stacks found":
+		case label == "Stacks found" && slices.Index(everyOf(li, classed("n")), n) == 1:
 			return "stacks served", served, true
+		case label == "Stacks found":
+			return "stacks with state", pc.w.sum(pc.rd.envs...).stacks, true
 		case label == "First plan":
 			return "plans", plans, true
 		}

@@ -44,8 +44,23 @@ const (
 	DriftCode = "code"
 )
 
+// DriftAttr is one changed attribute of a drift change, taken from the
+// masked plan that internal/mask produced.
+type DriftAttr struct {
+	Name          string `json:"name"`
+	HasBefore     bool   `json:"has_before,omitempty"`
+	Before        any    `json:"before,omitempty"`
+	HasAfter      bool   `json:"has_after,omitempty"`
+	After         any    `json:"after,omitempty"`
+	AfterUnknown  bool   `json:"after_unknown,omitempty"`
+	AfterPartUnk  bool   `json:"after_part_unknown,omitempty"`
+	Forces        bool   `json:"forces,omitempty"`
+	SecretChanges bool   `json:"secret_changes,omitempty"`
+}
+
 // DriftChange is one resource a drift check found changed, from its
-// masked plan: never a value.
+// masked plan. Values holds the masked before and after values of its
+// changed attributes when stored; older checks leave it empty.
 type DriftChange struct {
 	Address string `json:"address"`
 	// Kind is DriftOutside or DriftCode.
@@ -56,6 +71,9 @@ type DriftChange struct {
 	// Attributes names the top-level attributes whose values differ, or
 	// are known only after apply, for an update or a replace.
 	Attributes []string `json:"attributes,omitempty"`
+	// Values holds the masked before and after values of changed
+	// attributes, from internal/mask.
+	Values []DriftAttr `json:"values,omitempty"`
 }
 
 // DriftCheck is one drift check of a stack@env.
@@ -476,7 +494,9 @@ func (r driftRow) check() (DriftCheck, error) {
 	if r.since > 0 {
 		c.DriftedSince = fromMS(r.since)
 	}
-	if err := json.Unmarshal([]byte(r.changes), &c.Changes); err != nil {
+	dec := json.NewDecoder(strings.NewReader(r.changes))
+	dec.UseNumber()
+	if err := dec.Decode(&c.Changes); err != nil {
 		return c, fmt.Errorf("the changes of drift check %s: %w", r.ref, err)
 	}
 	return c, nil

@@ -66,7 +66,7 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 		t.Fatalf("automatic plan origin = %s, %v", p.Origin, err)
 	}
 	stored, err := f.store.Plan(context.Background(), p.ID, time.Now())
-	if err != nil || stored.Merge.Number != 42 || stored.Merge.UserID != "2002" {
+	if err != nil || stored.Merge.Number != 42 || stored.Merge.UserID != "2002" || stored.Merge.AuthorUserID != "1001" || stored.Merge.AuthorDisplay != "Alice" {
 		t.Fatalf("saved merge = %+v, %v", stored.Merge, err)
 	}
 

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/mr-karan/writ/internal/server"
@@ -22,7 +23,8 @@ type stackData struct {
 	// GET /v1/drift says it; blank when it runs no drift checks.
 	DriftEvery span
 	// DriftChecks are the stack@env's kept drift checks, newest first.
-	DriftChecks []server.DriftCheckSummary
+	DriftChecks  []server.DriftCheckSummary
+	DriftChanges driftChangesView
 	// Adopt is the command that adopts the stack's state, when its drift
 	// check says the state has no secret set.
 	Adopt        string
@@ -36,17 +38,28 @@ type stackData struct {
 	Query, GroupBy string
 	Applies        *appliesTable
 	Plans          *server.RemotePlans
+	// Cursor is the cursor of the page of Plans shown, "" on the newest.
+	Cursor string
 	// Pending is the plan of the stack@env's default branch that waits
 	// for an apply, which the page shows above its tabs.
 	Pending []pendingRow
 }
 
+// GroupParam is the group query parameter for links, omitting the default service view.
+func (d stackData) GroupParam() string {
+	if d.GroupBy == "service" {
+		return ""
+	}
+	return d.GroupBy
+}
+
 // driftBox is the drift view of a stack: its drift and how often writ
 // serve checks it.
 type driftBox struct {
-	Drift  *server.DriftStack
-	Every  span
-	Checks []server.DriftCheckSummary
+	Drift   *server.DriftStack
+	Every   span
+	Checks  []server.DriftCheckSummary
+	Changes driftChangesView
 }
 
 // stack shows one stack@env: its resources, its drift, its runs, or its
@@ -56,7 +69,7 @@ type driftBox struct {
 func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
-	d := stackData{Stack: q.Get("stack"), Env: q.Get("env"), View: q.Get("view"), Query: q.Get("q"), GroupBy: q.Get("group")}
+	d := stackData{Stack: q.Get("stack"), Env: q.Get("env"), View: q.Get("view"), Query: q.Get("q"), GroupBy: q.Get("group"), Cursor: q.Get("cursor")}
 	if d.Stack == "" || d.Env == "" {
 		f.badRequest("a stack's page needs ?stack= and ?env=")
 		return
@@ -92,7 +105,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	var pending server.RemotePlans
 	if f.also(link("/v1/plans", "pending", "true", "env", d.Env, "stack", d.Stack), &pending) {
-		d.Pending = pendingRows(pending.Plans, func(string) bool { return true })
+		d.Pending = pendingRows(pending.Plans, nil)
 	}
 	if every, err := time.ParseDuration(drift.Every); err == nil && every > 0 {
 		d.DriftEvery = span{drift.Every, fmt.Sprintf("PT%dS", int(every.Seconds()))}
@@ -115,6 +128,10 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		}
 	}
 	switch d.View {
+	case "drift":
+		if d.Drift != nil && d.Drift.Check != nil {
+			d.DriftChanges = newDriftChangesView(d.Drift.Check, d.Stack, d.Env, f.indexedResources(d.Stack, d.Env, d.Drift.Backend))
+		}
 	case "runs":
 		var ok bool
 		if d.Applies, ok = f.applies("Runs of "+d.Stack+" in "+d.Env+", newest first", d.Env, d.Stack); !ok {
@@ -123,7 +140,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		p.CLI = "writ runs --remote --env " + d.Env + " --stack " + d.Stack
 	case "plans":
 		d.Plans = &server.RemotePlans{}
-		if !f.main(link("/v1/plans", "env", d.Env, "stack", d.Stack), d.Plans) {
+		if !f.main(link("/v1/plans", "env", d.Env, "stack", d.Stack, "cursor", d.Cursor), d.Plans) {
 			return
 		}
 	case "resources":
@@ -144,7 +161,8 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		if d.Drift != nil {
 			check = d.Drift.Check
 		}
-		v := groupResources(index.Resources, check, d.Query, d.GroupBy)
+		pageNo, _ := strconv.Atoi(q.Get("page"))
+		v := groupResourcesPage(index.Resources, check, d.Query, d.GroupBy, pageNo)
 		v.linkDrift(link("/ui/stack", "stack", d.Stack, "env", d.Env, "view", "drift"))
 		if index.Backend == "http" {
 			v.linkState(d.Stack, d.Env)

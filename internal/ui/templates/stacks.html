@@ -3,13 +3,17 @@
 <div class="page-head">
 <h1>Stacks</h1>
 </div>
-{{template "env-filter" (envs "/ui/stacks" .Env .Envs true)}}
+{{template "env-filter" .EnvTabs}}
 <div class="card">
 <form method="get" action="/ui/stacks" class="bar" role="search">
 {{- with .Env}}
 <input type="hidden" name="env" value="{{.}}">
 {{- end}}
+{{- with .Status}}
+<input type="hidden" name="status" value="{{.}}">
+{{- end}}
 <div class="find"><label for="find" class="sr-only">Filter stacks by name</label>{{template "icon" "search"}}<input id="find" name="find" type="search" value="{{.Find}}" placeholder="Filter stacks by name" autocomplete="off"></div>
+{{template "pick" .StatusPick}}
 </form>
 {{- if .Rows}}
 <div class="scroll">
@@ -30,16 +34,18 @@
 </tbody>
 </table>
 </div>
-{{- if .Find}}
+{{- if .Filtered}}
 <p class="card-foot"><span>{{template "stacks-match" .}}</span></p>
 {{- end}}
+{{- else if .Status}}
+<p class="empty">{{none "no-stack-match" (exact (len .Rows))}}<br><a class="button" href="{{link "/ui/stacks" "env" .Env}}">Clear filters</a></p>
 {{- else if .Find}}
 <p class="empty">{{template "stacks-match" .}}</p>
 {{- else if not .Left}}
 {{- with none "no-stack" .Count}}
 <p class="empty">{{.}}<br><a class="button" href="/ui/start">Getting started</a></p>
 {{- else}}
-<p class="empty">Writ read only some plans here, so a stack a plan names may not be listed.</p>
+<p class="empty">Writ read only some plans here, so a stack a live plan names may not be listed.</p>
 {{- end}}
 {{- end}}
 {{- range .Left}}
@@ -52,4 +58,4 @@
 {{end}}
 {{template "foot" .}}{{end}}
 
-{{define "stacks-match"}}{{template "n" .Matches}} {{if .Matches.Floor}}{{noun .Matches "listed stack matches" "listed stacks match"}}{{else}}{{noun .Matches "stack matches" "stacks match"}}{{end}} “{{.Find}}”. <a href="{{link "/ui/stacks" "env" .Env}}">Clear the filter</a>{{end}}
+{{define "stacks-match"}}{{template "n" .Matches}} {{if .Matches.Floor}}{{noun .Matches "listed stack matches" "listed stacks match"}}{{else}}{{noun .Matches "stack matches" "stacks match"}}{{end}}{{if .Find}} “{{.Find}}”{{end}}. <a href="{{link "/ui/stacks" "env" .Env}}">Clear {{if and .Find .Status}}filters{{else}}the filter{{end}}</a>{{end}}

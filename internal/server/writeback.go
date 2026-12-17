@@ -315,7 +315,8 @@ func (s *Server) postComment(ctx context.Context, w *writer, repo control.Repo, 
 	if commit != "" {
 		marker = "<!-- writ:plans:" + commit + " -->"
 	}
-	return w.client.Comment(ctx, repo.ProjectID, n, marker, marker+"\n"+body)
+	footer := mrLinkLine(commentView{MRURL: s.mergeRequestLink(repo.Name, n), PullRequest: repo.Kind == control.GitHub})
+	return w.client.Comment(ctx, repo.ProjectID, n, marker, fitComment(marker, body, footer, forge.MaxCommentBytes))
 }
 
 // recordWrite keeps how a write ended, for the Settings page. failed

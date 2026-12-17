@@ -9,9 +9,9 @@
 <li class="{{if .Repos}}item-done{{else}}item-next{{end}}"><strong>Repository added</strong>
 {{if .Repos}}{{range $i, $r := .Repos}}{{if $i}}, {{end}}<a href="/ui/repos/{{$r.Name}}">{{$r.Name}}</a>{{end}}
 {{else}}{{none "no-repo" (exact (len .Repos))}}. <div class="cmd-line"><a href="/ui/repos/new">Add a repository</a> <span class="muted">or run</span> <code class="cmd">{{if .Server.Dev}}writ repo add .{{else}}writ repo add NAME HOST/PROJECT --path PATH{{end}}</code></div>{{end}}</li>
-<li class="{{if .Served.N}}item-done{{else}}item-next{{end}}"><strong>Stacks found</strong> {{template "counted" (of .Stacks "stack" "stacks")}}, {{template "n" .Served}} served in an environment</li>
+<li class="{{if .Served.N}}item-done{{else}}item-next{{end}}"><strong>Stacks found</strong> {{template "counted" (of .Stacks "stack" "stacks")}} in repositories, {{template "n" .Served}} served in an environment, {{if .WithState.N}}<a href="/ui/stacks">{{template "n" .WithState}} with state</a>{{else}}{{template "n" .WithState}} with state{{end}}</li>
 <li class="{{if .Plans.N}}item-done{{else}}item-next{{end}}"><strong>First plan</strong> {{if .Plans.N}}<a href="/ui/plans">{{template "counted" (of .Plans "plan" "plans")}}</a>{{else}}{{with none "no-plan-yet" .Plans}}{{.}}{{else}}Writ could not read every environment's plans.{{end}} <div class="cmd-line"><code class="cmd">writ plan --remote{{if .FirstEnv}} --env {{.FirstEnv}}{{end}}</code> <span class="muted">in a clean work tree, or in CI:</span> <code class="cmd">writ ci {{if and (eq (len .Repos) 1) (eq (index .Repos 0).Kind "github")}}github{{else}}gitlab{{end}} --repo {{if eq (len .Repos) 1}}{{(index .Repos 0).Name}}{{else}}NAME{{end}}</code></div>{{end}}</li>
-<li class="{{if .Plans.N}}item-next{{else}}item-later{{end}}"><strong>First apply</strong> Open a default-branch plan. Then select <strong>Apply this plan</strong>.</li>
+<li class="{{if .Applied}}item-done{{else if .Plans.N}}item-next{{else}}item-later{{end}}"><strong>First apply</strong> {{if .Applied}}An apply has run. <a href="/ui/runs">View runs</a>{{else}}Open a default-branch plan. Then select <strong>Apply this plan</strong>.{{end}}</li>
 </ol>
 {{end}}
 {{template "foot" .}}{{end}}
@@ -89,7 +89,7 @@
 {{if .Repo.Prefix}}<div><dt>Prefix</dt><dd><code>{{.Repo.Prefix}}</code></dd></div>{{end}}
 <div><dt>Branch</dt><dd>{{.Repo.DefaultBranch}}{{with .Repo.PolledAt}} <span class="muted">polled {{template "when" .}}</span>{{end}}</dd></div>
 <div><dt>Commit read</dt><dd>{{with .Commit}}<code class="id">{{short .SHA}}</code> <span class="muted">{{template "when" .ReadAt}} · {{template "counted" (of (exact .Files) "file" "files")}}</span>{{end}}</dd></div>
-<div><dt>Added</dt><dd>{{template "time" .Repo.AddedAt}} <span class="muted">by {{.Repo.AddedBy}}</span>{{if eq .Repo.Origin "config"}} <span class="chip">config</span>{{end}}</dd></div>
+<div><dt>Added</dt><dd>{{template "time" .Repo.AddedAt}}{{if eq .Repo.Origin "config"}} <span class="chip">config</span>{{else}} <span class="muted">by {{.Repo.AddedBy}}</span>{{end}}</dd></div>
 </dl>
 </div>
 {{if .Repo.Error}}<p class="note note-error" role="alert"><strong>last poll failed</strong>: <span class="msg" data-record="{{record "name" .Repo.Name}}" data-field="error">{{.Repo.Error}}</span></p>{{end}}
@@ -106,7 +106,7 @@
 {{- range .Stacks}}{{$st := .}}
 <tr>
 <th scope="row" class="c-main">{{.Stack}}{{if and .Dir (ne .Dir .Stack)}} <code class="under">{{.Dir}}</code>{{end}}</th>
-<td data-label="Served in">{{range $i, $e := .Served}}{{if $i}}, {{end}}<a href="{{link "/ui/stack" "stack" $st.Stack "env" $e}}">{{$e}}</a>{{end}}{{if .NotServed}}{{if .Served}} · {{end}}<span class="chip chip-bad">not served</span> <span class="muted">{{join .NotServed ", "}}</span>{{end}}</td>
+<td data-label="Served in">{{if and (gt (len .Served) 1) (not .NotServed)}}<a href="{{link "/ui/stacks" "find" $st.Stack}}">all {{template "n" (exact (len .Served))}} environments</a>{{else}}{{range $i, $e := .Served}}{{if $i}}, {{end}}<a href="{{link "/ui/stack" "stack" $st.Stack "env" $e}}">{{$e}}</a>{{end}}{{if .NotServed}}{{if .Served}} · {{end}}<span class="chip chip-bad">not served</span> <span class="muted">{{join .NotServed ", "}}</span>{{end}}{{end}}</td>
 <td data-label="Providers">{{range $i, $p := .Providers}}{{if $i}} · {{end}}<code>{{$p.Source}}</code> <code class="muted">{{$p.Version}}</code>{{if not $p.Runs}} <span class="chip chip-bad">not run here</span>{{end}}{{end}}</td>
 </tr>
 {{- end}}

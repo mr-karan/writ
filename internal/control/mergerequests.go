@@ -2,7 +2,9 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"time"
 
 	"github.com/mr-karan/writ/internal/sqldb"
@@ -89,6 +91,179 @@ func (s *Store) MergeRequestsOf(ctx context.Context, id string) ([]MergeRequestR
 			return nil, s.db.Error(err)
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// MergeRequestPlanRow is one plan of a merge request or pull request,
+// read without its document or text. Planned is set for plans of the
+// request's own commits, and Merged for default-branch plans after merge.
+type MergeRequestPlanRow struct {
+	Plan    Plan
+	Planned bool
+	Merged  bool
+}
+
+type scanWithFlags struct {
+	r       scanner
+	planned *int
+	merged  *int
+}
+
+func (w scanWithFlags) Scan(dest ...any) error {
+	return w.r.Scan(append(dest, w.planned, w.merged)...)
+}
+
+// MergeRequestAllPlans returns every readable plan belonging to merge
+// request or pull request number of repo, newest first, without plan
+// documents or text. It finds plans linked through merge_request_plans as
+// well as plans without a write token (by origin_merge_request, pull/MR
+// refs, and default-branch merge_info).
+func (s *Store) MergeRequestAllPlans(ctx context.Context, repo Repo, number int64, readable *Readable, now time.Time) ([]MergeRequestPlanRow, error) {
+	if number < 1 {
+		return nil, nil
+	}
+	if readable != nil && len(readable.Envs) == 0 {
+		return nil, nil
+	}
+	nStr := strconv.FormatInt(number, 10)
+	args := []any{
+		repo.Name, number,
+		repo.Name,
+		"refs/pull/" + nStr + "/merge",
+		"refs/pull/" + nStr + "/head",
+		"refs/merge-requests/" + nStr + "/merge",
+		"refs/merge-requests/" + nStr + "/head",
+		repo.Name, number,
+	}
+	mergeBranch := ""
+	if repo.DefaultBranch != "" {
+		if s.db.Postgres() {
+			mergeBranch = `
+		UNION ALL
+		SELECT q.ref, ` + requestPlan + ` AS plan_id, 1 AS merged
+		FROM plans q
+		WHERE q.repo = ? AND q.source_ref = ? AND q.merge_info <> '{}' AND q.merge_info::jsonb ->> 'number' = ?`
+			args = append(args, repo.Name, "refs/heads/"+repo.DefaultBranch, nStr)
+		} else {
+			mergeBranch = `
+		UNION ALL
+		SELECT q.ref, ` + requestPlan + ` AS plan_id, 1 AS merged
+		FROM plans q
+		WHERE q.repo = ? AND q.source_ref = ? AND q.merge_info <> '{}' AND json_extract(q.merge_info, '$.number') = ?`
+			args = append(args, repo.Name, "refs/heads/"+repo.DefaultBranch, number)
+		}
+	}
+	args = append(args, now.UnixMilli(), repo.Name)
+	where := "p.repo = ?"
+	if readable != nil {
+		cond, rArgs := s.readableWhere(readable)
+		where += " AND " + cond
+		args = append(args, rArgs...)
+	}
+	q := `WITH matched AS MATERIALIZED (
+		SELECT q.ref, ` + requestPlan + ` AS plan_id, 0 AS merged
+		FROM plans q
+		WHERE q.repo = ? AND q.origin_merge_request = ?
+		UNION ALL
+		SELECT q.ref, ` + requestPlan + ` AS plan_id, 0 AS merged
+		FROM plans q
+		WHERE q.repo = ? AND q.source_ref IN (?, ?, ?, ?)
+		UNION ALL
+		SELECT q.ref, ` + requestPlan + ` AS plan_id, CASE WHEN m.kind = 'merged' THEN 1 ELSE 0 END AS merged
+		FROM merge_request_plans m
+		JOIN plans q ON q.ref = m.plan_ref
+		WHERE m.repo = ? AND m.merge_request = ?` + mergeBranch + `
+	),
+	targets AS (
+		SELECT target_ref, MAX(is_planned) AS is_planned, MAX(is_merged) AS is_merged
+		FROM (
+			SELECT p.ref AS target_ref, CASE WHEN m.merged = 0 THEN 1 ELSE 0 END AS is_planned, m.merged AS is_merged
+			FROM matched m
+			JOIN plans p ON p.ref = m.ref AND COALESCE(p.id, p.superseded_by) IS NULL
+			UNION ALL
+			SELECT p.ref AS target_ref, CASE WHEN m.merged = 0 THEN 1 ELSE 0 END AS is_planned, m.merged AS is_merged
+			FROM matched m
+			JOIN plans p ON p.id = m.plan_id
+			WHERE m.plan_id IS NOT NULL
+		) resolved
+		GROUP BY target_ref
+	)
+	SELECT ` + planListColumns + `, t.is_planned, t.is_merged
+	FROM targets t
+	JOIN plans p ON p.ref = t.target_ref
+	WHERE ` + where + `
+	ORDER BY p.requested_at DESC, p.ref DESC`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MergeRequestPlanRow
+	for rows.Next() {
+		var planned, merged int
+		p, err := scanPlan(scanWithFlags{r: rows, planned: &planned, merged: &merged})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, MergeRequestPlanRow{Plan: p, Planned: planned != 0, Merged: merged != 0})
+	}
+	return out, rows.Err()
+}
+
+// PlanDetail holds the document, text, and apply-eligibility facts of one
+// plan, fetched in a single batch for a merge request's current plans.
+type PlanDetail struct {
+	Document     json.RawMessage
+	Text         string
+	HasSaved     bool
+	MovedTo      string
+	Newer        string
+	OverlapRun   string
+	StateVersion int64
+}
+
+// MergeRequestPlanDetails reads documents, text, and apply-conflict facts
+// for refs in one query.
+func (s *Store) MergeRequestPlanDetails(ctx context.Context, refs []string) (map[string]PlanDetail, error) {
+	out := make(map[string]PlanDetail, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(refs))
+	for i, ref := range refs {
+		args[i] = ref
+	}
+	q := `SELECT p.ref,
+		COALESCE(p.document, 'null'),
+		COALESCE(p.text, ''),
+		COALESCE(length(p.saved), 0) > 0,
+		COALESCE((SELECT m.moved_to FROM state_moves m WHERE m.env = p.env AND m.stack = p.stack), ''),
+		COALESCE((SELECT n.id FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.ref <> p.ref
+			AND n.id IS NOT NULL AND n.seq > p.seq
+			AND (p.source_ref = '' OR n.repo = p.repo AND n.source_ref = p.source_ref AND n.no_refresh = 0 AND ` + newerCommit + `)
+			ORDER BY n.seq DESC LIMIT 1), ''),
+		COALESCE((SELECT r.id FROM runs r WHERE r.env = p.env AND r.stack = p.stack AND r.plan_id <> COALESCE(p.id, '')
+			AND (r.ended_at IS NULL OR r.ended_at >= p.requested_at)
+			ORDER BY r.started_at DESC LIMIT 1), ''),
+		COALESCE((SELECT v.version FROM tfstate_versions v WHERE v.env = p.env AND v.stack = p.stack ORDER BY v.version DESC LIMIT 1), 0)
+	FROM plans p
+	WHERE p.ref IN (` + marks(len(refs)) + `)`
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ref, doc string
+		var d PlanDetail
+		if err := rows.Scan(&ref, &doc, &d.Text, &d.HasSaved, &d.MovedTo, &d.Newer, &d.OverlapRun, &d.StateVersion); err != nil {
+			return nil, err
+		}
+		if doc != "null" {
+			d.Document = json.RawMessage(doc)
+		}
+		out[ref] = d
 	}
 	return out, rows.Err()
 }

@@ -68,6 +68,7 @@ func TestNoScriptWalk(t *testing.T) {
 		{"/ui/start", "Getting started"},
 		{"/ui/repos", "acme/infra"},
 		{"/ui/repos/infra", "acme/infra"},
+		{"/ui/repos/infra/merge-requests/42", "Merge request !42"},
 		{"/ui/repos/new", "Add repository"},
 	}
 	for _, pg := range pages {

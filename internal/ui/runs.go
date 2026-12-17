@@ -3,6 +3,8 @@ package ui
 import (
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -33,43 +35,111 @@ func (f *fetch) applies(caption, env, stack string) (*appliesTable, bool) {
 
 type runsData struct {
 	listEnvs
-	Stack   string
-	Applies *appliesTable
+	Stack, Status string
+	Mine          bool
+	Override      bool
+	Filtered      bool
+	Cursor, Next  string
+	More          bool
+	ShowPick      picker
+	StatusPick    picker
+	OverridePick  picker
+	Applies       *appliesTable
+}
+
+func (d runsData) Show() string {
+	if d.Mine {
+		return "mine"
+	}
+	return ""
+}
+
+func (d runsData) OverrideParam() string {
+	if d.Override {
+		return "true"
+	}
+	return ""
+}
+
+// EnvTabs are the environment tabs of the Runs page. Each keeps the
+// active filters across environment changes.
+func (d runsData) EnvTabs() envFilter {
+	e := d.Tabs("/ui/runs", "")
+	e.Keep = []string{"stack", d.Stack, "show", d.Show(), "status", d.Status, "override", d.OverrideParam()}
+	return e
 }
 
 // runs lists the runs writ serve started in an environment, or in every
-// one on the All tab, of one stack or of every one.
+// one on the All tab, with stack, status, mine, and override filters.
 func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	q := r.URL.Query()
-	d := runsData{Stack: q.Get("stack")}
+	var mine bool
+	switch q.Get("show") {
+	case "", "everyone":
+	case "mine":
+		mine = true
+	default:
+		f.badRequest("show must be everyone or mine")
+		return
+	}
+	var override bool
+	switch q.Get("override") {
+	case "", "false":
+	case "true":
+		override = true
+	default:
+		f.badRequest("override must be true or false")
+		return
+	}
+	d := runsData{
+		Stack:    strings.TrimSpace(q.Get("stack")),
+		Status:   q.Get("status"),
+		Mine:     mine,
+		Override: override,
+		Cursor:   q.Get("cursor"),
+	}
+	d.Filtered = d.Stack != "" || d.Status != "" || d.Mine || d.Override
 	var ok bool
 	// Runs opens on the environment that applies the most, then the one
 	// with the most failed runs, then the most live plans.
 	if d.listEnvs, ok = f.listEnv(q.Get("env"), func(e server.OverviewEnv) []int { return []int{e.Plans.Applying, e.Failed, live(e.Plans)} }, nil); !ok {
 		return
 	}
-	p := &page{Title: "Runs", Section: "runs"}
-	if d.Stack != "" {
-		p.Crumbs = []crumb{{"Runs", link("/ui/runs", "env", d.Env)}, {d.Stack, ""}}
+	here := func(kv ...string) string {
+		return link("/ui/runs", append([]string{"env", d.Env, "stack", d.Stack, "show", d.Show(), "status", d.Status, "override", d.OverrideParam()}, kv...)...)
 	}
-	caption := "Runs in " + d.Where() + ", newest first"
-	if d.Stack != "" {
-		caption = "Runs of " + d.Stack + " in " + d.Where() + ", newest first"
+	d.ShowPick = picker{Label: "Show", Value: "everyone", Items: []pickItem{
+		{Name: "everyone", Href: here("show", ""), Current: !d.Mine},
+		{Name: "mine", Href: here("show", "mine"), Current: d.Mine},
+	}}
+	d.StatusPick = newPicker("Status", d.Status, server.RunStatuses, func(st string) string {
+		return here("status", st)
+	})
+	d.OverridePick = picker{Label: "Override", Value: "all", Items: []pickItem{
+		{Name: "all", Href: here("override", ""), Current: !d.Override},
+		{Name: "only", Href: here("override", "true"), Current: d.Override},
+	}}
+	mineParam := ""
+	if d.Mine {
+		mineParam = "true"
 	}
-	if d.Applies, ok = f.applies(caption, d.APIEnv(), d.Stack); !ok {
+	var doc server.RemoteRuns
+	if !f.main(link("/v1/applies", "env", d.APIEnv(), "stack_contains", d.Stack, "status", d.Status, "mine", mineParam, "override", d.OverrideParam(), "cursor", d.Cursor), &doc) {
 		return
 	}
-	d.Applies.Stack, d.Applies.Env = d.Stack == "", d.All()
-	// writ runs --remote lists one environment, so the All tab has no
-	// command.
-	if !d.All() {
+	caption := "Runs in " + d.Where() + ", newest first"
+	d.Next, d.More = doc.Next, doc.More
+	// runs.html renders the cursor pagination footer itself, so leave
+	// appliesTable.More false to avoid a duplicate "Older runs are left out."
+	d.Applies = &appliesTable{Caption: caption, Runs: doc.Runs, Stack: true, Env: d.All()}
+	p := &page{Title: "Runs", Section: "runs", Crumbs: []crumb{{Name: "Runs"}}, Data: d}
+	if !d.All() && !d.Filtered && d.Cursor == "" {
 		p.CLI = "writ runs --remote --env " + d.Env
-		if d.Stack != "" {
-			p.CLI += " --stack " + d.Stack
-		}
 	}
-	p.Data = d
+	if slices.ContainsFunc(doc.Runs, func(r server.RunInfo) bool { return r.Status == server.RunApplying }) {
+		p.Refresh = 30
+	}
 	f.render("runs", p)
 }
 
@@ -77,10 +147,27 @@ func (u *UI) runs(w http.ResponseWriter, r *http.Request, s *server.Session) {
 // its masked events and diagnostics.
 func (u *UI) run(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
-	if u.tofuRun(f, r.PathValue("run")) {
+	id := r.PathValue("run")
+	if r.URL.Query().Get("as") != "json" && !server.IsFullRunID(id) {
+		if len(id) >= server.MinShortIDLen {
+			full, ok, err := u.srv.BrowserResolveRun(r.Context(), s, id)
+			if err != nil {
+				u.log.Error("resolve short run id", "err", err)
+				u.errorPage(w, r, s, http.StatusServiceUnavailable, "unavailable", []server.Diagnostic{{Severity: "error", Class: "state-io", Message: "the control database failed"}}, nil)
+				return
+			}
+			if ok {
+				http.Redirect(w, r, redirectWithQuery("/ui/runs/"+url.PathEscape(full), r.URL.RawQuery), http.StatusSeeOther)
+				return
+			}
+		}
+		u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "Writ started no run " + id + " of an OpenTofu plan"}}, f.api)
 		return
 	}
-	u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "Writ started no run " + r.PathValue("run") + " of an OpenTofu plan"}}, f.api)
+	if u.tofuRun(f, id) {
+		return
+	}
+	u.errorPage(w, r, s, http.StatusNotFound, "not found", []server.Diagnostic{{Severity: "error", Class: "usage", Message: "Writ started no run " + id + " of an OpenTofu plan"}}, f.api)
 }
 
 // tofuRun renders the page of a run writ serve started of an OpenTofu

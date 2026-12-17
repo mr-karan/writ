@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/authz"
@@ -372,30 +374,84 @@ func runInfo(run control.Run) *RunInfo {
 // there, newest first, only those of the stacks the principal may read.
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	env, stack, limit := q.Get("env"), q.Get("stack"), 50
+	f := control.RunFilter{Env: q.Get("env"), Stack: q.Get("stack"), Status: q.Get("status"), Cursor: q.Get("cursor"), Limit: 50}
+	if q.Has("stack_contains") {
+		sc := strings.TrimSpace(q.Get("stack_contains"))
+		if len(sc) > 256 {
+			s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "stack_contains is over 256 bytes")
+			return
+		}
+		if f.Stack != "" && sc != "" {
+			s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "stack and stack_contains cannot be used together")
+			return
+		}
+		f.StackContains = sc
+	}
+	if f.Status != "" && !slices.Contains(RunStatuses, f.Status) {
+		s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "unknown run status %q. Use one of %s", trunc(f.Status), strings.Join(RunStatuses, ", "))
+		return
+	}
+	var mine bool
+	switch q.Get("mine") {
+	case "", "false":
+	case "true":
+		mine = true
+	default:
+		s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "mine must be true or false")
+		return
+	}
+	switch q.Get("override") {
+	case "", "false":
+	case "true":
+		f.Override = true
+	default:
+		s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "override must be true or false")
+		return
+	}
 	if l := q.Get("limit"); l != "" {
 		n, err := strconv.Atoi(l)
 		if err != nil || n < 1 || n > 200 {
 			s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "limit must be 1 to 200")
 			return
 		}
-		limit = n
+		f.Limit = n
 	}
-	readable, ok := s.listScope(w, r, FormatRemoteRuns, env, stack)
+	readable, ok := s.listScope(w, r, FormatRemoteRuns, f.Env, f.Stack)
 	if !ok {
 		return
 	}
 	req := reqOf(r)
-	runs, more, err := s.store.Runs(r.Context(), control.RunFilter{Env: env, Stack: stack, Limit: limit, Readable: readable, Keep: s.readable(req.principal)})
-	if err != nil {
-		s.dbFailed(w, r, FormatRemoteRuns, err)
-		return
+	var runs []control.ListedRun
+	var next string
+	var err error
+	if mine && req.principal.info.Person == "" {
+		// A caller with no person ID started no run; still validate cursor if given.
+		if f.Cursor != "" {
+			if _, _, cerr := s.store.Runs(r.Context(), control.RunFilter{Cursor: f.Cursor, Limit: 1, Readable: &control.Readable{}}); errors.Is(cerr, control.ErrBadCursor) {
+				s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "%v", cerr)
+				return
+			}
+		}
+	} else {
+		if mine {
+			f.ActorPerson = req.principal.info.Person
+		}
+		f.Readable, f.Keep = readable, s.readable(req.principal)
+		runs, next, err = s.store.Runs(r.Context(), f)
+		if errors.Is(err, control.ErrBadCursor) {
+			s.refuse(w, r, FormatRemoteRuns, diag.Usage, http.StatusBadRequest, "%v", err)
+			return
+		}
+		if err != nil {
+			s.dbFailed(w, r, FormatRemoteRuns, err)
+			return
+		}
 	}
-	req.entry.Op, req.entry.Env, req.entry.Decision = string(authz.Read), env, control.Allowed
-	if stack != "" {
-		req.entry.Stacks = []string{stack}
+	req.entry.Op, req.entry.Env, req.entry.Decision = string(authz.Read), f.Env, control.Allowed
+	if f.Stack != "" {
+		req.entry.Stacks = []string{f.Stack}
 	}
-	doc := RemoteRuns{Format: FormatRemoteRuns, OK: true, Runs: []RunInfo{}, More: more, Diagnostics: []Diagnostic{}}
+	doc := RemoteRuns{Format: FormatRemoteRuns, OK: true, Runs: []RunInfo{}, More: next != "", Next: next, Diagnostics: []Diagnostic{}}
 	for _, run := range runs {
 		info := runInfo(run.Run)
 		info.Sources = run.Sources

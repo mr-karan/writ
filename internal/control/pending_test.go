@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 )
 
 // PendingApplies lists, for each stack@env, the newest plan of its
@@ -183,4 +184,74 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// TestPlanMergeOldAndNewRows verifies that PlanMerge round-trips author
+// fields on new rows and reads old JSON rows saved before author fields
+// existed with no migration.
+func TestPlanMergeOldAndNewRows(t *testing.T) {
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := context.Background()
+		l := newLifecycle(t, s)
+		repo := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42", DefaultBranch: "main", Origin: control.FromAPI, AddedAt: t0}
+		if err := s.AddRepo(ctx, repo, control.Commit{Repo: "infra", SHA: strings.Repeat("a", 40), ReadAt: t0}, control.Entry{Kind: "repo-added", Decision: control.Allowed, At: t0}, nil); err != nil {
+			t.Fatal(err)
+		}
+		at := t0.Add(time.Minute)
+		makeReady := func(ref, id, stack string, merge control.PlanMerge) {
+			t.Helper()
+			p := newPlan(ref, l.cfg, "prod", stack, at)
+			p.Source = control.PlanSource{Repo: "infra", Ref: "refs/heads/main", Commit: strings.Repeat("c", 40), RefCheck: control.OnRef}
+			p.Merge = merge
+			if err := s.CreatePlan(ctx, p, control.TokenUse{}, l.entry("plan")); err != nil {
+				t.Fatal(err)
+			}
+			res := control.PlanResult{ID: id, Status: control.Ready, MadeAt: at, ExpiresAt: at.Add(time.Hour), Changes: 1, Saved: []byte("saved"), Tofu: &control.TofuPlan{}, Merge: merge}
+			if err := s.FinishPlan(ctx, ref, res, l.entry("plan")); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		wantNew := control.PlanMerge{
+			Number: 42, Title: "Update network", URL: "https://gitlab.example/acme/infra/-/merge_requests/42",
+			Display: "Carol", UserID: "2002", AuthorDisplay: "Alice", AuthorUserID: "1001", ForgeURL: "https://gitlab.example",
+		}
+		makeReady("REFNEW00000000000000000001", strings.Repeat("1", 32), "network", wantNew)
+		makeReady("REFOLD00000000000000000002", strings.Repeat("2", 32), "database", control.PlanMerge{})
+
+		// Write an old merge_info JSON payload (no author_display or author_user_id)
+		// directly into plans and default_plan_targets.
+		const oldJSON = `{"number":7,"title":"Old MR","url":"https://gitlab.example/acme/infra/-/merge_requests/7","display":"Carol","user_id":"2002","forge_url":"https://gitlab.example"}`
+		raw := controltest.Raw(t, loc)
+		if _, err := raw.ExecContext(ctx, "UPDATE plans SET merge_info = ? WHERE ref = ?", oldJSON, "REFOLD00000000000000000002"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(ctx, `INSERT INTO default_plan_targets (repo, stack, source_commit, source_digest, merge_info, changed_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, "infra", "database", strings.Repeat("c", 40), "old-digest", oldJSON, at.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := s.PendingApplies(ctx, "prod", "", nil, at)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("PendingApplies = %d, %v", len(got), err)
+		}
+		byStack := map[string]control.PlanMerge{}
+		for _, p := range got {
+			byStack[p.Stack] = p.Merge
+		}
+		if byStack["network"] != wantNew {
+			t.Errorf("new row merge = %+v, want %+v", byStack["network"], wantNew)
+		}
+		wantOld := control.PlanMerge{
+			Number: 7, Title: "Old MR", URL: "https://gitlab.example/acme/infra/-/merge_requests/7",
+			Display: "Carol", UserID: "2002", ForgeURL: "https://gitlab.example",
+		}
+		if byStack["database"] != wantOld {
+			t.Errorf("old row merge = %+v, want %+v", byStack["database"], wantOld)
+		}
+		targetMerge, found, err := s.DefaultPlanMerge(ctx, "infra", "database", strings.Repeat("c", 40), "old-digest")
+		if err != nil || !found || targetMerge != wantOld {
+			t.Errorf("DefaultPlanMerge old row = %+v, found=%v, err=%v; want %+v", targetMerge, found, err, wantOld)
+		}
+	})
 }

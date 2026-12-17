@@ -42,13 +42,14 @@ const (
 
 // ApplyVerdict carries the same reason and next action to every surface.
 type ApplyVerdict struct {
-	Reason      ApplyReason  `json:"reason,omitempty"`
-	Sentence    string       `json:"sentence,omitempty"`
-	Fix         string       `json:"fix,omitempty"`
-	FixPlan     string       `json:"fix_plan,omitempty"` // ID or ref of the plan linked by the control UI.
-	Overridable bool         `json:"overridable,omitempty"`
-	CanOverride bool         `json:"can_override,omitempty"`
-	Diagnostics []Diagnostic `json:"diagnostics,omitempty"`
+	Reason      ApplyReason     `json:"reason,omitempty"`
+	Sentence    string          `json:"sentence,omitempty"`
+	Fix         string          `json:"fix,omitempty"`
+	FixPlan     string          `json:"fix_plan,omitempty"` // ID or ref of the plan linked by the control UI.
+	Overridable bool            `json:"overridable,omitempty"`
+	CanOverride bool            `json:"can_override,omitempty"`
+	Diagnostics []Diagnostic    `json:"diagnostics,omitempty"`
+	Policy      json.RawMessage `json:"policy,omitempty"`
 }
 
 func (v ApplyVerdict) Allowed() bool { return v.Reason == "" }
@@ -143,10 +144,17 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, o
 	}
 	if !p.Status.Live() {
 		c := planStatusVerdict(p)
-		if c.Reason == ApplySuperseded && c.newer == "" {
-			var err error
-			c.newer, err = s.store.NewerPlan(ctx, p, p.Source.Ref)
-			return c, err
+		if c.Reason == ApplySuperseded {
+			if c.newer == "" {
+				var err error
+				c.newer, err = s.store.NewerPlan(ctx, p, p.Source.Ref)
+				if err != nil {
+					return c, err
+				}
+			}
+			if c.newer != "" && (p.SupersededBy != "" || strings.HasPrefix(p.SupersededWhy, "plan ")) {
+				c.FixPlan = c.newer
+			}
 		}
 		return c, nil
 	}
@@ -328,13 +336,21 @@ func unusedOverrideVerdict() applyCheck {
 }
 
 func policyVerdict(d policy.Decision, status int) applyCheck {
-	c := blockApply(ApplyPolicyDenied, diag.Policy, status, "A policy denies this apply", "Review the policy results and update the change.")
+	sentence, fix := "A policy denies this apply", "Review the policy results and update the change."
+	if status == http.StatusForbidden {
+		sentence = "An apply-time policy denies this apply"
+		fix = "Review the apply-time policy results and update the change."
+	}
+	c := blockApply(ApplyPolicyDenied, diag.Policy, status, sentence, fix)
 	c.Overridable = status == http.StatusForbidden && d.Overridable()
 	if c.Overridable {
-		c.Fix = "Review the policy results."
+		c.Fix = "Review the apply-time policy results."
 	}
 	if d.EvaluationFailed() {
 		c.Reason, c.Sentence, c.Fix = ApplyPolicyError, "Writ could not evaluate the policy", "Check the policy and plan again."
+	}
+	if status == http.StatusForbidden && len(d.Results) > 0 {
+		c.Policy, _ = json.Marshal(d)
 	}
 	for _, res := range d.Results {
 		severity := "warning"

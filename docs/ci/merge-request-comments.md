@@ -48,7 +48,7 @@ A `repo` token overrides its `forge` token. Writ reads the file on each call, so
 
 ## The comment
 
-Writ posts one comment per commit (matched by a hidden full-SHA marker) and updates it as plans finish. Each stack entry shows status, next action, change counts (add, change, replace, destroy, import, and forget when the plan forgets anything), up to 5 [masked plan](../concepts/glossary.md) addresses, policy verdict (`passed`, `passed with warnings`, or `denied`), OpenTofu warning count, and a plan link. Names and addresses are wrapped in code spans.
+Writ posts one comment per commit (matched by a hidden full-SHA marker) and updates it as plans finish. Each stack entry shows status, next action, change counts (add, change, replace, destroy, import, and forget when the plan forgets anything), up to 5 [masked plan](../concepts/glossary.md) addresses, policy verdict (`passed`, `passed with warnings`, or `denied`), OpenTofu warning count, and a plan link. Names and addresses are wrapped in code spans. When the control UI is enabled, every comment ends with a link to `/ui/repos/{name}/merge-requests/{number}` (**All plans of this merge request** on GitLab, **All plans of this pull request** on GitHub), kept intact even if the comment is cut to fit the Git host's byte limit.
 
 Stacks whose plans change nothing share one line, each with a link to its plan. A job that plans every stack using a changed module often finds most of them unchanged. A plan with a policy warning, or planned with `--skip-merge-gate`, keeps its own entry.
 

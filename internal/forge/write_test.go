@@ -214,8 +214,80 @@ func TestMergeOfCommitWithReadToken(t *testing.T) {
 			}
 			got, err := reader.MergeOfCommit(ctx, "4242", merge)
 			if err != nil || got.Number != 42 || got.Branch != "main" || got.Title != "Update network" ||
-				got.UserID != "2002" || !strings.EqualFold(got.Display, "carol") || !strings.HasSuffix(got.URL, "/42") {
+				got.UserID != "2002" || !strings.EqualFold(got.Display, "carol") ||
+				got.AuthorUserID != "1001" || !strings.EqualFold(got.AuthorDisplay, "alice") ||
+				!strings.HasSuffix(got.URL, "/42") {
 				t.Fatalf("merge = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestMergeOfCommitAuthorAndCalls(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range writers(t) {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.host.AddProject(4242, "example/infra", "main")
+			head1 := tc.host.Commit(4242, "topic1", map[string]forgetest.File{"a.tf": {Content: "1"}})
+			merge1 := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "1"}})
+			head2 := tc.host.Commit(4242, "topic2", map[string]forgetest.File{"a.tf": {Content: "2"}})
+			merge2 := tc.host.Commit(4242, "main", map[string]forgetest.File{"a.tf": {Content: "2"}})
+
+			var reader interface {
+				MergeOfCommit(context.Context, string, string) (forge.Merge, error)
+			}
+			var mergeWith func(int, forgetest.MergeInfo)
+			if tc.name == "gitlab" {
+				f := tc.host.(*forgetest.GitLab)
+				c, err := forge.NewGitLab(forge.GitLabOptions{URL: f.URL, TokenFile: tokenFile(t, f.Token)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reader, mergeWith = c, f.MergeWith
+			} else {
+				f := tc.host.(*forgetest.GitHub)
+				c, err := forge.NewGitHub(forge.GitHubOptions{URL: f.URL, TokenFile: tokenFile(t, f.Token)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				reader, mergeWith = c, f.MergeWith
+			}
+
+			// When the list endpoint already returns both merger and author,
+			// MergeOfCommit makes no second API call.
+			mergeWith(4242, forgetest.MergeInfo{
+				Number: 51, MergeCommit: merge1, Head: head1, Title: "List has both",
+				Author:     forgetest.MergeUser{ID: 1001, Name: "Alice", Login: "alice"},
+				Merger:     forgetest.MergeUser{ID: 2002, Name: "Carol", Login: "carol"},
+				ListMerger: true,
+			})
+			tc.host.Calls()
+			got, err := reader.MergeOfCommit(ctx, "4242", merge1)
+			calls := tc.host.Calls()
+			if err != nil || got.AuthorUserID != "1001" || !strings.EqualFold(got.AuthorDisplay, "alice") ||
+				got.UserID != "2002" || !strings.EqualFold(got.Display, "carol") {
+				t.Fatalf("merge with list merger = %+v, %v", got, err)
+			}
+			if len(calls) != 1 {
+				t.Errorf("MergeOfCommit made %d calls %q, want 1 when list response already has merger and author", len(calls), calls)
+			}
+
+			// When the list endpoint has author and lacks merger, MergeOfCommit
+			// reads the detail once and keeps both users.
+			mergeWith(4242, forgetest.MergeInfo{
+				Number: 52, MergeCommit: merge2, Head: head2, Title: "Detail adds merger",
+				Author: forgetest.MergeUser{ID: 3003, Name: "Bob", Login: "bob"},
+				Merger: forgetest.MergeUser{ID: 2002, Name: "Carol", Login: "carol"},
+			})
+			tc.host.Calls()
+			got, err = reader.MergeOfCommit(ctx, "4242", merge2)
+			calls = tc.host.Calls()
+			if err != nil || got.AuthorUserID != "3003" || !strings.EqualFold(got.AuthorDisplay, "bob") ||
+				got.UserID != "2002" || !strings.EqualFold(got.Display, "carol") {
+				t.Fatalf("merge with detail merger = %+v, %v", got, err)
+			}
+			if len(calls) != 2 {
+				t.Errorf("MergeOfCommit made %d calls %q, want 2 when list response lacks merger", len(calls), calls)
 			}
 		})
 	}
