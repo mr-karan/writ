@@ -238,7 +238,7 @@ output "from_module" {
 	pipeline := 1849500
 	plan := func(branch, host string) map[string]any {
 		t.Helper()
-		head := g.Commit(4242, branch, files(host))
+		head := g.Commit(4242, branch, branchFiles(branch, files(host)))
 		pipeline++
 		tok := s.token(map[string]any{"sha": head, "ref": branch, "ref_path": "refs/heads/" + branch, "pipeline_id": fmt.Sprint(pipeline)})
 		body, _ := json.Marshal(map[string]any{"format": "writ.plan-request/v1", "env": "prod", "stacks": []string{"app"}, "source": map[string]any{}})

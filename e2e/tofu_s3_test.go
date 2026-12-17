@@ -395,7 +395,7 @@ repo {
 
 team "infra_mr" {
   issuer = "gitlab"
-  match  = { project_id = ["4242"], pipeline_source = ["merge_request_event"] }
+  match  = { project_id = ["4242"], pipeline_source = ["merge_request_event", "push"] }
 }
 
 grant {
@@ -467,9 +467,9 @@ env "prod" {
 	pipeline := 1849400
 	plan := func(branch string, files map[string]forgetest.File) tofuPlanDoc {
 		t.Helper()
-		head := g.Commit(4242, branch, files)
+		head := g.Commit(4242, branch, branchFiles(branch, files))
 		pipeline++
-		tok := s.token(map[string]any{"sha": head, "ref": branch, "ref_path": "refs/heads/" + branch, "pipeline_id": fmt.Sprint(pipeline)})
+		tok := s.token(map[string]any{"sha": head, "ref": branch, "ref_path": "refs/heads/" + branch, "pipeline_source": pipelineSource(branch), "pipeline_id": fmt.Sprint(pipeline)})
 		var p tofuPlanDoc
 		r := s.writ(0, tok, "plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--commit", head)
 		if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.ID == "" {
@@ -722,7 +722,7 @@ env "prod" {
 
 	// A plan of the serial written outside Writ keeps no detail: it fails
 	// and says why, it cannot apply, and it marks nothing new.
-	head := g.Commit(4242, "after-outside", v2)
+	head := g.Commit(4242, "after-outside", branchFiles("after-outside", v2))
 	pipeline++
 	tok := s.token(map[string]any{"sha": head, "ref": "after-outside", "ref_path": "refs/heads/after-outside", "pipeline_id": fmt.Sprint(pipeline)})
 	var failed tofuPlanDoc

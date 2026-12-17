@@ -48,6 +48,27 @@ func TestTofuApplySavedPlan(t *testing.T) {
 	inTofuNamespace(t, "TestTofuApplySavedPlan", tofuTeamNamespace, tofuPGEnv+"="+pgtest.Database(t, base))
 }
 
+// pipelineSource is the pipeline_source claim of a job of branch: a push
+// to main, or a merge request of any other branch.
+func pipelineSource(branch string) string {
+	if branch == "main" {
+		return "push"
+	}
+	return "merge_request_event"
+}
+
+// branchFiles is files as a commit of branch holds them. A branch other
+// than main gets a file of its own in stack app, as a merge request's
+// change, so the merge gate lets its job plan.
+func branchFiles(branch string, files map[string]forgetest.File) map[string]forgetest.File {
+	if branch == "main" {
+		return files
+	}
+	files = maps.Clone(files)
+	files["infra/app/branch.tf"] = forgetest.File{Content: "# The change of branch " + branch + ".\n"}
+	return files
+}
+
 // tofuAppFiles is repository infra with stack app on the http backend,
 // whose terraform_data.note holds note, and the module app calls.
 func tofuAppFiles(lock []byte, note string) map[string]forgetest.File {
@@ -227,7 +248,7 @@ repo {
 
 team "infra_mr" {
   issuer = "gitlab"
-  match  = { project_id = ["4242"], pipeline_source = ["merge_request_event"] }
+  match  = { project_id = ["4242"], pipeline_source = ["merge_request_event", "push"] }
 }
 
 team "acme" {
@@ -320,13 +341,13 @@ env "prod" {
 	t.Logf("writ ci gitlab:\n%s", ci.stdout)
 
 	pipeline := 1849400
-	// plan has a merge request job plan app at a new commit of branch with
-	// files, and returns the plan.
+	// plan has a job plan app at a new commit of branch with files, and
+	// returns the plan.
 	plan := func(branch string, files map[string]forgetest.File) tofuPlanDoc {
 		t.Helper()
-		head := g.Commit(4242, branch, files)
+		head := g.Commit(4242, branch, branchFiles(branch, files))
 		pipeline++
-		tok := s.token(map[string]any{"sha": head, "ref": branch, "ref_path": "refs/heads/" + branch, "pipeline_id": fmt.Sprint(pipeline)})
+		tok := s.token(map[string]any{"sha": head, "ref": branch, "ref_path": "refs/heads/" + branch, "pipeline_source": pipelineSource(branch), "pipeline_id": fmt.Sprint(pipeline)})
 		var p tofuPlanDoc
 		r := s.writ(0, tok, "plan", "--remote", "--json", "--env", "prod", "--stack", "app", "--commit", head)
 		if err := json.Unmarshal([]byte(r.stdout), &p); err != nil || !p.OK || p.Plan.ID == "" || p.Plan.Source.Commit != head {
