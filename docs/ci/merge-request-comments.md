@@ -48,7 +48,7 @@ A `repo` token overrides its `forge` token. Writ reads the file on each call, so
 
 ## The comment
 
-Writ posts one comment per commit (matched by a hidden full-SHA marker) and updates it as plans finish. Each stack entry shows status, next action, change counts (add, change, replace, destroy, import), up to 5 [masked plan](../concepts/glossary.md) addresses, policy verdict (`passed`, `passed with warnings`, or `denied`), OpenTofu warning count, and a plan link. Names and addresses are wrapped in code spans.
+Writ posts one comment per commit (matched by a hidden full-SHA marker) and updates it as plans finish. Each stack entry shows status, next action, change counts (add, change, replace, destroy, import, and forget when the plan forgets anything), up to 5 [masked plan](../concepts/glossary.md) addresses, policy verdict (`passed`, `passed with warnings`, or `denied`), OpenTofu warning count, and a plan link. Names and addresses are wrapped in code spans.
 
 | State | Comment ends with |
 | --- | --- |

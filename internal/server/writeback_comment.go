@@ -298,7 +298,7 @@ func renderComment(v commentView) string {
 		}
 		var facts []string
 		if r := st.Resources; r != nil {
-			facts = append(facts, fmt.Sprintf("%d to add, %d to change, %d to replace, %d to destroy, %d to import.", r.Create, r.Update, r.Replace, r.Delete, r.Import))
+			facts = append(facts, countWords(*r))
 		}
 		if st.DataLoss {
 			facts = append(facts, "Risk: `data-loss`.")
@@ -452,6 +452,19 @@ func runWords(r runView) string {
 		return "apply failed" + by + at + ". Open the " + markdownLink("run", r.URL) + ". For a transient failure, choose **Retry** to create a new plan."
 	}
 	return "applying, started" + by + ": " + markdownLink("run", r.URL)
+}
+
+// countWords counts a plan's changes. Most plans forget nothing, so only a
+// plan that does says so, with what happens to the objects it forgets.
+func countWords(r notify.Resources) string {
+	text := fmt.Sprintf("%d to add, %d to change, %d to replace, %d to destroy, %d to import", r.Create, r.Update, r.Replace, r.Delete, r.Import)
+	switch {
+	case r.Forget == 1:
+		text += ", 1 to forget (leaves the state, not destroyed)"
+	case r.Forget > 1:
+		text += fmt.Sprintf(", %d to forget (leave the state, not destroyed)", r.Forget)
+	}
+	return text + "."
 }
 
 func warningWords(n int) string {

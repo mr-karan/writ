@@ -73,6 +73,27 @@ func TestRenderCommentHostile(t *testing.T) {
 	}
 }
 
+// TestCommentCountsForget keeps a plan that only forgets from reading as
+// one that does nothing.
+func TestCommentCountsForget(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		r    notify.Resources
+		want string
+	}{
+		{"nothing forgotten", notify.Resources{Create: 1}, "1 to add, 0 to change, 0 to replace, 0 to destroy, 0 to import."},
+		{"only one forgotten", notify.Resources{Forget: 1}, "0 to add, 0 to change, 0 to replace, 0 to destroy, 0 to import, 1 to forget (leaves the state, not destroyed)."},
+		{"some forgotten", notify.Resources{Update: 2, Forget: 3}, "0 to add, 2 to change, 0 to replace, 0 to destroy, 0 to import, 3 to forget (leave the state, not destroyed)."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := renderComment(commentView{Stacks: []stackView{{Stack: "app", Env: "prod", Status: control.Ready, Resources: &tc.r}}})
+			if !strings.Contains(got, "Plan: "+tc.want) {
+				t.Errorf("comment %q lacks %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestCommentStates holds each state of a plan and its run to words that
 // end with what to do next.
 func TestCommentStates(t *testing.T) {

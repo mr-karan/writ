@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- A merge request comment counts the resources a plan forgets, and says they are not destroyed. Before, a plan that only forgets read as all zeros.
+
 ## 0.2.3 - 2026-12-15
 
 ### Changed
