@@ -2,6 +2,37 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## 0.2.5 - 2026-12-17
+
+### Added
+
+- Each merge request or pull request has one page in the control UI, `/ui/repos/{name}/merge-requests/{number}`, which stays the same for every push. It shows the current plan of each `stack@env`, stacks the newest commit dropped, plans and runs after the merge, and earlier commits. Plan pages, **Plans**, **Waiting to apply**, the command palette (`!N` or `#N`), and merge request comments link to it. `GET /v1/repos/{name}/merge-requests/{number}` returns the same as `writ.merge-request/v0`.
+- **Waiting to apply**, **Plans**, and **Runs** show only your own with **Show: mine**. A plan is yours when you started it, opened its merge request, or merged it. A run is yours when you started it.
+- **Waiting to apply** also filters by stack name and status, **Runs** by stack name, status, and override, **Drift** by stack name and status, and **Stacks** by status. Filters stay in the URL and when you switch environment.
+- **Runs** pages through older runs, as `GET /v1/applies` does with `cursor` and `next`.
+- A plan page searches its changes by resource address, and shows its page links above the changes too.
+- A drift check page links each resource and shows its masked values before and after. `GET /v1/drift/{id}` returns them as `changes[].values`. Writ keeps up to 64 KiB of them for each check, from this version on.
+- **Audit** filters by result, and by a person's name as well as their ID. A stack page links to its audit log.
+- Plan, run, and drift check pages open from the first 8 or more characters of an ID when one record you can read matches. The API still needs the full ID.
+- `GET /v1/plans` takes `stack_contains` and `mine`, `GET /v1/applies` takes `stack_contains`, `status`, `mine`, and `override`, and `GET /v1/audit` takes `result`. A plan adds `yours`, `merge.author_display`, and the apply-time policy decision as `apply_verdict.policy`.
+
+### Changed
+
+- The stack filter of **Plans** and **Runs** matches part of a name. Before, it matched only a full name.
+- A stack's **Resources** tab shows 200 resources on a page. Search, groups, and counts still cover all of them.
+- **Audit** takes plain UTC dates, and shows an invalid filter beside the form with what you typed, in place of an error page.
+
+### Fixed
+
+- **Plans** and **Runs** open on **All** when nothing is live, not on an idle environment.
+- **Overview** and **Stacks** open an idle environment you can read, where they answered `400`.
+- A superseded plan links to the plan and run that replaced it.
+- A ready plan that policy blocks at apply time says so, and lists the rules that block it.
+- **Getting started** marks **First apply** done after an apply, and says what each stack count counts.
+- Relative times update while a page stays open.
+- The environment tabs scroll to the open tab on a narrow screen and show that more follow.
+- **Settings** shows sizes in KiB or MiB and long periods in days.
+
 ## 0.2.4 - 2026-12-17
 
 ### Added
