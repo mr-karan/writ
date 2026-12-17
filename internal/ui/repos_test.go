@@ -28,11 +28,7 @@ func devUI(t *testing.T, setup ...func(*control.Store, *server.Config)) (*server
 	t.Helper()
 	ctx := context.Background()
 	data := t.TempDir()
-	store, err := control.Open(ctx, control.Options{Location: filepath.Join(data, "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := controltest.OpenSQLiteAt(t, filepath.Join(data, "control.db"))
 	ts := httptest.NewUnstartedServer(nil)
 	url := "http://" + ts.Listener.Addr().String()
 	cfg := server.DevConfig(server.DevOptions{URL: url, Listen: ts.Listener.Addr().String(), Database: filepath.Join(data, "control.db"), Data: data})

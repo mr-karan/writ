@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/forge"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/repo"
@@ -53,11 +54,7 @@ func setup(t *testing.T) (*forgetest.GitLab, *forge.GitLab, *control.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := control.Open(context.Background(), control.Options{Location: filepath.Join(t.TempDir(), "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(st.Close)
+	st, _ := controltest.Open(t, controltest.SQLite)
 	return g, c, st
 }
 
@@ -72,6 +69,7 @@ func blobCalls(calls []string) int {
 }
 
 func TestReadFetchesOnlyNewFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, c, st := setup(t)
 	files := estate()
@@ -121,6 +119,7 @@ func TestReadFetchesOnlyNewFiles(t *testing.T) {
 }
 
 func TestReadRefusesATamperedBlob(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, c, st := setup(t)
 	files := estate()
@@ -137,6 +136,7 @@ func TestReadRefusesATamperedBlob(t *testing.T) {
 }
 
 func TestReadBounds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, c, st := setup(t)
 	sha := g.Commit(4242, "main", estate())
@@ -177,6 +177,7 @@ func (l *loadCounter) Blobs(ctx context.Context, ids []string) (map[string][]byt
 // TestReadChecksSizesBeforeLoading checks that a commit whose stored blobs
 // are over the bound is refused before any content is loaded.
 func TestReadChecksSizesBeforeLoading(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, c, st := setup(t)
 	sha := g.Commit(4242, "main", estate())
@@ -211,6 +212,7 @@ func TestReadChecksSizesBeforeLoading(t *testing.T) {
 // commit that fails a check leaves no blob behind, and that Keep stores
 // what was fetched.
 func TestReadStoresNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	stored := func(st *control.Store, files map[string]forgetest.File) int {
 		var ids []string
@@ -289,6 +291,7 @@ func (s *slowStore) PutBlob(ctx context.Context, id string, content []byte, at t
 // A cancelled Keep stops after the blob it is writing, and the next read
 // of the commit fetches only the blobs the cache lacks.
 func TestKeepStopsBetweenBlobs(t *testing.T) {
+	t.Parallel()
 	g, c, st := setup(t)
 	sha := g.Commit(4242, "main", estate())
 	slow := &slowStore{Store: st, writing: make(chan struct{}), finished: make(chan struct{})}

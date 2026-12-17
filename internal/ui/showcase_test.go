@@ -21,6 +21,7 @@ import (
 
 	"github.com/mr-karan/writ/internal/authz"
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/policy"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/tofu"
@@ -239,11 +240,7 @@ func newShowcase(t *testing.T) *showcase {
 	t.Helper()
 	ctx := context.Background()
 	data := t.TempDir()
-	store, err := control.Open(ctx, control.Options{Location: filepath.Join(data, "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := controltest.OpenSQLiteAt(t, filepath.Join(data, "control.db"))
 	ts := httptest.NewUnstartedServer(nil)
 	base := "http://" + ts.Listener.Addr().String()
 	cfg := server.DevConfig(server.DevOptions{URL: base, Listen: ts.Listener.Addr().String(), Database: filepath.Join(data, "control.db"), Data: data})

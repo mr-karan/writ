@@ -148,6 +148,7 @@ type tokenFixture struct {
 }
 
 func TestTokenFixtures(t *testing.T) {
+	t.Parallel()
 	if *update {
 		writeFixtures(t)
 	}
@@ -343,6 +344,7 @@ func (h *fuzzHarness) run(stage, status int, body []byte) ([]*Refusal, string) {
 // TestFuzzHarnessPasses runs FuzzRefusal's flows with good answers only,
 // so a seed that fails is known to fail on its own answer.
 func TestFuzzHarnessPasses(t *testing.T) {
+	t.Parallel()
 	h := newFuzzHarness(t)
 	refs, log := h.run(stageDiscovery, http.StatusOK, h.discovery)
 	if len(refs) != 4 {

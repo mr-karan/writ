@@ -18,6 +18,7 @@ import (
 // old plans, approvals, and a run, then checks that this build can apply
 // live plans, read review history, and remove eligible plans.
 func TestApprovalRemovalUpgradeFrom0032(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := t.Context()
 		loc := e.New(t)

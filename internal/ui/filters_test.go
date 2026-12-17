@@ -31,6 +31,7 @@ grant {
 `
 
 func TestPlansRunsDriftStacksUIFilters(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, limitedTeamConfig)
 	ctx := context.Background()
 	cfgID, err := f.store.RecordConfig(ctx, "{}", "", "test", &f.opts.Config.Policy, f.clock.Now())
@@ -255,6 +256,7 @@ func TestPlansRunsDriftStacksUIFilters(t *testing.T) {
 }
 
 func TestAuditUIFiltersAndShortIDs(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, limitedTeamConfig)
 	ctx := context.Background()
 	cfgID, err := f.store.RecordConfig(ctx, "{}", "", "test", &f.opts.Config.Policy, f.clock.Now())
@@ -383,6 +385,7 @@ func TestAuditUIFiltersAndShortIDs(t *testing.T) {
 }
 
 func TestShortIDRedirectsAndNoWriteAccept(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t, func(cfg *server.Config) { cfg.DriftEvery = 6 * time.Hour })
 	x.driftCheck(second)
 
@@ -449,6 +452,7 @@ func TestShortIDRedirectsAndNoWriteAccept(t *testing.T) {
 }
 
 func TestShortIDAmbiguousAndUnreadableIdentical(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, limitedTeamConfig)
 	ctx := context.Background()
 	cfgID, err := f.store.RecordConfig(ctx, "{}", "", "test", &f.opts.Config.Policy, f.clock.Now())
@@ -494,6 +498,7 @@ func TestShortIDAmbiguousAndUnreadableIdentical(t *testing.T) {
 }
 
 func TestPlanSearchAndPagersAndStackResourcesPagination(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	ctx := context.Background()
 	cfgID, err := f.store.RecordConfig(ctx, "{}", "", "test", &f.opts.Config.Policy, f.clock.Now())
@@ -611,6 +616,7 @@ func TestPlanSearchAndPagersAndStackResourcesPagination(t *testing.T) {
 }
 
 func TestDriftCheckLinksAndMaskedValuesUI(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t, func(cfg *server.Config) { cfg.DriftEvery = 6 * time.Hour })
 	x.driftCheck(second)
 

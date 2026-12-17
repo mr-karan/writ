@@ -21,6 +21,7 @@ import (
 // was refused with no plan id. A plan that policy refused has an id and
 // is newer, as it is to an apply.
 func TestPendingApplies(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -124,6 +125,7 @@ func TestPendingApplies(t *testing.T) {
 // and never a preview's. A failed attempt to plan the same commit again
 // leaves the ready plan the newest.
 func TestDefaultBranchPlans(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -190,6 +192,7 @@ func cmpOr(a, b string) string {
 // fields on new rows and reads old JSON rows saved before author fields
 // existed with no migration.
 func TestPlanMergeOldAndNewRows(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

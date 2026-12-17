@@ -14,6 +14,7 @@ import (
 // A resource that another stack manages too is named with that stack on
 // the page of a plan that changes it and on the page of its own stack.
 func TestSharedResourcePages(t *testing.T) {
+	t.Parallel()
 	const lb = "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/app-alb/5c1e0a7d93b2f4e1"
 	x := newTofuUI(t)
 	index := func(stack string, rows ...control.IndexRow) {

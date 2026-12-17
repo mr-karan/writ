@@ -14,6 +14,7 @@ import (
 // the expiry and keeps the first time, and each source identity is its own
 // session. Sessions go two weeks after they expire.
 func TestRoleSessions(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		const role = "arn:aws:iam::123456789012:role/writ-plan"

@@ -21,6 +21,7 @@ func moveStateUnchanged(l *lifecycle, from, to string) (control.StateMoveResult,
 }
 
 func TestMoveStateRefusesS3Destination(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)
@@ -42,6 +43,7 @@ func TestMoveStateRefusesS3Destination(t *testing.T) {
 }
 
 func TestRefusedStateMoveLeavesS3StackUsable(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := t.Context()
 		l := newLifecycle(t, s)
@@ -63,6 +65,7 @@ func TestRefusedStateMoveLeavesS3StackUsable(t *testing.T) {
 }
 
 func TestMoveStateRefusesUndoFromStackWithLiveS3State(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := t.Context()
 		l := newLifecycle(t, s)
@@ -102,6 +105,7 @@ func migrateMoveSource(t *testing.T, l *lifecycle) {
 }
 
 func TestMoveStateReusePreservesS3Guard(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		migrateMoveSource(t, l)
@@ -123,6 +127,7 @@ func TestMoveStateReusePreservesS3Guard(t *testing.T) {
 }
 
 func TestMoveStateUndoMigrated(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		migrateMoveSource(t, l)
@@ -146,6 +151,7 @@ func TestMoveStateUndoMigrated(t *testing.T) {
 }
 
 func TestMoveStateFollowsLatestName(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)
@@ -170,6 +176,7 @@ func TestMoveStateFollowsLatestName(t *testing.T) {
 }
 
 func TestMoveStateRefusesPlanAndApplyUnderOldName(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)
@@ -202,6 +209,7 @@ func TestMoveStateRefusesPlanAndApplyUnderOldName(t *testing.T) {
 }
 
 func TestMoveStateHistory(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := t.Context()
 		l := newLifecycle(t, s)
@@ -260,6 +268,7 @@ func TestMoveStateHistory(t *testing.T) {
 }
 
 func TestMoveStateSerializesWithStateWrite(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := t.Context()
 		raw := controltest.Raw(t, loc)
@@ -383,6 +392,7 @@ func TestMoveStateSerializesWithStateWrite(t *testing.T) {
 }
 
 func TestMoveStateRollsBackOnResealError(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)
@@ -411,6 +421,7 @@ func TestMoveStateRollsBackOnResealError(t *testing.T) {
 }
 
 func TestMoveStateRefusesActivePlanAndApply(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		writeState(t, l, "app", "first", 1)

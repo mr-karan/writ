@@ -13,6 +13,7 @@ import (
 )
 
 func TestMergeRequestAllPlansAndDetails(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		s, _ := controltest.Open(t, e)
 		ctx := context.Background()

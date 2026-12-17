@@ -10,6 +10,7 @@ import (
 )
 
 func TestPlansStackContainsAndMine(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -122,6 +123,7 @@ func TestPlansStackContainsAndMine(t *testing.T) {
 }
 
 func TestRunsFiltersAndCursor(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -201,6 +203,7 @@ func TestRunsFiltersAndCursor(t *testing.T) {
 }
 
 func TestAuditResultAndPeople(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -247,6 +250,7 @@ func TestAuditResultAndPeople(t *testing.T) {
 }
 
 func TestShortIDPrefixLookup(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

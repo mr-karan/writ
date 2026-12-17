@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/cli"
-	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
 	"github.com/mr-karan/writ/internal/server"
 )
@@ -87,10 +87,7 @@ env "prod" {
 	if diags.HasErrors() {
 		t.Fatal(diags)
 	}
-	store, err := control.Open(ctx, control.Options{Location: filepath.Join(dir, "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := controltest.OpenSQLiteAt(t, filepath.Join(dir, "control.db"))
 	people, err := server.People(ctx, cfg, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +101,6 @@ env "prod" {
 	t.Cleanup(func() {
 		hs.Close()
 		srv.Close()
-		store.Close()
 	})
 	return &team{url: url, is: is}
 }

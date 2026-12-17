@@ -32,6 +32,7 @@ func each(t *testing.T, f func(t *testing.T, s *control.Store, loc string)) {
 // A failed scan names the value it read, and a value can be a secret, so
 // a scan's error is classified like any other error of the database.
 func TestScanErrorHidesTheValue(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		rows, err := controltest.Raw(t, e.New(t)).QueryContext(context.Background(), "SELECT 'sealed-secret'")
 		if err != nil {
@@ -53,6 +54,7 @@ func TestScanErrorHidesTheValue(t *testing.T) {
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, u string) {
 		ctx := context.Background()
 		v, err := controltest.Raw(t, u).Version(ctx)
@@ -95,6 +97,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 // A control database whose migration 1 is another file than this writ's,
 // such as the Postgres-only schema of earlier builds, is refused by name.
 func TestMigrationOfAnotherBuild(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, u string) {
 		ctx := context.Background()
 		raw := controltest.Raw(t, u)
@@ -109,6 +112,7 @@ func TestMigrationOfAnotherBuild(t *testing.T) {
 }
 
 func TestCheckURL(t *testing.T) {
+	t.Parallel()
 	for _, u := range []string{"postgres://writ:hunter2@db/writ", "postgres://writ@db/writ?password=x", "mysql://db/writ", "/var/lib/writ/control.db"} {
 		if err := control.CheckURL(u); err == nil {
 			t.Errorf("accepted %s", u)

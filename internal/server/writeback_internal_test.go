@@ -81,6 +81,7 @@ func TestRenderCommentHostile(t *testing.T) {
 // TestCommentCountsForget keeps a plan that only forgets from reading as
 // one that does nothing.
 func TestCommentCountsForget(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		r    notify.Resources
@@ -102,6 +103,7 @@ func TestCommentCountsForget(t *testing.T) {
 // TestCommentGroupsUnchangedStacks keeps the stacks a change reached and
 // left alone on one line, and a plan with more to say in its own entry.
 func TestCommentGroupsUnchangedStacks(t *testing.T) {
+	t.Parallel()
 	same := func(stack string) stackView {
 		return stackView{Stack: stack, Env: "prod", Status: control.NoChanges, URL: "https://writ.example.com/ui/plans/" + stack, Policy: policyPassed, Resources: &notify.Resources{}}
 	}
@@ -230,6 +232,7 @@ func TestCompareWords(t *testing.T) {
 }
 
 func TestCommentMergeRequestLinkAndCut(t *testing.T) {
+	t.Parallel()
 	url := "https://writ.example.com/ui/repos/infra/merge-requests/42"
 	gl := renderComment(commentView{
 		Stacks: []stackView{{Stack: "app", Env: "prod", Status: control.Preview}},

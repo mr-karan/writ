@@ -16,6 +16,7 @@ import (
 // owners of another account's object of the same name, or a stack the
 // reader may not read.
 func TestSharedResources(t *testing.T) {
+	t.Parallel()
 	const account1, account2 = "arn:aws:iam::000000000001:role/app", "arn:aws:iam::000000000002:role/app"
 	rule := control.IndexRow{Address: "aws_vpc_security_group_ingress_rule.https", Type: "aws_vpc_security_group_ingress_rule",
 		ARN: "arn:aws:ec2:eu-west-1:000000000001:security-group-rule/sgr-0a1b2c3d4e5f60001", ID: "sgr-0a1b2c3d4e5f60001"}
@@ -69,6 +70,7 @@ func TestSharedResources(t *testing.T) {
 // TestPlanObjects leaves out what a plan forgets or does not change: to
 // forget a shared resource is the way out, not a risk.
 func TestPlanObjects(t *testing.T) {
+	t.Parallel()
 	var p mask.Plan
 	change := func(addr, change string) string {
 		return `{"address":"` + addr + `","mode":"managed","type":"aws_eip","change":` + change + `}`

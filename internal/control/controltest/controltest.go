@@ -67,26 +67,39 @@ func Open(t testing.TB, e Engine) (*control.Store, string) {
 	t.Helper()
 	loc := e.New(t)
 	if !sqldb.IsPostgres(loc) {
-		file, err := migrated()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(loc, file, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		return OpenSQLiteAt(t, loc), loc
 	}
+	return open(t, loc), loc
+}
+
+// OpenSQLiteAt opens a new store at the file loc, which must not exist,
+// and closes it when the test ends.
+func OpenSQLiteAt(t testing.TB, loc string) *control.Store {
+	t.Helper()
+	file, err := migrated()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loc, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return open(t, loc)
+}
+
+func open(t testing.TB, loc string) *control.Store {
+	t.Helper()
 	s, err := control.Open(context.Background(), control.Options{Location: loc, ConnectTimeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	return s, loc
+	return s
 }
 
-// migrated is the SQLite file of a new store, which Open copies for each
-// test. SQLite allocates under one lock for the whole process, so tests
-// that each ran every migration spent most of their time there. A test of
-// the migrations opens the empty database of Engine.New itself.
+// migrated is the SQLite file of a new store, which OpenSQLiteAt copies
+// for each test. SQLite allocates under one lock for the whole process, so
+// tests that each ran every migration spent most of their time there. A
+// test of the migrations opens the empty database of Engine.New itself.
 var migrated = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "controltest-")
 	if err != nil {
@@ -132,16 +145,10 @@ func openRaw(t testing.TB, loc string) *sqldb.DB {
 	return db
 }
 
-// ForConfig opens a store on the Default engine for a test of writ serve,
-// and returns it with its location and the database URL the test's config
-// should name. A team's config must name Postgres, so on SQLite the URL is
-// a placeholder that nothing opens: the test hands the server this store.
-func ForConfig(t testing.TB) (s *control.Store, loc, url string) {
-	t.Helper()
-	return ForConfigOn(t, Default())
-}
-
-// ForConfigOn is ForConfig on e.
+// ForConfigOn opens a store on e for a test of writ serve, and returns it
+// with its location and the database URL the test's config should name. A
+// team's config must name Postgres, so on SQLite the URL is a placeholder
+// that nothing opens: the test hands the server this store.
 func ForConfigOn(t testing.TB, e Engine) (s *control.Store, loc, url string) {
 	t.Helper()
 	s, loc = Open(t, e)

@@ -16,6 +16,7 @@ import (
 // state of every stack. All of it is private to the owner, and so is the
 // directory.
 func TestDataDirectoryIsPrivate(t *testing.T) {
+	t.Parallel()
 	old := syscall.Umask(0)
 	defer syscall.Umask(old)
 	ctx := context.Background()

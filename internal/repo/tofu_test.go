@@ -79,6 +79,7 @@ func (tc *tofuCommit) sources(dir string) (repo.TofuStack, error) {
 }
 
 func TestDiscoverTofuStacks(t *testing.T) {
+	t.Parallel()
 	snap := readTofu(t, tofuRepo()).Snapshot
 	var read []string
 	for n := range snap.Files {
@@ -109,6 +110,7 @@ func TestDiscoverTofuStacks(t *testing.T) {
 }
 
 func TestDiscoverNeedsAStack(t *testing.T) {
+	t.Parallel()
 	snap := readTofu(t, map[string]forgetest.File{"infra/notastack/main.tf": {Content: "\n"}})
 	_, _, err := repo.Discover(snap.Snapshot)
 	if err == nil || !strings.Contains(err.Error(), "tofu providers lock") || !strings.Contains(err.Error(), "holds no OpenTofu stack") {
@@ -117,6 +119,7 @@ func TestDiscoverNeedsAStack(t *testing.T) {
 }
 
 func TestTofuSources(t *testing.T) {
+	t.Parallel()
 	snap := readTofu(t, tofuRepo())
 	app, err := snap.sources("app")
 	if err != nil {
@@ -305,6 +308,7 @@ func TestTofuSources(t *testing.T) {
 // override files after the primary files, as OpenTofu does: an override's
 // type replaces the primary's even when the override's name sorts first.
 func TestTofuVarsOverride(t *testing.T) {
+	t.Parallel()
 	files := tofuRepo()
 	files["infra/app/vars.tf"] = forgetest.File{Content: "variable \"region\" {\n  type = string\n}\n\nvariable \"tags\" {\n  type = string\n}\n"}
 	files["infra/app/a_override.tf"] = forgetest.File{Content: "variable \"region\" {\n  default = \"eu\"\n}\n"}
@@ -325,6 +329,7 @@ func TestTofuVarsOverride(t *testing.T) {
 // TestTofuVarsShadowed holds that a .tf file beside a .tofu file of the
 // same name is not read, as OpenTofu reads only the .tofu file.
 func TestTofuVarsShadowed(t *testing.T) {
+	t.Parallel()
 	files := tofuRepo()
 	files["infra/app/vars.tf"] = forgetest.File{Content: "variable \"old\" {\n  type = string\n}\n\nimport {\n  to = random_pet.p\n  id = \"p\"\n}\n"}
 	files["infra/app/vars.tofu"] = forgetest.File{Content: "variable \"new\" {\n  type = string\n}\n"}
@@ -338,6 +343,7 @@ func TestTofuVarsShadowed(t *testing.T) {
 }
 
 func TestTofuModuleSources(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		source string
 		ok     bool
@@ -427,6 +433,7 @@ func TestTofuModuleSources(t *testing.T) {
 // TestTofuModuleSourceParams names the query parameter it refuses,
 // decoded, with the module and the file and line of its source.
 func TestTofuModuleSourceParams(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ query, param string }{
 		{"?checksum=%2573ha256%253Aab", "checksum"},
 		{"?ref=v1&%2543hecksum=x", "Checksum"},
@@ -450,6 +457,7 @@ func TestTofuModuleSourceParams(t *testing.T) {
 // expression, which tofu init evaluates, before OpenTofu runs: Writ could
 // not know which local directory to gather. Only that stack is refused.
 func TestTofuModuleSourceExpression(t *testing.T) {
+	t.Parallel()
 	files := tofuRepo()
 	files["infra/app/main.tf"] = forgetest.File{Content: "terraform {\n  backend \"http\" {}\n}\n\nvariable \"module_path\" {\n  default = \"../modules/cert\"\n}\n\nmodule \"cert\" {\n  source = var.module_path\n}\n"}
 	snap := readTofu(t, files)
@@ -470,6 +478,7 @@ func TestTofuModuleSourceExpression(t *testing.T) {
 // repository's path through a symbolic link, because the forge refuses a
 // tree that holds one.
 func TestTofuModuleThroughASymlink(t *testing.T) {
+	t.Parallel()
 	files := tofuRepo()
 	files["infra/app/main.tf"] = forgetest.File{Content: "terraform {\n  backend \"http\" {}\n}\n\nmodule \"x\" {\n  source = \"./outside/x\"\n}\n"}
 	files["infra/app/outside"] = forgetest.File{Content: "/etc", Mode: "120000"}
@@ -485,6 +494,7 @@ func TestTofuModuleThroughASymlink(t *testing.T) {
 // that stack alone, naming the file, while discovery and the other stack
 // go on.
 func TestTofuLargeFiles(t *testing.T) {
+	t.Parallel()
 	t.Run("an artifact over the limit on one source file", func(t *testing.T) {
 		files := tofuRepo()
 		zip := strings.Repeat("z", 1<<20+1)
@@ -574,6 +584,7 @@ func TestTofuLargeFiles(t *testing.T) {
 // other code files OpenTofu reads there, .tofu and override files, have
 // their module calls checked. Only that stack is refused.
 func TestTofuModuleCalls(t *testing.T) {
+	t.Parallel()
 	escape := "module \"escape\" {\n  source = \"/abs/host/path\"\n}\n"
 	for _, tc := range []struct {
 		name, path, text, want string
@@ -611,6 +622,7 @@ func TestTofuModuleCalls(t *testing.T) {
 // its files: the code of a stack counts against that stack's limits only,
 // so the commit is read and the stack gathered.
 func TestTofuCodeElsewhere(t *testing.T) {
+	t.Parallel()
 	files := tofuRepo()
 	for i := range 17 {
 		files[fmt.Sprintf("infra/unrelated/f%02d.tf", i)] = forgetest.File{Content: "#" + strings.Repeat("x", 1<<20-2) + "\n"}
@@ -630,6 +642,7 @@ func TestTofuCodeElsewhere(t *testing.T) {
 // held count against c's limits as the files it reads do, so c is refused
 // as it is on a fresh snapshot.
 func TestTofuSourcesCountsHeldFiles(t *testing.T) {
+	t.Parallel()
 	data := strings.Repeat("d", 1100)
 	stackTF := func(mods ...string) string {
 		s := "terraform {\n  backend \"http\" {}\n}\n"

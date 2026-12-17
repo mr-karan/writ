@@ -19,6 +19,7 @@ import (
 // the index, the mark, and the audit row, and the timer's list of stacks
 // on S3 leaves the stack@env out.
 func TestMigrateState(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

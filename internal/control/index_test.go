@@ -23,6 +23,7 @@ func indexWrite(stack string, version int64, rows ...control.IndexRow) control.I
 // version than the one they came from, and the stacks whose newest state
 // is ahead of their index are the ones a refresh reads.
 func TestStateIndex(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -89,6 +90,7 @@ func TestStateIndex(t *testing.T) {
 // wrote and with no other, go when their version goes, and a stale stack
 // whose newest version has them comes before one whose has none.
 func TestIndexSecrets(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -129,6 +131,7 @@ func TestIndexSecrets(t *testing.T) {
 // A read of the run's state versions that fails is reported as that
 // failure, not as a failed commit of no versions.
 func TestPutIndexSecretsReadFails(t *testing.T) {
+	t.Parallel()
 	s, loc := controltest.Open(t, controltest.Postgres)
 	ctx := context.Background()
 	l := newLifecycle(t, s)

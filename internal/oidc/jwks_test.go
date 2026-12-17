@@ -28,6 +28,7 @@ func keySetJSON(keys ...map[string]string) []byte {
 }
 
 func TestParseKeySet(t *testing.T) {
+	t.Parallel()
 	good := rsaJWK(t, "a", 2048)
 	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	pt, _ := ec.PublicKey.Bytes()

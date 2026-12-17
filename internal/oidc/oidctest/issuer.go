@@ -117,8 +117,18 @@ type grant struct {
 // stops when the test ends.
 func New(t testing.TB) *Issuer {
 	t.Helper()
-	return NewWithKeys(t, NewRSAKey(t, "rsa-1", 2048), NewECKey(t, "ec-1"))
+	defaultKeys.Do(func() {
+		rsaKey, ecKey = NewRSAKey(t, "rsa-1", 2048), NewECKey(t, "ec-1")
+	})
+	return NewWithKeys(t, rsaKey, ecKey)
 }
+
+// The keys of every issuer New starts, made once for each test binary,
+// because an RSA key is slow to make under the race detector.
+var (
+	defaultKeys   sync.Once
+	rsaKey, ecKey Key
+)
 
 // NewWithKeys starts an issuer that publishes keys, so tests that start
 // many issuers can share keys made once.

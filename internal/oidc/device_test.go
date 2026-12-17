@@ -12,6 +12,7 @@ import (
 )
 
 func TestDeviceSignIn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	is := oidctest.New(t)
 	is.SetPerson(oidctest.GitLabPerson())
@@ -53,6 +54,7 @@ func TestDeviceSignIn(t *testing.T) {
 }
 
 func TestDeviceSlowDown(t *testing.T) {
+	t.Parallel()
 	is := oidctest.New(t)
 	is.SetPerson(oidctest.GitLabPerson())
 	p := newProvider(t, is, false)
@@ -73,6 +75,7 @@ func TestDeviceSlowDown(t *testing.T) {
 }
 
 func TestDeviceRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("denied", func(t *testing.T) {
 		is := oidctest.New(t)
@@ -156,6 +159,7 @@ func TestDeviceRefusals(t *testing.T) {
 // A sign-in in the browser may start while a device login polls the token
 // endpoint; under -race the two must not touch the same client config.
 func TestDeviceLoginBesideBrowserSignIn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	is := oidctest.New(t)
 	is.SetPerson(oidctest.GitLabPerson())

@@ -63,6 +63,7 @@ func (l *lifecycle) madePlan(stack, ref, commit string, at time.Time, noRefresh 
 // plan's own stack@env made after it, none for the newest plan of a
 // stack, and none for a request with no plan of its own.
 func TestNewerPlansAgree(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -156,6 +157,7 @@ func TestNewerPlansAgree(t *testing.T) {
 // commit first. A later plan of the same commit, or of a commit Writ read
 // later, still replaces it.
 func TestNewerPlanOfOlderCommit(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

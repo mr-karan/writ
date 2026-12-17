@@ -15,6 +15,7 @@ import (
 )
 
 func TestFailedDriftCheckBecomesDue(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		s, _ := controltest.Open(t, e)
@@ -57,6 +58,7 @@ func TestFailedDriftCheckBecomesDue(t *testing.T) {
 // DriftOverview lists what DriftStacks lists, counts every stack@env the
 // caller may read, and gives each environment its own alerts and limit.
 func TestDriftOverview(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		s, loc := controltest.Open(t, e)
@@ -170,6 +172,7 @@ func TestDriftOverview(t *testing.T) {
 // branch's plan, a check that found the stack, or a default branch that
 // lists it.
 func TestUntrackUnheld(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		raw := controltest.Raw(t, loc)
@@ -284,6 +287,7 @@ func TestUntrackUnheld(t *testing.T) {
 }
 
 func TestUntrackMissingState(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, backend, destinationEnv, forward string
 		indexVersion, migratedSerial           int64
@@ -481,6 +485,7 @@ func assertDriftAudit(t *testing.T, loc, stack, kind, reason string) {
 }
 
 func TestRetirementAndApply(t *testing.T) {
+	t.Parallel()
 	for _, overlap := range []bool{false, true} {
 		t.Run(map[bool]string{false: "apply resumes drift", true: "overlapping apply prevents retirement"}[overlap], func(t *testing.T) {
 			each(t, func(t *testing.T, s *control.Store, _ string) {
@@ -526,6 +531,7 @@ func TestRetirementAndApply(t *testing.T) {
 }
 
 func TestResumeDriftKeepsLaterRetirement(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := t.Context()
 		if err := s.BeginDrift(ctx, "check", "prod", "app", t0); err != nil {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestNotificationStatus(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -87,6 +88,7 @@ func TestNotificationStatus(t *testing.T) {
 }
 
 func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		s, err := control.Open(ctx, control.Options{Location: e.New(t)})
@@ -148,6 +150,7 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 }
 
 func TestPeekNotificationStatusesDistinguishesMissingGrant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	loc := controltest.Postgres.New(t)
 	if _, err := control.PeekNotificationStatuses(ctx, loc); !errors.Is(err, control.ErrNotMigrated) {

@@ -17,6 +17,7 @@ func TestShortDuration(t *testing.T) {
 }
 
 func TestFormatBytes(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[int64]string{
 		16 << 20:  "16 MiB",
 		1 << 20:   "1 MiB",

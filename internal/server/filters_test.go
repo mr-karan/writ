@@ -16,6 +16,7 @@ import (
 )
 
 func TestPlansAndRunsAPIFilters(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		p1, _ := f.planCommit(driftFiles(), "main")
@@ -123,6 +124,7 @@ func TestPlansAndRunsAPIFilters(t *testing.T) {
 }
 
 func TestAuditResultAPI(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		// Trigger one allowed request and one refused request.
@@ -172,6 +174,7 @@ func TestAuditResultAPI(t *testing.T) {
 }
 
 func TestDriftCheckMaskedValuesAndListStripping(t *testing.T) {
+	t.Parallel()
 	f := driftFixtureOn(t, controltest.SQLite, &fakeTofu{plan: driftPlan(true)})
 	f.srv.LookForDrift(time.Hour)
 	var driftRef string

@@ -107,6 +107,7 @@ func TestApplyGateVerdicts(t *testing.T) {
 // TestNoGrantVerdict holds a permission refusal to what is missing, where,
 // and what to ask an administrator for.
 func TestNoGrantVerdict(t *testing.T) {
+	t.Parallel()
 	pol := authz.Policy{Grants: []authz.Grant{
 		{Teams: []string{"ops"}, Stacks: []string{"app"}, Envs: []string{"prod"}, Can: []authz.Op{authz.Apply}, Risks: []string{authz.RiskCreate}},
 		{Teams: []string{"ops"}, Stacks: []string{"app"}, Envs: []string{"prod"}, Can: []authz.Op{authz.Apply}, Risks: []string{authz.RiskUpdate}},

@@ -18,6 +18,7 @@ import (
 )
 
 func TestStateMovesRecordedAsMigration(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, _ *control.Store, loc string) {
 		raw := controltest.Raw(t, loc)
 		var name string
@@ -54,6 +55,7 @@ func v4(t *testing.T, loc string) *sqldb.DB {
 // it did, a v4 plan by GITLAB.example.com:443/user/1001 stayed pending,
 // and gitlab.example.com/user/1001, the same person, approved it.
 func TestMigrationExpiresV4Plans(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -124,6 +126,7 @@ func TestMigrationExpiresV4Plans(t *testing.T) {
 // owner: it reads as before, and a process's first sweep fails it if it
 // was left applying.
 func TestMigrateApplyRequests(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -178,6 +181,7 @@ func TestMigrateApplyRequests(t *testing.T) {
 // Migration 9 numbers the plans of each stack@env by requested_at, then
 // ref, and a plan made after it takes the next number of its stack@env.
 func TestMigratePlanSeq(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -245,6 +249,7 @@ func TestMigratePlanSeq(t *testing.T) {
 // Migration 0016 drops the tables only the Writ language and its change
 // watcher used, rows and all, and keeps every other row.
 func TestMigrateDropsLanguageTables(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -309,6 +314,7 @@ func TestMigrateDropsLanguageTables(t *testing.T) {
 // from before keep their statuses, their approvals and runs, and the
 // CHECK still refuses a status the lifecycle does not know.
 func TestMigratePlanNoChanges(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -422,6 +428,7 @@ func TestMigratePlanNoChanges(t *testing.T) {
 // which --check printed as SQLSTATE 42P01. An empty database, before any
 // migration, says the same.
 func TestPeekBeforeTheMigration(t *testing.T) {
+	t.Parallel()
 	if controltest.Default().Name != "postgres" {
 		t.Skip("the peek reads Postgres only")
 	}
@@ -467,6 +474,7 @@ func TestPeekBeforeTheMigration(t *testing.T) {
 }
 
 func TestOpenForRekeyRequiresMatchingMigrations(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, engine controltest.Engine) {
 		for _, tc := range []struct {
 			name, query, want string
@@ -503,6 +511,7 @@ func TestOpenForRekeyRequiresMatchingMigrations(t *testing.T) {
 // and a rejected plan stays rejected. A plan event takes ready in place of
 // pending or approved, except an approval's, which keeps both.
 func TestMigratePlanPreview(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)

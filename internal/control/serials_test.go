@@ -17,6 +17,7 @@ import (
 // serial an apply wrote or passed through is the apply's, and any other
 // unseen serial is a write outside Writ.
 func TestJudgeSerial(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		judge := func(lineage string, serial int64) control.Judged {
@@ -100,6 +101,7 @@ func TestJudgeSerial(t *testing.T) {
 // A refresh reads the stacks on S3 that an apply of writ serve wrote,
 // from the newest such apply, and none whose apply runs now.
 func TestS3Stacks(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -137,6 +139,7 @@ func TestS3Stacks(t *testing.T) {
 // there are: those never checked come first, then those checked longest
 // ago, so stacks past the first limit are not left out.
 func TestS3StacksTakeTurns(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		const stacks, limit = 7, 3
@@ -179,6 +182,7 @@ func TestS3StacksTakeTurns(t *testing.T) {
 // reads of its stack@env, and a read again of a serial keeps its writer
 // and its sealed secrets.
 func TestSerialReads(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		put := func(stack string, v control.StateSerial, secrets []byte) int64 {
@@ -212,6 +216,7 @@ func TestSerialReads(t *testing.T) {
 // wrote and indexed lineage B, and ends after it, does not replace B's
 // index, and a later read of an older serial does.
 func TestS3Index(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		read := func(lineage string, serial int64, run string) int64 {
@@ -294,6 +299,7 @@ func TestS3Index(t *testing.T) {
 // apply overlapped, running or ended since the read started, records
 // nothing and takes no place.
 func TestObserveSerial(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -361,6 +367,7 @@ func TestObserveSerial(t *testing.T) {
 // check: the check runs only once the read holds the stack@env's row,
 // which an apply's own record of its serial takes too.
 func TestObserveSerialWaitsForTheStack(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -410,6 +417,7 @@ func TestObserveSerialWaitsForTheStack(t *testing.T) {
 // Drift on a stack on S3 is kept on its index record: an index that
 // replaces the rows keeps the mark, and newer drift replaces it.
 func TestMarkDrift(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		observe := func(serial int64, at time.Time) int64 {
@@ -447,6 +455,7 @@ func TestMarkDrift(t *testing.T) {
 // on S3 and of its state versions on the http backend, and no row that
 // has none or is of another stack.
 func TestSecretSets(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -504,6 +513,7 @@ func TestSecretSets(t *testing.T) {
 // Once another read tracks it, such a plan's read is recorded and judged
 // as any other.
 func TestObserveSerialNotAtHead(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		observe := func(serial int64, at time.Time, notAtHead bool) (control.Judged, int64) {

@@ -67,6 +67,7 @@ func addPlan(addr string) func() (tofu.Plan, error) {
 // post-merge default-branch planning, apply, and post-apply re-planning,
 // plus write-back comment links and zero Git host calls during reads.
 func TestMergeRequestLifecycle(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, true, "")
 	planStack := func(sha, branch, stack string, mr int) server.RemotePlan {
@@ -187,6 +188,7 @@ func TestMergeRequestLifecycle(t *testing.T) {
 // with no write token (zero rows in merge_request_plans), both before and
 // after merge, on GitLab and on GitHub.
 func TestMergeRequestWithoutWriteToken(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, false, "")
 
@@ -209,6 +211,7 @@ func TestMergeRequestWithoutWriteToken(t *testing.T) {
 // TestMergeRequestStates verifies applied, failed, expired, and superseded
 // plans, and that actionable plans come before unchanged stacks.
 func TestMergeRequestStates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, false, "", func(o *server.Options) {
@@ -301,6 +304,7 @@ func TestMergeRequestStates(t *testing.T) {
 // - two repositories (GitLab and GitHub) with the same number never mix,
 // - bad numbers in the URL return 404.
 func TestMergeRequestPermissionsAndIsolation(t *testing.T) {
+	t.Parallel()
 	extra := `
 team "app_only" {
   issuer = "gitlab"
@@ -452,6 +456,7 @@ grant {
 // for GET /v1/repos/{name}/merge-requests/{number} stays flat as commits and
 // stacks grow.
 func TestMergeRequestQueryCountFlat(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, false, "")
 	ctx := context.Background()

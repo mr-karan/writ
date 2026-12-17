@@ -52,6 +52,7 @@ func policyRefs(t *testing.T, s *control.Store, f control.PolicyPlanFilter) []st
 // by cursor; leaves out a request that is the same plan as an older one;
 // and loses a plan's rows when Prune deletes the plan.
 func TestPolicyPlans(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		cfg, err := s.RecordConfig(ctx, "{}", "https://writ.example.com", "test", policy(), t0)
@@ -119,6 +120,7 @@ func TestPolicyPlans(t *testing.T) {
 // none for a set that passed, a decision with no results, or a request
 // that is the same plan as an older one.
 func TestMigratePlanPolicy(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		ctx := context.Background()
 		loc := e.New(t)
@@ -193,6 +195,7 @@ func TestMigratePlanPolicy(t *testing.T) {
 }
 
 func TestPolicyRuleHitsAndMigration(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		cfg, err := s.RecordConfig(ctx, "{}", "https://writ.example.com", "test", policy(), t0)

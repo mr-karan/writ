@@ -13,6 +13,7 @@ import (
 // TestSupersededViewForms verifies every form of superseded_why renders as
 // one readable sentence and links run/plan IDs only when verified readable.
 func TestSupersededViewForms(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)

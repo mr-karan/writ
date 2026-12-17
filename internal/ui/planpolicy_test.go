@@ -11,6 +11,7 @@ import (
 // TestLinkMessage keeps a policy message from linking to a resource it
 // does not name.
 func TestLinkMessage(t *testing.T) {
+	t.Parallel()
 	changes := map[string]string{
 		"aws_instance.web":          "#web",
 		"aws_instance.web_old":      "#old",
@@ -39,6 +40,7 @@ func TestLinkMessage(t *testing.T) {
 }
 
 func TestExplainPolicy(t *testing.T) {
+	t.Parallel()
 	sets := []server.PolicySetInfo{{Name: "base", Rules: []server.PolicyRuleInfo{{Name: "warn_tags", Title: "Tag it", Description: "Owners need tags."}}},
 		{Name: "extra", Rules: []server.PolicyRuleInfo{{Name: "warn_tags", Title: "Another set's rule"}}}}
 	p := policyView{Results: []policyResult{
@@ -61,6 +63,7 @@ func TestExplainPolicy(t *testing.T) {
 // TestChangeLinks follows a change to the page of the plan that lists it,
 // which is another one when the list is long or filtered.
 func TestChangeLinks(t *testing.T) {
+	t.Parallel()
 	doc := &mask.Plan{}
 	for i := range changesPerPage + 1 {
 		doc.ResourceChanges = append(doc.ResourceChanges, mask.ResourceChange{Address: fmt.Sprintf("random_pet.p%03d", i), Mode: "managed", Change: mask.Change{Actions: []string{"create"}}})

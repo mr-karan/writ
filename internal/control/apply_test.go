@@ -75,6 +75,7 @@ func (l *lifecycle) begin(id, run, override string, now time.Time) (control.Run,
 // plan by its ref and carries that plan's policy decision. A superseded
 // plan still reads as itself and refuses apply.
 func TestSamePlanRequests(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -137,6 +138,7 @@ func TestSamePlanRequests(t *testing.T) {
 }
 
 func TestBeginApply(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -175,6 +177,7 @@ func TestBeginApply(t *testing.T) {
 // An apply of a plan that expired, or whose state changed after it was
 // requested, is refused, and the plan becomes expired or superseded.
 func TestStalePlans(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -251,6 +254,7 @@ func TestStalePlans(t *testing.T) {
 }
 
 func TestFailApplying(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -277,6 +281,7 @@ func TestFailApplying(t *testing.T) {
 // one status the lifecycle allows, with at most one run of it, and a run
 // Concurrent applies on one stack can start only one run.
 func TestApplyRaces(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -328,6 +333,7 @@ func TestApplyRaces(t *testing.T) {
 }
 
 func TestPruneLifecycle(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := t.Context()
 		l := newLifecycle(t, s)
@@ -357,6 +363,7 @@ func TestPruneLifecycle(t *testing.T) {
 // Runs lists an environment's runs, or one stack's, newest first, up to
 // a limit, and says when it left older ones out. It reads no document.
 func TestRuns(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -412,6 +419,7 @@ func TestRuns(t *testing.T) {
 // A plan and a run keep the network document of their run as it was
 // given, and a run that had none reads as none.
 func TestNetworkRecord(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -453,6 +461,7 @@ func TestNetworkRecord(t *testing.T) {
 // rejected and never applies, and a ready plan's timeline keeps the event
 // of its past approval as it was.
 func TestHistoricalPlanStatuses(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

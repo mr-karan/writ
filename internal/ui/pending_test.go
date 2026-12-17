@@ -24,6 +24,7 @@ import (
 )
 
 func TestPendingFiltersAndOwnership(t *testing.T) {
+	t.Parallel()
 	ghe := oidctest.New(t)
 	gheIssuer := ghe.ServeAt("/_services/token")
 	gh := forgetest.GitHubHandler("github_pat_UITEST_read_0123456789")

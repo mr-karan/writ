@@ -72,6 +72,7 @@ func exactSQL(r *control.Readable) bool {
 // keep at all, so a plan of an environment or stack the scope does not
 // give can come back only if the SQL let it through.
 func TestPlansReadable(t *testing.T) {
+	// Not parallel: it sets a bound every store of the package reads.
 	rows := readableRows(150)
 	control.SetListBounds(t, 1, 5000)
 	each(t, func(t *testing.T, s *control.Store, loc string) {
@@ -123,6 +124,7 @@ func TestPlansReadable(t *testing.T) {
 // with a cursor, and the pages together still list each matching plan
 // once, in order.
 func TestPlansScanBound(t *testing.T) {
+	// Not parallel: it sets a bound every store of the package reads.
 	rows := readableRows(90)
 	control.SetListBounds(t, 1, 3)
 	each(t, func(t *testing.T, s *control.Store, loc string) {
@@ -160,6 +162,7 @@ func TestPlansScanBound(t *testing.T) {
 // TestRunsReadable lists runs of every environment and of one under each
 // scope, and holds each list and its more to a model.
 func TestRunsReadable(t *testing.T) {
+	// Not parallel: it sets a bound every store of the package reads.
 	rows := readableRows(60)
 	control.SetListBounds(t, 1, 5000)
 	each(t, func(t *testing.T, s *control.Store, loc string) {
@@ -220,6 +223,7 @@ func TestRunsReadable(t *testing.T) {
 // to three parts to authz.MatchStack over names of up to three parts, on
 // each engine: Postgres's ~ and the regexp function SQLite runs.
 func TestPatternRegexpInSQL(t *testing.T) {
+	t.Parallel()
 	parts := []string{"a", "b", "ab", "a.b", "aXb", "a-b", "é"}
 	var names, patterns []string
 	level := []string{""}

@@ -50,6 +50,7 @@ func authorize(t *testing.T, is *oidctest.Issuer, u string) (code, state string)
 }
 
 func TestProviderSignIn(t *testing.T) {
+	t.Parallel()
 	is := oidctest.New(t)
 	is.SetPerson(oidctest.GitLabPerson())
 	p := newProvider(t, is, true)
@@ -90,6 +91,7 @@ func TestProviderSignIn(t *testing.T) {
 }
 
 func TestProviderRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		edit     func(map[string]any)
@@ -144,6 +146,7 @@ func TestProviderRefusals(t *testing.T) {
 }
 
 func TestProviderWrongSecret(t *testing.T) {
+	t.Parallel()
 	is := oidctest.New(t)
 	is.SetPerson(oidctest.GitLabPerson())
 	p := newProvider(t, is, false)
@@ -161,6 +164,7 @@ func TestProviderWrongSecret(t *testing.T) {
 }
 
 func TestProviderWithoutS256(t *testing.T) {
+	t.Parallel()
 	is := oidctest.New(t)
 	is.SetNoS256(true)
 	if p := newProvider(t, is, false); p.S256 {
@@ -169,6 +173,7 @@ func TestProviderWithoutS256(t *testing.T) {
 }
 
 func TestVerifierRefusesPeopleIssuer(t *testing.T) {
+	t.Parallel()
 	is := oidctest.New(t)
 	ref := oidc.New(oidc.Options{}).Add(context.Background(), oidc.Issuer{Name: "sso", Kind: oidc.People, URL: is.URL, Client: is.Client()})
 	if ref == nil || ref.Reason() != oidc.ReasonPeopleIssuer {

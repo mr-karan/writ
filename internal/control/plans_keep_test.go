@@ -62,6 +62,7 @@ func seedKeepPlans(t *testing.T, s *control.Store, loc string, rows []keepRow) *
 // keeps plans and the pass that reads them. No plan that stays pending may
 // be skipped.
 func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		raw := seedKeepPlans(t, s, loc, []keepRow{
@@ -109,6 +110,7 @@ func TestPlansKeepHoldsThePageThroughAStatusChange(t *testing.T) {
 // the limit. With keep true for all, every page and cursor must equal those
 // of the list with no keep, which reads in one pass.
 func TestPlansKeepPagesAsTheModel(t *testing.T) {
+	// Not parallel: it sets a bound every store of the package reads.
 	var rows []keepRow
 	statuses := []string{"ready", "preview", "planning", "applying", "failed", "applied", "refused", "superseded"}
 	for i := range 60 {
@@ -228,6 +230,7 @@ func refsOf(ps []control.Plan) []string {
 // A list reads a plan without its document and text, whether it filters
 // in SQL or with Keep, and reads everything else as Plan reads it.
 func TestListedPlanHasNoDocument(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		cfg, err := s.RecordConfig(ctx, "{}", "u", "test", policy(), t0)

@@ -23,6 +23,7 @@ import (
 // Finding 1: Plans and Runs must never open on an untabbed idle environment,
 // and when nothing is live anywhere they must open on the All tab.
 func TestListEnvZeroScoreAndIdleFirst(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, `
 env "alpha" {
   key = "staging.key"
@@ -75,6 +76,7 @@ grant {
 // idle one) and show its tab, while refusing unreadable or nonexistent
 // environments with the exact same message.
 func TestOverviewAndStacksIdleEnv(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, `
 env "secret" {
   key = "staging.key"
@@ -134,6 +136,7 @@ grant {
 // replacing run and plan when readable, handles every form of superseded_why,
 // and never links an ID the reader may not open.
 func TestSupersededPlanNote(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, `
 grant {
   teams = ["platform"]
@@ -192,6 +195,7 @@ grant {
 // Finding 4: Getting started marks First apply done once any run has applied,
 // removes the stray space before the full stop, and explains stack counts.
 func TestGettingStartedAppliedAndCounts(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	b := f.browser()
 	b.signIn("/ui/start")
@@ -242,6 +246,7 @@ func TestGettingStartedAppliedAndCounts(t *testing.T) {
 // Finding 7: Ready plan blocked by an apply-time policy rule says the block is
 // at apply time and shows the blocking rule under its title, linked to Policies.
 func TestApplyTimePolicyBlockedPlan(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "window.rego"), []byte(`package main
 
@@ -301,6 +306,7 @@ grant {
 // updates them on the 30s timer, while absolute and duration <time> elements
 // are never marked.
 func TestRelativeTimeAttributesAndScript(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	id := f.planMain()
 	b := f.browser()
@@ -354,6 +360,7 @@ func TestRelativeTimeAttributesAndScript(t *testing.T) {
 // Finding 9: Environment tabs show a CSS overflow cue without JS and writ.js
 // scrolls the active tab into view without moving the page.
 func TestEnvTabsOverflowCSSAndScrollJS(t *testing.T) {
+	t.Parallel()
 	css, err := os.ReadFile("static/writ.css")
 	if err != nil {
 		t.Fatal(err)
@@ -372,6 +379,7 @@ func TestEnvTabsOverflowCSSAndScrollJS(t *testing.T) {
 
 // Finding 10: Stacks environment tabs preserve the name filter (?find=).
 func TestStacksTabsKeepFindFilter(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	f.planMain()
 	b := f.browser()
@@ -397,6 +405,7 @@ func TestStacksTabsKeepFindFilter(t *testing.T) {
 // Runs Env nowrap, diff copy button container constraint, Settings MiB/days,
 // repo "by config config", Stacks empty text, repo "all N environments".
 func TestSmallAuditFixes(t *testing.T) {
+	t.Parallel()
 	cssBytes, err := os.ReadFile("static/writ.css")
 	if err != nil {
 		t.Fatal(err)

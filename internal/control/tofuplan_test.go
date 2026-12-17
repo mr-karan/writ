@@ -80,6 +80,7 @@ func savedOf(t *testing.T, s *control.Store, id string) []byte {
 // of its stack@env and the stack's state is still the version it read.
 // Each refusal supersedes the plan and deletes its saved plan.
 func TestTofuStalePlans(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		l := newLifecycle(t, s)
 		var stale *control.StaleError
@@ -152,6 +153,7 @@ func TestTofuStalePlans(t *testing.T) {
 // Two plans of one stack@env requested in the same millisecond still have
 // an order: the one made first cannot begin, and the other can.
 func TestTofuStalePlanSameMillisecond(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		l := newLifecycle(t, s)
 		older := l.tofuPlan("app", t0, 0)
@@ -188,6 +190,7 @@ func holdState(t *testing.T, s *control.Store, stack, run string) []byte {
 // no process runs, keeps those of a run that applies, and audits each
 // lock it releases. A new apply of the stack then takes its lock.
 func TestRecoveryEndsState(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -258,6 +261,7 @@ func TestRecoveryEndsState(t *testing.T) {
 // the new lock with no token, and no expiry releases a lock. SQLite runs
 // one writer at a time, so there the end follows the lock.
 func TestEndStateAfterLockInFlight(t *testing.T) {
+	t.Parallel()
 	at := t0.Add(time.Minute)
 	cases := []struct {
 		name string
@@ -387,6 +391,7 @@ func TestEndStateAfterLockInFlight(t *testing.T) {
 // so a token that the plan's own end of its state access left is gone
 // once the plan reads as ended.
 func TestFinishPlanEndsState(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)

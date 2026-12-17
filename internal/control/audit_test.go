@@ -26,6 +26,7 @@ func requests(rows []control.Entry) string {
 }
 
 func TestAuditRowsFilters(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		l := newLifecycle(t, s)
@@ -96,6 +97,7 @@ func TestAuditRowsFilters(t *testing.T) {
 // Pages follow each other with no row twice or missing, rows of the same
 // millisecond included, and rows Keep drops take no place.
 func TestAuditRowsPages(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		names := "abcdefghij"
@@ -144,6 +146,7 @@ func TestAuditRowsPages(t *testing.T) {
 // A filter with no limit reads a page of AuditLimit rows, with and
 // without Keep, and a cursor to the rest.
 func TestAuditRowsDefaultLimit(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		for i := range control.AuditLimit + 1 {
@@ -173,6 +176,7 @@ func TestAuditRowsDefaultLimit(t *testing.T) {
 // A caller that may see none of the rows reads at most AuditScan of them
 // for one page, and gets a cursor past them.
 func TestAuditRowsScanIsBounded(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
 		ctx := context.Background()
 		db := controltest.Raw(t, loc)
@@ -205,6 +209,7 @@ func TestAuditRowsScanIsBounded(t *testing.T) {
 // A row that names more stacks than one statement writes, one of them
 // twice, is found under each of them, the first and the last included.
 func TestAuditRowOfManyStacks(t *testing.T) {
+	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, _ string) {
 		ctx := context.Background()
 		stacks := []string{"stack-0000"}

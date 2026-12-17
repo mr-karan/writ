@@ -94,6 +94,7 @@ func TestPendingApplies(t *testing.T) {
 // (including a matching display name with a different person id), an old row
 // with no stored author, and two forges whose users share numeric id 1001.
 func TestPendingYoursAndMergeAuthor(t *testing.T) {
+	t.Parallel()
 	ghe := oidctest.New(t)
 	gheIssuer := ghe.ServeAt("/_services/token")
 	gh := forgetest.GitHubHandler(githubToken)

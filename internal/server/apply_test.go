@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/forge/forgetest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
 	"github.com/mr-karan/writ/internal/server"
@@ -136,11 +137,7 @@ func devServerWithOptions(t *testing.T, r *fakeTofu, setup func(*server.Options)
 	if err := os.WriteFile(tokenFile, []byte(gitlabToken+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := control.Open(ctx, control.Options{Location: filepath.Join(data, "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(store.Close)
+	store := controltest.OpenSQLiteAt(t, filepath.Join(data, "control.db"))
 	cfg := server.DevConfig(server.DevOptions{URL: "http://127.0.0.1:1", Listen: "127.0.0.1:1", Database: filepath.Join(data, "control.db"), Data: data})
 	cfg.Forges = []server.Forge{{Name: "gitlab", Kind: control.GitLab, URL: is.URL, ReadTokenFile: tokenFile, CAFile: ca}}
 	for _, edit := range edits {

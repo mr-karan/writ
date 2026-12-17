@@ -15,6 +15,7 @@ import (
 )
 
 func TestMergeRequestPageAndLinks(t *testing.T) {
+	t.Parallel()
 	extra := `
 team "net_only" {
   issuer = "sso"

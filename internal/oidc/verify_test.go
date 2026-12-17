@@ -84,6 +84,7 @@ func with(base map[string]any, edits map[string]any) map[string]any {
 }
 
 func TestVerifyChecks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oidc.GitLabCI)
 	rsaKey, ecKey := f.key("rsa-1"), f.key("ec-1")
 	now := f.clock.Now()
@@ -168,6 +169,7 @@ func TestVerifyChecks(t *testing.T) {
 }
 
 func TestGitHubClaims(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oidc.GitHubActions)
 	good := oidctest.GitHubJob(f.is.URL, audience, f.clock.Now())
 	if _, err := f.v.Verify(context.Background(), oidctest.Sign(f.key("rsa-1"), good)); err != nil {
@@ -185,6 +187,7 @@ func TestGitHubClaims(t *testing.T) {
 }
 
 func TestClaimValues(t *testing.T) {
+	t.Parallel()
 	c := oidc.Claims{
 		"s": json.RawMessage(`"4242"`), "b": json.RawMessage(`true`), "n": json.RawMessage(`7`),
 		"l": json.RawMessage(`["a", 1, {"x":1}]`), "o": json.RawMessage(`{"a":1}`), "z": json.RawMessage(`null`),
@@ -205,6 +208,7 @@ func TestClaimValues(t *testing.T) {
 }
 
 func TestKeyRotation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oidc.GitLabCI)
 	next := oidctest.NewRSAKey(t, "rsa-2", 2048)
 	f.is.SetKeys(next)
@@ -227,6 +231,7 @@ func TestKeyRotation(t *testing.T) {
 }
 
 func TestUnknownKidRefreshesOnceAMinute(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oidc.GitLabCI)
 	ghost := oidctest.NewRSAKey(t, "ghost", 2048)
 	before := f.is.Fetches()
@@ -251,6 +256,7 @@ func TestUnknownKidRefreshesOnceAMinute(t *testing.T) {
 }
 
 func TestKeySetSchedule(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		cache string
@@ -294,6 +300,7 @@ func TestKeySetSchedule(t *testing.T) {
 }
 
 func TestFailedRefreshKeepsLastSetForADay(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oidc.GitLabCI)
 	k := f.key("rsa-1")
 	f.is.SetFail(true)
@@ -329,6 +336,7 @@ func TestFailedRefreshKeepsLastSetForADay(t *testing.T) {
 }
 
 func TestDiscovery(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		issuer  string

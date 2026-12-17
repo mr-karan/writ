@@ -15,6 +15,7 @@ import (
 // set, which writ serve fetches as it starts, answer with an error body.
 // The error and the log keep the endpoint and the status, never the body.
 func TestStartDropsEchoedAnswers(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		endpoint oidctest.Endpoint
 		want     string

@@ -16,6 +16,7 @@ import (
 
 	"github.com/mr-karan/writ/internal/cli"
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/server"
 )
 
@@ -52,10 +53,7 @@ func Start(t testing.TB, o Options) *Server {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	store, err := control.Open(ctx, control.Options{Location: filepath.Join(data, "control.db")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := controltest.OpenSQLiteAt(t, filepath.Join(data, "control.db"))
 	b := make([]byte, 32)
 	rand.Read(b)
 	token := "writd_" + hex.EncodeToString(b)
@@ -64,7 +62,6 @@ func Start(t testing.TB, o Options) *Server {
 	cfg := server.DevConfig(server.DevOptions{URL: url, Listen: hs.Listener.Addr().String(), Database: filepath.Join(data, "control.db"), Data: data})
 	srv, err := server.New(ctx, server.Options{Config: cfg, Store: store, DevToken: token, DevUser: User, Version: "test", Log: o.Log})
 	if err != nil {
-		store.Close()
 		t.Fatal(err)
 	}
 	hs.Config.Handler = srv.Handler()
@@ -72,7 +69,6 @@ func Start(t testing.TB, o Options) *Server {
 	t.Cleanup(func() {
 		hs.Close()
 		srv.Close()
-		store.Close()
 	})
 	if err := cli.WriteDevClient(data, url, token, User); err != nil {
 		t.Fatal(err)
