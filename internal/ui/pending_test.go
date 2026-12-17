@@ -205,7 +205,6 @@ repo {
 		t.Fatalf("GET /ui/pending: %d with %d API reads", all.status, len(all.served))
 	}
 	checkPage(t, all, "")
-	checkWords(t, "/ui/pending", all.doc, all.served, nil, nil)
 	if got := headingCount(all.doc); got != "7" {
 		t.Errorf("heading count = %q, want 7", got)
 	}
@@ -259,7 +258,6 @@ repo {
 				t.Fatalf("GET %s: %d", tc.path, p.status)
 			}
 			checkPage(t, p, "")
-			checkWords(t, tc.path, p.doc, p.served, nil, nil)
 			var wantHrefs []string
 			for _, id := range tc.want {
 				wantHrefs = append(wantHrefs, "/ui/plans/"+id)

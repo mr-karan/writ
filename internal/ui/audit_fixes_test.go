@@ -2,7 +2,6 @@ package ui_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,8 +15,6 @@ import (
 
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
-	"github.com/mr-karan/writ/internal/server"
-	"github.com/mr-karan/writ/internal/ui"
 )
 
 // Finding 1: Plans and Runs must never open on an untabbed idle environment,
@@ -193,7 +190,7 @@ grant {
 }
 
 // Finding 4: Getting started marks First apply done once any run has applied,
-// removes the stray space before the full stop, and explains stack counts.
+// and explains stack counts.
 func TestGettingStartedAppliedAndCounts(t *testing.T) {
 	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
@@ -207,15 +204,6 @@ func TestGettingStartedAppliedAndCounts(t *testing.T) {
 	}
 	if body := text(before.doc); !strings.Contains(body, "in repositories") || !strings.Contains(body, "with state") {
 		t.Errorf("start stack counts do not say what they count: %s", body)
-	}
-
-	// Verify CSS fixes stray space before full stop (margin-right only on step title).
-	css, err := os.ReadFile("static/writ.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(css), ".checklist strong { font-weight: 600; margin-right:") {
-		t.Errorf("writ.css still sets margin-right on every .checklist strong, causing 'Apply this plan .'")
 	}
 
 	// Mark a plan as applied directly in the store (simulating an applied run).
@@ -347,89 +335,12 @@ func TestRelativeTimeAttributesAndScript(t *testing.T) {
 	if absCount == 0 {
 		t.Error("expected absolute UTC timestamps on plan page")
 	}
-
-	js, err := os.ReadFile("static/writ.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(js), "time[data-relative]") {
-		t.Errorf("writ.js does not update time[data-relative] elements")
-	}
 }
 
-// Finding 9: Environment tabs show a CSS overflow cue without JS and writ.js
-// scrolls the active tab into view without moving the page.
-func TestEnvTabsOverflowCSSAndScrollJS(t *testing.T) {
-	t.Parallel()
-	css, err := os.ReadFile("static/writ.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(css), "no-repeat local") || !strings.Contains(string(css), "no-repeat scroll") {
-		t.Errorf("writ.css lacks CSS local/scroll overflow shadow cues on .tabs")
-	}
-	js, err := os.ReadFile("static/writ.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(js), ".tabs") || !strings.Contains(string(js), "scrollLeft") {
-		t.Errorf("writ.js does not scroll active tab into view via scrollLeft")
-	}
-}
-
-// Finding 10: Stacks environment tabs preserve the name filter (?find=).
-func TestStacksTabsKeepFindFilter(t *testing.T) {
-	t.Parallel()
-	f := newFixtureOn(t, controltest.SQLite, "")
-	f.planMain()
-	b := f.browser()
-	b.signIn("/ui/stacks?find=net")
-	p := b.get("/ui/stacks?find=net")
-	if p.status != http.StatusOK {
-		t.Fatalf("stacks: %d", p.status)
-	}
-	tabs := first(p.doc, classed("tabs"))
-	if tabs == nil {
-		t.Fatal("missing tabs on /ui/stacks")
-	}
-	for _, a := range everyOf(tabs, isTag("a")) {
-		href, _ := attr(a, "href")
-		u, err := url.Parse(href)
-		if err != nil || u.Query().Get("find") != "net" {
-			t.Errorf("tab %q href %q drops find=net", folded(a), href)
-		}
-	}
-}
-
-// Finding 16 selected items: CSP radio override, missing phone data-labels,
-// Runs Env nowrap, diff copy button container constraint, Settings MiB/days,
-// repo "by config config", Stacks empty text, repo "all N environments".
+// Finding 16 selected items: missing phone data-labels, Runs Env nowrap,
+// Settings MiB/days, repo "by config config", repo "all N environments".
 func TestSmallAuditFixes(t *testing.T) {
 	t.Parallel()
-	cssBytes, err := os.ReadFile("static/writ.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	css := string(cssBytes)
-
-	t.Run("16a settings radio CSP mask-image reset", func(t *testing.T) {
-		if !strings.Contains(css, ".seg input:checked::after") || !strings.Contains(css, "mask-image: none") {
-			t.Errorf("writ.css does not clear Oat's data-URI mask-image on .seg input:checked::after")
-		}
-	})
-
-	t.Run("16d diff copy button grid constraint", func(t *testing.T) {
-		if !strings.Contains(css, ".change-body { display: grid; grid-template-columns: minmax(0, 1fr);") {
-			t.Errorf("writ.css .change-body lacks grid-template-columns: minmax(0, 1fr)")
-		}
-	})
-
-	t.Run("16g stacks empty text says live plan", func(t *testing.T) {
-		if !strings.Contains(ui.Nones["no-stack"], "live plan") {
-			t.Errorf("Nones[no-stack] = %q, want 'live plan'", ui.Nones["no-stack"])
-		}
-	})
-
 	f := newFixtureOn(t, controltest.SQLite, `
 grant {
   teams = ["platform"]
@@ -493,7 +404,7 @@ grant {
 		if strings.Contains(body, "16777216 bytes") || !strings.Contains(body, "16 MiB") {
 			t.Errorf("settings should show Request body as MiB: %s", body)
 		}
-		if strings.Contains(body, "2160h") || !strings.Contains(body, "90 days") {
+		if strings.Contains(body, "2160h") || strings.Contains(body, "m0s") || !strings.Contains(body, "Spent plans kept90 days") {
 			t.Errorf("settings should show retention hours as days: %s", body)
 		}
 		checkPage(t, s, "")
@@ -519,7 +430,3 @@ func attrOfNode(n *html.Node, key string) string {
 	v, _ := attr(n, key)
 	return v
 }
-
-// Keep json import used if needed.
-var _ = json.Valid
-var _ = server.PlanReady

@@ -216,8 +216,8 @@ func TestLoginWhoamiLogout(t *testing.T) {
 	token := sessionToken(t, l)
 	outs := []string{got}
 
-	// With no flag, no variable, and no writ.estate, the one session names
-	// the control plane.
+	// With no flag and no variable, the one session names the control
+	// plane.
 	out := &syncBuffer{}
 	if err := l.app(dir, out).Whoami(ctx, false); err != nil {
 		t.Fatalf("whoami: %v\n%s", err, out)

@@ -128,18 +128,6 @@ func TestTofuStalePlans(t *testing.T) {
 			t.Fatalf("the applied plan keeps its saved plan %q", saved)
 		}
 
-		// A plan of Writ's engine keeps its saved plan after it applies.
-		writ := l.plan("other", t0.Add(7*time.Minute), control.Ready)
-		if _, err := l.begin(writ, "RUN4", "", t0.Add(8*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.FinishRun(context.Background(), "RUN4", control.RunResult{Status: control.RunApplied, EndedAt: t0.Add(9 * time.Minute)}, l.entry("apply")); err != nil {
-			t.Fatal(err)
-		}
-		if saved := savedOf(t, s, writ); string(saved) != "saved" {
-			t.Fatalf("the Writ plan's saved plan is %q", saved)
-		}
-
 		var reason string
 		if err := controltest.Raw(t, loc).QueryRowContext(context.Background(), "SELECT reason FROM audit WHERE kind = 'state-write' AND run = 'OUTSIDE'").Scan(&reason); err != nil {
 			t.Fatal(err)

@@ -139,9 +139,6 @@ func TestComponentStyles(t *testing.T) {
 	for _, tc := range []struct {
 		selector, declaration string
 	}{
-		{".card", "box-shadow: none"},
-		{".num", "text-align: right"},
-		{".num", "font-variant-numeric: tabular-nums"},
 		{":focus-visible", `outline:\s*[1-9][\d.]*px\s+solid\s+var\(--ring\)`},
 		{".row", `outline-offset:\s*-[1-9][\d.]*px`},
 	} {

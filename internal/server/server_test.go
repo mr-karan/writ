@@ -388,8 +388,6 @@ func TestRefusals(t *testing.T) {
 		{"two stacks", f.token(nil), planRequest(func(m map[string]any) { m["stacks"] = []string{"a", "b"} }), nil, 400, "usage", "exactly one stack"},
 		{"bad stack name", f.token(nil), planRequest(func(m map[string]any) { m["stacks"] = []string{"../etc"} }), nil, 400, "usage", "stack name"},
 		{"a state location", f.token(nil), planRequest(func(m map[string]any) { m["state"] = "s3://other-bucket/estate" }), nil, 400, "usage", "unknown field"},
-		{"files of the stack", f.token(nil), planRequest(func(m map[string]any) { m["bundle"] = map[string]any{"format": "writ.bundle/v0"} }), nil, 400, "usage", `unknown field \"bundle\"`},
-		{"params", f.token(nil), planRequest(func(m map[string]any) { m["params"] = map[string]string{"a": "b"} }), nil, 400, "usage", `unknown field \"params\"`},
 		{"no source", f.token(nil), planRequest(func(m map[string]any) { delete(m, "source") }), nil, 400, "usage", "a plan needs source"},
 		{"wrong format", f.token(nil), planRequest(func(m map[string]any) { m["format"] = "writ.plan-request/v9" }), nil, 400, "usage", "format"},
 		{"not json", f.token(nil), strings.NewReader("{"), nil, 400, "usage", "not the JSON document"},
@@ -481,16 +479,13 @@ func TestReadsAndRoutes(t *testing.T) {
 	}
 }
 
-// A status filter names one of the API's statuses, never a name the
-// database stores.
+// A status filter names one of the API's statuses.
 func TestPlanStatusFilter(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, nil)
-	for _, status := range []string{"pending", "approved", "unknown"} {
-		r := f.do(http.MethodGet, "/v1/plans?status="+status, f.token(nil), nil)
-		if r.status != http.StatusBadRequest || !strings.Contains(string(r.body), status) || !strings.Contains(string(r.body), "ready") {
-			t.Errorf("status=%s: %d %s", status, r.status, r.body)
-		}
+	r := f.do(http.MethodGet, "/v1/plans?status=unknown", f.token(nil), nil)
+	if r.status != http.StatusBadRequest || !strings.Contains(string(r.body), "unknown") || !strings.Contains(string(r.body), "ready") {
+		t.Errorf("status=unknown: %d %s", r.status, r.body)
 	}
 }
 

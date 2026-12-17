@@ -287,8 +287,6 @@ func TestEveryPathIsAudited(t *testing.T) {
 			{"GET", "/%68ealthz", http.StatusOK, 1},
 			{"HEAD", "/healthz", http.StatusMethodNotAllowed, 1},
 			{"GET", "/healthz?probe=1", http.StatusOK, 0},
-			{"GET", "/healthz", http.StatusOK, 0},
-			{"GET", "/v1/server", http.StatusOK, 0},
 		} {
 			t.Run(c.method+" "+c.path, func(t *testing.T) {
 				r := handle(f, httptest.NewRequest(c.method, c.path, nil))

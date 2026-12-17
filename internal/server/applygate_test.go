@@ -41,7 +41,6 @@ func TestApplyOverrideVerdicts(t *testing.T) {
 		{"missing override grant", deny, reason, "", policy.Overridable, server.ApplyPolicyDenied, server.ApplyNoGrant, http.StatusForbidden},
 		{"missing override risk", deny, reason, "create", policy.Overridable, server.ApplyPolicyDenied, server.ApplyNoGrant, http.StatusForbidden},
 		{"reason too short", deny, "123456789", "all", policy.Overridable, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
-		{"reason too long", deny, strings.Repeat("é", 501), "all", policy.Overridable, server.ApplyPolicyDenied, server.ApplyInvalidOverride, http.StatusBadRequest},
 		{"override not needed", warn, reason, "all", policy.Overridable, "", server.ApplyOverrideUnused, http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

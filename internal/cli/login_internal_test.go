@@ -50,16 +50,8 @@ func live(token string) savedSession {
 }
 
 // The server is the first of --server, WRIT_SERVER, and the one session;
-// with none the dev control plane is next. A writ.estate names none.
+// with none the dev control plane is next.
 func TestServerPrecedence(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "writ.estate"), []byte(`{ server: "https://estate.example.com" }`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	stack := filepath.Join(root, "network")
-	if err := os.MkdirAll(stack, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	plain := t.TempDir()
 	tests := []struct {
 		name, dir, flag string
@@ -68,9 +60,8 @@ func TestServerPrecedence(t *testing.T) {
 		want, from      string
 		err             string
 	}{
-		{name: "flag", dir: stack, flag: "https://flag.example.com", env: map[string]string{"WRIT_SERVER": "https://env.example.com"}, want: "https://flag.example.com", from: "--server"},
-		{name: "variable", dir: stack, env: map[string]string{"WRIT_SERVER": "https://env.example.com"}, want: "https://env.example.com", from: "WRIT_SERVER"},
-		{name: "a writ.estate", dir: stack, sessions: map[string]savedSession{"https://session.example.com": live("a")}, want: "https://session.example.com", from: "your session"},
+		{name: "flag", dir: plain, flag: "https://flag.example.com", env: map[string]string{"WRIT_SERVER": "https://env.example.com"}, want: "https://flag.example.com", from: "--server"},
+		{name: "variable", dir: plain, env: map[string]string{"WRIT_SERVER": "https://env.example.com"}, want: "https://env.example.com", from: "WRIT_SERVER"},
 		{name: "one session", dir: plain, sessions: map[string]savedSession{"https://session.example.com": live("a")}, want: "https://session.example.com", from: "your session"},
 		{name: "an ended session counts for nothing", dir: plain, sessions: map[string]savedSession{"https://old.example.com": {Token: "x", EndsAt: t0.Add(-time.Minute)}}, want: ""},
 		{name: "two sessions", dir: plain, sessions: map[string]savedSession{"https://a.example.com": live("a"), "https://b.example.com": live("b")},

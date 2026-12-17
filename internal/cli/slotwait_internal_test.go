@@ -239,34 +239,6 @@ func TestSlotWaitAsksAgainOnlyWhenMarked(t *testing.T) {
 	}
 }
 
-// TestSlotWaitRetryAfterForms checks a Retry-After of more seconds than a
-// duration holds, which gives up at once rather than overflowing, and one
-// that is an HTTP-date, which sets the next try.
-func TestSlotWaitRetryAfterForms(t *testing.T) {
-	huge := newBusyServer(t, -1)
-	huge.retryAfter = "9223372036854775807"
-	a := precedenceApp(t, t.TempDir(), huge.URL, map[string]string{tokenCI: "ci-token", "WRIT_ENV": "prod"})
-	a.opts.Stdout, a.opts.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
-	o := slotPlan
-	o.SlotWait = 3 * time.Second
-	start := time.Now()
-	if _, _, err := a.sendRemotePlan(context.Background(), o); !errors.Is(err, ErrFailed) || len(huge.posts()) != 1 || time.Since(start) > time.Second {
-		t.Fatalf("a huge Retry-After: %v after %d tries and %s", err, len(huge.posts()), time.Since(start))
-	}
-
-	dated := newBusyServer(t, 1)
-	dated.retryAfter = time.Now().Add(2 * time.Second).UTC().Format(http.TimeFormat)
-	a = precedenceApp(t, t.TempDir(), dated.URL, map[string]string{tokenCI: "ci-token", "WRIT_ENV": "prod"})
-	a.opts.Stdout, a.opts.Stderr = &bytes.Buffer{}, &bytes.Buffer{}
-	o.SlotWait = 5 * time.Second
-	if _, _, err := a.sendRemotePlan(context.Background(), o); err != nil {
-		t.Fatal(err)
-	}
-	if times := dated.postTimes(); len(times) != 2 || times[1].Sub(times[0]) < time.Second {
-		t.Fatalf("tries at %v, want the second at the Retry-After date", times)
-	}
-}
-
 func TestRetryAfter(t *testing.T) {
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {

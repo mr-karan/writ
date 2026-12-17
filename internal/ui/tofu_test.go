@@ -653,6 +653,11 @@ func TestTofuRunPages(t *testing.T) {
 				t.Errorf("%s lacks %q:\n%s", c.path, want, body)
 			}
 		}
+		if c.stack == "" {
+			if got := words(first(doc, isTag("thead"))); got != "Status Run Plan Applied by Started Took" {
+				t.Errorf("%s has the columns %s", c.path, got)
+			}
+		}
 	}
 	_, doc = x.page("/ui/plans?env=dev")
 	if body := words(doc); !strings.Contains(body, p3.Plan.ID[:8]+" app") {
@@ -672,7 +677,7 @@ func TestTofuDriftPages(t *testing.T) {
 	if got := words(byID(t, doc, "tofu-stacks")); !strings.Contains(got, "app dev http 1 drifted 1 outside, 5 in code") {
 		t.Errorf("the overview's OpenTofu stacks: %s", got)
 	}
-	body, doc := x.page("/ui/stack?stack=app&env=dev&view=drift")
+	_, doc = x.page("/ui/stack?stack=app&env=dev&view=drift")
 	facts := words(byID(t, doc, "drift-facts"))
 	for _, want := range []string{"Status drifted", "Commit " + x.commit[:8] + " of demo", ", never applied", "Drifted since"} {
 		if !strings.Contains(facts, want) {
@@ -708,31 +713,9 @@ func TestTofuDriftPages(t *testing.T) {
 	if first(doc, func(n *html.Node) bool { id, _ := attr(n, "id"); return id == "drift-facts" }) != nil {
 		t.Error("the resources view repeats the drift facts")
 	}
-	if strings.Contains(body, "writ serve has no state for") {
-		t.Errorf("the OpenTofu stack's page reads Writ state:\n%s", body)
-	}
 	_, _, js := visit(t, x.c, "GET", x.base+"/ui/stack?stack=app&env=dev&as=json", nil)
 	if !strings.Contains(js, `"format":"writ.state-index/v0"`) {
 		t.Errorf("the stack page's main document is not its state index: %s", js)
-	}
-}
-
-// A stack's Runs view lists its runs without a Stack column: each row is
-// of the stack of the page.
-func TestTofuStackRuns(t *testing.T) {
-	t.Parallel()
-	x := newTofuUI(t)
-	p := x.plan(second)
-	ok := x.apply(p.Plan.ID)
-	if ok.Run.Status != "applied" {
-		t.Fatalf("run %+v: %s", ok.Run, ok.Text)
-	}
-	_, doc := x.page("/ui/stack?stack=app&env=dev&view=runs")
-	if got := words(first(doc, isTag("tbody"))); !strings.HasPrefix(got, "applied "+ok.Run.ID[:8]+" "+p.Plan.ID[:8]+" tester") {
-		t.Errorf("the stack's runs: %s", got)
-	}
-	if got := words(first(doc, isTag("thead"))); got != "Status Run Plan Applied by Started Took" {
-		t.Errorf("the stack's runs table has the columns %s", got)
 	}
 }
 

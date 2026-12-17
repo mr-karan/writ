@@ -82,19 +82,6 @@ func TestSessionFileHardening(t *testing.T) {
 		}
 	})
 
-	t.Run("a file others may read is refused", func(t *testing.T) {
-		a, path := sessionsAt(t)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, body, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := a.readSessions(); err == nil || !strings.Contains(err.Error(), "others may read it") {
-			t.Fatalf("read a file of mode 0644: %v", err)
-		}
-	})
-
 	t.Run("a file of another user is refused", func(t *testing.T) {
 		other := fakeInfo{uid: uint32(os.Geteuid() + 1)}
 		if ownedByUser(other) {

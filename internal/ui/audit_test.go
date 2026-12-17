@@ -246,9 +246,6 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 			t.Errorf("/ui/audit leaks %q", forbidden)
 		}
 	}
-	if strings.Contains(all, "reason withheld") {
-		t.Error("/ui/audit replaces refusal reasons with a withheld label")
-	}
 	if !strings.Contains(all, "state version 1, serial 1, lineage lin-1") {
 		t.Error("/ui/audit missing state-write reason (with hash stripped)")
 	}

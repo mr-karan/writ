@@ -2,8 +2,6 @@ package provider
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -47,31 +45,6 @@ func applyCreate(t *testing.T, c *Client, typ string, planned, config value.Valu
 		t.Fatal(err)
 	}
 	return state
-}
-
-func TestSensitiveFileDigestIsSecret(t *testing.T) {
-	pool := newTestPool(t)
-	defer closePool(t, pool)
-	ctx := context.Background()
-	c, err := pool.Client(ctx, keyOf(localSrc))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const secret = "review-low-entropy-pin-1234"
-	cfg := obj(map[string]value.Value{"filename": str(filepath.Join(t.TempDir(), "secret.txt")), "content": str(secret).Secret()})
-	plan, err := c.Plan(ctx, PlanRequest{Type: "local_sensitive_file", Prior: value.NullVal(), Proposed: cfg, Config: cfg})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := applyCreate(t, c, "local_sensitive_file", plan.Planned, cfg)
-	digest := result.Get("content_sha256")
-	want := fmt.Sprintf("%x", sha256.Sum256([]byte(secret)))
-	if digest.AsString() != want {
-		t.Fatal("provider did not return content hash")
-	}
-	if !digest.HasSecret() {
-		t.Fatalf("secret-derived SHA256 printable and dictionary-checkable: %s", digest)
-	}
 }
 
 func TestSensitiveFileAllDigestsAreSecret(t *testing.T) {

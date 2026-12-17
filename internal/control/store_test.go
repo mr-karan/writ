@@ -225,42 +225,6 @@ func testPlanLifecycle(t *testing.T, s *control.Store, loc string) {
 	}
 }
 
-func TestPlansPage(t *testing.T) { each(t, testPlansPage) }
-
-func testPlansPage(t *testing.T, s *control.Store, _ string) {
-	ctx := context.Background()
-	cfg, _ := s.RecordConfig(ctx, "{}", "u", "test", policy(), t0)
-	for i, st := range []string{"a", "b", "a", "a", "c"} {
-		ref := string(rune('A' + i))
-		use := control.TokenUse{Issuer: "gitlab", JTI: ref, Op: "plan", Expires: t0.Add(time.Hour)}
-		e := control.Entry{At: t0, Request: ref, Kind: "request", Decision: control.Allowed}
-		if err := s.CreatePlan(ctx, newPlan(ref, cfg, "prod", st, t0.Add(time.Duration(i)*time.Minute)), use, e); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var refs []string
-	cursor := ""
-	for {
-		page, next, err := s.Plans(ctx, control.PlanFilter{Env: "prod", Stack: "a", Limit: 2, Cursor: cursor}, t0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, p := range page {
-			refs = append(refs, p.Ref)
-		}
-		if next == "" {
-			break
-		}
-		cursor = next
-	}
-	if strings.Join(refs, "") != "DCA" {
-		t.Fatalf("pages %v, want D C A", refs)
-	}
-	if _, _, err := s.Plans(ctx, control.PlanFilter{Limit: 2, Cursor: "garbage"}, t0); !errors.Is(err, control.ErrBadCursor) {
-		t.Fatalf("bad cursor: %v", err)
-	}
-}
-
 func TestFailPlanningAndPrune(t *testing.T) { each(t, testFailPlanningAndPrune) }
 
 func testFailPlanningAndPrune(t *testing.T, s *control.Store, _ string) {

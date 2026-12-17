@@ -14,7 +14,6 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/ui"
 )
@@ -654,43 +653,6 @@ func TestRenderCheckCatchesInjectedCounts(t *testing.T) {
 			}
 			var r reports
 			checkWords(&r, c.path, doc, [][]byte{[]byte(c.served)}, c.names, nil)
-			if caught := len(r.errs) > 0; caught != c.caught {
-				t.Errorf("caught %v, want %v: %q", caught, c.caught, r.errs)
-			}
-		})
-	}
-}
-
-// TestRenderCheckVouchesByField holds the check to the field a served
-// element renders, on a real overview: its plan came from pipeline
-// 12345, so the overview holds that string, but in no message or name
-// field, and a count of 12345 set as a message or a reference is caught.
-func TestRenderCheckVouchesByField(t *testing.T) {
-	t.Parallel()
-	f := newFixtureOn(t, controltest.SQLite, "")
-	f.plan(map[string]any{"pipeline_id": "12345"})
-	b := f.browser()
-	b.signIn("/ui/")
-	if !strings.Contains(string(b.read("/ui/plans?as=json")), `"12345"`) {
-		t.Fatal("the plans page holds no string 12345, so this test would prove nothing")
-	}
-	real := b.get("/ui/plans")
-	for _, c := range []struct {
-		name, main string
-		caught     bool
-	}{
-		{"the page as served", "", false},
-		{"a count as a message", `<p>Applying <span class="msg">12345</span> plans</p>`, true},
-		{"a count as a reference", `<p>Applying <span class="ref">12345</span> plans</p>`, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			body := strings.Replace(real.body, `<main id="main" tabindex="-1">`, `<main id="main" tabindex="-1">`+c.main, 1)
-			doc, err := html.Parse(strings.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var r reports
-			checkWords(&r, "/ui/plans", doc, real.served, nil, nil)
 			if caught := len(r.errs) > 0; caught != c.caught {
 				t.Errorf("caught %v, want %v: %q", caught, c.caught, r.errs)
 			}

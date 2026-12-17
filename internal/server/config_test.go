@@ -328,9 +328,6 @@ grant {
 	if ptext := diagText(pdiags); strings.Contains(ptext, "team ops is a CI team. Remove apply") {
 		t.Errorf("a people team's apply grant is reported as a CI grant: %s", ptext)
 	}
-	if strings.Contains(text, "no effect yet: writ serve does not apply") || strings.Contains(text, "approvals has no effect") {
-		t.Errorf("a config is warned that applies are not built: %s", text)
-	}
 	if strings.Contains(text, "set provider_uids") {
 		t.Errorf("a config with provider_uids is warned to set them: %s", text)
 	}
@@ -413,9 +410,6 @@ poll_every = "2m"
 	cfg, diags := ParseConfig("/etc/writ/serve", []byte(src))
 	if diags.HasErrors() {
 		t.Fatal(diags)
-	}
-	if text := diagText(diags); strings.Contains(text, "has no effect yet") || strings.Contains(text, "not built") {
-		t.Fatalf("warned of a built stage: %s", text)
 	}
 	if len(cfg.Forges) != 1 || cfg.Forges[0].ReadTokenFile != "/etc/writ/secrets/gitlab_read" || len(cfg.Repos) != 2 || cfg.Repos[1].Name != "apps" || !cfg.PinRepos || cfg.PollEvery != 2*time.Minute {
 		t.Fatalf("forges %+v, repos %+v, pinned %v, poll_every %s", cfg.Forges, cfg.Repos, cfg.PinRepos, cfg.PollEvery)

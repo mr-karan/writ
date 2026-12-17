@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/net/html"
-
 	"github.com/mr-karan/writ/internal/control/controltest"
 	"github.com/mr-karan/writ/internal/oidc/oidctest"
 )
@@ -245,30 +243,5 @@ func TestSidebarHighlight(t *testing.T) {
 				t.Errorf("GET %s: active sidebar links = %q, want [%q]", tc.path, current, tc.wantHref)
 			}
 		})
-	}
-}
-
-// Verify Overview renders three populated stat tiles with no empty cells.
-func TestOverviewStatTiles(t *testing.T) {
-	t.Parallel()
-	f := newFixtureOn(t, controltest.SQLite, "")
-	b := f.browser()
-	b.signIn("/ui/")
-	p := b.get("/ui/")
-	if p.status != http.StatusOK || p.doc == nil {
-		t.Fatalf("GET /ui/: %d", p.status)
-	}
-	stats := first(p.doc, classed("stats"))
-	if stats == nil {
-		t.Fatal("missing .stats on overview")
-	}
-	tiles := everyOf(stats, func(n *html.Node) bool { return n.Data == "li" })
-	if len(tiles) != 3 {
-		t.Fatalf("overview has %d stat tiles, want 3", len(tiles))
-	}
-	for i, tile := range tiles {
-		if n := first(tile, classed("stat-n")); n == nil || strings.TrimSpace(words(n)) == "" {
-			t.Errorf("tile %d has no numeric value: %q", i, words(tile))
-		}
 	}
 }

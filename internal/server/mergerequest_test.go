@@ -184,30 +184,6 @@ func TestMergeRequestLifecycle(t *testing.T) {
 	}
 }
 
-// TestMergeRequestWithoutWriteToken verifies the page works on a repository
-// with no write token (zero rows in merge_request_plans), both before and
-// after merge, on GitLab and on GitHub.
-func TestMergeRequestWithoutWriteToken(t *testing.T) {
-	t.Parallel()
-	runner := &fakeTofu{}
-	f := writeBackFixture(t, runner, false, "")
-
-	sha1 := f.commitNote("no-write", "commit-1")
-	p1 := f.planAt(sha1, "no-write", 77)
-	status, doc, body := getMR(t, f, f.reviewer(), "infra", "77")
-	if status != http.StatusOK || len(doc.Current) != 1 || doc.Current[0].ID != p1.Plan.ID {
-		t.Fatalf("GitLab without write token before merge: %d %+v\n%s", status, doc, body)
-	}
-
-	mainSHA := f.commitNote("main", "commit-1")
-	f.gitlab.Merge(4242, 77, mainSHA, sha1)
-	pMain := f.planAt(mainSHA, "main", 0)
-	status, doc, body = getMR(t, f, f.reviewer(), "infra", "77")
-	if status != http.StatusOK || !doc.Merged || doc.Title != "Update network" || len(doc.Current) != 1 || doc.Current[0].ID != pMain.Plan.ID {
-		t.Fatalf("GitLab without write token after merge: %d %+v\n%s", status, doc, body)
-	}
-}
-
 // TestMergeRequestStates verifies applied, failed, expired, and superseded
 // plans, and that actionable plans come before unchanged stacks.
 func TestMergeRequestStates(t *testing.T) {
@@ -417,9 +393,6 @@ grant {
 	outsiderTok := f.person("3002", "outsiders")
 	// Same repo & number: outsider on real infra/42 vs appOnly on web/42 (unreadable) vs unknown MR vs unknown repo.
 	stUnreadable, _, bodyUnreadable := getMR(t, f, outsiderTok, "infra", "42")
-	stUnknownMR, _, bodyUnknownMR := getMR(t, f, f.reviewer(), "infra", "42")
-	_ = stUnknownMR
-	_ = bodyUnknownMR
 	// Compare with identical repo & number: outsider cannot read infra/42; reviewer reads nonexistent infra/999; reviewer reads nonexistent ghost/42.
 	stGhost, _, bodyGhost := getMR(t, f, f.reviewer(), "ghost", "42")
 	stMissing, _, bodyMissing := getMR(t, f, f.reviewer(), "infra", "999")

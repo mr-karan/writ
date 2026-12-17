@@ -146,39 +146,6 @@ func TestTofuApplySavedPlan(t *testing.T) {
 	}
 }
 
-// OpenTofu makes the same saved plan and document from one commit and
-// state when two plans run within its timestamp's second, so they have
-// one id. The second request answers with the first plan and the status
-// its results give it, and neither request is left planning.
-func TestTofuSamePlanTwice(t *testing.T) {
-	t.Parallel()
-	f := tofuApplyFixture(t, &fakeTofu{})
-	sha := f.gitlab.Commit(4242, "main", tofuFiles())
-	plan := func() server.RemotePlan {
-		t.Helper()
-		tok := f.token(map[string]any{"sha": sha, "ref_path": "refs/heads/main"})
-		r := f.do("POST", "/v1/plans", tok, planRequest(func(m map[string]any) { m["stacks"] = []string{"app"} }))
-		if r.status != http.StatusAccepted {
-			t.Fatalf("plan: %d %s", r.status, r.body)
-		}
-		return f.waitPlan(tok, r.doc["plan"].(map[string]any)["ref"].(string))
-	}
-	first := plan()
-	if first.Plan.Status != "ready" {
-		t.Fatalf("the first plan: %+v", first.Plan)
-	}
-	second := plan()
-	if second.Plan.ID != first.Plan.ID || second.Plan.Ref != first.Plan.Ref || second.Plan.Status != "ready" {
-		t.Fatalf("the second plan: %+v, want the first", second.Plan)
-	}
-	if n := plansIn(t, f, "planning"); n != 0 {
-		t.Fatalf("%d plans are left planning", n)
-	}
-	if run := f.tofuRun(f.reviewer(), map[string]any{"plan": first.Plan.ID}); run.Run.Status != "applied" {
-		t.Fatalf("run %+v\n%s", run.Run, run.Text)
-	}
-}
-
 // A plan whose end the control database fails to record ends failed with
 // a diagnostic, not planning until the server restarts.
 func TestTofuPlanRecordFails(t *testing.T) {

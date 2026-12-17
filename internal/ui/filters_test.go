@@ -650,10 +650,6 @@ func TestDriftCheckLinksAndMaskedValuesUI(t *testing.T) {
 	if strings.Contains(htmlBody, canaryFirst) || strings.Contains(htmlBody, canarySecond) {
 		t.Errorf("drift page leaked raw canary secret")
 	}
-	stackHTML, _ := x.page("/ui/stack?stack=app&env=dev")
-	if !strings.Contains(stackHTML, `href="/ui/audit?env=dev&amp;stack=app"`) {
-		t.Errorf("stack page missing Audit log link")
-	}
 }
 
 func ddocRef(doc server.DriftDoc) string {

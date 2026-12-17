@@ -164,7 +164,6 @@ func TestPlanOfferPlanAgain(t *testing.T) {
 		want                              bool
 	}{
 		{"a plan that waits", server.PlanReady, "refs/heads/main", "", "", server.SourceCommit, false},
-		{"an approved plan", server.PlanReady, "refs/heads/main", "", "", server.SourceCommit, false},
 		{"an applied plan", server.PlanApplied, "refs/heads/main", "", "", server.SourceCommit, false},
 		{"a plan with no changes", server.PlanNoChanges, "refs/heads/main", "", "", server.SourceCommit, false},
 		{"a failed plan", server.PlanFailed, "refs/heads/main", "", "", server.SourceCommit, true},

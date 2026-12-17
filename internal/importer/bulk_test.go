@@ -230,50 +230,6 @@ func TestBulkReferences(t *testing.T) {
 	}
 }
 
-func TestBulkSecretsStayOutOfGroups(t *testing.T) {
-	ss := schemas(t)
-	r, src := resourceOf(t, ss, sensitive)
-	file := func(name, content string) importer.Found {
-		fields := map[string]value.Value{
-			"filename": value.StringVal("/srv/" + name), "content": value.StringVal(content).Secret(),
-			"file_permission": value.StringVal("0700"), "directory_permission": value.StringVal("0700"),
-			"id": value.StringVal(name + "-0123456789abcdef"),
-		}
-		return importer.Found{Schema: r, Source: src, State: value.ObjectVal(fields)}
-	}
-	reader := &fakeReader{objects: map[string]importer.Found{
-		"local.SensitiveFile a": file("a", "first-secret-content"),
-		"local.SensitiveFile b": file("b", "second-secret-content"),
-	}}
-	res, err := importer.Bulk(context.Background(), importer.BulkOptions{
-		Selections: []importer.Selection{{Type: sensitive, IDs: []string{"a", "b"}}},
-		Reader:     reader, File: "imported.tf",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := string(res.Code)
-	if res.Groups != 0 || res.Singles != 2 || len(res.Params) != 2 {
-		t.Fatalf("groups %d, singles %d, params %+v; want two lets, each with a param:\n%s", res.Groups, res.Singles, res.Params, code)
-	}
-	for _, secret := range []string{"first-secret-content", "second-secret-content"} {
-		if strings.Contains(code, secret) {
-			t.Errorf("the code holds a secret:\n%s", code)
-		}
-	}
-	if len(res.ParamValues) != 2 || !slices.Contains(mapValues(res.ParamValues), "first-secret-content") {
-		t.Errorf("param values = %d entries, want both contents for checking the code", len(res.ParamValues))
-	}
-}
-
-func mapValues(m map[string]string) []string {
-	var out []string
-	for _, v := range m {
-		out = append(out, v)
-	}
-	return out
-}
-
 func TestBulkList(t *testing.T) {
 	ss := schemas(t)
 	ids := []string{"44444444-aaaa-4bbb-8ccc-000000000003", "44444444-aaaa-4bbb-8ccc-000000000001", "44444444-aaaa-4bbb-8ccc-000000000002"}

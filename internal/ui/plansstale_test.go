@@ -84,10 +84,6 @@ func TestPlansHideStale(t *testing.T) {
 	if p := b.get("/ui/plans?env=prod&status=applied&hide_stale=true"); strings.Contains(text(p.doc), "Stale plans are hidden.") {
 		t.Errorf("a view with no stale plan says it hides them: %s", text(p.doc))
 	}
-	// With nothing stale to hide, the empty view says nothing of it.
-	if p := b.get("/ui/plans?env=prod&status=applied&hide_stale=true"); strings.Contains(text(p.doc), "Stale plans are hidden.") {
-		t.Errorf("a view with no stale plan says it hides them: %s", text(p.doc))
-	}
 	if p := b.get("/ui/plans?env=prod&hide_stale=nonsense"); p.status != 200 || !strings.Contains(p.body, `<summary>Stale plans <b>shown</b></summary>`) {
 		t.Errorf("an unknown hide_stale: %d", p.status)
 	}
