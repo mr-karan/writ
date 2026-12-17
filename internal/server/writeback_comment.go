@@ -32,6 +32,11 @@ type commentView struct {
 	// Stacks are the newest plan of each stack@env the merge request's
 	// own commits planned.
 	Stacks []stackView
+	// Unchanged are the stack@envs whose plan changes nothing and has
+	// nothing else to say, which the comment lists on one line.
+	Unchanged []stackView
+	// AfterMerge is set for the comment on the merge commit's plans.
+	AfterMerge bool
 	// Older counts the plans that a newer plan of their stack@env
 	// replaced, which the comment leaves out.
 	Older int
@@ -103,9 +108,10 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 	if err != nil {
 		return "", err
 	}
-	var v commentView
+	v := commentView{AfterMerge: commit == ""}
 	if commit != "" {
-		v.Stacks, v.Older = views, older
+		v.Stacks, v.Unchanged = splitUnchanged(views)
+		v.Older = older
 		if len(v.Stacks) > maxCommentStacks {
 			v.More, v.Stacks = len(v.Stacks)-maxCommentStacks, v.Stacks[:maxCommentStacks]
 		}
@@ -124,17 +130,33 @@ func (s *Server) mrComment(ctx context.Context, repo control.Repo, n int64, comm
 			reviewed[[2]string{p.Stack, p.Env}] = p
 		}
 	}
-	v.Merged = views[:min(len(views), maxCommentStacks)]
-	for i, m := range v.Merged {
+	for i, m := range views {
 		for _, p := range plans {
 			if p.Stack == m.Stack && p.Env == m.Env {
 				r, ok := reviewed[[2]string{p.Stack, p.Env}]
-				v.Merged[i].Compare = compareWords(r, p, ok)
+				views[i].Compare = compareWords(r, p, ok)
 				break
 			}
 		}
 	}
+	v.Merged, v.Unchanged = splitUnchanged(views)
+	v.Merged = v.Merged[:min(len(v.Merged), maxCommentStacks)]
 	return renderComment(v), nil
+}
+
+// splitUnchanged takes out of views the plans that change nothing and say
+// nothing a reader should act on. A change to one shared module plans every
+// stack that uses it, and those that come out the same would bury the rest.
+func splitUnchanged(views []stackView) (rest, unchanged []stackView) {
+	for _, v := range views {
+		if v.Status == control.NoChanges && v.Run == nil && !v.SkippedGate &&
+			(v.Policy == "" || v.Policy == policyPassed) && (v.Compare == "" || v.Compare == sameAsReviewed) {
+			unchanged = append(unchanged, v)
+		} else {
+			rest = append(rest, v)
+		}
+	}
+	return rest, unchanged
 }
 
 // keepRunOutcomes drops from plans, which are newest first, each plan the
@@ -230,6 +252,9 @@ func planChanges(doc json.RawMessage) (map[string]int, map[string]int) {
 // changeKinds are the actions in the order a comparison lists them.
 var changeKinds = []string{"create", "update", "replace", "delete", "forget", "import"}
 
+// sameAsReviewed is compareWords of a plan that matches the reviewed one.
+const sameAsReviewed = "Same resource addresses and actions as the reviewed plan."
+
 // compareWords says whether merged, the plan of the merge commit, makes
 // the same resource changes as reviewed, the merge request's newest plan
 // of the same stack@env; ok is false when the merge request has none.
@@ -243,7 +268,7 @@ func compareWords(reviewed, merged control.Plan, ok bool) string {
 		return ""
 	}
 	if maps.Equal(re, me) {
-		return "Same resource addresses and actions as the reviewed plan."
+		return sameAsReviewed
 	}
 	var diff []string
 	for _, k := range changeKinds {
@@ -273,8 +298,10 @@ func renderComment(v commentView) string {
 	for _, st := range v.Stacks {
 		writeMoves(&b, st, "")
 	}
-	if len(v.Merged) > 0 {
+	if v.AfterMerge {
 		b.WriteString("**Merged.**\n\n")
+	}
+	if len(v.Merged) > 0 {
 		for _, m := range v.Merged {
 			line := fmt.Sprintf("- %s in %s: %s", code(m.Stack), code(m.Env), mergedWords(m))
 			if m.DataLoss {
@@ -332,6 +359,9 @@ func renderComment(v commentView) string {
 			}
 			b.WriteString("\n")
 		}
+	}
+	if len(v.Unchanged) > 0 {
+		b.WriteString(unchangedWords(v.Unchanged) + "\n\n")
 	}
 	var notes []string
 	if v.Older == 1 {
@@ -465,6 +495,27 @@ func countWords(r notify.Resources) string {
 		text += fmt.Sprintf(", %d to forget (leave the state, not destroyed)", r.Forget)
 	}
 	return text + "."
+}
+
+// unchangedWords names the stack@envs whose plans change nothing, each
+// linked to its plan.
+func unchangedWords(stacks []stackView) string {
+	noun := "stacks"
+	if len(stacks) == 1 {
+		noun = "stack"
+	}
+	var names []string
+	for _, st := range stacks[:min(len(stacks), maxCommentStacks)] {
+		name := code(st.Stack) + " in " + code(st.Env)
+		if st.URL != "" {
+			name += " (" + markdownLink("plan", st.URL) + ")"
+		}
+		names = append(names, name)
+	}
+	if more := len(stacks) - len(names); more > 0 {
+		names = append(names, fmt.Sprintf("and %d more", more))
+	}
+	return fmt.Sprintf("**No changes in %d %s:** %s.", len(stacks), noun, strings.Join(names, ", "))
 }
 
 func warningWords(n int) string {

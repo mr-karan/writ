@@ -50,10 +50,12 @@ A `repo` token overrides its `forge` token. Writ reads the file on each call, so
 
 Writ posts one comment per commit (matched by a hidden full-SHA marker) and updates it as plans finish. Each stack entry shows status, next action, change counts (add, change, replace, destroy, import, and forget when the plan forgets anything), up to 5 [masked plan](../concepts/glossary.md) addresses, policy verdict (`passed`, `passed with warnings`, or `denied`), OpenTofu warning count, and a plan link. Names and addresses are wrapped in code spans.
 
+Stacks whose plans change nothing share one line, each with a link to its plan. A job that plans every stack using a changed module often finds most of them unchanged. A plan with a policy warning, or planned with `--skip-merge-gate`, keeps its own entry.
+
 | State | Comment ends with |
 | --- | --- |
 | Preview | Review and merge on the Git host. Follow the post-merge Writ comment. |
-| No changes | `no changes: nothing to apply` |
+| No changes | `No changes in N stacks:` and the stacks |
 | Superseded (newer plan) | `superseded: a newer plan replaced this one:` and link |
 | Superseded (state changed) | `superseded: the stack's state changed after this plan: re-run the writ-plan job on BRANCH` |
 | Expired | `expired: plans expire after 24h: re-run the writ-plan job on BRANCH` (uses `plan_ttl`) |

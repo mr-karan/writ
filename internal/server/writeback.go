@@ -455,8 +455,11 @@ func policyOutcome(doc json.RawMessage) string {
 	case d.Outcome == policy.Warn:
 		return "passed with warnings"
 	}
-	return "passed"
+	return policyPassed
 }
+
+// policyPassed is policyOutcome of a plan no rule warns about or denies.
+const policyPassed = "passed"
 
 // tofuWarnings counts the warnings a plan's text lists.
 func tofuWarnings(text string) int {

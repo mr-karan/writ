@@ -7,6 +7,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 ### Changed
 
 - A merge request comment counts the resources a plan forgets, and says they are not destroyed. Before, a plan that only forgets read as all zeros.
+- A merge request comment lists the stacks whose plans change nothing on one line, after the stacks that change. They no longer count toward the 20 stacks a comment shows.
 
 ## 0.2.3 - 2026-12-15
 

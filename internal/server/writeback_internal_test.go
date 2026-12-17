@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ func TestCommentCode(t *testing.T) {
 func TestRenderCommentHostile(t *testing.T) {
 	at := time.Date(2026, 12, 3, 10, 4, 0, 0, time.UTC)
 	v := commentView{
+		AfterMerge: true,
 		Merged: []stackView{{Stack: "app`\n# Owned", Env: "prod", Status: control.Applied, URL: "https://writ.example.com/ui/plans/p(1)",
 			Run: &runView{Status: control.RunApplied, By: "@alice <img src=x>", At: at, URL: "https://writ.example.com/ui/runs/R1"}}},
 		Stacks: []stackView{{Stack: "<!-- writ:plans -->", Env: "prod", Status: control.Ready, Verdict: ApplyVerdict{Reason: ApplyNotDefaultBranch}, URL: "https://writ.example.com/ui/plans/p1", Commit: "5d1e9a0c7b2f4e1d8a6c3b9e0f7a2d4c6b8e1f3a",
@@ -91,6 +93,41 @@ func TestCommentCountsForget(t *testing.T) {
 				t.Errorf("comment %q lacks %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestCommentGroupsUnchangedStacks keeps the stacks a change reached and
+// left alone on one line, and a plan with more to say in its own entry.
+func TestCommentGroupsUnchangedStacks(t *testing.T) {
+	same := func(stack string) stackView {
+		return stackView{Stack: stack, Env: "prod", Status: control.NoChanges, URL: "https://writ.example.com/ui/plans/" + stack, Policy: policyPassed, Resources: &notify.Resources{}}
+	}
+	warned, differs, gate := same("warned"), same("differs"), same("gate")
+	warned.Policy, differs.Compare, gate.SkippedGate = "passed with warnings", "Differs: create 0 (was 1).", true
+	reviewed := same("reviewed")
+	reviewed.Compare = sameAsReviewed
+	changed := same("changed")
+	changed.Status = control.Ready
+
+	rest, unchanged := splitUnchanged([]stackView{same("one"), changed, warned, differs, gate, reviewed})
+	var names []string
+	for _, v := range rest {
+		names = append(names, v.Stack)
+	}
+	if want := []string{"changed", "warned", "differs", "gate"}; !slices.Equal(names, want) {
+		t.Errorf("stacks with their own entry %v, want %v", names, want)
+	}
+	const line = "**No changes in 2 stacks:** `one` in `prod` ([plan](https://writ.example.com/ui/plans/one)), `reviewed` in `prod` ([plan](https://writ.example.com/ui/plans/reviewed)).\n"
+	if got := renderComment(commentView{Unchanged: unchanged}); got != "### Writ plans\n\n"+line {
+		t.Errorf("reviewed commit: %q", got)
+	}
+	if got := renderComment(commentView{AfterMerge: true, Unchanged: unchanged}); got != "### Writ plans\n\n**Merged.**\n\n"+line {
+		t.Errorf("merge commit: %q", got)
+	}
+
+	many := slices.Repeat([]stackView{{Stack: "web`\n# x", Env: "prod"}}, maxCommentStacks+2)
+	if got := unchangedWords(many); !strings.HasPrefix(got, "**No changes in 22 stacks:** ``web` # x`` in `prod`, ") || !strings.HasSuffix(got, ", and 2 more.") {
+		t.Errorf("many stacks: %q", got)
 	}
 }
 
