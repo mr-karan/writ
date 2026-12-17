@@ -144,7 +144,7 @@
 </section>
 {{end}}
 {{template "stack-tabs" .}}
-{{if eq .View "resources"}}{{template "resources" .}}
+{{if eq .View "resources"}}{{template "shared" .Shared}}{{template "resources" .}}
 {{else if eq .View "drift"}}
 {{if .Drift}}{{template "drift-box" (driftBox .Drift .DriftEvery .DriftChecks)}}{{else}}<div class="card"><p class="empty">{{none "no-state"}}</p></div>{{end}}
 {{else if eq .View "runs"}}

@@ -190,7 +190,7 @@
 </div>
 {{range .Diagnostics}}<div class="note note-{{.Severity}}" role="alert" data-record="format={{$.Data.Format}}">{{if eq .Severity "warning"}}{{template "icon" "warn"}}{{else}}{{template "icon" "fail"}}{{end}}<div><strong>{{.Class}}</strong> <span class="msg" data-field="diagnostics[].message">{{.Message}}</span></div></div>{{end}}
 {{end}}
-<p><a class="button" href="/ui/">Go to the overview</a></p>
+<p>{{with .Data}}{{with .Plan}}<a class="button" href="/ui/plans/{{.}}">Open the plan</a> {{end}}{{end}}<a class="button" href="/ui/">Go to the overview</a></p>
 {{- if not .Session}}
 </div>
 </div>

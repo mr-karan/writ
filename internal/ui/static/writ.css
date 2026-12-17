@@ -386,6 +386,10 @@ table.list .c-wide { white-space: nowrap; }
 .diags li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding: 0.75rem var(--inset); }
 .diags li + li { border-top: 1px solid var(--border); }
 .diags .msg { flex: 1 1 20rem; min-width: 0; overflow-wrap: anywhere; }
+.diags .why { flex: 1 1 20rem; min-width: 0; }
+.diags .why p { margin: 0; font-size: var(--fs-1); }
+.diags .why .plain { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.diags .why .plain li { display: block; padding: 0; border: 0; }
 .empty { padding: var(--space-6) var(--inset); color: var(--muted-foreground); font-size: var(--fs-2); line-height: 1.6; text-align: center; }
 .empty .button { margin-top: var(--space-3); }
 .calm { display: flex; align-items: center; gap: var(--space-3); padding: 0.875rem var(--inset); color: var(--muted-foreground); font-size: var(--fs-2); }
@@ -608,7 +612,6 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: contents; }
 .checklist .item-later { color: var(--muted-foreground); }
 .checklist strong { font-weight: 600; margin-right: var(--space-2); }
 .checklist .cmd-line { margin-top: var(--space-2); }
-.ref-label { margin-top: var(--space-10); }
 .card > .bar:has(+ .empty) { border-bottom: 1px solid var(--border); }
 
 /* Sign-in and an error: one card in the middle of a bare page. */

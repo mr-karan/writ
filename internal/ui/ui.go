@@ -322,6 +322,8 @@ type errorData struct {
 	// writ.error/v0 for a refusal the UI makes itself.
 	Format      string
 	Diagnostics []server.Diagnostic
+	// Plan is the plan a refused apply named, "" on every other page.
+	Plan string
 }
 
 func (u *UI) errorPage(w http.ResponseWriter, r *http.Request, sess *server.Session, status int, heading string, diags []server.Diagnostic, api []string) {

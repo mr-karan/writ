@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -161,10 +162,16 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	if docErr != nil {
 		v.DocError = docErr.Error()
 	}
+	v.Shared = newSharedView(doc.Shared, v.changeLinks())
 	if len(doc.Policy) > 0 && string(doc.Policy) != "null" {
 		v.Policy = &policyView{}
 		if err := json.Unmarshal(doc.Policy, v.Policy); err != nil {
 			v.DocError = fmt.Sprintf("read the plan's policy decision: %v", err)
+		}
+		if len(v.Policy.Results) > 0 {
+			var rules server.PolicyDoc
+			f.also("/v1/policy", &rules)
+			v.Policy.explain(rules.Sets, v.changeLinks())
 		}
 	}
 	var netErr error
@@ -180,6 +187,10 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	var newer server.RemotePlan
 	if id := server.PlanReplacedBy(doc.Plan); server.PlanStale(doc.Plan) && f.also("/v1/plans/"+url.PathEscape(id), &newer) && newer.Plan != nil {
 		v.Newer = &planRow{Plan: newer.Plan, Source: sourceOf(newer.Plan, nil)}
+	}
+	var run server.RemoteRun
+	if doc.Plan.Run != "" && f.also("/v1/runs/"+url.PathEscape(doc.Plan.Run), &run) {
+		v.RunInfo = run.Run
 	}
 	_ = json.Unmarshal(doc.Plan.Origin, &v.Origin)
 	name := doc.Plan.ID
@@ -261,5 +272,7 @@ func (u *UI) apply(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		return
 	}
 	format, diags := refusalOf(resp)
-	u.refusalPage(w, r, s, status, "apply refused", format, diags, []string{"POST /v1/runs"})
+	// The plan's page says what became of a plan that can no longer apply.
+	u.render(w, r, status, "error", &page{Title: "apply refused", Session: s, API: []string{"POST /v1/runs"},
+		Data: errorData{Status: status, Heading: "apply refused", Format: cmp.Or(format, server.FormatError), Diagnostics: diags, Plan: id}})
 }

@@ -47,7 +47,7 @@ Set `ui { enabled = false }` in [Server config](../server/config.md) to disable 
 
 ### Stack pages
 
-`/ui/stack?stack=STACK&env=ENV` shows drift status, resource count, HTTP state version or S3 serial, last indexed time, and any waiting default-branch plan above four tabs: **Resources** ([state index](../concepts/glossary.md) with search, **Service**/**Module**/**Flat** grouping, drift markers, and **Show in state** on `http` stacks), **Drift** (latest plus up to 20 kept checks linking to `/ui/drift/{ref}`), **Runs**, and **Plans**.
+`/ui/stack?stack=STACK&env=ENV` shows drift status, resource count, HTTP state version or S3 serial, last indexed time, and any waiting default-branch plan above four tabs: **Resources** ([state index](../concepts/glossary.md) with search, **Service**/**Module**/**Flat** grouping, drift markers, a warning for resources [another stack also manages](plan-and-apply.md#two-stacks-manage-one-resource), and **Show in state** on `http` stacks), **Drift** (latest plus up to 20 kept checks linking to `/ui/drift/{ref}`), **Runs**, and **Plans**.
 
 Click **Plan again** to plan the default branch's head as you (requires `plan`; also shown on failed, expired, superseded, or stale plans). When state changed outside Writ or lacks a [secret set](../concepts/glossary.md), a banner prints the `writ state adopt` command ([Adopt a state](adopt-state.md)).
 
@@ -59,9 +59,10 @@ A **resource page** (`/ui/stack/resource?stack=STACK&env=ENV&address=ADDRESS`) s
 
 A **plan page** (`/ui/plans/{id}`) renders only the [masked plan](../concepts/glossary.md):
 
-- **Top warnings:** Deletes, replacements (with forcing attributes), and suggested `moved` blocks for unambiguous delete/create pairs.
+- **Top warnings:** Deletes, replacements (with forcing attributes), resources [another stack also manages](plan-and-apply.md#two-stacks-manage-one-resource), and suggested `moved` blocks for unambiguous delete/create pairs.
+- **Progress:** The plan's run, who started it, and when. A plan you can apply rechecks its status every 15 seconds and when you return to its tab, and reloads if someone applied or replaced it.
 - **Actions:** **Apply this plan** for eligible default-branch plans, or **Apply with override** when an overridable policy denies.
-- **Diff and metadata:** Author, commit, teams that can apply, risk classes, diagnostics, Rego `deny`/`warn` messages, and changes paginated 200 per page with action/risk filters. Each change shows OpenTofu's masked plan text ([the mask](../server/secrets.md#opentofus-plan-text) replaces secrets with `(sensitive)`) plus a folded attribute table.
+- **Diff and metadata:** Author, commit, teams that can apply, risk classes, diagnostics, Rego `deny`/`warn` messages under each rule's title and description (linked to the rule and to the resource it names), and changes paginated 200 per page with action/risk filters. Each change shows OpenTofu's masked plan text ([the mask](../server/secrets.md#opentofus-plan-text) replaces secrets with `(sensitive)`) plus a folded attribute table.
 - **Extra sections:** Collapsible **Changed outside OpenTofu**, **Outputs**, **Network** egress table (under `egress_mode` `report` or `enforce`), and complete **Plan as text** (matching `writ show ID`).
 
 When OpenTofu text isn't available (older plans, failed `tofu show`, or withheld by the mask), the page shows a **Raw diff** built from the masked plan (first 1 MiB inline, full text under **Plan as text**) with attribute tables open.

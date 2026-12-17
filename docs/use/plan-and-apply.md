@@ -63,6 +63,26 @@ writ apply --remote ID --override "Emergency certificate rotation, OPS-112"
 
 Mandatory denies and evaluation errors can't be overridden. The reason appears on plan/run pages, in the audit log, and in run notifications.
 
+## Two stacks manage one resource
+
+A plan page and a stack's **Resources** tab warn when another stack's state holds the same resource. Each stack can undo or destroy what the other sets. It happens when a resource is imported into a new stack and never removed from the old one.
+
+Keep the resource in one stack. In the other, delete its `resource` block and forget it, which leaves the real object in place:
+
+```hcl
+removed {
+  from = aws_security_group.web
+
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+A `removed` block can't name one key of `for_each` or `count`. To forget one instance, first move it to its own address with a `moved` block, then forget that address. The plan then says `forget`, not `delete`.
+
+Writ compares ARNs, AWS resource IDs, Route 53 record IDs, and S3 bucket names in each stack's [state index](../concepts/glossary.md). It can't detect shared resources of other providers, or AWS resources known only by a name, such as an attached IAM policy, because two accounts or clusters can each have one of that name. It names only stacks you can read, and counts the others.
+
 ## Troubleshooting
 
 | Problem | Fix |

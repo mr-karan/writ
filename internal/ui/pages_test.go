@@ -98,7 +98,7 @@ func TestNoScriptWalk(t *testing.T) {
 	// with no secret set, or a failure reaches.
 	// No grant lets bob apply, so writ serve refuses the apply form and the
 	// page says why.
-	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "You may not apply to network@prod") {
+	if p := b.post("/ui/plans/"+id+"/apply", url.Values{}, "same-origin"); p.status != http.StatusForbidden || !strings.Contains(text(p.doc), "You may not apply to network@prod: no grant gives you apply there. Ask an administrator") || !strings.Contains(p.body, `href="/ui/plans/`+id+`"`) {
 		t.Fatalf("apply without a grant: %d %s", p.status, text(p.doc))
 	} else {
 		checkPage(t, p, cookieValue)
@@ -133,7 +133,7 @@ func TestNoScriptWalk(t *testing.T) {
 		status int
 		want   string
 	}{
-		{"/ui/plans/" + id, 200, "failed to apply this plan"},
+		{"/ui/plans/" + id, 200, "failed to apply this plan, started by "},
 		{"/ui/runs/" + run, 200, short(run)},
 		{"/ui/runs", 200, short(run)},
 		{"/ui/stack?stack=network&env=prod&view=runs", 200, short(run)},

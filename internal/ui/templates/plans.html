@@ -56,6 +56,7 @@
 <ul>{{range .Changes}}<li><span class="chip chip-bad">{{.Kind}}</span> <code>{{.Address}}</code>{{if .ReplacePaths}} <span class="muted">replaced because of {{range $i, $path := .ReplacePaths}}{{if $i}}, {{end}}<code>{{$path}}</code>{{end}}</span>{{end}}</li>{{end}}</ul>
 </div></section>
 {{end}}{{end}}
+{{template "shared" .Shared}}
 {{range .Moves}}
 <section class="card"><div class="card-head"><h2>Looks like a rename</h2></div>
 <div class="pad"><p>Add this moved block and plan again.</p>
@@ -72,7 +73,7 @@
 <section class="decision" aria-labelledby="h-plan-progress"{{if $o.Live}} data-watch="{{$p.Status}} | {{$p.NewerPlan}}"{{end}}>
 <h2 id="h-plan-progress" class="sr-only">Plan progress</h2>
 {{if or (not $p.ApplyVerdict) (ne $p.ApplyVerdict.Reason "not-default-branch")}}{{template "steps" .Steps}}{{else}}<p>Preview only. Merge on the Git host to generate a default-branch plan.</p>{{end}}
-{{if $p.Run}}<p>Run <a class="id" href="/ui/runs/{{$p.Run}}?env={{$p.Env}}&amp;stack={{range $i, $s := $p.Stacks}}{{if not $i}}{{$s.Stack}}{{end}}{{end}}">{{$p.Run}}</a> {{.RunLine}}.</p>{{end}}
+{{if $p.Run}}<p>Run <a class="id" href="/ui/runs/{{$p.Run}}?env={{$p.Env}}&amp;stack={{range $i, $s := $p.Stacks}}{{if not $i}}{{$s.Stack}}{{end}}{{end}}">{{$p.Run}}</a> {{.RunLine}}{{with .RunInfo}}, started by <span class="ref" data-record="{{record "id" .ID}}" data-field="actor.display">{{.Actor.Display}}</span> at {{template "time" .StartedAt}}{{end}}.</p>{{end}}
 {{with $p.Override}}<p><strong>Override reason</strong> <span class="msg">{{.}}</span></p>{{end}}
 </section>
 {{if or .DocError (and $o.Live (not .Older) (or (not $p.ApplyVerdict) (ne $p.ApplyVerdict.Reason "not-default-branch")))}}
@@ -122,9 +123,11 @@
 <section class="card" aria-labelledby="h-policy" data-record="{{planDoc $p}}">
 <div class="card-head"><h2 id="h-policy">Policy</h2> {{template "status" .Status}}</div>
 {{if eq .Outcome "deny"}}<div class="pad"><div class="note note-error" role="alert">{{template "icon" "fail"}}<div>A policy denies this plan, so it cannot be applied.</div></div></div>{{end}}
-{{if .Results}}<ul class="diags">
-{{- range .Results}}
-<li><span class="chip{{if eq .Outcome "deny"}} chip-bad{{else}} chip-warn{{end}}">{{.Outcome}}</span> <code>{{.Set}}</code> <span class="muted">{{.Rule}}</span> <span class="msg" data-field="policy.results[].message">{{.Message}}</span></li>
+{{if .Rules}}<ul class="diags">
+{{- range $r := .Rules}}
+<li><span class="chip{{if eq .Outcome "deny"}} chip-bad{{else}} chip-warn{{end}}">{{.Outcome}}</span> <div class="why"><strong>{{if .Known}}<a href="/ui/policies#rule-{{.Set}}-{{.Rule}}">{{end}}{{if .Title}}<span class="msg" data-record="name={{.Set}}&amp;level={{.Level}}" data-field="rules[].title">{{.Title}}</span>{{else}}<code>{{.Rule}}</code>{{end}}{{if .Known}}</a>{{end}}</strong> <code>{{.Set}}</code> <span class="muted">{{.Level}}</span>
+{{with .Description}}<p class="muted"><span class="msg" data-record="name={{$r.Set}}&amp;level={{$r.Level}}" data-field="rules[].description">{{.}}</span></p>{{end}}
+<ul class="plain">{{range .Messages}}<li><span class="msg" data-field="policy.results[].message">{{.Before}}{{if .Addr}}<a href="{{.Href}}"><code>{{.Addr}}</code></a>{{.After}}{{end}}</span></li>{{end}}</ul></div></li>
 {{- end}}
 </ul>{{end}}
 </section>

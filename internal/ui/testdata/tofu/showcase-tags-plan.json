@@ -10,8 +10,8 @@
       "provider_name": "registry.opentofu.org/hashicorp/aws",
       "change": {
         "actions": ["update"],
-        "before": {"tags": {"Name": "app-old", "Owner": "platform", "Temporary": "yes"}},
-        "after": {"tags": {"Name": "app", "Owner": "platform", "Service": "web"}}
+        "before": {"arn": "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/app-alb/5c1e0a7d93b2f4e1", "id": "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/app-alb/5c1e0a7d93b2f4e1", "tags": {"Name": "app-old", "Owner": "platform", "Temporary": "yes"}},
+        "after": {"arn": "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/app-alb/5c1e0a7d93b2f4e1", "id": "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/app-alb/5c1e0a7d93b2f4e1", "tags": {"Name": "app", "Owner": "platform", "Service": "web"}}
       }
     }
   ]

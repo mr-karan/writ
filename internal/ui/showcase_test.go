@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -244,7 +245,15 @@ func newShowcase(t *testing.T) *showcase {
 	ts := httptest.NewUnstartedServer(nil)
 	base := "http://" + ts.Listener.Addr().String()
 	cfg := server.DevConfig(server.DevOptions{URL: base, Listen: ts.Listener.Addr().String(), Database: filepath.Join(data, "control.db"), Data: data})
+	// In staging the team may apply only what creates or updates.
+	applies := []authz.Op{authz.Apply, authz.Override}
+	cfg.Policy.Grants[0].Can = slices.DeleteFunc(slices.Clone(authz.Ops), func(op authz.Op) bool { return slices.Contains(applies, op) })
 	cfg.Policy.Grants = append(cfg.Policy.Grants, authz.Grant{
+		Teams: []string{server.DevTeam}, Envs: []string{server.DevEnv, "prod", showcaseEnv}, Stacks: []string{"**"}, Can: applies, Risks: authz.Risks,
+	}, authz.Grant{
+		Teams: []string{server.DevTeam}, Envs: []string{"staging"}, Stacks: []string{"**"}, Can: []authz.Op{authz.Read, authz.Plan, authz.Apply},
+		Risks: []string{authz.RiskCreate, authz.RiskUpdate},
+	}, authz.Grant{
 		Teams: []string{server.DevTeam}, Envs: []string{showcaseEnv}, Stacks: []string{"app"}, Can: []authz.Op{authz.Read},
 	})
 	examples, err := policy.LoadDir("../../examples/policy")
@@ -456,6 +465,7 @@ func (x *showcase) seed() map[string]string {
 	approved := x.plan(x.srv, "network", server.DevEnv, true)
 	others := x.plan(reviewer, "network", server.DevEnv, true)
 	refused := x.plan(x.srv, "app", "prod", true)
+	noGrant := x.planOf(x.srv, "network", "staging", "refs/heads/main", true)
 	x.tofu.set("network", quiet)
 	unchanged := x.plan(x.srv, "network", showcaseEnv, true)
 	x.tofu.set("network", second)
@@ -544,6 +554,7 @@ func (x *showcase) seed() map[string]string {
 		"plan-applying":   "/ui/plans/" + slow.ID,
 		"plan-failed":     "/ui/plans/" + failed.ID,
 		"plan-refused":    "/ui/plans/" + refused.ID,
+		"plan-no-grant":   "/ui/plans/" + noGrant.ID,
 		"plan-superseded": "/ui/plans/" + superseded.ID,
 		"plan-no-changes": "/ui/plans/" + unchanged.ID,
 		"plan-planning":   "/ui/plans/" + planning.Ref,
@@ -717,6 +728,18 @@ func (x *showcase) seedMany(ctx context.Context) {
 		x.t.Fatalf("the full stack has %d resources", len(rows))
 	}
 	if _, err := x.store.ReplaceIndex(ctx, control.IndexWrite{Env: server.DevEnv, Stack: "platform", Backend: control.BackendHTTP, Version: 63, At: time.Now().Add(-2 * time.Hour), Rows: rows}); err != nil {
+		x.t.Fatal(err)
+	}
+	// Stack legacy never gave up three resources that platform took over.
+	var kept []control.IndexRow
+	for _, r := range rows {
+		switch r.Address {
+		case "aws_lb.app", "aws_s3_bucket_policy.logs", "aws_route53_record.api":
+			r.Address = strings.Replace(r.Address, ".", ".old_", 1)
+			kept = append(kept, r)
+		}
+	}
+	if _, err := x.store.ReplaceIndex(ctx, control.IndexWrite{Env: server.DevEnv, Stack: "legacy", Backend: control.BackendHTTP, Version: 8, At: time.Now().Add(-time.Hour), Rows: kept}); err != nil {
 		x.t.Fatal(err)
 	}
 	x.seedRootOnly(ctx)

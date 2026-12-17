@@ -39,7 +39,7 @@
 <div class="card-head"><h2 id="h-set-{{$i}}"><code>{{$s.Name}}</code> <span class="count">{{template "n" (exact (len $s.Rules))}}</span></h2><span class="level"><span class="chip">{{$s.Level}}</span> <span class="muted">{{if eq $s.Level "advisory"}}Denies warn{{else if eq $s.Level "overridable"}}Denies can be overridden at apply{{else}}Denies block{{end}}</span></span><span class="end"><a class="button small" href="/ui/policies?view=source#set-{{$s.Name}}">Source</a></span></div>
 <div class="rules-head" aria-hidden="true"><span></span><span>Rule</span><span>Action</span><span class="num">Hits (7 days)</span><span class="end">Last hit</span></div>
 {{range $r := $s.Rules}}
-<details class="rule" data-action="{{$r.Tone}}">
+<details class="rule" id="rule-{{$s.Name}}-{{$r.Name}}" data-action="{{$r.Tone}}">
 <summary>
 <span class="rule-main">
 <span class="rule-title">{{if $r.Title}}<span class="msg" data-field="rules[].title">{{$r.Title}}</span>{{else}}<code>{{$r.Name}}</code>{{end}}{{if $r.Severity}} <span class="chip">{{$r.Severity}}</span>{{end}}</span>

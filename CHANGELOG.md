@@ -4,11 +4,17 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Added
+
+- A plan page and a stack's **Resources** tab warn when another stack also manages a resource, and link to that stack. `GET /v1/plans/{id}` and `GET /v1/index` list such resources as `shared`. [Two stacks manage one resource](docs/use/plan-and-apply.md#two-stacks-manage-one-resource) says what Writ compares and how to fix it.
+
 ### Changed
 
 - A merge request comment counts the resources a plan forgets, and says they are not destroyed. Before, a plan that only forgets read as all zeros.
 - A merge request comment lists the stacks whose plans change nothing on one line, after the stacks that change. They no longer count toward the 20 stacks a comment shows.
 - A refused apply or override says which permission is missing, on which stack, and what to ask an administrator for. When grants cover only some of a plan's risk classes, it names every class they miss, not only the first.
+- A plan page left open in another tab rechecks the plan when you return to it, so it does not offer a plan someone already applied. The page shows who started the plan's run and when, and a refused apply links back to the plan.
+- A plan page shows each policy result under its rule's title and description, linked to the rule on **Policies**, and links the resource a message names to its change in the plan.
 
 ## 0.2.3 - 2026-12-15
 

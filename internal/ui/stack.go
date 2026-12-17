@@ -30,7 +30,9 @@ type stackData struct {
 	// Resources is the resources view of the stack's state index, nil
 	// when the index holds nothing of it, grouped by GroupBy and filtered
 	// by Query.
-	Resources      *resourcesView
+	Resources *resourcesView
+	// Shared are the resources of the index another stack manages too.
+	Shared         sharedView
 	Query, GroupBy string
 	Applies        *appliesTable
 	Plans          *server.RemotePlans
@@ -147,7 +149,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 		if index.Backend == "http" {
 			v.linkState(d.Stack, d.Env)
 		}
-		d.Resources = &v
+		d.Resources, d.Shared = &v, newSharedView(index.Shared, nil)
 	}
 	p.Data = d
 	f.render("stack", p)

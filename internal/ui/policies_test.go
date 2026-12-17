@@ -191,6 +191,10 @@ func TestPoliciesPage(t *testing.T) {
 		t.Error("the page offers a form that changes a policy")
 	}
 
+	if !strings.Contains(p.body, `id="rule-examples-warn_replace"`) {
+		t.Error("a plan's page has no rule to link to")
+	}
+
 	// Source view shows the full .rego files with syntax highlighting and folding.
 	src := rita.get("/ui/policies?view=source")
 	if src.status != http.StatusOK {

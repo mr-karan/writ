@@ -170,6 +170,14 @@ for (const form of document.querySelectorAll("form[data-once]")) {
   });
 }
 
+// A link to a folded change or rule unfolds it.
+const unfold = () => {
+  const t = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+  if (t?.matches("details")) t.open = true;
+};
+unfold();
+addEventListener("hashchange", unfold);
+
 // Reload when the plan's status or newer plan changes.
 const watched = document.querySelector("[data-watch]");
 if (watched) {
@@ -196,6 +204,11 @@ if (watched) {
     }
   };
   setInterval(poll, 15000);
+  // A tab left open shows what was true when it was left: check at once
+  // on the way back, before anyone acts on it.
+  document.addEventListener("visibilitychange", poll);
+  addEventListener("focus", poll);
+  addEventListener("pageshow", (e) => { if (e.persisted) poll(); });
 }
 
 // Command palette (Ctrl K / Cmd K or /).

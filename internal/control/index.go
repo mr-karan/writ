@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/mr-karan/writ/internal/sqldb"
@@ -207,6 +209,62 @@ func (s *Store) Index(ctx context.Context, env, stack string) (Indexed, error) {
 		ix.Rows = append(ix.Rows, r)
 	}
 	return ix, rows.Err()
+}
+
+// OwnedRow is a row of the state index and the stack@env it belongs to.
+type OwnedRow struct {
+	Env, Stack string
+	IndexRow
+}
+
+// maxIndexLookup bounds the resources one lookup of IndexedElsewhere
+// names, within the parameters both databases take.
+const maxIndexLookup = 10000
+
+// IndexedElsewhere returns the rows of every stack@env but env and stack
+// that have the ARN of one of rows or, for one with no ARN, its ID. It
+// compares no more than that: two accounts can each have an object of one
+// ID, which the caller tells apart.
+func (s *Store) IndexedElsewhere(ctx context.Context, env, stack string, rows []IndexRow) ([]OwnedRow, error) {
+	var out []OwnedRow
+	for part := range slices.Chunk(rows, maxIndexLookup) {
+		var arns, ids []any
+		for _, r := range part {
+			if r.ARN != "" {
+				arns = append(arns, r.ARN)
+			} else if r.ID != "" {
+				ids = append(ids, r.ID)
+			}
+		}
+		var where []string
+		if len(arns) > 0 {
+			where = append(where, "arn IN ("+marks(len(arns))+")")
+		}
+		if len(ids) > 0 {
+			where = append(where, "arn = '' AND id IN ("+marks(len(ids))+")")
+		}
+		if len(where) == 0 {
+			continue
+		}
+		args := append(append(arns, ids...), env, stack)
+		found, err := s.db.QueryContext(ctx, "SELECT env, stack, address, type, id, arn FROM state_index WHERE ("+strings.Join(where, " OR ")+
+			") AND NOT (env = ? AND stack = ?) ORDER BY env, stack, address", args...)
+		if err != nil {
+			return nil, err
+		}
+		for found.Next() {
+			var r OwnedRow
+			if err := found.Scan(&r.Env, &r.Stack, &r.Address, &r.Type, &r.ID, &r.ARN); err != nil {
+				found.Close()
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		if err := errors.Join(found.Err(), found.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // StaleIndexes returns up to limit stack@envs on the http backend whose

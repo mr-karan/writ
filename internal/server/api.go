@@ -171,6 +171,10 @@ type RemotePlan struct {
 	// Policy is the writ.policy-decision/v1 of the plan point, null when
 	// no policy judged the plan.
 	Policy json.RawMessage `json:"policy"`
+	// Shared are the resources a plan not yet applied would change or take
+	// over that another stack@env manages too. GET /v1/plans/{id} alone
+	// sets it.
+	Shared []SharedResource `json:"shared,omitempty"`
 	// Network is the writ.network/v1 of the plan's run, null under
 	// egress_mode off or when OpenTofu did not run.
 	Network json.RawMessage `json:"network"`

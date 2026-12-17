@@ -293,7 +293,11 @@ func planStatusVerdict(p control.Plan) applyCheck {
 			return policyVerdict(d, http.StatusConflict)
 		}
 	}
-	return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, "This plan is "+string(p.Status), "")
+	sentence := "This plan is " + string(p.Status)
+	if p.Status == control.Applied {
+		sentence = "This plan is already applied"
+	}
+	return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, sentence, "")
 }
 
 func conflictVerdict(p control.Plan, conflict control.ApplyConflict) applyCheck {

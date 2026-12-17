@@ -55,6 +55,11 @@ type planView struct {
 	Steps []step
 	// RunLine says what the plan's run did, "" when no run began.
 	RunLine string
+	// RunInfo is that run, for who started it and when, nil when no run
+	// began or its read failed.
+	RunInfo *server.RunInfo
+	// Shared are the resources of the plan another stack manages too.
+	Shared sharedView
 	// Network is what the plan's run asked writ's egress proxy for, nil
 	// when it had none.
 	Network *networkView
@@ -70,25 +75,6 @@ func newPlanView(p *server.PlanInfo, text string, page int) *planView {
 		v.RunLine = runLine(v.Steps)
 	}
 	return v
-}
-
-// policyView is the part of writ.policy-decision/v1 the plan page shows.
-type policyView struct {
-	Outcome string
-	Results []struct {
-		Set, Level, Rule, Outcome, Message string
-	}
-}
-
-// Status words the outcome as the status its stamp shows.
-func (p *policyView) Status() string {
-	switch p.Outcome {
-	case "pass":
-		return "passed"
-	case "warn":
-		return "warned"
-	}
-	return "denied"
 }
 
 // newPicker is a picker of label over values, "all" first. Each item is

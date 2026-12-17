@@ -24,6 +24,9 @@ type tofuView struct {
 	Add, Change, Destroy, Replace, Forget, Import int
 	// Total counts the resource changes that change something.
 	Total int
+	// addresses are those of every such change, in the order the page
+	// numbers them.
+	addresses []string
 	// Modules are the changes of the page shown, by module.
 	Modules []tofuModule
 	// Unchanged counts the resources the plan leaves as they are.
@@ -67,6 +70,27 @@ func (t *tofuView) ownText(text string) {
 		block(&t.Drift[i])
 	}
 	t.OutputText = parts.Outputs
+}
+
+// changeLinks maps the address of each change of v's plan to its place on
+// the plan's page: an anchor when this page lists the change, else the
+// page of the unfiltered list that does.
+func (v *planView) changeLinks() map[string]string {
+	links := map[string]string{}
+	if v.Tofu == nil {
+		return links
+	}
+	for i, addr := range v.Tofu.addresses {
+		if _, ok := links[addr]; !ok {
+			links[addr] = link("/ui/plans/"+planName(v.Plan), "page", strconv.Itoa(i/changesPerPage+1)) + "#change-" + strconv.Itoa(i+1)
+		}
+	}
+	for _, m := range v.Tofu.Modules {
+		for _, c := range m.Changes {
+			links[c.Addr] = "#" + c.Anchor
+		}
+	}
+	return links
 }
 
 type tofuModule struct {
@@ -257,6 +281,7 @@ func newTofuView(p *mask.Plan, v *planView) (*tofuView, error) {
 	})
 	var shown []tofuChangeView
 	for i, e := range all {
+		t.addresses = append(t.addresses, e.c.Address)
 		if (v.Filter.Action == "" || e.kind == v.Filter.Action) && (v.Filter.Risk == "" || slices.Contains(e.risk, v.Filter.Risk)) {
 			shown = append(shown, tofuChange(e.c, e.kind, e.risk, "change-"+strconv.Itoa(i+1)))
 		}

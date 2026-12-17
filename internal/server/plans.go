@@ -401,6 +401,12 @@ func (s *Server) planDoc(ctx context.Context, p control.Plan, viewer *principal)
 	if p.Tofu != nil {
 		if plan, ok := readPlanGuidance(p.Document); ok {
 			doc.Text += moveText(TofuMoves(plan))
+			if p.Status == control.Ready || p.Status == control.Preview || p.Status == control.RefusedPlan {
+				var err error
+				if doc.Shared, err = s.sharedResources(ctx, viewer, p.Env, p.Stack, planObjects(plan)); err != nil {
+					return RemotePlan{}, err
+				}
+			}
 		}
 	}
 	var err error

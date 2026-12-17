@@ -798,7 +798,9 @@ type StateIndexDoc struct {
 	IndexedAt      string          `json:"indexed_at"`
 	OutsideWrite   *OutsideWrite   `json:"outside_write"`
 	Resources      []IndexResource `json:"resources"`
-	Diagnostics    []Diagnostic    `json:"diagnostics"`
+	// Shared are the resources another stack@env manages too.
+	Shared      []SharedResource `json:"shared,omitempty"`
+	Diagnostics []Diagnostic     `json:"diagnostics"`
 }
 
 // IndexResource is one row of the state index: its address, type, and
@@ -844,6 +846,10 @@ func (s *Server) stateIndex(w http.ResponseWriter, r *http.Request) {
 	for _, row := range ix.Rows {
 		doc.Resources = append(doc.Resources, IndexResource{Address: row.Address, Type: row.Type, Provider: row.Provider, ID: row.ID, ARN: row.ARN,
 			Identifier: row.Identifier, Region: row.Region, Namespace: row.Namespace, ModifyIndex: row.ModifyIndex})
+	}
+	if doc.Shared, err = s.sharedResources(r.Context(), reqOf(r).principal, e.Name, stack, ix.Rows); err != nil {
+		s.dbFailed(w, r, FormatStateIndex, err)
+		return
 	}
 	s.reply(w, http.StatusOK, doc)
 }

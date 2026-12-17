@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -31,6 +32,8 @@ type assets struct {
 	files map[string]asset
 }
 
+var cssComment = regexp.MustCompile(`(?s)/\*.*?\*/\n?`)
+
 func loadAssets() (*assets, error) {
 	names, err := fs.Glob(staticFS, "static/*")
 	if err != nil {
@@ -45,6 +48,11 @@ func loadAssets() (*assets, error) {
 			return nil, err
 		}
 		name := path.Base(n)
+		// writ.css explains itself to its editors, not to each browser.
+		// Oat's stylesheet keeps its comment, which names its license.
+		if name == "writ.css" {
+			b = cssComment.ReplaceAll(b, nil)
+		}
 		f := asset{body: b, ctype: mime.TypeByExtension(path.Ext(name))}
 		switch path.Ext(name) {
 		case ".js":

@@ -15,6 +15,15 @@
 
 {{define "started-by"}}{{if eq .StartedBy "writ"}}Writ{{with mergedRequest .Origin}} after the merge of <code>{{.}}</code>{{else}} from the default branch{{end}}{{else if eq .StartedBy "ci"}}{{template "icon" "ci"}}CI job {{else}}{{template "icon" "person"}}{{end}}{{end}}
 
+{{define "shared"}}{{if .Count}}{{$links := .Links}}
+<section class="note note-warning" aria-labelledby="h-shared">{{template "icon" "warn"}}<div>
+<h2 id="h-shared">{{template "counted" (of (exact .Count) "resource is" "resources are")}} also managed by another stack</h2>
+<p>Each stack can undo or destroy what the other one sets. Keep the resource in one stack, and <a href="{{.Docs}}">forget it in the other</a>.</p>
+<ul>{{range .Rows}}<li>{{$own := .Address}}{{$to := index $links $own}}{{if $to}}<a href="{{$to}}"><code>{{.Address}}</code></a>{{else}}<code>{{.Address}}</code>{{end}} <span class="muted">also in</span> {{range $i, $o := .With}}{{if $i}}, {{end}}<a href="{{link "/ui/stack" "stack" $o.Stack "env" $o.Env}}">{{$o.Stack}}</a> in {{$o.Env}}{{if ne $o.Address $own}} <span class="muted">as</span> <code>{{$o.Address}}</code>{{end}}{{end}}{{if .Hidden}}{{if .With}}, and {{end}}{{template "counted" (of (exact .Hidden) "stack you can't read" "stacks you can't read")}}{{end}}</li>{{end}}</ul>
+{{if .More}}<p class="muted">And {{template "n" (exact .More)}} more.</p>{{end}}
+</div></section>
+{{end}}{{end}}
+
 {{define "plan-table"}}
 <div class="scroll">
 <table class="list">
