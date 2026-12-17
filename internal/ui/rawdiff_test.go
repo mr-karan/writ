@@ -15,6 +15,7 @@ import (
 // the masked plan, and writ show --remote prints the same diff in place of
 // its list of changes. Neither holds the stack's secret.
 func TestTofuPlanRawDiff(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	body, doc := x.page("/ui/plans/" + p.Plan.ID)
@@ -63,6 +64,7 @@ func TestTofuPlanRawDiff(t *testing.T) {
 // the mask learned inside another value shows neither, on the plan page
 // and in writ show.
 func TestTofuPlanRawDiffMasks(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(tofuRecording{plan: "../../../server/testdata/rawdiff/plan.json", apply: "second-apply.jsonl"})
 	body, doc := x.page("/ui/plans/" + p.Plan.ID)

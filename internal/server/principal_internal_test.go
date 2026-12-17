@@ -95,6 +95,7 @@ func issuers(ciURL, ciIdentity, peopleURL, peopleIdentity string) *Config {
 // A token of an issuer the config gives no identity names no person, and
 // such an issuer starts no session.
 func TestNoIdentityNoPerson(t *testing.T) {
+	t.Parallel()
 	const u = "https://gitlab.example.com"
 	ciTok, personTok := verifiedPair(t, u, u)
 	if p := newPrincipal(ciTok, "", &authz.Policy{}); p.info.Person != "" {

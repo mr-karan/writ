@@ -56,6 +56,7 @@ func overLockLimit() []forge.File {
 }
 
 func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		oldGit defaultPlanGit
@@ -152,6 +153,7 @@ func TestDefaultPlanChangesRebuildUnreadableHead(t *testing.T) {
 }
 
 func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	now := time.Now()
 	store, loc := controltest.Open(t, controltest.Default())
@@ -178,6 +180,7 @@ func TestDefaultPlanChangesRetriesPreviousHead(t *testing.T) {
 }
 
 func TestPollResumesDrift(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name            string
 		retirementFirst bool
@@ -264,6 +267,7 @@ func TestPollResumesDrift(t *testing.T) {
 }
 
 func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
+	t.Parallel()
 	ctx, now := t.Context(), time.Now()
 	store, _ := controltest.Open(t, controltest.Default())
 	r := control.Repo{Name: "infra", Forge: "git", Kind: control.GitLab, ProjectID: "42",

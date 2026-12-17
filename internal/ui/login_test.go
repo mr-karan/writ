@@ -31,6 +31,7 @@ func cookie(h http.Header, name string) *http.Cookie {
 // TestSignInFlow walks the authorization code flow with PKCE one redirect
 // at a time, and checks each cookie's attributes.
 func TestSignInFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.follow = false
@@ -137,6 +138,7 @@ func startSignIn(t *testing.T, b *browser, next string) string {
 }
 
 func TestSignInRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	tests := []struct {
 		name string
@@ -210,6 +212,7 @@ func personOf() (map[string]any, map[string]any) { return oidctest.GitLabPerson(
 // TestNextStaysUnderUI sends sign-ins with a next that tries to leave
 // /ui/; each lands on /ui/.
 func TestNextStaysUnderUI(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, next := range []string{"https://evil.example.com/ui/", "//evil.example.com/ui/", "/v1/plans", "/ui/login", "/ui/callback?code=x", "javascript:alert(1)", "/ui\\@evil.example.com", "", "/ui/../v1/config", "/ui/%2e%2e/v1/config", "/ui/./../v1"} {
 		t.Run(next, func(t *testing.T) {
@@ -230,6 +233,7 @@ func TestNextStaysUnderUI(t *testing.T) {
 }
 
 func TestSignOutAndEnd(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/")
@@ -271,6 +275,7 @@ func TestSignOutAndEnd(t *testing.T) {
 // cookie, which the browser holds, before the callback; the callback lands
 // on /ui/ and not on the cookie's next.
 func TestCallbackChecksNextAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	for _, next := range []string{"//evil.example.com/", "https://evil.example.com/ui/", "/\\evil.example.com", "/v1/plans"} {
 		t.Run(next, func(t *testing.T) {

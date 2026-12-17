@@ -55,6 +55,7 @@ func rowOf(p page, id string) string {
 // with an icon and words for a screen reader; the plans list filters on
 // it with a picker that works with no script; and a plan's page says it.
 func TestPlansShowWhatStartedThem(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ci := f.plan(nil)
 	person := f.personPlan(ci)
@@ -123,6 +124,7 @@ func TestPlansShowWhatStartedThem(t *testing.T) {
 // A stack's drift view heads its last check as a drift check, with how
 // often writ serve checks the stack when the config runs drift checks.
 func TestTofuDriftCheckSaysWhatStartedIt(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		every time.Duration

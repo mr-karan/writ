@@ -13,6 +13,7 @@ import (
 )
 
 func TestFailureNotificationDetails(t *testing.T) {
+	t.Parallel()
 	const base = "https://writ.example.com"
 	events := make(chan notify.Event, 1)
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

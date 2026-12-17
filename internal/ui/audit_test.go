@@ -81,6 +81,7 @@ func signInGroup(f *fixture, sub, name, group string) *browser {
 // that env; a reader of every stack sees no server-wide rows; only an
 // admin on every stack in every environment sees server-wide rows.
 func TestAuditPageAuthorization(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	at := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
 	for i, e := range []control.Entry{
@@ -158,6 +159,7 @@ func TestAuditPageAuthorization(t *testing.T) {
 // Unscoped reasons from other principals, state hashes, and client
 // addresses stay out of the audit page, even for an admin.
 func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	secret := "audit~ui~canary~" + rand.Text()
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.roots}}}
@@ -262,6 +264,7 @@ func TestAuditPageNeverLeaksRequestSecrets(t *testing.T) {
 // sealed cursor ("Older entries"), and is linked from the sidebar, plan
 // pages, and run pages.
 func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	planID := f.planMain()
 	rita := signInGroup(f, "7002", "rita", "acme/all-readers")
@@ -361,6 +364,7 @@ func TestAuditPageFiltersPagingAndLinks(t *testing.T) {
 }
 
 func TestPlanTimelineFoldsTheBrowserApply(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	plan := x.plan(second).Plan
 	status, location, body := visit(t, x.c, "POST", x.base+"/ui/plans/"+plan.ID+"/apply", url.Values{})
@@ -431,6 +435,7 @@ func TestPlanTimelineFoldsTheBrowserApply(t *testing.T) {
 // of that view keep it. An op filter shows that op's rows, reads too. The
 // By column keeps a principal and its person id on one line each.
 func TestAuditPageShowsChangesUnlessReadsAreAsked(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	at := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
 	for i, e := range []control.Entry{
@@ -539,6 +544,7 @@ func seen(n *html.Node) string {
 // Refusal summaries appear in the sentence and full reasons appear in
 // details for a reader who may see them.
 func TestAuditPageSentences(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	at := f.clock.Now().Add(-time.Hour).Truncate(time.Second)
 	plan := strings.Repeat("b0d1a40a", 4)

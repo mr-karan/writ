@@ -8,6 +8,7 @@ import (
 // The settings page writes the retention periods as it writes the other
 // lifetimes, 720h and not 720h0m0s.
 func TestSettingsRetentionReadsShort(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	root := signInGroup(f, "9009", "root", "acme/admins")
 	p := root.get("/ui/settings")

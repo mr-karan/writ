@@ -6,9 +6,13 @@ package controltest
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,6 +66,15 @@ func Default() Engine {
 func Open(t testing.TB, e Engine) (*control.Store, string) {
 	t.Helper()
 	loc := e.New(t)
+	if !sqldb.IsPostgres(loc) {
+		file, err := migrated()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(loc, file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s, err := control.Open(context.Background(), control.Options{Location: loc, ConnectTimeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +82,30 @@ func Open(t testing.TB, e Engine) (*control.Store, string) {
 	t.Cleanup(s.Close)
 	return s, loc
 }
+
+// migrated is the SQLite file of a new store, which Open copies for each
+// test. SQLite allocates under one lock for the whole process, so tests
+// that each ran every migration spent most of their time there. A test of
+// the migrations opens the empty database of Engine.New itself.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "controltest-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	loc := filepath.Join(dir, "control.db")
+	s, err := control.Open(context.Background(), control.Options{Location: loc})
+	if err != nil {
+		return nil, err
+	}
+	s.Close()
+	// The last connection to close moves the write-ahead log into the file
+	// and removes it.
+	if _, err := os.Stat(loc + "-wal"); !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("the new store left a write-ahead log behind: %v", err)
+	}
+	return os.ReadFile(loc)
+})
 
 // Raw opens the control database at loc for a test's own SQL, with the
 // control tables on the search path. It closes when the test ends.

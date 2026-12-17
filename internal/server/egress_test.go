@@ -91,6 +91,7 @@ func networkOf(t *testing.T, raw json.RawMessage) server.NetworkDoc {
 // that names it and the list, and the plan and its run keep a record of
 // each destination, with hosts swept by the mask.
 func TestTofuEgressEnforce(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, func(text string) string {
 		// writ serve trusts loopback as a proxy, as behind a local one,
@@ -208,6 +209,7 @@ func mustJSON(t *testing.T, v any) []byte {
 // network, as before egress: no network of their own, no proxy, the state
 // backend at writ serve's URL, and no record.
 func TestTofuEgressOff(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	p, _ := f.planCommit(tofuFiles(), "off")
@@ -226,6 +228,7 @@ func TestTofuEgressOff(t *testing.T) {
 // Under egress_mode report, the run's own network lets an unlisted host
 // through, as the record says.
 func TestTofuEgressReport(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, withEgress("report", `[]`))
 	var status string
@@ -314,6 +317,7 @@ func TestTofuEgressCredentials(t *testing.T) {
 // marks: a host that spells a variable only the plan marks sensitive is
 // swept in the record the API serves and in the run egress log line.
 func TestTofuEgressPlanMarks(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, withEgress("enforce", `["*.amazonaws.com"]`), func(o *server.Options) {
@@ -349,6 +353,7 @@ func TestTofuEgressPlanMarks(t *testing.T) {
 // refused, and neither writ serve's own listener, which a client on
 // loopback reaches, nor another run's state port counts its requests.
 func TestTofuEgressStatePortLimit(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, func(text string) string {
@@ -395,6 +400,7 @@ func TestTofuEgressStatePortLimit(t *testing.T) {
 // egress line, with each host withheld, since only the plan's marks
 // could sweep it.
 func TestTofuEgressMaskRefusesPlan(t *testing.T) {
+	t.Parallel()
 	const unreadable = `{"format_version":"9.0"}`
 	want := []server.NetworkDestination{{Host: "(withheld)", Port: 443, Verdict: "refused", Reason: "not in the list", Count: 1}}
 	setup := func(t *testing.T) (*fakeTofu, *fixture, *syncBuffer) {
@@ -460,6 +466,7 @@ func TestTofuEgressMaskRefusesPlan(t *testing.T) {
 // names the registry and the key. Under egress_mode off a lock file's
 // registry is not checked, as before.
 func TestTofuEgressProviderRegistries(t *testing.T) {
+	t.Parallel()
 	lockFrom := func(host string) map[string]forgetest.File {
 		files := tofuFiles()
 		files["infra/app/.terraform.lock.hcl"] = forgetest.File{Content: strings.Replace(tofuLockFile, "registry.opentofu.org", host, 1)}
@@ -513,6 +520,7 @@ func TestTofuEgressProviderRegistries(t *testing.T) {
 // names the install's destinations first, marked install, and keeps them
 // when the install fails.
 func TestTofuEgressInstall(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"report", "enforce"} {
 		t.Run(mode, func(t *testing.T) {
 			var log syncBuffer

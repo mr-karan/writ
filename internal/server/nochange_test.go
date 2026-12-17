@@ -78,6 +78,7 @@ grant {`, 1)
 // no apply by id runs it, no list of live plans counts it, and an apply
 // after its merge has nothing to apply.
 func TestNoChangePlan(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f, _ := noChangeFixture(t, e)
 		files := changed("# a comment\n")
@@ -140,6 +141,7 @@ func TestNoChangePlan(t *testing.T) {
 // leaves a change, so a merge request's plan is a preview. A value the
 // provider moved on its own, which nothing relies on, does not.
 func TestNoChangeIsOpenTofusNothingToApply(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f, set := noChangeFixture(t, e)
 		for i, tc := range []struct {

@@ -71,6 +71,7 @@ func (f *fixture) tofuRun(tok string, body map[string]any) server.RemoteRun {
 // that writes the stack's state, which ends with the run. The run keeps
 // the masked events, and the saved plan is deleted.
 func TestTofuApplySavedPlan(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	p, author := f.planCommit(tofuFiles(), "main")
@@ -150,6 +151,7 @@ func TestTofuApplySavedPlan(t *testing.T) {
 // one id. The second request answers with the first plan and the status
 // its results give it, and neither request is left planning.
 func TestTofuSamePlanTwice(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	sha := f.gitlab.Commit(4242, "main", tofuFiles())
 	plan := func() server.RemotePlan {
@@ -180,6 +182,7 @@ func TestTofuSamePlanTwice(t *testing.T) {
 // A plan whose end the control database fails to record ends failed with
 // a diagnostic, not planning until the server restarts.
 func TestTofuPlanRecordFails(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	failWrites(t, f, "UPDATE", "plans", "NEW.saved IS NOT NULL")
 	p, _ := f.planCommit(tofuFiles(), "main")
@@ -195,6 +198,7 @@ func TestTofuPlanRecordFails(t *testing.T) {
 
 // Two pipelines can receive the same preview. Neither can apply it.
 func TestTofuSamePlanOtherPipeline(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	sha := f.gitlab.Commit(4242, "add-cert", branchFiles())
 	plan := func(pipeline string) server.RemotePlan {
@@ -224,6 +228,7 @@ func TestTofuSamePlanOtherPipeline(t *testing.T) {
 // and an apply after the merge of that repository finds the plan by the
 // request's own sources.
 func TestTofuSamePlanReplacedRepo(t *testing.T) {
+	t.Parallel()
 	// The jobs of main apply only a plan that creates.
 	runner := &fakeTofu{plan: createOnly}
 	f := tofuApplyFixture(t, runner)
@@ -259,6 +264,7 @@ func TestTofuSamePlanReplacedRepo(t *testing.T) {
 
 // A newer plan of a merge request supersedes the earlier preview.
 func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	sha := f.gitlab.Commit(4242, "add-cert", branchFiles())
@@ -297,6 +303,7 @@ func TestTofuNewerPlanOfMergeRequest(t *testing.T) {
 // A first record of a plan's end that runs out of time does not take the
 // record of its failure with it: the plan ends failed, not planning.
 func TestTofuPlanRecordTimesOut(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	if !sqldb.IsPostgres(f.loc) {
 		t.Skip("needs Postgres, whose trigger can outlast the record's deadline")
@@ -350,6 +357,7 @@ func readyTofuPlan(t *testing.T, f *fixture, branch string) string {
 // OpenTofu runs. OpenTofu's own refusal of a stale saved plan fails the
 // run with that reason.
 func TestTofuStaleApply(t *testing.T) {
+	t.Parallel()
 	t.Run("a newer plan", func(t *testing.T) {
 		runner := &fakeTofu{}
 		f := tofuApplyFixture(t, runner)
@@ -412,6 +420,7 @@ func TestTofuStaleApply(t *testing.T) {
 // swept, and never its detail or snippet, which nonsensitive() can fill
 // with a secret.
 func TestTofuFailedApply(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{apply: func(context.Context, stateCall) ([]byte, error) {
 		out := []byte(`{"type":"apply_start","hook":{"resource":{"addr":"random_pet.p"},"action":"create"}}
 {"type":"apply_errored","hook":{"resource":{"addr":"random_pet.p"},"action":"create","elapsed_seconds":0}}
@@ -444,6 +453,8 @@ func TestTofuFailedApply(t *testing.T) {
 // At limits.apply_timeout an OpenTofu apply is interrupted: the run fails
 // and says so, and gets no warning of Writ's own drain.
 func TestTofuApplyTimeout(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	runner := &fakeTofu{apply: func(ctx context.Context, _ stateCall) ([]byte, error) {
 		<-ctx.Done()
 		return []byte(`{"type":"apply_start","hook":{"resource":{"addr":"random_pet.p"},"action":"create"}}` + "\n"), context.Cause(ctx)
@@ -471,6 +482,7 @@ func tofuPlanOf(actions, change string) func() (tofu.Plan, error) {
 // Every supported action, including forget and import, carries a risk
 // class. Writ refuses plans with unknown actions.
 func TestTofuPlanRisks(t *testing.T) {
+	t.Parallel()
 	const (
 		forget = `"before":{"id":"artistic-katydid","length":2,"separator":"-"},"after":null,"after_unknown":{},"before_sensitive":{},"after_sensitive":false`
 		imp    = `"before":{"id":"abcdefgh","length":8},"after":{"id":"abcdefgh","length":8},"after_unknown":{},"before_sensitive":{},"after_sensitive":{},"importing":{"id":"abcdefgh"}`
@@ -512,6 +524,7 @@ func TestTofuPlanRisks(t *testing.T) {
 // token, releases the lock with an audit row, and a new apply of the
 // stack takes the lock.
 func TestTofuRestartEndsState(t *testing.T) {
+	t.Parallel()
 	held := make(chan stateCall, 1)
 	var mu sync.Mutex
 	var relock []int
@@ -662,6 +675,7 @@ func heldLocks(t *testing.T, f *fixture) int {
 // audit row: a run never reads as ended while its token works or while
 // it holds a lock, which no expiry releases.
 func TestTofuRunEndEndsState(t *testing.T) {
+	t.Parallel()
 	r := &fakeTofu{}
 	held := make(chan stateCall, 1)
 	r.apply = lockThenFail(r, held)
@@ -689,6 +703,7 @@ func TestTofuRunEndEndsState(t *testing.T) {
 // and a run that ended and left its token and lock. Each token then
 // answers 401 and each lock is released, with an audit row.
 func TestTofuSweepEndsState(t *testing.T) {
+	t.Parallel()
 	r := &fakeTofu{}
 	held := make(chan stateCall, 1)
 	r.apply = lockThenFail(r, held)
@@ -789,6 +804,7 @@ func indexDump(t *testing.T, f *fixture) string {
 // and a nomad_job's attribute on another type never reach the
 // table.
 func TestTofuApplyFillsIndex(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixture(t, runner)
 	appliedApp(t, f, "add-cert")
@@ -815,6 +831,7 @@ func TestTofuApplyFillsIndex(t *testing.T) {
 // nothing. Neither canary is then in a row of the control database or a
 // file of the data directory.
 func TestTofuIndexRefresh(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{showErr: errors.New("tofu show exited with code 1")}
 	f := tofuApplyFixture(t, runner)
 	appliedApp(t, f, "add-cert")
@@ -868,6 +885,7 @@ func TestTofuIndexRefresh(t *testing.T) {
 // know the plan's secrets, so it runs nothing and the index stays as it
 // was until an apply writes a newer version.
 func TestTofuIndexRefreshWithoutSecrets(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{showErr: errors.New("tofu show exited with code 1")}
 	f := tofuApplyFixture(t, runner)
 	appliedApp(t, f, "add-cert")
@@ -977,6 +995,7 @@ func scanForCanaries(t *testing.T, f *fixture, canaries ...string) {
 // GET /v1/applies lists who applied each saved plan and which sources
 // the plan used.
 func TestTofuRunsListed(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	list := func() server.RemoteRuns {
 		t.Helper()
@@ -1010,6 +1029,7 @@ func TestTofuRunsListed(t *testing.T) {
 // newest first, each with its stack and plan, and only to a principal
 // that may read the stack.
 func TestTofuRunList(t *testing.T) {
+	t.Parallel()
 	f := tofuFixtureEdit(t, &fakeTofu{}, `provider_uids = "61000-61063"`+"\n", withMainJobs(t, func(text string) string {
 		return text + `grant {
   teams = ["reviewers"]

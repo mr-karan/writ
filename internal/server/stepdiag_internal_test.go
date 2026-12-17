@@ -11,6 +11,7 @@ import (
 // A known secret that itself holds a quoted list, as a jsonencode string
 // does, is masked whole: the key sweep must not split it first.
 func TestStepDiagnosticsMasksBeforeTheKeySweep(t *testing.T) {
+	t.Parallel()
 	const secret = `{"hosts":["db1"],"password":"hunter2-hunter2-hunter2"}`
 	summary := "expected length of secret_string to be in the range (1 - 10), got " + secret
 	ev, _ := json.Marshal(map[string]any{"type": "diagnostic", "diagnostic": map[string]any{"severity": "error", "summary": summary}})
@@ -25,6 +26,7 @@ func TestStepDiagnosticsMasksBeforeTheKeySweep(t *testing.T) {
 // The key sweep covers an address quoted once, as OpenTofu writes it, and
 // one quoted again inside a summary, as %q writes it.
 func TestStepDiagnosticsSweepsQuotedKeys(t *testing.T) {
+	t.Parallel()
 	for _, summary := range []string{
 		`Cannot delete terraform_data.keyed["past-key"]`,
 		`Cannot delete terraform_data.keyed["past\"key"]`,

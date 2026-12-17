@@ -23,6 +23,7 @@ import (
 // reader of web alone sees web and none of app; a principal in no team
 // sees no environment and no repository.
 func TestOverviewByGrant(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
@@ -152,6 +153,7 @@ func TestOverviewByGrant(t *testing.T) {
 // not only the 200 it lists: with 200 stacks named before app and web, app's
 // drift still counts and still alerts, and the audit row names app.
 func TestOverviewDriftPastTheList(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
@@ -197,6 +199,7 @@ func TestOverviewDriftPastTheList(t *testing.T) {
 // among each environment's newest 200 runs, and marks the plan counts of
 // an environment that holds more than 200 plans of a status as floors.
 func TestOverviewCountsPastTheList(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		runner := &fakeTofu{}
 		f := driftFixtureOn(t, e, runner)
@@ -234,6 +237,7 @@ func TestOverviewCountsPastTheList(t *testing.T) {
 // A ready plan that a newer plan replaced can no longer apply, so the
 // overview counts neither it as waiting nor its expiry as an alert.
 func TestOverviewIgnoresStalePlans(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		older, _ := f.planCommit(tofuFiles(), "main")
@@ -271,6 +275,7 @@ func TestOverviewIgnoresStalePlans(t *testing.T) {
 // 200 of them, all newer than a plan that can apply, leave that plan
 // counted and its expiry in the alerts.
 func TestOverviewReadsPastStalePlans(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		waiting, _ := f.planCommit(tofuFiles(), "main")
@@ -404,6 +409,7 @@ func copyRows(t *testing.T, loc, table, id string, n int, edit func(i int, col s
 // GET /v1/plans pages over the plans the caller may read: a reader of web
 // gets no page and no cursor from app's plans, however many there are.
 func TestPlansPageOnlyReadable(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		waiting, _ := f.planCommit(tofuFiles(), "main")

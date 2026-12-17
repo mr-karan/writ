@@ -11,6 +11,7 @@ import (
 )
 
 func TestWritStartedPlan(t *testing.T) {
+	t.Parallel()
 	assets, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -49,6 +50,7 @@ func TestWritStartedPlan(t *testing.T) {
 }
 
 func TestSourceOf(t *testing.T) {
+	t.Parallel()
 	defaults := map[string]string{"infra": "main", "apps": "trunk"}
 	for _, tc := range []struct {
 		name, repo, ref, origin string

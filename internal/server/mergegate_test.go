@@ -17,6 +17,7 @@ import (
 // compares with main's head and with main's plans of app: unchanged, a
 // plan, or a 409 while main's plan waits for its apply or is being made.
 func TestMergeGate(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, true, "")
 	setPlan := func(p func() (tofu.Plan, error)) {

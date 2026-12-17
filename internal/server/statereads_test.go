@@ -54,6 +54,7 @@ func maskedStateFile(t *testing.T, name string) *mask.State {
 // the state holds as null, and a data source's attributes, which writ
 // serve never shows.
 func TestTofuStateShow(t *testing.T) {
+	t.Parallel()
 	st := maskedStateFile(t, "state.json")
 	list, err := os.ReadFile(filepath.Join("testdata", "statereads", "list.txt"))
 	if err != nil {
@@ -104,6 +105,7 @@ func TestTofuStateShow(t *testing.T) {
 // mask learns. The values "object" and "string" show, as the mask learns
 // no word of a type.
 func TestTofuStateShowDynamic(t *testing.T) {
+	t.Parallel()
 	var got strings.Builder
 	for i, o := range maskedStateFile(t, "dynamic.tfstate").Resources {
 		if i > 0 {
@@ -203,6 +205,7 @@ func applyState(runner *fakeTofu, state string) {
 // on the http backend with a secret set. A CI job's token reads the list
 // and the outputs, and a person reads an address's attributes too.
 func TestStateReads(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	applyState(runner, rawStateLeaks)
@@ -309,6 +312,7 @@ func TestStateReads(t *testing.T) {
 // OpenTofu does not mark, which shows, as in y and in the output db that
 // the test adds.
 func TestStateReadsDataSources(t *testing.T) {
+	t.Parallel()
 	const remote = "REMOTESECRET42xyz"
 	raw, err := os.ReadFile(filepath.Join("testdata", "statereads", "remote-state.json"))
 	if err != nil {
@@ -363,6 +367,7 @@ func TestStateReadsDataSources(t *testing.T) {
 // next read of the same version, and a new version is masked again. A
 // read the cache answers is audited as one that masks.
 func TestStateReadsBoundAndCache(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	applyState(runner, rawStateLeaks)

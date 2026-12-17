@@ -56,6 +56,7 @@ func applyFromFixture(t *testing.T, more string, setup ...func(*server.Options))
 // A saved default-branch plan can apply while its stack sources match
 // the branch's current head.
 func TestApplyFromDefaultBranch(t *testing.T) {
+	t.Parallel()
 
 	pet := func(name string) map[string]forgetest.File {
 		return changed(fmt.Sprintf("resource \"random_pet\" %q {}\n", name))
@@ -118,6 +119,7 @@ func TestApplyFromDefaultBranch(t *testing.T) {
 }
 
 func TestApplySourceChangedGuidance(t *testing.T) {
+	t.Parallel()
 	f, setPlan := applyFromFixture(t, "")
 	files := changed("resource \"random_pet\" \"old\" {}\n")
 	p := f.mrPlan(f.gitlab.Commit(4242, "main", files), "main", "network", "101").Plan
@@ -150,6 +152,7 @@ func TestApplySourceChangedGuidance(t *testing.T) {
 }
 
 func TestApplySourceChangedGuidanceWithUI(t *testing.T) {
+	t.Parallel()
 	f, setPlan := applyFromFixture(t, "", func(o *server.Options) { o.Config.UI = true })
 	p := f.mrPlan(f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"old\" {}\n")), "main", "network", "101").Plan
 	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"new\" {}\n"))
@@ -182,6 +185,7 @@ func TestApplySourceChangedGuidanceWithUI(t *testing.T) {
 }
 
 func TestApplyFromRefusesSpeculative(t *testing.T) {
+	t.Parallel()
 	f, tok := devServer(t, &fakeTofu{plan: createOnly})
 	id := keptSpeculative(t, f)
 	r := f.do("POST", "/v1/runs", tok, runRequest(map[string]any{"plan": id}))
@@ -192,6 +196,7 @@ func TestApplyFromRefusesSpeculative(t *testing.T) {
 
 // A newer default-branch plan makes an earlier one stale.
 func TestApplyFromStaleness(t *testing.T) {
+	t.Parallel()
 
 	merged := changed("resource \"random_pet\" \"s\" {}\n")
 	for _, c := range []struct {
@@ -279,6 +284,7 @@ func TestApplyFromStaleness(t *testing.T) {
 // The request must ask Writ to read the default branch for the plan to
 // apply. The commit ID alone does not establish the source branch.
 func TestApplyFromAPersonsPlans(t *testing.T) {
+	t.Parallel()
 	f, _ := applyFromFixture(t, "")
 	sess := &server.Session{ID: "S1", Display: "carol", Person: "gitlab/user/3003", Issuer: "sso", Subject: "3003", Teams: []string{"infra_mr"}, EndsAt: time.Now().Add(time.Hour)}
 	post := func(path string, body *bytes.Reader) (int, []byte) {
@@ -329,6 +335,7 @@ func TestApplyFromAPersonsPlans(t *testing.T) {
 }
 
 func TestApplyFromFastForward(t *testing.T) {
+	t.Parallel()
 	f, _ := applyFromFixture(t, "")
 	sha := f.gitlab.Commit(4242, "topic", changed("resource \"random_pet\" \"preview\" {}\n"))
 	preview := f.mrPlan(sha, "topic", "network", "100").Plan

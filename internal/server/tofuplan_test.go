@@ -454,6 +454,7 @@ func (f *fixture) planCommitStack(files map[string]forgetest.File, branch, stack
 }
 
 func TestTofuCommitPlan(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuFixture(t, runner)
 	files := tofuFiles()
@@ -520,6 +521,7 @@ func TestTofuCommitPlan(t *testing.T) {
 // wrote: Fill gets the lock moved to OpenTofu's registry, the run gets
 // Fill's lock file beside the committed one, and the plan's text says so.
 func TestTofuPlanTerraformLock(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuFixture(t, runner)
 	files := tofuFiles()
@@ -549,6 +551,7 @@ func TestTofuPlanTerraformLock(t *testing.T) {
 // stands for a sensitive variable that nonsensitive() put into a
 // diagnostic's detail and snippet, which the refused plan must not keep.
 func TestTofuPlanRefusedByTofu(t *testing.T) {
+	t.Parallel()
 	const diagnostics = `{"type":"diagnostic","diagnostic":{"severity":"warning","summary":"Deprecated","detail":"old"}}
 {"type":"diagnostic","diagnostic":{"severity":"error","summary":"Invalid value for variable","detail":"the secret ` + tofuCanary + ` is wrong","range":{"filename":"main.tf","start":{"line":3,"column":5}},"snippet":{"code":"  error_message = \"${nonsensitive(var.canary)}\"","values":[{"traversal":"var.canary","statement":"is \"` + tofuCanary + `\""}]}}}
 {"type":"diagnostic","diagnostic":{"severity":"error","summary":"Bad ` + tofuEnvSecret + `","detail":""}}
@@ -611,6 +614,7 @@ func TestTofuPlanRefusedByTofu(t *testing.T) {
 }
 
 func TestTofuPlanRefusals(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		edit   func(map[string]forgetest.File)
@@ -694,6 +698,7 @@ func TestTofuPlanRefusals(t *testing.T) {
 // A team's control plane without provider_uids, whose config check a
 // tofu block would fail, still runs no OpenTofu as writ's own user.
 func TestTofuPlanWithoutUIDs(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuFixtureUIDs(t, runner, "")
 	f.gitlab.Commit(4242, "main", tofuFiles())
@@ -713,6 +718,7 @@ func TestTofuPlanWithoutUIDs(t *testing.T) {
 // archive that its code does not read, and whose stack web holds none. The
 // archive refuses at most app, so discovery and web's plan go on.
 func TestTofuLargeArtifact(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		size    int

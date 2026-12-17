@@ -34,6 +34,7 @@ import (
 )
 
 func TestNotifyConfig(t *testing.T) {
+	t.Parallel()
 	base := `
 url      = "https://writ.example.com"
 listen   = "127.0.0.1:8443"
@@ -170,6 +171,7 @@ notify "ops" {
 }
 
 func TestLoadNotifiers(t *testing.T) {
+	t.Parallel()
 	cfg := func(url, secret string) *server.Config {
 		n := server.Notifier{Name: "ops", Kind: notify.KindWebhook, URLFile: writeSecretFile(t, "url", url), Events: []notify.EventKind{notify.EventApplied}}
 		if secret != "-" {
@@ -659,6 +661,7 @@ notify "other-stacks" {
 // TestNotifyGivesUp holds a receiver that keeps failing to the retries
 // writ serve allows, then to a failure the config document shows.
 func TestNotifyGivesUp(t *testing.T) {
+	t.Parallel()
 	sink := newHookSink(t)
 	sink.status.Store(http.StatusBadGateway)
 	notifyHCL := fmt.Sprintf(`
@@ -708,6 +711,8 @@ notify "flaky" {
 // TestNotifyFullQueueDoesNotBlockPlans holds plans to finishing while the
 // one receiver hangs and its queue is full.
 func TestNotifyFullQueueDoesNotBlockPlans(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	block := make(chan struct{})
 	reached := make(chan struct{}, 8)
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -800,6 +805,7 @@ notify %q {
 }
 
 func TestDefaultBranchPlanReuseAndDriftNotification(t *testing.T) {
+	t.Parallel()
 	ready, chat := newHookSink(t), newHookSink(t)
 	more := fmt.Sprintf(`
 plan_ttl = "1m"
@@ -898,6 +904,7 @@ notify "drift" {
 }
 
 func TestChatOpenTofuFailuresMentionMerger(t *testing.T) {
+	t.Parallel()
 	chat := newHookSink(t)
 	more := fmt.Sprintf(`
 notify "failures" {
@@ -1195,6 +1202,7 @@ func TestDriftAdoptionNotifications(t *testing.T) {
 }
 
 func TestDriftUsesIndexedHeadWhenRefreshFails(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"head", "snapshot"} {
 		t.Run(failure, func(t *testing.T) {
 			chat := newHookSink(t)

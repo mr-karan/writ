@@ -23,6 +23,7 @@ import (
 
 // TestVendor checks each vendored file against the SHA-256 in VENDOR.
 func TestVendor(t *testing.T) {
+	t.Parallel()
 	f, err := os.Open("static/VENDOR")
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +61,7 @@ func TestVendor(t *testing.T) {
 // TestAssetSize keeps the stylesheets and scripts under 24 KB gzipped in
 // all, the design's budget.
 func TestAssetSize(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +84,7 @@ func TestAssetSize(t *testing.T) {
 // TestEveryAssetIsUsed keeps out a file no page loads: a template, a
 // stylesheet, or the UI's code names each embedded file.
 func TestEveryAssetIsUsed(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +157,7 @@ func contrast(a, b string) float64 {
 // pages put on every background they put it on, in both themes, from
 // Oat's stylesheet and Writ's, which overrides it.
 func TestContrast(t *testing.T) {
+	t.Parallel()
 	c := pairs(t, "static/oat.min.css")
 	for k, v := range pairs(t, "static/writ.css") {
 		c[k] = v
@@ -257,6 +261,7 @@ func stylesheetProblems(css string) []string {
 // TestStylesheetKeepsTheTokens holds writ.css to stylesheetProblems, and
 // stylesheetProblems to each rule it names.
 func TestStylesheetKeepsTheTokens(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("static/writ.css")
 	if err != nil {
 		t.Fatal(err)
@@ -281,6 +286,7 @@ func TestStylesheetKeepsTheTokens(t *testing.T) {
 }
 
 func TestSafeNext(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ in, want string }{
 		{"/ui/plans?env=prod", "/ui/plans?env=prod"},
 		{"/ui/", "/ui/"},
@@ -385,6 +391,7 @@ func FuzzPlanPage(f *testing.F) {
 // push the row's button and time off the card. A scrolling tab bar is positioned, because its screen-reader-only counts are
 // absolute and, with a static bar, escape its clip and widen the page.
 func TestLongNamesStayInTheirColumn(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("static/writ.css")
 	if err != nil {
 		t.Fatal(err)

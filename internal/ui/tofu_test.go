@@ -435,6 +435,7 @@ func words(n *html.Node) string {
 // import marker, and before and after values, the drift apart, and the
 // outputs that change.
 func TestTofuPlanReview(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	_, doc := x.page("/ui/plans/" + p.Plan.ID)
@@ -541,6 +542,7 @@ func TestTofuPlanReview(t *testing.T) {
 // The dev control plane's access page lists its one team, the team its
 // grant names.
 func TestDevAccess(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	_, doc := x.page("/ui/access")
 	if got := words(up(byID(t, doc, "h-teams"), isTag("section"))); !strings.Contains(got, "Teams 1") || !strings.Contains(got, "dev dev no claim: only the one user of writ serve --dev is in it") {
@@ -550,6 +552,7 @@ func TestDevAccess(t *testing.T) {
 
 // The filters narrow an OpenTofu plan's changes by action and by risk.
 func TestTofuPlanFilters(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	for query, want := range map[string]string{
@@ -576,6 +579,7 @@ func TestTofuPlanFilters(t *testing.T) {
 // resource's events, and its timing. A failed one shows the masked
 // diagnostics. The run lists show both runs with their stack@env.
 func TestTofuRunPages(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	ok := x.apply(p.Plan.ID)
@@ -665,6 +669,7 @@ func TestTofuRunPages(t *testing.T) {
 // found it, its action, and the attributes that change, and its
 // resources from the state index.
 func TestTofuDriftPages(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	x.driftCheck(second)
 	_, doc := x.page("/ui/")
@@ -719,6 +724,7 @@ func TestTofuDriftPages(t *testing.T) {
 // A stack's Runs view lists its runs without a Stack column: each row is
 // of the stack of the page.
 func TestTofuStackRuns(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	ok := x.apply(p.Plan.ID)
@@ -739,6 +745,7 @@ func TestTofuStackRuns(t *testing.T) {
 // the stack's drift record and says the index is not built yet. No link
 // of the overview answers 404.
 func TestTofuStackWithoutIndex(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	x.noSecretSet(server.DevEnv)
 	path := "/ui/stack?env=" + server.DevEnv + "&stack=app"
@@ -790,6 +797,7 @@ func TestTofuStackWithoutIndex(t *testing.T) {
 // kept them, makes a plan of its stack fail and its drift check find
 // drift unknown. The plan and stack pages show the command to adopt it.
 func TestTofuAdoptHint(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	x.noSecretSet(server.DevEnv)
 	want := "writ state adopt app --env " + server.DevEnv + " --version 1 --reason \"record existing state\""
@@ -830,6 +838,7 @@ func TestTofuAdoptHint(t *testing.T) {
 // /ui/runs/{run}/log, which a browser with no script reloads instead.
 // Once the run ends the page keeps the whole log and follows nothing.
 func TestTofuRunLogFollows(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	hold := make(chan struct{})

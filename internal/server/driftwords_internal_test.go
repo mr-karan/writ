@@ -6,6 +6,7 @@ import "testing"
 // merged code not applied yet, and says to apply the default branch's
 // plan.
 func TestDriftWords(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		outside, code int
 		want          string
@@ -23,6 +24,7 @@ func TestDriftWords(t *testing.T) {
 }
 
 func TestDriftFailureMessageRemovesAttemptDetails(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ message, want string }{
 		{"AccessDenied, RequestID: request-1, HostID: host-1=", "AccessDenied"},
 		{"AccessDenied, RequestID: request-2, HostID: host-2=", "AccessDenied"},

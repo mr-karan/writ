@@ -141,6 +141,7 @@ func (f *fixture) waitStatuses(t *testing.T, sha string, want []forgetest.Status
 // differ. Writ posts one note per reviewed commit, updates a post-merge
 // note as applies finish, and sets a commit status for each apply.
 func TestWriteBack(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixture(t, runner, true, "")
 	ui := f.cfg.URL + "/ui/"
@@ -237,6 +238,7 @@ func TestWriteBack(t *testing.T) {
 }
 
 func TestMergeRequestPlanPointsToItsMerge(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixture(t, &fakeTofu{}, true, "")
 	review, head := f.mrPlanOf("topic", "reviewed", 42)
 	merged := f.commitNote("main", "reviewed")
@@ -275,6 +277,8 @@ func TestMergeRequestPlanPointsToItsMerge(t *testing.T) {
 // TestWriteBackFailures holds a plan to its own end when the forge fails
 // every write, and the failure to the Settings page's forge.
 func TestWriteBackFailures(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	for _, tc := range []struct {
 		name   string
 		status int
@@ -334,6 +338,7 @@ func TestWriteBackFailures(t *testing.T) {
 // TestWriteBackNoToken holds a forge with no write_token_file to no call
 // that writes, and no calls to read comments.
 func TestWriteBackNoToken(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixture(t, &fakeTofu{}, false, "")
 	f.gitlab.Calls()
 	f.mrPlanOf("quiet", "no token", 42)
@@ -361,6 +366,7 @@ func TestWriteBackNoToken(t *testing.T) {
 // repository first, and the plan of the merge commit on main as ready to
 // apply.
 func TestWriteBackGitHub(t *testing.T) {
+	t.Parallel()
 	const writeTok = "github_pat_SERVERTEST_write_0123456789"
 	ghe := oidctest.New(t)
 	issuer := ghe.ServeAt("/_services/token")

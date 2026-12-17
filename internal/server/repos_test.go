@@ -136,6 +136,7 @@ func logTo(b io.Writer) func(*server.Options) {
 }
 
 func TestRepoAdd(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	f := newFixture(t, withForge(t, ""), logTo(&logs))
 	f.gitlab.AddProject(4242, "acme/infra", "main")
@@ -325,6 +326,7 @@ func commitPlan(source map[string]any) *bytes.Reader {
 }
 
 func TestCommitPlan(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.gitlab.AddProject(4242, "acme/infra", "main")
 	files := infraFiles()
@@ -398,6 +400,7 @@ func TestCommitPlan(t *testing.T) {
 }
 
 func TestPollReadsANewHead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, withForge(t, `poll_every = "1s"`))
 	f.gitlab.AddProject(4242, "acme/infra", "main")
 	files := infraFiles()
@@ -438,6 +441,7 @@ func TestPollReadsANewHead(t *testing.T) {
 }
 
 func TestPinnedRepos(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, withForge(t, `poll_every = "1s"
 repo {
   name = "infra"
@@ -465,6 +469,7 @@ repo {
 // first's loads the first and logs why it refuses the second, which names
 // the first.
 func TestPinnedReposRefuseNestedPrefixes(t *testing.T) {
+	t.Parallel()
 	var logs lockedBuffer
 	f := newFixture(t, withForge(t, `poll_every = "1s"
 repo {
@@ -505,6 +510,7 @@ repo {
 // another repository's prefix is not recorded: the poll refuses it, says
 // why in the log and the repository's error, and the head stays.
 func TestPollRefusesAStackUnderAnotherPrefix(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	f := newFixture(t, withForge(t, `poll_every = "1s"
 repo {
@@ -549,6 +555,7 @@ repo {
 // Two requests at once that each would pass a check made before the write
 // cannot both be stored: of two nested prefixes, one repository is added.
 func TestConcurrentNestedPrefixes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, withForge(t, ""))
 	for _, id := range []int{84, 85} {
 		f.gitlab.AddProject(id, fmt.Sprintf("acme/c%d", id), "main")
@@ -575,6 +582,7 @@ func TestConcurrentNestedPrefixes(t *testing.T) {
 // its answers cannot put it in an API answer, an audit row, a log line, or
 // a repository's poll error.
 func TestForgeTextNeverLeaks(t *testing.T) {
+	t.Parallel()
 	var logs bytes.Buffer
 	f := newFixture(t, withForge(t, `poll_every = "1s"`), logTo(&logs))
 	f.gitlab.AddProject(4242, "acme/infra", "main")
@@ -633,6 +641,7 @@ func TestForgeTextNeverLeaks(t *testing.T) {
 // TestRepoAddTakesEveryStack checks that an admin grant whose patterns
 // leave out nested stacks may not add a repository, whatever it spells.
 func TestRepoAddTakesEveryStack(t *testing.T) {
+	t.Parallel()
 	for _, stacks := range []string{`["*"]`, `["*", "*/*"]`, `["infra/**"]`, `["*", "*/*/*/**"]`} {
 		t.Run(stacks, func(t *testing.T) {
 			f := newFixture(t, func(text string) string {
@@ -652,6 +661,7 @@ func TestRepoAddTakesEveryStack(t *testing.T) {
 // the token or the request names, as the forge shows it, and that the plan
 // records the check.
 func TestCommitPlanChecksTheRef(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.gitlab.AddProject(4242, "acme/infra", "main")
 	files := infraFiles()

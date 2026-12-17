@@ -53,6 +53,7 @@ func labelNames(ls []forge.Label) []string {
 // TestMergeRequestLabels sums up each stack's newest plan of one commit
 // as labels.
 func TestMergeRequestLabels(t *testing.T) {
+	t.Parallel()
 	with := func(p control.Plan, edit func(*control.Plan)) control.Plan {
 		edit(&p)
 		return p
@@ -168,6 +169,7 @@ func TestMergeRequestLabels(t *testing.T) {
 // TestMergeRequestLabelColors keeps each label's color its own, so a
 // reviewer tells the labels apart at a glance.
 func TestMergeRequestLabelColors(t *testing.T) {
+	t.Parallel()
 	seen := map[string]string{}
 	for _, l := range mrLabelOrder {
 		if other, ok := seen[l.Color]; ok {

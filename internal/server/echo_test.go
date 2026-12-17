@@ -18,6 +18,7 @@ import (
 // carry any of them, or any of the answer's body, into the answer, the
 // log, or the control database.
 func TestSignInDropsEchoedCredentials(t *testing.T) {
+	t.Parallel()
 	type signIn func(t *testing.T, pf *peopleFixture) string
 	cli := func(t *testing.T, pf *peopleFixture) string {
 		r := pf.do("POST", "/v1/auth/device", "", jsonBody(`{"issuer":""}`))

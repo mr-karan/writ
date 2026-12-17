@@ -155,6 +155,7 @@ func planLinks(n *html.Node) []string {
 // Source tab with the full .rego files. A person who may read no stack
 // is refused, as GET /v1/policy refuses them.
 func TestPoliciesPage(t *testing.T) {
+	t.Parallel()
 	f := policyUIFixture(t)
 	ids := seedPolicyPlans(t, f)
 	nora := signInGroup(f, "7001", "nora", "acme/net-readers")
@@ -254,6 +255,7 @@ func TestPoliciesPage(t *testing.T) {
 // With no policy set configured, /ui/policies says so and links the guide
 // to writing one.
 func TestPoliciesPageEmpty(t *testing.T) {
+	t.Parallel()
 	f := auditUIFixture(t)
 	rita := signInGroup(f, "7002", "rita", "acme/all-readers")
 	p := rita.get("/ui/policies")
@@ -270,6 +272,7 @@ func TestPoliciesPageEmpty(t *testing.T) {
 }
 
 func TestPolicyHitAvailability(t *testing.T) {
+	t.Parallel()
 	f := policyUIFixture(t)
 	seedPolicyPlans(t, f)
 	b := signInGroup(f, "7002", "rita", "acme/all-readers")

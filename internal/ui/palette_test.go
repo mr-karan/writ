@@ -28,6 +28,7 @@ type paletteEntry struct {
 }
 
 func TestPaletteGrants(t *testing.T) {
+	t.Parallel()
 	extra := `
 team "prod_only" {
   issuer = "sso"
@@ -148,6 +149,7 @@ grant {
 }
 
 func TestPaletteMarkup(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	b := f.browser()
 	b.signIn("/ui/")
@@ -183,6 +185,7 @@ func TestPaletteMarkup(t *testing.T) {
 }
 
 func TestSidebarHighlight(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	planID := f.planMain()
 	runID := f.apply(planID)
@@ -247,6 +250,7 @@ func TestSidebarHighlight(t *testing.T) {
 
 // Verify Overview renders three populated stat tiles with no empty cells.
 func TestOverviewStatTiles(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	b := f.browser()
 	b.signIn("/ui/")

@@ -21,6 +21,7 @@ import (
 // reader of one environment sees none of another, a reader of a stack
 // pattern only the stacks it matches, and a principal in no team nothing.
 func TestListPlansByPolicySet(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, func(s string) string {
 			return s + `

@@ -24,6 +24,7 @@ func (f *fixture) planned() string {
 }
 
 func TestConfigEndpoint(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(s string) string {
 		s = strings.Replace(s, "can = [\"read\", \"plan\"]\n}\n", `can = ["read", "plan"]
 }
@@ -65,6 +66,7 @@ grant {
 // Call sends a control UI read through the API's own handler: the same
 // grants decide it, and the audit row names the browser session.
 func TestCallAsSession(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.addInfra()
 	f.planned()

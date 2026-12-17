@@ -6,6 +6,7 @@ import "testing"
 // binds tokens to. Any issuer that is not github.com's or a GitHub
 // Enterprise Server's names no forge, so its tokens plan nothing.
 func TestGitHubForgeOf(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ issuer, want string }{
 		{"https://token.actions.githubusercontent.com", "https://github.com"},
 		{"https://token.actions.githubusercontent.com/acme-enterprise", "https://github.com"},

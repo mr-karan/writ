@@ -152,6 +152,7 @@ func adoptions(f *fixture) []control.Entry {
 // address in the plan, and the value it holds where nothing marks it is
 // not learned and shows, as the docs say.
 func TestAdoptState(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, adoptPeople(t))
 	appliedApp(t, f, "first")
@@ -360,6 +361,7 @@ func adoptedSet(t *testing.T, f *fixture) bool {
 // An adoption while an apply of the stack@env runs is refused before
 // tofu runs: the apply may write a newer state.
 func TestAdoptDuringApply(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, adoptPeople(t))
 	appliedApp(t, f, "first")
@@ -392,6 +394,7 @@ func TestAdoptDuringApply(t *testing.T) {
 // after an apply of its stack@env began. The adoption is held after it
 // counted the runs, at its write of the set.
 func TestAdoptRacesApply(t *testing.T) {
+	t.Parallel()
 	if controltest.Default().Name != "postgres" {
 		t.Skip("SQLite's write lock runs the two transactions one after the other")
 	}
@@ -467,6 +470,7 @@ func TestAdoptRacesApply(t *testing.T) {
 // the answer is an error that only the refusal's audit row records, and
 // the adoption can run again.
 func TestAdoptIndexFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, adoptPeople(t))

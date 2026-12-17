@@ -186,6 +186,7 @@ func (r *fakeTofu) plans() int {
 // changes something marks the stack drifted, with what changed and never
 // a value, until a clean check clears it.
 func TestDriftChecks(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	applied, err := f.store.LastApplied(t.Context(), "prod", "app", time.Now())
@@ -342,6 +343,7 @@ func TestDriftChecks(t *testing.T) {
 // the allow-listed attributes and nothing else, to a principal that may
 // read the stack.
 func TestDriftRoutesByGrant(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	webReader := f.token(map[string]any{"project_id": "4343"})
@@ -403,6 +405,7 @@ func TestDriftRoutesByGrant(t *testing.T) {
 // since it may have read a state the apply was changing, and the stack is
 // due again at the next look.
 func TestDriftCheckDuringApply(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	release := make(chan struct{})
@@ -443,6 +446,7 @@ func TestDriftCheckDuringApply(t *testing.T) {
 }
 
 func TestDriftCheckInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"shutdown", "crash"} {
 		t.Run(how, func(t *testing.T) {
 			ctx := context.Background()
@@ -520,6 +524,7 @@ func TestDriftCheckInterrupted(t *testing.T) {
 // 2 and one person's plan running, a look starts no check, and a second
 // person's plan still runs.
 func TestDriftLeavesAPlanSlot(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner, "plans = 2")
 	release := make(chan struct{})
@@ -624,6 +629,7 @@ func keyedChanges(t *testing.T, doc json.RawMessage) []string {
 // it with the secret set of the version they read, so neither the API,
 // the control database, nor the data directory holds it.
 func TestTofuPlanMasksPastSecrets(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	runner.mu.Lock()
@@ -661,6 +667,7 @@ func TestTofuPlanMasksPastSecrets(t *testing.T) {
 // still runs, but keeps no detail: it fails and says why, so no one can
 // approve it. A drift check finds drift unknown and keeps nothing else.
 func TestTofuPlanWithoutSecretSet(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixture(t, runner)
 	if _, err := controltest.Raw(t, f.loc).ExecContext(context.Background(), "UPDATE tfstate_versions SET index_secrets = NULL"); err != nil {
@@ -701,6 +708,7 @@ func TestTofuPlanWithoutSecretSet(t *testing.T) {
 // plan's mask never learned, so the plan keeps nothing of tofu's output,
 // a refused plan's diagnostics included, and fails: plan again.
 func TestTofuPlanWhileStateMoves(t *testing.T) {
+	t.Parallel()
 	refused := func() (tofu.Plan, error) {
 		out := []byte(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Cannot delete terraform_data.keyed[\"` + tofuCanary + `\"]"}}` + "\n")
 		return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: out}
@@ -742,6 +750,7 @@ func TestTofuPlanWhileStateMoves(t *testing.T) {
 // GET /v1/drift?env=&stack= lists the stack's kept checks, and GET
 // /v1/overview names the check on drift alerts.
 func TestGetDriftCheck(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	runner.plan = driftPlan(true)
 	f := driftFixture(t, runner)
@@ -904,6 +913,7 @@ const revertPlanJSON = `{"format_version":"1.2","terraform_version":"1.13.9",
 // OpenTofu is outside drift alone: the check counts no code change, and
 // its alert says nothing of merged code waiting for an apply.
 func TestDriftRevertIsNotMergedCode(t *testing.T) {
+	t.Parallel()
 	chat := newHookSink(t)
 	runner := &fakeTofu{plan: func() (tofu.Plan, error) {
 		return tofu.Plan{File: []byte("saved revert plan"), JSON: []byte(revertPlanJSON)}, nil
@@ -1025,6 +1035,7 @@ func TestDriftCheckUntracksABranchOnlyStack(t *testing.T) {
 }
 
 func TestDriftCheckMissingAppliedStack(t *testing.T) {
+	t.Parallel()
 	for _, retired := range []bool{true, false} {
 		name := "orphaned"
 		if retired {
@@ -1096,6 +1107,7 @@ func TestDriftCheckMissingAppliedStack(t *testing.T) {
 }
 
 func TestDriftCheckUntracksMigratedS3Stack(t *testing.T) {
+	t.Parallel()
 	chat := newHookSink(t)
 	log := &syncBuffer{}
 	f := tofuApplyFixtureEdit(t, &fakeTofu{plan: driftPlan(false)}, func(cfg string) string {

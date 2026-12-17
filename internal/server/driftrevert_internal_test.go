@@ -18,6 +18,7 @@ import (
 // the mask hides, such as a launch template's user_data, keeps the
 // change code drift.
 func TestDriftChangesRevertOfOutsideChange(t *testing.T) {
+	t.Parallel()
 	const outsideTag = `{"actions":["update"],"before":{"id":"b","tags":{"a":"1"},"size":1},"after":{"id":"b","tags":{"a":"1","b":"2"},"size":1}}`
 	for _, c := range []struct {
 		name, drift, change string
@@ -83,6 +84,7 @@ func TestDriftChangesRevertOfOutsideChange(t *testing.T) {
 // tags someone also edited outside OpenTofu, stays code drift: the plan
 // does more than set the tags back.
 func TestDriftChangesUserDataChangeIsCode(t *testing.T) {
+	t.Parallel()
 	template := func(userData, tags string) string {
 		return `{"id":"lt-1","name":"web","user_data":"` + userData + `","tags":` + tags + `}`
 	}

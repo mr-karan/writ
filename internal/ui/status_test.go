@@ -18,6 +18,7 @@ import (
 // server's health can have renders as a stamp of its tone, so none
 // renders as a plain grey stamp, and a status no table knows does.
 func TestStatusStamps(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestStatusStamps(t *testing.T) {
 }
 
 func TestPlanLinksToMergedPlan(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +89,7 @@ func TestPlanLinksToMergedPlan(t *testing.T) {
 // text and a time loose in it would be set apart, as "Expired 19:34 UTC
 // . It can no longer be applied." was.
 func TestNoteHoldsItsTextInOneBox(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +157,7 @@ func attrOf(n *html.Node, key string) string {
 // of the default branch is the way on, and never for a plan that still
 // can, or one whose next step is its merge.
 func TestPlanOfferPlanAgain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, status, ref, newer, blocked string
 		kind                              string
@@ -190,6 +194,7 @@ func TestPlanOfferPlanAgain(t *testing.T) {
 // whether a newer plan of its stack@env or of its merge request replaced
 // it, and names the plan that did.
 func TestPlanOfferStale(t *testing.T) {
+	t.Parallel()
 	a, b := strings.Repeat("a", 32), strings.Repeat("b", 32)
 	for _, tc := range []struct {
 		name, newer, superseded, want string
@@ -213,6 +218,7 @@ func TestPlanOfferStale(t *testing.T) {
 }
 
 func TestPlanApplyForm(t *testing.T) {
+	t.Parallel()
 	a, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)

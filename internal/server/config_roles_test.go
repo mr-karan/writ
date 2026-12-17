@@ -26,6 +26,7 @@ func rolesConfig(t *testing.T, aws, body string) string {
 }
 
 func TestParseAWSSession(t *testing.T) {
+	t.Parallel()
 	body := "plan_role = \"" + envPlan + "\""
 	for _, tc := range []struct {
 		name, aws string
@@ -56,6 +57,7 @@ func TestParseAWSSession(t *testing.T) {
 // A stack takes the roles of the first stack_roles block of its env that
 // matches it, and the env's roles when none does.
 func TestStackRoles(t *testing.T) {
+	t.Parallel()
 	body := `plan_role = "` + envPlan + `"
   apply_role = "` + envApply + `"
   stack_roles {
@@ -100,6 +102,7 @@ func TestStackRoles(t *testing.T) {
 // stack no block matches gets none. That env needs aws and provider_uids
 // as one with roles does.
 func TestStackRolesWithoutEnvRoles(t *testing.T) {
+	t.Parallel()
 	body := "stack_roles {\n  stacks = [\"payments/**\"]\n  apply_role = \"" + payApply + "\"\n}"
 	cfg, diags := ParseConfig("/etc/writ/serve", []byte(rolesConfig(t, "", body)))
 	if diags.HasErrors() {
@@ -116,6 +119,7 @@ func TestStackRolesWithoutEnvRoles(t *testing.T) {
 }
 
 func TestStackRolesErrors(t *testing.T) {
+	t.Parallel()
 	envRoles := "plan_role = \"" + envPlan + "\"\n  apply_role = \"" + envApply + "\"\n"
 	block := func(lines ...string) string {
 		return "  stack_roles {\n    " + strings.Join(lines, "\n    ") + "\n  }\n"
@@ -162,6 +166,7 @@ func TestStackRolesErrors(t *testing.T) {
 // API accept fits the rules of STS, so no valid run is refused for its
 // tags.
 func TestRunTags(t *testing.T) {
+	t.Parallel()
 	longest := strings.Repeat("a-._/", MaxStackName/5) + "abc"
 	if err := CheckStackName(longest); err != nil || len(longest) != MaxStackName {
 		t.Fatalf("the longest stack name %q: %v", longest, err)

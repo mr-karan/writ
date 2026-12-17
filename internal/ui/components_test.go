@@ -15,6 +15,7 @@ import (
 )
 
 func TestPageComponents(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	b := f.browser()
 	b.signIn("/ui/")
@@ -130,6 +131,7 @@ func TestPageComponents(t *testing.T) {
 }
 
 func TestComponentStyles(t *testing.T) {
+	t.Parallel()
 	css, err := os.ReadFile("static/writ.css")
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +160,7 @@ func componentAttr(n *html.Node, key string) string {
 }
 
 func TestPageTimes(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	plan := f.planEnded(map[string]any{"ref": "main", "ref_path": "refs/heads/main"})
 	at, err := time.Parse(time.RFC3339, plan.MadeAt)

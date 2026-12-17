@@ -14,6 +14,7 @@ import (
 
 // An override leaves the source and apply grant checks in place.
 func TestOverrideLimits(t *testing.T) {
+	t.Parallel()
 	const reason = "Emergency maintenance in OPS-123"
 	const allRisks = `["create", "update", "replace", "delete", "data-loss"]`
 	for _, tc := range []struct {

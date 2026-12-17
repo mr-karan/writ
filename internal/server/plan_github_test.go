@@ -22,6 +22,7 @@ import (
 // at HOST/api/v3, and that a token of another repository, or of a commit
 // not on its ref, is refused.
 func TestGitHubActionsCommitPlan(t *testing.T) {
+	t.Parallel()
 	ghe := oidctest.New(t)
 	issuer := ghe.ServeAt("/_services/token")
 	gh := forgetest.GitHubHandler(githubToken)
@@ -178,6 +179,7 @@ grant {
 // slot of its principal is busy says so in X-Writ-Retry, which a client
 // takes as a refusal made before writ serve took the plan.
 func TestSlotRefusalIsMarked(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{plan: createOnly, gate: make(chan struct{})}
 	defer close(runner.gate)
 	one := func(text string) string {

@@ -228,6 +228,8 @@ func (pf *peopleFixture) dump() string {
 }
 
 func TestDeviceLogin(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	pf := newPeopleFixture(t)
 	var bodies []string
 	start := time.Now()
@@ -336,6 +338,7 @@ func TestDeviceLogin(t *testing.T) {
 }
 
 func TestDeviceLoginRefusals(t *testing.T) {
+	t.Parallel()
 	t.Run("denied", func(t *testing.T) {
 		pf := newPeopleFixture(t)
 		handle, code := pf.start()
@@ -405,6 +408,7 @@ func TestDeviceLoginRefusals(t *testing.T) {
 // may take the place; the others are refused before writ serve asks the
 // issuer for a code.
 func TestDeviceStartsHoldTheBound(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	pf.srv.FillLogins(server.MaxLogins - 1)
 	pf.is.GateDeviceStarts(4, 2*time.Second)
@@ -446,6 +450,7 @@ func TestDeviceStartsHoldTheBound(t *testing.T) {
 // TestDeviceStartFailureFreesItsPlace checks that a start the issuer
 // refuses gives its place back.
 func TestDeviceStartFailureFreesItsPlace(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	pf.srv.FillLogins(server.MaxLogins - 1)
 	pf.is.SetClient("writ-client", "rotated")
@@ -460,6 +465,7 @@ func TestDeviceStartFailureFreesItsPlace(t *testing.T) {
 }
 
 func TestSessionsByAdmin(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	bob := pf.signIn()
 	claims, info := oidctest.GitLabPerson()

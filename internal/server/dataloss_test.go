@@ -22,6 +22,7 @@ func destructivePlan(typ string, actions ...string) func() (tofu.Plan, error) {
 }
 
 func TestDataLossRisk(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, typ, config string
 		actions           []string
@@ -51,6 +52,7 @@ func TestDataLossRisk(t *testing.T) {
 }
 
 func TestDataLossRiskControlsApply(t *testing.T) {
+	t.Parallel()
 	f := tofuFixtureEdit(t, &fakeTofu{plan: destructivePlan("aws_rds_cluster", "delete")}, uidLines(t), withForge(t, `
 
 grant {
@@ -78,6 +80,7 @@ grant {
 }
 
 func TestWriteBackDataLossRisk(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixture(t, &fakeTofu{plan: destructivePlan("aws_dynamodb_table", "delete")}, true, "")
 	_, branch := f.mrPlanOf("topic", "remove storage", 42)
 	f.waitNote(t, 42, "Risk: `data-loss`.")

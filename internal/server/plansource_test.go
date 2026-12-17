@@ -19,6 +19,7 @@ import (
 // the commit as it checks one a request names. A CI job plans its own
 // commit and may not ask for it.
 func TestPlanDefaultBranch(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
 	// Pushed after the repository was read, which no poll has seen.

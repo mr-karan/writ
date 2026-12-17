@@ -17,6 +17,7 @@ import (
 )
 
 func TestApplyGateVerdicts(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	now := time.Now()
 	cfg := Config{Envs: map[string]Env{"prod": {Name: "prod"}}, Policy: authz.Policy{Grants: []authz.Grant{{
@@ -151,6 +152,7 @@ func TestNoGrantVerdict(t *testing.T) {
 }
 
 func TestApplyConflictRefusalVerdicts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		err  error

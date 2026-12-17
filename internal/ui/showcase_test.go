@@ -38,6 +38,7 @@ import (
 //	go test -c -tags uishowcase -o showcase.test ./internal/ui
 //	cd internal/ui && WRIT_SHOWCASE_OUT=DIR ../../showcase.test -test.run '^TestShowcase$'
 func TestShowcase(t *testing.T) {
+	t.Parallel()
 	out := os.Getenv("WRIT_SHOWCASE_OUT")
 	if out == "" {
 		t.Fatal("set WRIT_SHOWCASE_OUT to the directory pages.json goes to")
@@ -69,6 +70,7 @@ func TestShowcase(t *testing.T) {
 // TestShowcaseServes runs the showcase's two control planes as
 // TestShowcase does, and returns once each served every page it lists.
 func TestShowcaseServes(t *testing.T) {
+	t.Parallel()
 	showcaseSites(t)
 }
 

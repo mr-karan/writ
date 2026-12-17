@@ -12,6 +12,7 @@ import (
 // URL: its numeric id is GitLab's, so the config's pinned repository no
 // longer matches it, and no client reads it.
 func TestForgeKindChange(t *testing.T) {
+	t.Parallel()
 	const url = "https://git.example.com"
 	github := Forge{Name: "main", Kind: control.GitHub, URL: url}
 	s := &Server{cfg: &Config{Forges: []Forge{github}}, forges: map[string]forgeClient{"main": {cfg: github}}}

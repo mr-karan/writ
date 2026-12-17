@@ -43,6 +43,7 @@ func runPlanID(id string) map[string]any {
 // the run only to a principal who may read the stack. Requests for one
 // plan at the same time start one run.
 func TestRunRepeat(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withMainJobs(t))
 	gate := holdApplies(f.tofu)
 	defer close(gate)
@@ -111,6 +112,7 @@ func TestRunRepeat(t *testing.T) {
 // the run: a durable run applies, and a rolled back one answers 503, gives
 // back the apply slot, and the same request sent again starts the run.
 func TestApplyCommitError(t *testing.T) {
+	t.Parallel()
 	lost := errors.New("the commit's answer was lost")
 	durable := func(commit func() error) error {
 		if err := commit(); err != nil {
@@ -158,6 +160,7 @@ func TestApplyCommitError(t *testing.T) {
 // process started on the same database is failed by the new process's
 // sweep. The start-up scan alone cannot see it, since it commits later.
 func TestRestartWithAnUnresolvedCommit(t *testing.T) {
+	t.Parallel()
 	if controltest.Default().Name != "postgres" {
 		t.Skip("SQLite's write lock makes a new process wait for the commit, and its start fails the run")
 	}

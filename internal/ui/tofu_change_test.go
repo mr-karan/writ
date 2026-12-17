@@ -12,6 +12,7 @@ import (
 )
 
 func TestTofuChangeMap(t *testing.T) {
+	t.Parallel()
 	before := map[string]any{"Name": "old", "Owner": "ops", "Remove": true}
 	after := map[string]any{"Name": "new", "Owner": "ops", "Add": nil}
 	for _, tt := range []struct {
@@ -62,6 +63,7 @@ func TestTofuChangeMap(t *testing.T) {
 }
 
 func TestRunLogEmptyStates(t *testing.T) {
+	t.Parallel()
 	assets, err := loadAssets()
 	if err != nil {
 		t.Fatal(err)

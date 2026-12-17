@@ -55,6 +55,7 @@ const keptState = `{"version":4,"serial":4,"lineage":"lineage-1",
 // marks one. A data source has no such link, and its page shows none of
 // what it read.
 func TestStackResourcePage(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	x.driftCheck(second)
 	sealState(t, x.cfg, x.cfg.Database, server.DevEnv, "app", 1, keptState, []string{canarySecond})

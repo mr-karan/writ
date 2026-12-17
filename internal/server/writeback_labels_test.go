@@ -33,6 +33,7 @@ func (f *fixture) waitLabels(t *testing.T, mr int64, want ...string) {
 // pushes: Writ sets the labels of its newest plan, removes its own that
 // no longer hold, and leaves a person's labels alone.
 func TestWriteBackLabels(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixtureLabels(t, runner, true, true, "")
 	f.gitlab.LabelRequest(4242, 42, "writ-merge-anyway", "kind:network", "writ: import")
@@ -68,6 +69,7 @@ func TestWriteBackLabels(t *testing.T) {
 // request only when it ends, so the labels must not sum up the other
 // stacks alone.
 func TestWriteBackLabelsWaitForPlanning(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := writeBackFixtureLabels(t, runner, true, true, "")
 	commit := func(note string) string {
@@ -135,6 +137,7 @@ func TestWriteBackLabelsWaitForPlanning(t *testing.T) {
 // TestWriteBackLabelsOff holds a forge without merge_request_labels to
 // no label call.
 func TestWriteBackLabelsOff(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixture(t, &fakeTofu{}, true, "")
 	f.gitlab.LabelRequest(4242, 42, "writ: import")
 	f.gitlab.Calls()
@@ -160,6 +163,7 @@ func TestWriteBackLabelsOff(t *testing.T) {
 // write to a plan and a comment that still arrive, and the failure to
 // the Settings page's forge.
 func TestWriteBackLabelsFailure(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixtureLabels(t, &fakeTofu{}, true, true, "", func(o *server.Options) {
 		o.WriteBackBackoff = []time.Duration{time.Millisecond, 2 * time.Millisecond}
 	})

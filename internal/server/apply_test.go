@@ -214,6 +214,7 @@ func keptSpeculative(t *testing.T, f *fixture) string {
 // A control plane that stops during an apply fails the run at its next
 // start, and supersedes the plans that waited on the stack@env.
 func TestRestartFailsApplying(t *testing.T) {
+	t.Parallel()
 	gate := make(chan struct{})
 	defer close(gate)
 	f := planFixture(t, withMainJobs(t))
@@ -246,6 +247,7 @@ func TestRestartFailsApplying(t *testing.T) {
 // Malformed and hostile requests to the new routes are refused with the
 // route's own document, and change nothing.
 func TestApplyRoutesRefuseBadInput(t *testing.T) {
+	t.Parallel()
 	f, tok := devServer(t, &fakeTofu{})
 	id := f.devPlan(tok).Plan.ID
 	big := append(append([]byte(`{"format":"`), bytes.Repeat([]byte("a"), 17<<20)...), `"}`...)
@@ -284,6 +286,7 @@ func TestApplyRoutesRefuseBadInput(t *testing.T) {
 }
 
 func TestCIJobCannotApply(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withMainJobs(t))
 	f.addInfra()
 	head := f.gitlab.Commit(4242, "main", changed("resource \"random_pet\" \"preview\" {}\n"))

@@ -59,6 +59,7 @@ repo {
 // TestGitHubRepository checks that a GitHub repository is read, by its
 // numeric id after it is found by its path, and stored with kind github.
 func TestGitHubRepository(t *testing.T) {
+	t.Parallel()
 	f, gh := githubFixture(t)
 	rp, err := f.store.Repo(context.Background(), "web")
 	if err != nil || rp.Kind != control.GitHub || rp.ProjectID != "777001" || rp.Project != "acme/web" || rp.ForgeURL != gh.URL || rp.WebURL != gh.URL+"/acme/web" {

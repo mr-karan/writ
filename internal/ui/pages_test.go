@@ -29,6 +29,7 @@ import (
 // route or a template is left that no request reached, so that no
 // answer of the UI escapes the check for secrets.
 func TestNoScriptWalk(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.planMain()
 	plansBefore, _, _ := f.store.Plans(context.Background(), control.PlanFilter{Env: "prod", Limit: 50}, time.Now())
@@ -350,6 +351,7 @@ func hasChild(n *html.Node, tag string) bool {
 // TestPlanReview checks what a reviewer reads: the plan's changes, its
 // author and origin, secrets never, and hostile strings as text.
 func TestPlanReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.plan(nil)
 	b := f.browser()
@@ -385,6 +387,7 @@ func TestPlanReview(t *testing.T) {
 }
 
 func TestSupersededAndPlanning(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	old := f.planMain()
 	newer := f.planMain()
@@ -401,6 +404,7 @@ func TestSupersededAndPlanning(t *testing.T) {
 // TestDenied signs in a person whose groups match no team. The pages
 // render the API's refusal with its status.
 func TestDenied(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.plan(nil)
 	claims, info := oidctest.GitLabPerson()
@@ -431,6 +435,7 @@ func TestDenied(t *testing.T) {
 // overview, and a run's page, answer with the failure; with the drift
 // checks gone a stack's page does not say writ serve keeps no state.
 func TestFailedReadSaysNoNone(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	id := f.plan(nil)
 	b := f.browser()
@@ -476,6 +481,7 @@ func TestFailedReadSaysNoNone(t *testing.T) {
 // lists that pick their environment from the overview answer with that
 // failure, never an empty list of dev.
 func TestDevFailedReadSaysNoNone(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.planEnded(second, "staging")
 	raw := controltest.Raw(t, x.cfg.Database)
@@ -498,6 +504,7 @@ func TestDevFailedReadSaysNoNone(t *testing.T) {
 // TestCrossSitePost checks that a form post from another site is refused
 // and changes nothing, and that a same-origin one works.
 func TestCrossSitePost(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/")
@@ -540,6 +547,7 @@ func TestCrossSitePost(t *testing.T) {
 // TestCookiesOnlyOnUI checks that /v1 takes no cookie and sets none, and
 // that a session is no bearer token.
 func TestCookiesOnlyOnUI(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/")
@@ -565,6 +573,7 @@ func TestCookiesOnlyOnUI(t *testing.T) {
 }
 
 func TestStaticAssets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	p := b.signIn("/ui/")
@@ -595,6 +604,7 @@ func TestStaticAssets(t *testing.T) {
 // TestNoTrustedTypes forbids the html/template types that mark text as
 // safe, so every value a page shows is escaped by its context.
 func TestNoTrustedTypes(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
@@ -622,6 +632,7 @@ func tofuChange(addr, actions, reason string) string {
 // and the counts of OpenTofu's summary. A plan that deletes or forgets a
 // resource never reads as one that changes nothing.
 func TestTofuPlanPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/plans")
@@ -661,6 +672,7 @@ func TestTofuPlanPage(t *testing.T) {
 // shows no count of environments and no stacks that match the filter, on
 // a dev control plane and a team's.
 func TestSidebarSaysItCouldNotLoad(t *testing.T) {
+	t.Parallel()
 	sidebar := func(t *testing.T, status int, doc *html.Node) {
 		t.Helper()
 		side := first(doc, classed("side"))
@@ -727,6 +739,7 @@ func breakOverview(t *testing.T, database string) {
 // alone: the ref is nowhere in the page, and checkPage holds every
 // data-record value to the page's text and links.
 func TestRecordNamesWhatThePageShows(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	p := f.planEnded(nil)
 	b := f.browser()

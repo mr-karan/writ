@@ -21,6 +21,7 @@ import (
 // env's egress list. The section is folded, and open when the proxy
 // refused a destination.
 func TestTofuNetworkSection(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t, func(c *server.Config) { c.EgressMode = egress.Enforce })
 	var status, installStatus string
 	connect := func(h http.Handler, target string) string {

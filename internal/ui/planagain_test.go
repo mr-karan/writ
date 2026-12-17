@@ -30,6 +30,7 @@ func planAgainForm(body, stack, env string) bool {
 // longer apply and of a run that failed; a plan that still can apply
 // offers none.
 func TestPlanAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.Default(), planGrant+`
 grant {
   teams = ["platform"]
@@ -95,6 +96,7 @@ grant {
 // A person with no grant to plan a stack is refused, and the page says
 // why.
 func TestPlanAgainNeedsThePlanGrant(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	b := f.browser()
 	b.signIn("/ui/")

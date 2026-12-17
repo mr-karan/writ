@@ -277,6 +277,7 @@ func (f *fixture) audit(filter controltest.AuditFilter) []control.Entry {
 }
 
 func TestPlanFlow(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.addInfra()
 	tok := f.mrToken(nil, nil)
@@ -363,6 +364,7 @@ func TestPlanFlow(t *testing.T) {
 }
 
 func TestRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, func(s string) string {
 		return s + "limits {\n  requests_per_second = 1000\n  requests_per_address = 1000\n}\n"
 	})
@@ -429,6 +431,7 @@ func gzipped(b []byte) io.Reader {
 // The token is checked before the body is read, so a request without one
 // costs the server no read of its body.
 func TestTokenBeforeBody(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, nil)
 	body := &countingReader{r: planRequest(nil)}
 	req := httptest.NewRequest("POST", "/v1/plans", body)
@@ -451,6 +454,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 func TestReadsAndRoutes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, nil)
 	tok := f.token(nil)
 	if r := f.do("GET", "/v1/server", "", nil); r.status != 200 || r.doc["format"] != "writ.server/v0" || r.doc["version"] != "test" {
@@ -480,6 +484,7 @@ func TestReadsAndRoutes(t *testing.T) {
 // A status filter names one of the API's statuses, never a name the
 // database stores.
 func TestPlanStatusFilter(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, nil)
 	for _, status := range []string{"pending", "approved", "unknown"} {
 		r := f.do(http.MethodGet, "/v1/plans?status="+status, f.token(nil), nil)
@@ -492,6 +497,7 @@ func TestPlanStatusFilter(t *testing.T) {
 // The server's clock stands still, so no bucket refills between requests
 // however slowly they run.
 func TestLimits(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	f := planFixture(t, func(s string) string {
 		return strings.Replace(withForge(t, "")(s), "limits {\n  requests_per_second = 1000\n", "limits {\n  plans_per_principal = 1\n  requests_per_second = 5\n", 1)
@@ -521,6 +527,7 @@ func TestLimits(t *testing.T) {
 
 // A plan left planning when the process died is failed at the next start.
 func TestRestartFailsLeftPlans(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.addInfra()
 	gate := make(chan struct{})
@@ -539,6 +546,7 @@ func TestRestartFailsLeftPlans(t *testing.T) {
 // marks the older one superseded, and one from another merge request
 // does not.
 func TestSupersededBy(t *testing.T) {
+	t.Parallel()
 	f := planFixture(t, withForge(t, ""))
 	f.addInfra()
 	plan := func(mr int) map[string]any {
@@ -565,6 +573,7 @@ func TestSupersededBy(t *testing.T) {
 // needs no token and a refusal too, so a CLI can say it is older than the
 // server before an answer it cannot read.
 func TestAnswersNameTheVersion(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, nil)
 	for _, r := range []response{
 		f.do("GET", "/v1/server", "", nil),
@@ -579,6 +588,7 @@ func TestAnswersNameTheVersion(t *testing.T) {
 }
 
 func TestHealthReportsTofuStartupDiagnostic(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		severity string
 		status   int

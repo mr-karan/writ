@@ -83,6 +83,7 @@ func blobs(j runner.Job) [][]byte {
 // writ serve's own: not the env's state key in any encoding, and not the
 // forge's token.
 func TestJobsCrossTheExecutor(t *testing.T) {
+	t.Parallel()
 	rec := &recorder{}
 	fake := &fakeTofu{showErr: errors.New("tofu show exited with code 1")}
 	f := tofuApplyFixtureEdit(t, fake, func(s string) string { return s }, recording(rec))
@@ -167,6 +168,7 @@ func (e fakeExecutor) Run(_, _ context.Context, job runner.Job, _ tofu.Progress)
 // provider_env value in the raw plan are gone from what writ serve keeps,
 // and OpenTofu itself ran nothing.
 func TestPlanOfTheExecutorsResult(t *testing.T) {
+	t.Parallel()
 	fake := &fakeTofu{}
 	raw := tofu.Plan{File: []byte("saved"), JSON: []byte(tofuPlanJSON), Log: []byte(`{"type":"diagnostic","diagnostic":{"severity":"warning","summary":"Deprecated","detail":"uses ` + tofuEnvSecret + `"}}` + "\n")}
 	f := tofuApplyFixtureEdit(t, fake, func(s string) string { return s }, func(o *server.Options) {

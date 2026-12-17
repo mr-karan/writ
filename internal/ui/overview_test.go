@@ -19,6 +19,7 @@ import (
 // the sidebar's counts, and the Stacks page follow the plans and runs
 // writ serve holds while a plan waits for apply and after its run fails.
 func TestOverviewAndSidebarCount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.planMain()
 	b := f.browser()
@@ -72,6 +73,7 @@ func TestOverviewAndSidebarCount(t *testing.T) {
 // plans that wait than writ serve reads mark the counts as floors, and
 // the Stacks page says it left network out.
 func TestOverviewPastTheList(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.planMain()
 	f.driftCheck()
@@ -180,6 +182,7 @@ func classTexts(doc *html.Node, class string) []string {
 // branch is never listed, that the plan drops out once its run ends, and
 // that the old link to the plans that need an apply lands on the list.
 func TestWaitingToApply(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.plan(nil)
 	id := f.planMain()
@@ -230,6 +233,7 @@ func TestWaitingToApply(t *testing.T) {
 }
 
 func TestActivityPages(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	plan := f.planMain()
 	f.driftCheck()

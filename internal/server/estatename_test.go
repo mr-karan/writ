@@ -12,6 +12,7 @@ import (
 // nested, in either order. The same prefix, an unset one, and prefixes that
 // merely share letters are not.
 func TestNestedPrefix(t *testing.T) {
+	t.Parallel()
 	repos := []control.Repo{{Name: "plain"}, {Name: "pay", Prefix: "payments/"}, {Name: "deep", Prefix: "a/b/"}}
 	for _, tc := range []struct {
 		prefix string
@@ -37,6 +38,7 @@ func TestNestedPrefix(t *testing.T) {
 // repository is shadowed, whichever repository holds the stack, and a name
 // with its own repository's prefix, or one no prefix starts, is not.
 func TestPrefixShadow(t *testing.T) {
+	t.Parallel()
 	stacks := func(dirs ...string) []byte {
 		var ds []discovered
 		for _, d := range dirs {

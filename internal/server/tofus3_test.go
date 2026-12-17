@@ -198,6 +198,7 @@ func TestTofuS3ApplyClaims(t *testing.T) {
 // A refresh of a stack on S3 that fails still takes its turn, so a stack
 // that always fails keeps none from the stacks after it.
 func TestTofuS3RefreshTakesTurns(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
 	ctx := context.Background()
 	for _, stack := range []string{"app", "web"} {

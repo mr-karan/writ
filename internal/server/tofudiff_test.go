@@ -55,6 +55,7 @@ func maskedRawDiffPlan(t *testing.T, name string) *mask.Plan {
 // deletes out of count and for_each, and replaces by
 // replace_triggered_by.
 func TestTofuDiff(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"plan", "lifecycle", "reasons"} {
 		t.Run(name, func(t *testing.T) {
 			got := server.DiffText(server.TofuDiff(maskedRawDiffPlan(t, name)))
@@ -74,6 +75,7 @@ func TestTofuDiff(t *testing.T) {
 // inside the string that held it. A value OpenTofu doesn't mark shows,
 // whatever its attribute is named.
 func TestTofuDiffMasks(t *testing.T) {
+	t.Parallel()
 	got := server.DiffText(server.TofuDiff(maskedRawDiffPlan(t, "plan")))
 	for _, secret := range []string{rawDiffCanary, rawDiffCanarySecond, "canary"} {
 		if strings.Contains(got, secret) {
@@ -95,6 +97,7 @@ func TestTofuDiffMasks(t *testing.T) {
 // Each line of the raw diff has the kind of its symbol, so a page and a
 // terminal color it.
 func TestTofuDiffKinds(t *testing.T) {
+	t.Parallel()
 	kinds := map[string]string{}
 	for _, l := range server.TofuDiff(maskedRawDiffPlan(t, "plan")) {
 		kinds[strings.TrimSpace(l.Text)] = l.Kind
@@ -131,6 +134,7 @@ func controlText(text string) (rune, bool) {
 // line or in a heredoc, and so is a key: a page or a terminal shows the
 // text and acts on none of it.
 func TestTofuDiffEscapesControl(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("testdata", "rawdiff", "plan.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +175,7 @@ func TestTofuDiffEscapesControl(t *testing.T) {
 // for the key k, which the raw diff quotes, as it has no schema to tell
 // an object from a map.
 func TestTofuDiffTypeChange(t *testing.T) {
+	t.Parallel()
 	got := server.DiffText(server.TofuDiff(maskedRawDiffPlan(t, "replace-shape")))
 	for _, want := range []string{
 		"      ~ triggers_replace = jsonencode(\n            {\n              - k = 1\n            }\n        ) -> \"plain\"\n    }\n",
@@ -187,6 +192,7 @@ func TestTofuDiffTypeChange(t *testing.T) {
 // end shows, and a number keeps the text a huge exponent gives it, rather
 // than growing into a hundred million digits.
 func TestTofuDiffEdges(t *testing.T) {
+	t.Parallel()
 	plan := `{"format_version":"1.2","resource_changes":[{"address":"t.n","mode":"managed","type":"t","name":"n",
 	 "change":{"actions":["update"],
 	  "before":{"tail":"x","text":"a\nb","big":1},

@@ -8,6 +8,7 @@ import (
 // Only MountUI adds a route under /ui/, in any form of pattern, and it
 // adds the control UI's table once.
 func TestOnlyMountUIServesUI(t *testing.T) {
+	t.Parallel()
 	panics := func(f func()) (p bool) {
 		defer func() { p = recover() != nil }()
 		f()

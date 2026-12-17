@@ -47,6 +47,7 @@ func withConfig(extra string) func(string) string {
 // 500 requests with a bad token from one address: the address limit
 // answers 429 past its burst, and those requests leave no audit row.
 func TestBadTokensFromOneAddress(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	f := newFixture(t, nil, frozen(&log))
 	statuses := map[int]int{}
@@ -81,6 +82,7 @@ func TestBadTokensFromOneAddress(t *testing.T) {
 // Behind a trusted proxy, each address in X-Forwarded-For has its own
 // bucket, and audit rows name it.
 func TestTrustedProxyClientsHaveTheirOwnLimit(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	f := newFixture(t, withConfig("limits {\n  requests_per_address = 2\n}\n"+`trusted_proxies = ["127.0.0.0/8"]`), frozen(&log))
 	get := func(xff string) int {
@@ -110,6 +112,7 @@ func TestTrustedProxyClientsHaveTheirOwnLimit(t *testing.T) {
 // A peer that is not a trusted proxy cannot pick its bucket with
 // X-Forwarded-For.
 func TestUntrustedPeerForwardedForIgnored(t *testing.T) {
+	t.Parallel()
 	var log syncBuffer
 	f := newFixture(t, withConfig("limits {\n  requests_per_address = 2\n}\n"+`trusted_proxies = ["10.0.0.0/8"]`), frozen(&log))
 	for i, want := range []int{401, 401, 429, 429} {

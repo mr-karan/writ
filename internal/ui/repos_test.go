@@ -103,6 +103,7 @@ func gitHead(t *testing.T, dir string) string {
 // The dev user signs in with the link writ serve --dev prints, adds the
 // Git repository with the form, and sees the stacks found.
 func TestDevAddRepository(t *testing.T) {
+	t.Parallel()
 	srv, base := devUI(t)
 	jar, _ := cookiejar.New(nil)
 	c := &http.Client{Jar: jar}
@@ -192,6 +193,7 @@ func TestDevAddRepository(t *testing.T) {
 }
 
 func TestDevPlansBeforeStatePreparation(t *testing.T) {
+	t.Parallel()
 	srv, base := devUI(t, func(store *control.Store, cfg *server.Config) {
 		ctx := context.Background()
 		now := time.Now()
@@ -218,6 +220,7 @@ func TestDevPlansBeforeStatePreparation(t *testing.T) {
 func tagless(body string) string { return regexp.MustCompile(`<[^>]*>`).ReplaceAllString(body, "") }
 
 func TestRepositoryStackCount(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	ctx := context.Background()
 	now := f.clock.Now()

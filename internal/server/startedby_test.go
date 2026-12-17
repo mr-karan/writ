@@ -18,6 +18,7 @@ import (
 // and refuses drift, whose checks GET /v1/drift lists, and any other
 // value.
 func TestPlansStartedBy(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := tofuFixtureOn(t, e, &fakeTofu{plan: createOnly}, uidLines(t), withMainJobs(t))
 		f.addInfra()

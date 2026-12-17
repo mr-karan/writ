@@ -9,6 +9,7 @@ import (
 )
 
 func TestClientAddr(t *testing.T) {
+	t.Parallel()
 	s := &Server{cfg: &Config{TrustedProxies: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8")}}}
 	tests := []struct {
 		name, peer string
@@ -47,6 +48,7 @@ func TestClientAddr(t *testing.T) {
 }
 
 func TestLimiterStaysUnderItsCap(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
 	l := newLimiter(2, 100, func() time.Time { return now })
 	for i := range 50 {

@@ -17,6 +17,7 @@ import (
 )
 
 func TestApplyOverrideVerdicts(t *testing.T) {
+	t.Parallel()
 	const (
 		reason    = "Emergency maintenance in OPS-123"
 		warn      = `warn contains "review" if true`
@@ -171,6 +172,7 @@ func decodeApplyVerdict(t *testing.T, body []byte) server.ApplyVerdict {
 }
 
 func TestApplyVerdictInMergeRequest(t *testing.T) {
+	t.Parallel()
 	f := writeBackFixture(t, &fakeTofu{}, true, "")
 	const mr = 42
 	p, sha := f.mrPlanOf("review", "change under review", mr)

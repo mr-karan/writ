@@ -15,6 +15,7 @@ import (
 )
 
 func TestParseConfigSample(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("testdata/serve.hcl")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +100,7 @@ func edited(t *testing.T, old, new string) string {
 }
 
 func TestParseConfigErrors(t *testing.T) {
+	t.Parallel()
 	const key = `key = "keys/prod.key"`
 	env := func(more string) string { return key + "\n  " + more }
 	const people = "kind = \"people\"\n  client_id = \"c\"\n  client_secret_file = \"s\""
@@ -249,6 +251,7 @@ func TestParseConfigErrors(t *testing.T) {
 // An error points at the line and column of what is wrong, deep in the
 // file, as writ serve --check prints it.
 func TestParseConfigErrorPosition(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, old, new, at, want string
 	}{
@@ -284,6 +287,7 @@ func TestParseConfigErrorPosition(t *testing.T) {
 }
 
 func TestParseConfigWarnings(t *testing.T) {
+	t.Parallel()
 	src := strings.Replace(minimal, `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  apply_role = \"arn:aws:iam::111111111111:role/writ-apply\"", 1)
 	src += "aws { region = \"eu-west-1\" }\nprovider_uids = \"61000-61063\"\n"
 	src = strings.Replace(src, `match = { project_id = ["1"] }`, `match = { project_path = ["acme/infra"] }`, 1)
@@ -366,6 +370,7 @@ grant {
 // HCL's other spellings read the same: comments of each kind, a quoted
 // key, and a key set with a colon.
 func TestParseConfigHCLForms(t *testing.T) {
+	t.Parallel()
 	src := strings.Replace(minimal, `match = { project_id = ["1"] }`, `match = {
     # a comment
     "project_id" = ["1"] // another
@@ -386,6 +391,7 @@ func TestParseConfigHCLForms(t *testing.T) {
 
 // Repositories parse, and are not warned about as not built.
 func TestParseConfigRepos(t *testing.T) {
+	t.Parallel()
 	src := minimal + `forge "gitlab" {
   kind = "gitlab"
   url = "https://gitlab.com"
@@ -487,6 +493,7 @@ poll_every = "2m"
 // another instance's url by the same rule as gitlab. A GitHub App's
 // attributes are refused until the App is built.
 func TestParseGitHubForge(t *testing.T) {
+	t.Parallel()
 	forge := func(body string) string {
 		return minimal + "forge \"github\" {\n  kind = \"github\"\n  read_token_file = \"secrets/github_read\"\n" + body + "}\n" +
 			"repo {\n  name = \"web\"\n  forge = \"github\"\n  project = \"acme/web\"\n}\n"
@@ -525,6 +532,7 @@ func TestParseGitHubForge(t *testing.T) {
 // The dev config takes forge and repo blocks, which may name a local
 // directory, poll_every, and a tofu block, and nothing else.
 func TestParseDevConfig(t *testing.T) {
+	t.Parallel()
 	src := `forge "gitlab" {
   kind = "gitlab"
   url = "https://gitlab.com"
@@ -574,6 +582,7 @@ tofu {
 // The dev config declares the team its grant names, so a plan's page and
 // GET /v1/config name the team that may apply.
 func TestDevConfigDeclaresItsTeam(t *testing.T) {
+	t.Parallel()
 	cfg := DevConfig(DevOptions{URL: "http://127.0.0.1:1", Data: t.TempDir()})
 	for _, op := range []authz.Op{authz.Read, authz.Apply} {
 		if got := cfg.Policy.TeamsWith(op, "net/core/vpc", "staging", authz.Risks); !slices.Equal(got, []string{DevTeam}) {
@@ -591,6 +600,7 @@ func diagText(l diag.List) string {
 }
 
 func TestCheckStackName(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{"", ".", "..", "a/..", "/a", "a//b", "-x/../y", strings.Repeat("a", 129)} {
 		if CheckStackName(bad) == nil {
 			t.Errorf("accepted stack name %q", bad)
@@ -604,6 +614,7 @@ func TestCheckStackName(t *testing.T) {
 }
 
 func TestParseConfigPeople(t *testing.T) {
+	t.Parallel()
 	src := minimal + `issuer "sso" {
   kind = "people"
   identity = "gitlab"
@@ -633,6 +644,7 @@ session_ttl = "8h"
 
 // The config sample in docs/server/config.md parses with no error and no warning.
 func TestParseConfigTofu(t *testing.T) {
+	t.Parallel()
 	src := edited(t, "", "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"runs\"\n  git = \"git\"\n}\ndrift {\n  every = \"6h\"\n}")
 	src = strings.Replace(src, `key = "keys/prod.key"`, "key = \"keys/prod.key\"\n  provider_env = { TF_VAR_region = \"/run/writ/region\" }", 1)
 	cfg, diags := ParseConfig("/etc/writ/serve", []byte(src))
@@ -654,6 +666,7 @@ func TestParseConfigTofu(t *testing.T) {
 // egress_mode is report with a tofu block and off without one unless the
 // config sets it, and an env's egress list is kept as written and parsed.
 func TestParseConfigEgress(t *testing.T) {
+	t.Parallel()
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
 	for _, tc := range []struct {
 		name, text string
@@ -717,6 +730,7 @@ func TestParseConfigEgress(t *testing.T) {
 }
 
 func TestDocsConfigSample(t *testing.T) {
+	t.Parallel()
 	doc, err := os.ReadFile("../../docs/server/config.md")
 	if err != nil {
 		t.Fatal(err)
@@ -739,6 +753,7 @@ func TestDocsConfigSample(t *testing.T) {
 // Each default that a setting overrides, and the settings that turn
 // drift checks and plan retention off.
 func TestParseConfigDefaults(t *testing.T) {
+	t.Parallel()
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
 	const day = 24 * time.Hour
 	noListen := strings.Replace(minimal, "listen = \"127.0.0.1:8080\"\n", "", 1)
@@ -773,6 +788,7 @@ func TestParseConfigDefaults(t *testing.T) {
 }
 
 func TestStateKeyConfig(t *testing.T) {
+	t.Parallel()
 	const envKey = `  key = "keys/prod.key"`
 	const shared = `state_key = "keys/shared.key"` + "\n" +
 		`previous_state_keys = ["keys/old-prod.key", "/keys/old-staging.key"]` + "\n"
@@ -811,6 +827,7 @@ func TestStateKeyConfig(t *testing.T) {
 // that env's previews feel. Under any egress_mode but enforce, --check
 // warns that a preview can still send out what it reads from state.
 func TestParseConfigPreviewProviderEnv(t *testing.T) {
+	t.Parallel()
 	const key = `key = "keys/prod.key"`
 	const off = key + "\n  preview_provider_env = false"
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"

@@ -607,6 +607,7 @@ func (r *reports) Errorf(format string, args ...any) {
 // no record or more than one, or names a value the page does not show,
 // fails. The cases marked review are those of the review of ui-v2-9.
 func TestRenderCheckCatchesInjectedCounts(t *testing.T) {
+	t.Parallel()
 	const message = "serial 3 of the state was written outside writ serve"
 	served := `{"alerts":[{"kind":"outside-write","message":"` + message + `"},{"kind":"run-failed","run":"r1","message":"12345"},{"kind":"drifted","env":"prod","message":"2 changes outside OpenTofu"},{"kind":"drifted","env":"dev","message":"3 changes outside OpenTofu"}],"plans":[{"ref":"p1","author":{"display":"Ada 2"}},{"ref":"p2","author":{"display":"Bo 3"},"origin":{"pipeline":"12345"}}]}`
 	for _, c := range []struct {
@@ -665,6 +666,7 @@ func TestRenderCheckCatchesInjectedCounts(t *testing.T) {
 // 12345, so the overview holds that string, but in no message or name
 // field, and a count of 12345 set as a message or a reference is caught.
 func TestRenderCheckVouchesByField(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	f.plan(map[string]any{"pipeline_id": "12345"})
 	b := f.browser()

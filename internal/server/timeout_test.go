@@ -60,6 +60,8 @@ func (f *fixture) running() (plans, applies int) {
 // A plan whose OpenTofu does not return ends failed at
 // limits.plan_timeout, and gives back its place.
 func TestPlanTimeout(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	f := planFixture(t, func(s string) string {
 		return strings.Replace(withForge(t, "")(s), "limits {\n", "limits {\n  plans_per_principal = 1\n  plan_timeout = \"300ms\"\n", 1)
 	})
@@ -87,6 +89,8 @@ func TestPlanTimeout(t *testing.T) {
 // that withhold the uids get a minute, so only the third plan races the
 // 500ms limit on a busy machine.
 func TestPlanTimeoutWithEveryUIDWithheld(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	var limits atomic.Int32
 	setupGetsAMinute := func(o *server.Options) {
 		o.WithTimeout = func(ctx context.Context, d time.Duration, cause error) (context.Context, context.CancelFunc) {
@@ -126,6 +130,8 @@ func TestPlanTimeoutWithEveryUIDWithheld(t *testing.T) {
 // With every provider uid withheld, an apply fails at
 // limits.apply_start_timeout before it starts, and gives back its place.
 func TestApplyStartTimeout(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	limits := func(s string) string {
 		return strings.Replace(s, "requests_per_address = 1000\n", "requests_per_address = 1000\n  plans = 2\n  apply_start_timeout = \"500ms\"\n", 1)
 	}

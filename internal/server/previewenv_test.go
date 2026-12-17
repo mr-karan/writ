@@ -174,6 +174,7 @@ func checkPlan(t *testing.T, f *fixture, p server.RemotePlan, tok string, withhe
 // setting out, or sets it true, gives both plans them. The job takes the
 // merge gate, or skips it.
 func TestPreviewProviderEnv(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, setting, branch string
 		skipGate              bool
@@ -220,6 +221,7 @@ func TestPreviewProviderEnv(t *testing.T) {
 // stack sources are those at the branch's head: a commit whose code main
 // reverted since runs as a withheld preview, and never applies.
 func TestPreviewProviderEnvOlderCommit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		older, head map[string]string
@@ -263,6 +265,7 @@ func TestPreviewProviderEnvOlderCommit(t *testing.T) {
 // A GitHub Actions job's plan of a pull request is a withheld preview, and
 // a push to the default branch keeps the env's provider_env.
 func TestPreviewProviderEnvGitHub(t *testing.T) {
+	t.Parallel()
 	ghe := oidctest.New(t)
 	issuer := ghe.ServeAt("/_services/token")
 	gh := forgetest.GitHubHandler(githubToken)
@@ -354,6 +357,7 @@ grant {
 // names the setting: an import block reads its object, and a data source
 // may need the env's provider_env.
 func TestPreviewProviderEnvRefused(t *testing.T) {
+	t.Parallel()
 	const importBlock = "import {\n  to = random_pet.p\n  id = \"keen-mole\"\n}\n"
 	step := &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Unauthorized"}}` + "\n")}
 	for _, tc := range []struct {
@@ -399,6 +403,7 @@ func TestPreviewProviderEnvRefused(t *testing.T) {
 
 // GET /v1/config shows each env's preview_provider_env.
 func TestConfigPreviewProviderEnv(t *testing.T) {
+	t.Parallel()
 	f := previewEnvFixture(t, &fakeTofu{}, "preview_provider_env = false")
 	r := f.do("GET", "/v1/config", admin(f), nil)
 	var doc server.ConfigDoc
@@ -435,6 +440,7 @@ func personPlan(t *testing.T, f *fixture, commit string) server.RemotePlan {
 // stack sources it can't read at the head, is a withheld preview that
 // says so.
 func TestPreviewProviderEnvUnreadHead(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// fail is what the reads that fail hold: the head's branch, or,
@@ -474,6 +480,7 @@ func cmpOr(a, b string) string {
 // A drift check in an env that keeps provider_env from previews keeps
 // the env's provider_env and refreshes.
 func TestPreviewProviderEnvDrift(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := driftFixtureSetup(t, controltest.Default(), runner, nil, withholdPreviews)
 	runner.mu.Lock()
@@ -498,6 +505,7 @@ func TestPreviewProviderEnvDrift(t *testing.T) {
 // note of the merge request that made the commit, and leaves the head's
 // ready plan the one that waits to apply, with no newer plan.
 func TestPreviewProviderEnvOlderCommitIsNoDefaultPlan(t *testing.T) {
+	t.Parallel()
 	refused := func() (tofu.Plan, error) {
 		return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Unauthorized"}}` + "\n")}
 	}

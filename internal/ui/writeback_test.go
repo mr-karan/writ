@@ -18,6 +18,7 @@ import (
 // write_token_file to its write-back counts and last error, with no
 // token or path on it.
 func TestSettingsShowsWriteBack(t *testing.T) {
+	t.Parallel()
 	const token = "github_pat_UI_WRITE_TOKEN_SECRET"
 	tokFile := filepath.Join(t.TempDir(), "github_write")
 	if err := os.WriteFile(tokFile, []byte(token+"\n"), 0o600); err != nil {

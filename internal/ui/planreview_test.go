@@ -10,6 +10,7 @@ import (
 // A plan rejected before Writ removed plan review still opens, and offers
 // no apply.
 func TestRejectedPlanPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.plan(nil)
 	raw := controltest.Raw(t, f.loc)

@@ -46,6 +46,7 @@ import (
 // subject, also expires the token, so the case tests a refused token; a
 // verified token's subject is meant to be stored.
 func TestIdentityProviderTextNeverLeaks(t *testing.T) {
+	t.Parallel()
 	for _, c := range leakCases() {
 		for _, path := range c.paths {
 			t.Run(path+"/"+c.name, func(t *testing.T) {
@@ -775,6 +776,7 @@ func dumpControl(t *testing.T, loc string) string {
 // only the mask's (sensitive) in their place. A plan of a state with no
 // secret set, which writ serve keeps nothing of, plans the canaries too.
 func TestTofuSensitiveValuesNeverRender(t *testing.T) {
+	t.Parallel()
 	recorded := ""
 	for _, name := range []string{second.plan, third.plan} {
 		b, err := os.ReadFile(filepath.Join("testdata", "tofu", name))

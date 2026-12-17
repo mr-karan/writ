@@ -97,6 +97,7 @@ grant {
 }
 
 func TestStateMoveSameRepository(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := tofuApplyFixtureEdit(t, runner, stateMovePeople(t))
 	applied := appliedApp(t, f, "before-rename")
@@ -273,6 +274,7 @@ func TestStateMoveRefusalWithCopiedMigration(t *testing.T) {
 }
 
 func TestStateMoveRefusals(t *testing.T) {
+	t.Parallel()
 	f := tofuApplyFixtureEdit(t, &fakeTofu{}, stateMovePeople(t))
 	appliedApp(t, f, "initial")
 	ctx := t.Context()

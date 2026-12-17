@@ -27,6 +27,7 @@ import (
 // cached it runs with no network:
 // `unshare -rn go test -tags uirecord -run TestRecordTofuFixtures ./internal/ui`.
 func TestRecordTofuFixtures(t *testing.T) {
+	t.Parallel()
 	tofu, err := exec.LookPath("tofu")
 	if err != nil {
 		t.Fatal("tofu is not on PATH")

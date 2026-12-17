@@ -11,6 +11,7 @@ import (
 )
 
 func TestParseConfigPolicy(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, text string) {
 		t.Helper()

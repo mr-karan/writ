@@ -33,6 +33,7 @@ func (f *fixture) runLog(tok, id, query string) server.RunLog {
 // holds until the next line, and once the run ends the log is the events
 // of its document, the same lines.
 func TestRunLogFollowsTheApply(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	// The apply stops after its second line, and again after its fourth,
 	// whose addresses hold a secret of the env and one only the plan marks.
@@ -123,6 +124,7 @@ func TestRunLogFollowsTheApply(t *testing.T) {
 // while the apply runs, as its document keeps no event once it ended:
 // an address could hold a secret only the plan marks.
 func TestRunLogOfAPlanTheMaskCannotRead(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	reached, release := make(chan int), make(chan struct{})
 	runner.wrote = func(n int) {

@@ -9,6 +9,7 @@ import (
 )
 
 func TestTofuMoves(t *testing.T) {
+	t.Parallel()
 	const raw = `{"format_version":"1.2","configuration":{"root_module":{"resources":[
 		{"address":"demo_group.new","expressions":{"name":{"constant_value":"edge"}}}
 	]}},"resource_changes":[

@@ -51,6 +51,8 @@ func postAsPerson(f *fixture, path string, body []byte, user string) response {
 }
 
 func TestAutomaticDefaultBranchPlan(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	f, setPlan := applyFromFixture(t, defaultPlanConfig+`plan_ttl = "2s"`)
 	files := changed("resource \"random_pet\" \"extra\" {}\n")
 	branch := f.gitlab.Commit(4242, "topic", files)
@@ -112,6 +114,7 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 // commit before while main is at merged: the planner asks the poll to read
 // main and plans merged, with no plan of before.
 func TestAutomaticDefaultBranchPlanWaitsForPoll(t *testing.T) {
+	t.Parallel()
 	f, _ := applyFromFixture(t, "")
 	ctx := t.Context()
 	branch := f.gitlab.Commit(4242, "topic", changed("resource \"random_pet\" \"extra\" {}\n"))
@@ -140,6 +143,7 @@ func TestAutomaticDefaultBranchPlanWaitsForPoll(t *testing.T) {
 }
 
 func TestAutomaticDefaultBranchPlanSkipsMissingForge(t *testing.T) {
+	t.Parallel()
 	f := tofuFixtureEdit(t, &fakeTofu{plan: createOnly}, uidLines(t), func(text string) string {
 		return strings.Replace(withForge(t, defaultPlanConfig)(text), "limits {\n", "limits {\n  plans_per_principal = 1\n", 1)
 	})
@@ -181,6 +185,7 @@ func TestAutomaticDefaultBranchPlanSkipsMissingForge(t *testing.T) {
 }
 
 func TestAutomaticDefaultBranchPlanReplacesUnreadableHead(t *testing.T) {
+	t.Parallel()
 	f, _ := applyFromFixture(t, defaultPlanConfig)
 	ctx := t.Context()
 	now := time.Now()
@@ -218,6 +223,7 @@ func TestAutomaticDefaultBranchPlanReplacesUnreadableHead(t *testing.T) {
 // A served environment the stack has never been planned or applied in is
 // never planned, and a refused plan is not retried at the same head.
 func TestAutomaticDefaultBranchPlanScope(t *testing.T) {
+	t.Parallel()
 	f, setPlan := applyFromFixture(t, defaultPlanConfig+`
 env "staging" {
   key = "staging.key"

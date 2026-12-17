@@ -53,6 +53,7 @@ func decisionOf(t *testing.T, raw json.RawMessage) policy.Decision {
 // decision and its masked messages kept with it and in its text, and
 // keeps no saved plan, so it cannot apply.
 func TestTofuPolicyRefusesPlan(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := policyFixture(t, runner, `deny_replace contains msg if {
 	some rc in input.resource_changes
@@ -108,6 +109,7 @@ warn contains "the provider env holds `+tofuEnvSecret+`" if input.writ.decision 
 // A policy that fails denies: the plan is refused with the error, at a
 // mandatory set's level.
 func TestTofuPolicyErrorRefusesPlan(t *testing.T) {
+	t.Parallel()
 	f := policyFixture(t, &fakeTofu{}, "deny contains \"never\" if to_number(\"seven\") > 1\n")
 	p, _ := f.planCommit(tofuFiles(), "error")
 	d := decisionOf(t, p.Policy)
@@ -119,6 +121,7 @@ func TestTofuPolicyErrorRefusesPlan(t *testing.T) {
 // An apply-time deny returns masked diagnostics and leaves the plan ready.
 // A warning is kept with the run.
 func TestTofuPolicyJudgesApply(t *testing.T) {
+	t.Parallel()
 	rule := func(name string) string {
 		return name + ` contains msg if {
 	input.writ.decision == "apply"
@@ -307,6 +310,7 @@ func TestTofuPolicyApplyMasksPastSecrets(t *testing.T) {
 // that escaped form appears only after the quoting, so neither point
 // keeps, answers, or logs it.
 func TestTofuPolicyMasksQuotedMessages(t *testing.T) {
+	t.Parallel()
 	const quoted = `canary-quoted \"8c4d\"`
 	file := filepath.Join(t.TempDir(), "quoted")
 	if err := os.WriteFile(file, []byte(quoted+"\n"), 0o600); err != nil {
@@ -343,6 +347,7 @@ func TestTofuPolicyMasksQuotedMessages(t *testing.T) {
 // A drift check's plan is never applied, so no policy judges
 // it, and a policy that would deny that plan leaves its drift reported.
 func TestDriftCheckSkipsPolicy(t *testing.T) {
+	t.Parallel()
 	runner := &fakeTofu{}
 	f := policyFixture(t, runner, `deny contains msg if {
 	some rc in input.resource_changes
@@ -388,6 +393,7 @@ func withEnvValue(t *testing.T, secret string) func(string) string {
 // resource's type, name, mode, module, address, or provider denies at the
 // plan point and at the apply point.
 func TestTofuPolicyReadsStructureThatSpellsASecret(t *testing.T) {
+	t.Parallel()
 	const match = `some rc in input.resource_changes
 	rc.type == "random_id"
 	rc.name == "i"
@@ -423,6 +429,7 @@ func TestTofuPolicyReadsStructureThatSpellsASecret(t *testing.T) {
 // ASCII leaves its address whole, at the plan point and at the apply point.
 // The plan is one OpenTofu wrote, of internal/mask/testdata/address.
 func TestTofuPolicyReadsUnicodeAddressThatSpellsASecret(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "mask", "testdata", "address-plan.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -453,6 +460,7 @@ func TestTofuPolicyReadsUnicodeAddressThatSpellsASecret(t *testing.T) {
 // A secret that matches an action name leaves the plan's actions,
 // risk classes, and apply grants intact.
 func TestTofuRisksIgnoreTheMask(t *testing.T) {
+	t.Parallel()
 	plan := func(t *testing.T, secret string) server.RemotePlan {
 		t.Helper()
 		f := tofuApplyFixtureEdit(t, &fakeTofu{}, withEnvValue(t, secret))
@@ -489,6 +497,7 @@ func TestTofuRisksIgnoreTheMask(t *testing.T) {
 // the mask sweeps only messages, so a deny still refuses, and a warning
 // and a pass are kept as they were decided.
 func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		secret, rego string
 		outcome      policy.Outcome
@@ -528,6 +537,7 @@ func TestTofuPolicyVerdictIgnoresTheMask(t *testing.T) {
 // A message longer than the cut is masked whole before it is cut, so no
 // prefix of a long secret survives.
 func TestTofuPolicyMasksLongMessagesBeforeTheCut(t *testing.T) {
+	t.Parallel()
 	secret := "synthetic-long-secret-" + strings.Repeat("1234567890", 120)
 	f := tofuApplyFixtureEdit(t, &fakeTofu{}, withEnvSecret(t, secret,
 		fmt.Sprintf("warn contains concat(\"\", [%q, %q]) if true\n", secret[:600], secret[600:])))
@@ -544,6 +554,7 @@ func TestTofuPolicyMasksLongMessagesBeforeTheCut(t *testing.T) {
 
 // A masked message is cut at 1,000 bytes after the mask, and marked.
 func TestTofuPolicyCutsMaskedMessages(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 1500)
 	f := policyFixture(t, &fakeTofu{}, fmt.Sprintf("warn contains concat(\"\", [%q, %q, %q]) if true\n", tofuEnvSecret, " ", long))
 	p, _ := f.planCommit(tofuFiles(), "cut")
@@ -556,6 +567,7 @@ func TestTofuPolicyCutsMaskedMessages(t *testing.T) {
 
 // A cut that would split the marker of a masked value cuts before it.
 func TestTofuPolicyCutKeepsTheMarkerWhole(t *testing.T) {
+	t.Parallel()
 	prefix := strings.Repeat("x", 995)
 	f := policyFixture(t, &fakeTofu{}, fmt.Sprintf("warn contains concat(\"\", [%q, %q, %q]) if true\n", prefix, tofuEnvSecret, strings.Repeat("y", 100)))
 	p, _ := f.planCommit(tofuFiles(), "cut-marker")
@@ -569,6 +581,7 @@ func TestTofuPolicyCutKeepsTheMarkerWhole(t *testing.T) {
 // no path, to a principal that may read any stack, and refuses one that
 // may read none. A server with no policy serves no set.
 func TestPolicyEndpoint(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, policyConfig(t, "deny_rsa contains \"no\" if false\n"))
 	r := f.do("GET", "/v1/policy", f.token(nil), nil)
 	var doc server.PolicyDoc

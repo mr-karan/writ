@@ -8,6 +8,7 @@ import (
 )
 
 func TestIdleEnvTabs(t *testing.T) {
+	t.Parallel()
 	busy := server.OverviewEnv{Name: "prod", Stacks: 2}
 	planned := server.OverviewEnv{Name: "new", Plans: server.LiveCounts{Ready: 1}}
 	failed := server.OverviewEnv{Name: "broken", Failed: 1}

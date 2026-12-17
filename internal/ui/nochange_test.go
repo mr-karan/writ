@@ -35,6 +35,7 @@ func sidebar(t *testing.T, doc *html.Node) string {
 // sidebar counts it nowhere, and the plans list finds it by its status.
 // A plan that waits, made next, shows that the sidebar does count.
 func TestNoChangePlanPage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.tofu.mu.Lock()
 	f.tofu.doc = func() string { return uiNoChangeJSON }

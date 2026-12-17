@@ -15,6 +15,7 @@ import (
 )
 
 func TestLiveServerReadsPreviousStateKey(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeKey := func(name string, b byte) *tfstate.Key {
 		t.Helper()

@@ -26,6 +26,7 @@ func recordedText(t *testing.T, name string) string {
 // the kind its symbol shows. A heredoc's lines have a kind only where
 // OpenTofu marks them added or removed, and a brace has none.
 func TestTextLines(t *testing.T) {
+	t.Parallel()
 	text := recordedText(t, "plain")
 	lines := server.TextLines(text)
 	var b strings.Builder
@@ -64,6 +65,7 @@ func TestTextLines(t *testing.T) {
 // comment that names it to its closing brace, tells a block of drift from
 // one of the plan, and keeps the lines under Changes to Outputs.
 func TestSplitText(t *testing.T) {
+	t.Parallel()
 	text := recordedText(t, "plain")
 	parts := server.SplitText(text)
 	var heads []string
@@ -137,6 +139,7 @@ func TestSplitText(t *testing.T) {
 // PlanAsText puts OpenTofu's whole text between the heading and the
 // warnings of the plan's stored text, in place of the list of changes.
 func TestPlanAsTextHoldsTheWholeText(t *testing.T) {
+	t.Parallel()
 	doc := &mask.Plan{FormatVersion: "1.2", TerraformVersion: "1.13.9"}
 	stored := "OpenTofu 1.13.9 plan of app@dev\n\n" + server.TofuSummary(doc) + "Warning: a provider is deprecated\n"
 	for _, name := range []string{"plain", "sg", "secrets"} {

@@ -78,6 +78,7 @@ var noneTemplates = []string{"overview", "pending-list", "drift-list", "stacks",
 // such word written in a template's own text outside a listing, a field,
 // or a message.
 func TestPagesSayNoneOnlyThroughNone(t *testing.T) {
+	t.Parallel()
 	if got, want := slices.Sorted(maps.Keys(ui.Nones)), slices.Sorted(maps.Keys(guards)); !slices.Equal(got, want) {
 		t.Errorf("the sentences of none are %q and the render checks guard %q", got, want)
 	}

@@ -8,6 +8,7 @@ import (
 )
 
 func TestFailedRunProgress(t *testing.T) {
+	t.Parallel()
 	plan := &mask.Plan{ResourceChanges: []mask.ResourceChange{
 		{Address: "demo.done", Change: mask.Change{Actions: []string{"create"}}},
 		{Address: "demo.replaced", Change: mask.Change{Actions: []string{"delete", "create"}}},
@@ -26,6 +27,7 @@ func TestFailedRunProgress(t *testing.T) {
 }
 
 func TestExplainRunFailure(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, message, cause, action, resource string
 	}{

@@ -68,6 +68,7 @@ func (pf *peopleFixture) finishBrowser(handle, code, state, verifier string) res
 }
 
 func TestBrowserLogin(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	// The operator registers one loopback redirect URI, and the issuer
 	// takes it on any port.
@@ -133,6 +134,7 @@ func TestBrowserLogin(t *testing.T) {
 }
 
 func TestBrowserLoginRefusals(t *testing.T) {
+	t.Parallel()
 	// begin starts a sign-in and returns the code the issuer sent back.
 	begin := func(pf *peopleFixture) (*browserLogin, string) {
 		bl := newBrowserLogin()
@@ -248,6 +250,7 @@ func (pf *peopleFixture) startFrom(addr, flow string, bl *browserLogin) response
 // still signs in, and the first gets a place back when one of its
 // sign-ins ends.
 func TestLoginsPerSource(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	pf.is.RegisterRedirects("http://127.0.0.1/callback")
 	const prober, person = "198.51.100.7", "203.0.113.9"
@@ -302,6 +305,7 @@ func TestLoginsPerSource(t *testing.T) {
 // A sign-in start whose audit row cannot be written answers 503 with no
 // handle, and gives back the place it took.
 func TestLoginStartWithoutItsAuditRow(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		pf := newPeopleFixtureOn(t, e)
 		release := holdAudit(t, pf.loc)

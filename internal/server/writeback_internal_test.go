@@ -14,6 +14,7 @@ import (
 )
 
 func TestCommentLeadsWithRemovals(t *testing.T) {
+	t.Parallel()
 	var plan mask.Plan
 	if err := json.Unmarshal([]byte(`{"resource_changes":[
 		{"address":"demo.a","change":{"actions":["delete"],"before":{}}},
@@ -32,6 +33,7 @@ func TestCommentLeadsWithRemovals(t *testing.T) {
 }
 
 func TestCommentCode(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ in, want string }{
 		{"app", "`app`"},
 		{"a`b", "``a`b``"},
@@ -52,6 +54,7 @@ func TestCommentCode(t *testing.T) {
 // name or an address cannot add a heading, a link, a mention, HTML, or a
 // second marker.
 func TestRenderCommentHostile(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 3, 10, 4, 0, 0, time.UTC)
 	v := commentView{
 		AfterMerge: true,
@@ -134,6 +137,7 @@ func TestCommentGroupsUnchangedStacks(t *testing.T) {
 // TestCommentStates holds each state of a plan and its run to words that
 // end with what to do next.
 func TestCommentStates(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 12, 3, 10, 4, 0, 0, time.UTC)
 	plan, run := "https://writ.example.com/ui/plans/P1", "https://writ.example.com/ui/runs/R1"
 	for _, tc := range []struct {
@@ -172,6 +176,7 @@ func TestCommentStates(t *testing.T) {
 }
 
 func TestPolicyOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		outcome policy.Outcome
@@ -194,6 +199,7 @@ func TestPolicyOutcome(t *testing.T) {
 }
 
 func TestCompareWords(t *testing.T) {
+	t.Parallel()
 	doc := func(changes ...string) control.Plan {
 		var rcs []string
 		for _, c := range changes {

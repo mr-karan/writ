@@ -17,6 +17,7 @@ import (
 // says it is for, and its masked messages, linked to the rule and the change.
 // The page offers no way to submit an apply.
 func TestTofuPlanPolicy(t *testing.T) {
+	t.Parallel()
 	examples, err := policy.LoadDir("../../examples/policy")
 	if err != nil {
 		t.Fatal(err)

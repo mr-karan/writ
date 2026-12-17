@@ -12,6 +12,7 @@ import (
 // TestResourceRules holds the rule table to its longest prefix: a type
 // that starts with two prefixes takes the longer one's group.
 func TestResourceRules(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ typ, cat, group string }{
 		{"aws_route53_zone", "dns", ""},
 		{"aws_route_table", "net", "VPC"},
@@ -39,6 +40,7 @@ func TestResourceRules(t *testing.T) {
 }
 
 func TestResourceModuleAndLabel(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ addr, module string }{
 		{"aws_lb.app", "root"},
 		{"aws_lb.app[0]", "root"},
@@ -110,6 +112,7 @@ func rowsIn(v resourcesView) []string {
 // TestResourceFilter holds the filter to the address, the type, and the
 // ID: a word only the provider holds matches nothing.
 func TestResourceFilter(t *testing.T) {
+	t.Parallel()
 	rs := []server.IndexResource{
 		{Address: "aws_lb.app", Type: "aws_lb", Provider: "registry.opentofu.org/hashicorp/aws", ID: "app-alb", Region: "eu-west-1"},
 		{Address: "aws_s3_bucket.logs", Type: "aws_s3_bucket", Provider: "registry.opentofu.org/hashicorp/aws", ID: "acme-logs", ARN: "arn:aws:s3:::acme-logs"},
@@ -149,6 +152,7 @@ func allOpen(v resourcesView) bool {
 // TestResourceGroupings holds each grouping to every row once, and the
 // strip's counts to the rows shown.
 func TestResourceGroupings(t *testing.T) {
+	t.Parallel()
 	rs := manyResources()
 	var all []string
 	for _, r := range rs {
@@ -215,6 +219,7 @@ func TestResourceGroupings(t *testing.T) {
 // TestResourceSubGroups names a sub-group only in a category of more
 // than one, in rule order.
 func TestResourceSubGroups(t *testing.T) {
+	t.Parallel()
 	rs := []server.IndexResource{
 		{Address: "aws_subnet.a", Type: "aws_subnet"},
 		{Address: "aws_lb.app", Type: "aws_lb"},
@@ -237,6 +242,7 @@ func TestResourceSubGroups(t *testing.T) {
 // TestResourceDriftMarks marks a row exactly when the last drift check
 // names its address, outside over code, and counts the marks.
 func TestResourceDriftMarks(t *testing.T) {
+	t.Parallel()
 	rs := manyResources()
 	changes := []control.DriftChange{
 		{Address: "aws_s3_bucket.logs[3]", Kind: control.DriftCode},
@@ -275,6 +281,7 @@ func TestResourceDriftMarks(t *testing.T) {
 // key without the module and type, a short ID when the ID is an ARN, the
 // region from the index or the ARN, and the module chip only off the root.
 func TestResourceRowNames(t *testing.T) {
+	t.Parallel()
 	const lbARN = "arn:aws:elasticloadbalancing:eu-west-1:000000000000:loadbalancer/app/acme-uat/5c1e0a7d93b2f4e1"
 	rs := []server.IndexResource{
 		{Address: `aws_iam_role_policy_attachment.app["arn:aws:iam::aws:policy/ReadOnlyAccess"]`, Type: "aws_iam_role_policy_attachment", ID: "app-20261101000000000000000001"},
@@ -331,6 +338,7 @@ func TestResourceRowNames(t *testing.T) {
 // TestBreaks splits an address after each place a line may break, and
 // nowhere inside a word.
 func TestBreaks(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string][]string{
 		`app["arn:aws:iam::aws:policy/ReadOnlyAccess"]`: {`app[`, `"arn:`, `aws:`, `iam:`, `:`, `aws:`, `policy/`, `ReadOnlyAccess"]`},
 		"module.vpc.aws_subnet.private[0]":              {"module.", "vpc.", "aws_subnet.", "private[", "0]"},
@@ -345,6 +353,7 @@ func TestBreaks(t *testing.T) {
 
 // TestShortProvider drops the registry host of a provider's source.
 func TestShortProvider(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"registry.opentofu.org/hashicorp/aws": "hashicorp/aws",
 		"registry.terraform.io/hashicorp/aws": "hashicorp/aws",

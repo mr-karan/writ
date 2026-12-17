@@ -23,6 +23,7 @@ import (
 // principal in no team sees nothing. Each list with an env answers the
 // same rows of that environment.
 func TestListsOfEveryEnvironment(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, func(s string) string {
 			return s + `

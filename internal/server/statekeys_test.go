@@ -13,6 +13,7 @@ import (
 )
 
 func TestMissingCurrentStateKey(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		edit func(*Config, string)
@@ -55,6 +56,7 @@ func TestMissingCurrentStateKey(t *testing.T) {
 }
 
 func TestIsolationFilesIncludeAllStateKeys(t *testing.T) {
+	t.Parallel()
 	cfg := &Config{
 		Data:              "/data",
 		StateKey:          "/keys/shared",
@@ -74,6 +76,7 @@ func TestIsolationFilesIncludeAllStateKeys(t *testing.T) {
 }
 
 func TestStartupRequiresCurrentStateKeys(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, shared, override, missing string
 		rotation, dev                   bool

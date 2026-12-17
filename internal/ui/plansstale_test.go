@@ -10,6 +10,7 @@ import (
 // them unless the person asks for them; every other view shows them until
 // the person hides them. Every link of the page keeps the choice.
 func TestPlansHideStale(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	older := f.planMain()
 	newer := f.planMain()

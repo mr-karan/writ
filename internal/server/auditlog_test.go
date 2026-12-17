@@ -143,6 +143,7 @@ func seeded(rows []server.AuditRow) string {
 // read a stack there, and a row of no environment, or of every one, only
 // with admin on every stack in every environment.
 func TestAuditReadSeesOnlyWhatItMayRead(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	f.seed(time.Now().Add(-time.Hour),
 		control.Entry{Request: "net", Env: "prod", Stacks: []string{"network"}, Op: "plan"},
@@ -192,6 +193,7 @@ func TestAuditReadSeesOnlyWhatItMayRead(t *testing.T) {
 }
 
 func TestAuditReadFiltersAndPages(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	plan, run := "0123456789abcdef0123456789abcdef", "RUNAAAAAAAAAAAAAAAAAAAAAAA"
@@ -279,6 +281,7 @@ func TestAuditReadFiltersAndPages(t *testing.T) {
 }
 
 func TestAuditReadHidesUnscopedReasonsFromOtherPrincipals(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	// The ~ makes the secret no env or stack name, which a row shows as
 	// what it concerns once writ serve checked the name.
@@ -344,6 +347,7 @@ func TestAuditReadHidesUnscopedReasonsFromOtherPrincipals(t *testing.T) {
 }
 
 func TestAuditRefusalReasonDependsOnViewer(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	id := keptSpeculative(t, f)
 	alice := f.person("1001", "infra_mr")
@@ -378,6 +382,7 @@ func TestAuditRefusalReasonDependsOnViewer(t *testing.T) {
 }
 
 func TestAuditNamesBrowserPlanActionsAndTheirAPIRequests(t *testing.T) {
+	t.Parallel()
 	pf := newPeopleFixture(t)
 	mountUI(t, pf.srv)
 	sess := browserSession(t, pf)
@@ -450,6 +455,7 @@ func TestAuditNamesBrowserPlanActionsAndTheirAPIRequests(t *testing.T) {
 // principal could not see, and once the page's scan of 5,000 rows found
 // none it could, next was set: a count of the hidden rows.
 func TestAuditUnreadableFilterGivesNoCursor(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	hidden := make([]control.Entry, control.AuditScan-10)
 	for i := range hidden {
@@ -487,6 +493,7 @@ var plainCursor = regexp.MustCompile(`^[0-9]+\|[0-9]+$`)
 // and a cursor writ serve did not make, such as one of that time and id in
 // the clear or a real one with a byte changed, is a usage error.
 func TestAuditCursorIsSealed(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	f.seed(at,
@@ -529,6 +536,7 @@ func TestAuditCursorIsSealed(t *testing.T) {
 // which GET /v1/audit leaves out of the reason: a hash of the plaintext
 // state lets a reader of the stack test a guess at the whole state.
 func TestAuditReadHidesStateHash(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	state := `{"version":4,"serial":1,"lineage":"lineage-a","outputs":{}}`
 	sum := sha256.Sum256([]byte(state))
@@ -569,6 +577,7 @@ func TestAuditReadHidesStateHash(t *testing.T) {
 // sign-outs that succeeded. Every other row stays: a refused request of no
 // op, a failed sign-in, the server's start, and every change. Without it every row shows, as before.
 func TestAuditChangesLeavesOutReads(t *testing.T) {
+	t.Parallel()
 	f, tok := auditFixture(t)
 	at := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
 	rows := []control.Entry{

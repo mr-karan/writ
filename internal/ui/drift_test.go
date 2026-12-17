@@ -22,6 +22,7 @@ import (
 // checks and the overview's alerts link it, and /ui/plans/{its plan id}
 // redirects to it.
 func TestDriftCheckDetailPage(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t, func(cfg *server.Config) { cfg.DriftEvery = 6 * time.Hour })
 	x.driftCheck(second)
 
@@ -124,6 +125,7 @@ func TestDriftCheckDetailPage(t *testing.T) {
 // A signed-in user who lacks read on a stack cannot view its drift check
 // detail page, and /ui/plans/{drift id} does not reveal its existence.
 func TestDriftCheckDetailEnforcesReadGrants(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, `
 team "limited" {
   issuer = "sso"
@@ -178,6 +180,7 @@ func nilReq() *http.Request {
 }
 
 func TestDriftFailureMessages(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, raw, summary string
 	}{
@@ -220,6 +223,7 @@ func TestDriftFailureMessages(t *testing.T) {
 }
 
 func TestDriftListReportsOmittedChecks(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	ctx, now := t.Context(), f.clock.Now()
 	var names []string
@@ -285,6 +289,7 @@ func seedOutsideWrite(t *testing.T, store *control.Store, env string, failedAt i
 }
 
 func TestStackOutsideWriteAdoption(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name   string
 		serial int64

@@ -24,6 +24,7 @@ import (
 // /v1/overview and GET /v1/plans?pending=true list the same plans, one a
 // stack@env, each that the caller may read, and never a preview.
 func TestPendingApplies(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := driftFixtureOn(t, e, &fakeTofu{})
 		preview, _ := f.planCommit(tofuFiles(), "feat")

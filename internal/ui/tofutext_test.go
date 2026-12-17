@@ -37,6 +37,7 @@ var (
 // rules trade a CIDR reads as OpenTofu writes it: two rules removed, two
 // added, and two left as they are.
 func TestTofuPlanOwnText(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(securityGroup)
 	recorded, err := os.ReadFile(filepath.Join("..", "mask", "testdata", "text", "sg.txt"))
@@ -117,6 +118,7 @@ func TestTofuPlanOwnText(t *testing.T) {
 // is of: a change of the plan, a change made outside OpenTofu, and the
 // changes to outputs.
 func TestTofuPlanOwnTextBlocks(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(textPlain)
 	if p.TofuTextNote != "" {
@@ -159,6 +161,7 @@ func TestTofuPlanOwnTextBlocks(t *testing.T) {
 // both blocks. Every other change shows its block, and the page holds no
 // secret of the plan in any form OpenTofu printed it.
 func TestTofuPlanOwnTextOfOneAddress(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(textMatrix)
 	if p.TofuTextNote != "" {
@@ -211,6 +214,7 @@ func TestTofuPlanOwnTextOfOneAddress(t *testing.T) {
 // masked plan, says why on the page and in writ show, and still holds the
 // whole diff in Plan as text.
 func TestTofuPlanWithoutOwnText(t *testing.T) {
+	t.Parallel()
 	x := newTofuUI(t)
 	p := x.plan(second)
 	if p.TofuText != "" || p.TofuTextNote != "OpenTofu printed no text of this plan" {

@@ -60,6 +60,7 @@ func rowsOf(t *testing.T, loc string, r response) int {
 // answers 503 state-io in its route's format, with none of the answer it
 // would have had.
 func TestNoAnswerWithoutItsAuditRow(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
 		tok := f.token(nil)
@@ -95,6 +96,8 @@ func TestNoAnswerWithoutItsAuditRow(t *testing.T) {
 // GET /healthz and GET /v1/server write no audit row, so they answer at
 // once while the control database's writes wait.
 func TestHealthAndDiscoveryAreNotAudited(t *testing.T) {
+	// Not parallel: it holds Writ to a short time, and shares the CPU with
+	// no other test of the package.
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
 		for _, path := range []string{"/healthz", "/v1/server"} {
@@ -192,6 +195,7 @@ func browserSession(t *testing.T, pf *peopleFixture) *http.Cookie {
 // a page, keeps the cookie, and leaves the session live. It does not tell
 // the person they signed out.
 func TestLogoutWithoutItsAuditRow(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		pf := newPeopleFixtureOn(t, e)
 		mountUI(t, pf.srv)
@@ -230,6 +234,7 @@ func TestLogoutWithoutItsAuditRow(t *testing.T) {
 // the row cannot be written the theme form answers a 503 page that sets
 // no cookie, and once it can, the row names the person.
 func TestUICookieWaitsForItsAuditRow(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		pf := newPeopleFixtureOn(t, e)
 		mountUI(t, pf.srv)
@@ -269,6 +274,7 @@ func TestUICookieWaitsForItsAuditRow(t *testing.T) {
 // exempt handler each write a row. Only the exact GET /healthz and
 // GET /v1/server write none.
 func TestEveryPathIsAudited(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
 		for _, c := range []struct {
@@ -305,6 +311,7 @@ func (panicHealth) Health() []oidc.Health { panic("health check bug") }
 // A panic in an exempt route answers 500 in the API's format with its
 // request id, as in any other route, and still writes no audit row.
 func TestExemptRoutePanicIsRecovered(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil, func(o *server.Options) { o.Verifier = panicHealth{o.Verifier} })
 		r := f.do("GET", "/healthz", "", nil)
@@ -325,6 +332,7 @@ func TestExemptRoutePanicIsRecovered(t *testing.T) {
 // written: a page for the control UI and plain text for the state
 // backend, not the API's document.
 func TestRedirectFailsInItsMountsFormat(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
 		mountUI(t, f.srv)
@@ -443,6 +451,7 @@ func liveHeap() uint64 {
 // cannot be written, a read answers 503 with no state, and a lock answers
 // 503 and takes no lock.
 func TestStateBackendRequestsAreAudited(t *testing.T) {
+	t.Parallel()
 	const canary = "tfstate-canary-5d1e"
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
@@ -517,6 +526,7 @@ func TestStateBackendRequestsAreAudited(t *testing.T) {
 // it does not take included, and for the mux's redirect of its uncleaned
 // path. Only GET of /healthz and of /v1/server is exempt.
 func TestEveryRouteIsAudited(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, func(text string) string {
 			return text + "\nlimits {\n  requests_per_address = 10000\n}\n"

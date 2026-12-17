@@ -11,6 +11,7 @@ import (
 )
 
 func TestUnavailableTofuExplainsRepoAndPlan(t *testing.T) {
+	t.Parallel()
 	const cause = "OpenTofu is unavailable: Linux namespaces are not permitted; allow namespaces and restart writ serve --dev"
 	s := &Server{cfg: &Config{Dev: true}, tofuDiagnostic: &Diagnostic{"error", "usage", cause}}
 	stacks, err := json.Marshal([]discovered{{Dir: "app"}})

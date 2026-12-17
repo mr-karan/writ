@@ -9,6 +9,7 @@ import (
 // A ready plan is stale when a newer plan of its stack@env or of its own
 // merge request replaced it; no other plan is.
 func TestPlanStale(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		p    server.PlanInfo

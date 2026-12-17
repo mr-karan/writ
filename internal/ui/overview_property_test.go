@@ -217,12 +217,14 @@ var overviewEstates = []estate{
 //
 // TestOverviewPropertyCrowded runs the same over the crowded estates.
 func TestOverviewProperty(t *testing.T) {
+	t.Parallel()
 	overviewProperty(t, estatesWhere(overviewEstates, func(name string) bool { return !slices.Contains(crowded, name) }))
 }
 
 // TestOverviewPropertyCrowded is TestOverviewProperty over the estates
 // whose lists pass 200 rows.
 func TestOverviewPropertyCrowded(t *testing.T) {
+	t.Parallel()
 	overviewProperty(t, estatesWhere(overviewEstates, func(name string) bool { return slices.Contains(crowded, name) }))
 }
 
@@ -249,6 +251,7 @@ func overviewProperty(t *testing.T, estates []estate) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		for _, est := range estates {
 			t.Run(est.name, func(t *testing.T) {
+				t.Parallel()
 				f := newFixtureOn(t, e, overviewGrants)
 				raw := controltest.Raw(t, f.loc)
 				seedEstate(t, f, raw, est)

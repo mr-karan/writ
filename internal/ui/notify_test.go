@@ -25,6 +25,7 @@ import (
 // Notifications card to each notifier, its events, its counts, and its last
 // error, by the rules of the design, with no URL or secret on it.
 func TestSettingsShowsNotifiers(t *testing.T) {
+	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		got := make(chan notify.Event, 8)
 		sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

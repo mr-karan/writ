@@ -66,22 +66,26 @@ const (
 // of the first estate only. TestPagesPropertyCrowdsStaging and
 // TestPagesPropertyCrowdsEveryList run the crowded estates.
 func TestPagesProperty(t *testing.T) {
+	t.Parallel()
 	pagesProperty(t, estatesWhere(pageEstates, func(name string) bool { return !slices.Contains(crowded, name) }), true)
 }
 
 // TestPagesPropertyCrowdsStaging is TestPagesProperty over prod's 201
 // stacks and plans of each kind.
 func TestPagesPropertyCrowdsStaging(t *testing.T) {
+	t.Parallel()
 	pagesProperty(t, estatesWhere(pageEstates, func(name string) bool { return name == crowded[0] }), false)
 }
 
 // TestPagesPropertyCrowdsEveryList is TestPagesProperty over the web
 // stacks that pass 200 in every list.
 func TestPagesPropertyCrowdsEveryList(t *testing.T) {
+	t.Parallel()
 	pagesProperty(t, estatesWhere(pageEstates, func(name string) bool { return name == crowded[1] }), false)
 }
 
 func TestListEmptyStates(t *testing.T) {
+	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")
 	b := f.browser()
 	b.signIn("/ui/")
@@ -169,6 +173,7 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		for i, est := range estates {
 			t.Run(est.name, func(t *testing.T) {
+				t.Parallel()
 				f := newFixtureOn(t, e, overviewGrants)
 				raw := controltest.Raw(t, f.loc)
 				seedEstate(t, f, raw, est)

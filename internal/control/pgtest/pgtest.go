@@ -61,7 +61,9 @@ func Start() (string, func(), error) {
 		remove()
 		return "", nil, err
 	}
-	if err := run("pg_ctl", "-D", data, "-l", filepath.Join(dir, "server.log"), "-o", fmt.Sprintf("-k %s -c listen_addresses='' -c fsync=off", sock), "-w", "start"); err != nil {
+	// Each parallel test's store may open 16 connections, and as many tests
+	// run at once as there are CPUs, so the default of 100 is too few.
+	if err := run("pg_ctl", "-D", data, "-l", filepath.Join(dir, "server.log"), "-o", fmt.Sprintf("-k %s -c listen_addresses='' -c fsync=off -c max_connections=1000", sock), "-w", "start"); err != nil {
 		remove()
 		return "", nil, err
 	}
