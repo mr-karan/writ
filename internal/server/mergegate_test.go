@@ -134,9 +134,20 @@ func TestMergeGate(t *testing.T) {
 		f.waitNote(t, 42, "Planned with `--skip-merge-gate`: the plan may include changes merged to the default branch that are not applied yet.")
 	})
 
-	// main moves on, and Writ has not planned its head.
+	// main moves on, and Writ has not planned its head. A tick of the
+	// planner may start that plan at any time, so it is held.
+	held := make(chan struct{})
+	runner.mu.Lock()
+	runner.gate = held
+	runner.mu.Unlock()
 	f.commitNote("main", "merged again")
 	t.Run("before Writ plans main's head, a change waits", func(t *testing.T) {
+		defer func() {
+			runner.mu.Lock()
+			runner.gate = nil
+			runner.mu.Unlock()
+			close(held)
+		}()
 		gate(t, post(f.commitNote("third", "third"), "third", false), http.StatusConflict, server.GatePlanning,
 			"app@prod has merged changes that are not applied. Writ is planning the default branch: apply that plan first, then retry this job.")
 	})
