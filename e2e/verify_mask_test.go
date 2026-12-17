@@ -45,7 +45,8 @@ const maskPlanned = "vm-planned/6b0e+31c9-src"
 // real path, in two control planes whose runs differ only in the
 // variable's value, one canary each. Check 1: every plan, run, and list
 // the API serves, and every row of the control database but the sealed
-// blobs, is the same in both once ids, hashes, and times are normalized.
+// blobs and the audit of log polls, is the same in both once ids, hashes,
+// and times are normalized.
 // Check 2: neither canary, plain or encoded, is in the control database,
 // the data directory, the scratch directory, an output, or the log.
 // Check 3: the default of a sensitive variable, which only the stack's
@@ -264,7 +265,7 @@ func verifyMaskChild(t *testing.T) {
 	for _, part := range []struct {
 		what string
 		a, b []string
-	}{{"what the API served", runs[0].served, runs[1].served}, {"the control database", runs[0].rows, runs[1].rows}} {
+	}{{"what the API served", runs[0].served, runs[1].served}, {"the control database", withoutLogPolls(t, runs[0].rows), withoutLogPolls(t, runs[1].rows)}} {
 		a, b := normalizeMask(part.a, work), normalizeMask(part.b, work)
 		if len(a) != len(b) {
 			t.Errorf("check 1: %s holds %d items in one run and %d in the other", part.what, len(a), len(b))
@@ -482,6 +483,47 @@ func dumpSQLite(t *testing.T, path string) []string {
 		if err := rows.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+	return out
+}
+
+// withoutLogPolls is rows, in the order of dumpSQLite, without the audit
+// rows of reads of a run's log and their stacks, and with the audit rows
+// left numbered from 1. A client that follows an apply reads the log until
+// the apply ends, so how many rows it leaves follows how long that took.
+// Check 2 still reads them.
+func withoutLogPolls(t *testing.T, rows []string) []string {
+	t.Helper()
+	ids := map[float64]int{} // the new number of each audit row left
+	var out []string
+	for _, s := range rows {
+		var row map[string]any
+		if err := json.Unmarshal([]byte(s), &row); err != nil {
+			t.Fatalf("a row of the control database: %v\n%s", err, s)
+		}
+		switch row["_table"] {
+		case "audit":
+			if row["method"] == "GET" && row["route"] == "/v1/runs/{id}/log" {
+				continue
+			}
+			id := row["id"].(float64)
+			ids[id] = len(ids) + 1
+			row["id"] = ids[id]
+		case "audit_stacks":
+			id, ok := ids[row["audit_id"].(float64)]
+			if !ok {
+				continue
+			}
+			row["audit_id"] = id
+		default:
+			out = append(out, s)
+			continue
+		}
+		b, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, string(b))
 	}
 	return out
 }
