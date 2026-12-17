@@ -8,6 +8,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 - A merge request comment counts the resources a plan forgets, and says they are not destroyed. Before, a plan that only forgets read as all zeros.
 - A merge request comment lists the stacks whose plans change nothing on one line, after the stacks that change. They no longer count toward the 20 stacks a comment shows.
+- A refused apply or override says which permission is missing, on which stack, and what to ask an administrator for. When grants cover only some of a plan's risk classes, it names every class they miss, not only the first.
 
 ## 0.2.3 - 2026-12-15
 

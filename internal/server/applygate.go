@@ -216,8 +216,7 @@ func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *prin
 		return blocked
 	}
 	if !grant.Allowed {
-		denied := blockApply(ApplyNoGrant, diag.Denied, http.StatusForbidden, "You need an override grant covering every risk class in this plan", "Ask an administrator to check your override grants.")
-		denied.Diagnostics = []Diagnostic{{"error", string(diag.Denied), grant.Reason}}
+		denied := noGrantVerdict(authz.Override, p, grant)
 		denied.auditSummary = "no grant covers this override"
 		return denied
 	}
@@ -242,11 +241,35 @@ func (s *Server) applyGrant(p control.Plan, pr *principal) applyCheck {
 	if d.Allowed {
 		return applyCheck{grants: oneBased(d.Grants)}
 	}
-	check := blockApply(ApplyNoGrant, diag.Denied, http.StatusForbidden,
-		"You may not apply to "+p.Stack+"@"+p.Env, "Ask an administrator to check your apply grants and risk classes.")
-	check.Diagnostics = []Diagnostic{{"error", string(diag.Denied), d.Reason}}
+	check := noGrantVerdict(authz.Apply, p, d)
 	check.auditSummary = applyGrantSummary(d)
 	return check
+}
+
+// noGrantVerdict says which permission of op a person lacks on p's stack,
+// and what to ask an administrator for. d is the refusal.
+func noGrantVerdict(op authz.Op, p control.Plan, d authz.Decision) applyCheck {
+	at := p.Stack + "@" + p.Env
+	sentence := "You may not " + string(op) + " on " + at
+	if op == authz.Apply {
+		sentence = "You may not apply to " + at
+	}
+	var fix string
+	if len(d.MissingRisks) > 0 {
+		words := authz.RiskWords(d.MissingRisks)
+		sentence += ": your " + string(op) + " grants do not cover the " + words
+		fix = "Ask an administrator to add the " + words + " to your " + string(op) + " grant on " + at + "."
+	} else {
+		sentence += ": no grant gives you " + string(op) + " there"
+		fix = "Ask an administrator to grant one of your teams " + string(op) + " on " + at
+		if len(p.Risks) > 0 {
+			fix += " with the " + authz.RiskWords(p.Risks)
+		}
+		fix += "."
+	}
+	c := blockApply(ApplyNoGrant, diag.Denied, http.StatusForbidden, sentence, fix)
+	c.Diagnostics = []Diagnostic{{"error", string(diag.Denied), d.Reason}}
+	return c
 }
 
 func planStatusVerdict(p control.Plan) applyCheck {

@@ -103,6 +103,10 @@ func TestNoScriptWalk(t *testing.T) {
 	} else {
 		checkPage(t, p, cookieValue)
 	}
+	// The plan page gives that reason once.
+	if p := b.get("/ui/plans/" + id); !strings.Contains(text(p.doc), "no grant gives you apply there") || strings.Contains(text(p.doc), "no grant gives the") {
+		t.Errorf("the plan page of a person who may not apply: %s", text(p.doc))
+	}
 	run := f.apply(id)
 	// No grant lets bob plan either, so writ serve refuses the Plan again
 	// form of a stack's page the same way.

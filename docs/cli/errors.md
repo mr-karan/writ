@@ -59,7 +59,7 @@ Missing token, non-`Bearer` `Authorization` header, expired/revoked session, spe
 
 ## `denied`
 
-Missing `apply` grant on the stack, environment, or plan risk classes, or a CI job tried to apply (only people apply merged plans). Check `writ whoami` and apply from a signed-in session ([Plan and apply](../use/plan-and-apply.md)).
+Missing `apply` grant on the stack, environment, or plan risk classes, or a CI job tried to apply (only people apply merged plans). The message names the missing operation or risk classes and the `STACK@ENV` to ask an administrator for. Check `writ whoami` and apply from a signed-in session ([Plan and apply](../use/plan-and-apply.md)).
 
 ## `policy`
 

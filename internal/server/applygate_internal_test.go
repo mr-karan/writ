@@ -103,6 +103,53 @@ func TestApplyGateVerdicts(t *testing.T) {
 	}
 }
 
+// TestNoGrantVerdict holds a permission refusal to what is missing, where,
+// and what to ask an administrator for.
+func TestNoGrantVerdict(t *testing.T) {
+	pol := authz.Policy{Grants: []authz.Grant{
+		{Teams: []string{"ops"}, Stacks: []string{"app"}, Envs: []string{"prod"}, Can: []authz.Op{authz.Apply}, Risks: []string{authz.RiskCreate}},
+		{Teams: []string{"ops"}, Stacks: []string{"app"}, Envs: []string{"prod"}, Can: []authz.Op{authz.Apply}, Risks: []string{authz.RiskUpdate}},
+	}}
+	for _, tc := range []struct {
+		name, stack   string
+		op            authz.Op
+		risks         []string
+		sentence, fix string
+		audit         string
+	}{
+		{"no grant on the stack", "web", authz.Apply, []string{authz.RiskCreate, authz.RiskUpdate, authz.RiskDelete},
+			"You may not apply to web@prod: no grant gives you apply there",
+			"Ask an administrator to grant one of your teams apply on web@prod with the risk classes create, update and delete.",
+			"no grant allows apply"},
+		{"a plan with no risk", "web", authz.Apply, nil,
+			"You may not apply to web@prod: no grant gives you apply there", "Ask an administrator to grant one of your teams apply on web@prod.",
+			"no grant allows apply"},
+		{"one risk missing", "app", authz.Apply, []string{authz.RiskCreate, authz.RiskUpdate, authz.RiskDelete},
+			"You may not apply to app@prod: your apply grants do not cover the risk class delete",
+			"Ask an administrator to add the risk class delete to your apply grant on app@prod.",
+			"no grant gives the delete risk"},
+		{"every missing risk at once", "app", authz.Apply, []string{authz.RiskCreate, authz.RiskDelete, authz.RiskDataLoss},
+			"You may not apply to app@prod: your apply grants do not cover the risk classes delete and data-loss",
+			"Ask an administrator to add the risk classes delete and data-loss to your apply grant on app@prod.",
+			"no grant gives the risk classes delete and data-loss"},
+		{"override", "app", authz.Override, []string{authz.RiskCreate},
+			"You may not override on app@prod: no grant gives you override there",
+			"Ask an administrator to grant one of your teams override on app@prod with the risk class create.", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := control.Plan{Stack: tc.stack, Env: "prod", Risks: tc.risks}
+			d := pol.Decide([]string{"ops"}, tc.op, []string{p.Stack}, p.Env, p.Risks)
+			got := noGrantVerdict(tc.op, p, d)
+			if got.Reason != ApplyNoGrant || got.Sentence != tc.sentence || got.Fix != tc.fix {
+				t.Errorf("got %q / %q\nwant %q / %q", got.Sentence, got.Fix, tc.sentence, tc.fix)
+			}
+			if audit := applyGrantSummary(d); tc.audit != "" && audit != tc.audit {
+				t.Errorf("audit summary %q, want %q", audit, tc.audit)
+			}
+		})
+	}
+}
+
 func TestApplyConflictRefusalVerdicts(t *testing.T) {
 	for _, tc := range []struct {
 		name string

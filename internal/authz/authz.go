@@ -209,8 +209,9 @@ type Decision struct {
 	Grants []int
 	// Reason says what is missing when the decision is a refusal.
 	Reason string
-	// MissingRisk is the risk class that no apply grant covers.
-	MissingRisk string
+	// MissingRisks are the risk classes no grant covers, when grants give
+	// the operation itself. Empty when no grant gives the operation.
+	MissingRisks []string
 }
 
 // Decide says whether a principal in teams may do op on every stack in
@@ -229,11 +230,14 @@ func (p *Policy) Decide(teams []string, op Op, stacks []string, env string, risk
 		if op != Apply && op != Override {
 			continue
 		}
+		var missing []string
 		for _, r := range risks {
-			j := slices.IndexFunc(idx, func(i int) bool { return slices.Contains(p.Grants[i].Risks, r) })
-			if j < 0 {
-				return Decision{Reason: fmt.Sprintf("no grant gives %s the risk class %s on %s@%s", teamWords(teams), r, st, env), MissingRisk: r}
+			if !slices.ContainsFunc(idx, func(i int) bool { return slices.Contains(p.Grants[i].Risks, r) }) {
+				missing = append(missing, r)
 			}
+		}
+		if len(missing) > 0 {
+			return Decision{Reason: fmt.Sprintf("no grant gives %s the %s on %s@%s", teamWords(teams), RiskWords(missing), st, env), MissingRisks: missing}
 		}
 	}
 	return p.allowed(used)
@@ -340,6 +344,15 @@ func everyName(pat string, parts int) bool {
 		return stars <= parts
 	}
 	return stars == parts
+}
+
+// RiskWords names risk classes in a sentence: "risk class create", or
+// "risk classes create and delete".
+func RiskWords(risks []string) string {
+	if n := len(risks); n > 1 {
+		return "risk classes " + strings.Join(risks[:n-1], ", ") + " and " + risks[n-1]
+	}
+	return "risk class " + strings.Join(risks, "")
 }
 
 func teamWords(teams []string) string {

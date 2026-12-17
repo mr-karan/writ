@@ -329,8 +329,10 @@ func auditTokenHash(tok *oidc.Token) string {
 }
 
 func applyGrantSummary(d authz.Decision) string {
-	if slices.Contains(authz.Risks, d.MissingRisk) {
-		return "no grant gives the " + d.MissingRisk + " risk"
+	if n := len(d.MissingRisks); n == 1 {
+		return "no grant gives the " + d.MissingRisks[0] + " risk"
+	} else if n > 1 {
+		return "no grant gives the " + authz.RiskWords(d.MissingRisks)
 	}
 	return "no grant allows apply"
 }
