@@ -25,7 +25,7 @@ writ serve --config /etc/writ/serve
 
 ### Run in a container
 
-The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.2.6`) bundles `writ` and OpenTofu 1.13.9, with no shell or `git` (team servers read GitHub and GitLab over HTTPS and need `git` only for `git::https://` modules).
+The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.2.7`) bundles `writ` and OpenTofu 1.13.9, with no shell or `git` (team servers read GitHub and GitLab over HTTPS and need `git` only for `git::https://` modules).
 
 It runs as UID 65532, so set `listen` above port 1024 (such as `"0.0.0.0:7340"`) behind a TLS reverse proxy:
 
@@ -34,7 +34,7 @@ podman run -d --name writ \
   -v ./serve:/etc/writ/serve:ro \
   -v writ-data:/var/lib/writ \
   -p 7340:7340 \
-  ghcr.io/mr-karan/writ:0.2.6
+  ghcr.io/mr-karan/writ:0.2.7
 ```
 
 Validate with `serve --config /etc/writ/serve --check`.
