@@ -28,7 +28,7 @@
 <th scope="row" class="c-main"><a class="id" href="/ui/drift/{{.Ref}}">{{short .Ref}}</a></th>
 <td data-label="Status">{{template "status" .Status}}</td>
 <td data-label="Commit">{{if .Commit}}<code>{{short .Commit}}</code>{{end}}</td>
-<td data-label="Changes">{{if eq .Status "drifted"}}{{template "n" (exact .Outside)}} outside, {{template "n" (exact .Code)}} in code{{else if eq .Status "clean"}}{{template "n" (exact 0)}}{{end}}</td>
+<td data-label="Changes">{{if eq .Status "drifted"}}{{template "n" (exact .Outside)}} outside, {{template "n" (exact .Code)}} in code{{else if eq .Status "unapplied"}}{{template "n" (exact .Code)}} in code{{else if eq .Status "clean"}}{{template "n" (exact 0)}}{{end}}</td>
 <td class="end" data-label="Checked">{{template "when" (or .CheckedAt .StartedAt)}}</td>
 </tr>
 {{- end}}

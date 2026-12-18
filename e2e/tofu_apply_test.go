@@ -623,8 +623,10 @@ resource "terraform_data" "keyed" {
 			for _, ch := range c.Changes {
 				changes = append(changes, ch.Address+" "+ch.Action)
 			}
-			if c.Status != "drifted" || !slices.Contains(changes, keyedGone) {
-				t.Fatalf("the drift check after the key changed: %s, want drifted with %s", b, keyedGone)
+			// The new key changes what the code plans, and nothing changed
+			// outside OpenTofu, so the check is unapplied, not drifted.
+			if c.Status != "unapplied" || c.Outside != 0 || !slices.Contains(changes, keyedGone) {
+				t.Fatalf("the drift check after the key changed: %s, want unapplied with %s", b, keyedGone)
 			}
 			t.Logf("the drift check after the key changed: %s", b)
 			break

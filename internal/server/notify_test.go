@@ -903,6 +903,85 @@ notify "drift" {
 	ready.quiet()
 }
 
+// A drift check that finds only merged code not applied yet is
+// unapplied, not drift: it sends no Drift found under either drift_mode,
+// and after drift outside OpenTofu it sends Drift cleared.
+func TestUnappliedDriftNotifications(t *testing.T) {
+	t.Parallel()
+	hook, chat := newHookSink(t), newHookSink(t)
+	more := fmt.Sprintf(`
+notify "every" {
+  kind       = "webhook"
+  url_file   = %q
+  events     = ["drift"]
+  drift_mode = "every-check"
+}
+notify "chat" {
+  kind = "slack"
+  url_file = %q
+  events = ["drift"]
+}
+`, writeSecretFile(t, "hook-url", hook.srv.URL), writeSecretFile(t, "chat-url", chat.srv.URL))
+	runner := &fakeTofu{plan: createOnly}
+	var advance atomic.Int64
+	now := func() time.Time { return time.Now().Add(time.Duration(advance.Load())) }
+	f := tofuFixtureEdit(t, runner, uidLines(t), withForge(t, more), func(o *server.Options) {
+		o.Now = now
+	})
+	f.gitlab.Commit(4242, "main", tofuFiles())
+	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+		t.Fatalf("add repo: %d %s", r.status, r.body)
+	}
+	if err := f.srv.FillIndex("prod", "app", 1, []byte(tofuStateJSON)); err != nil {
+		t.Fatal(err)
+	}
+	look := func(plan func() (tofu.Plan, error)) {
+		t.Helper()
+		runner.mu.Lock()
+		runner.plan = plan
+		runner.mu.Unlock()
+		advance.Add(int64(time.Millisecond))
+		f.srv.LookForDrift(time.Millisecond)
+	}
+	quiet := func(step string) {
+		t.Helper()
+		for _, h := range []*hookSink{hook, chat} {
+			select {
+			case rec := <-h.ch:
+				t.Fatalf("%s sent %s", step, rec.raw)
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+	}
+
+	look(createOnly)
+	quiet("an unapplied first check")
+	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != server.DriftUnapplied || c.Outside != 0 || c.Code != 1 || c.DriftedSince != "" {
+		t.Fatalf("the unapplied check: %+v", c)
+	}
+
+	look(driftPlan(true))
+	if ev := hook.waitFor(notify.EventDrift).event; ev.Status != server.DriftDrifted {
+		t.Fatalf("drift outside OpenTofu: %+v", ev)
+	}
+	chat.waitFor(notify.EventDrift)
+
+	look(createOnly)
+	if ev := hook.waitFor(notify.EventDrift).event; ev.Status != server.DriftUnapplied ||
+		ev.Summary != "drift cleared: no change outside OpenTofu, and merged code not applied yet makes 1 change" {
+		t.Fatalf("unapplied after drift: %+v", ev)
+	}
+	if got := chat.waitFor(notify.EventDrift); !strings.Contains(string(got.raw), "Drift cleared") ||
+		!strings.Contains(string(got.raw), "No change outside OpenTofu remains. Merged code not applied yet: apply the default branch's plan, which makes 1 change.") {
+		t.Fatalf("chat after unapplied: %s", got.raw)
+	}
+
+	look(createOnly)
+	quiet("unapplied after unapplied")
+	look(driftPlan(false))
+	quiet("clean after unapplied")
+}
+
 func TestChatOpenTofuFailuresMentionMerger(t *testing.T) {
 	t.Parallel()
 	chat := newHookSink(t)

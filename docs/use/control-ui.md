@@ -39,12 +39,12 @@ Set `ui { enabled = false }` in [Server config](../server/config.md) to disable 
 
 **Overview** (`/ui/`) filters by environment and shows summary cards (**Applying**, **Failed** in 24h, **Drifted**), **Waiting to apply** (live default-branch plans with **Review and apply** on `ready` plans; rows clear once applied, failed, expired, stale, or refused), **Alerts** (drift, failed checks, outside writes, failed runs, expiring plans, failed repo polls), active work, and **Stacks with state**. Unapplied merges show as code drift, while edits that only revert outside changes count as outside drift.
 
-**Stacks** (`/ui/stacks`) lists readable targets with state or a live plan (excluding stacks whose drift checks stopped; see [Drift](drift.md)), filterable by name and status (`waiting`, `drifted`, `failed`, or `clean`) with action items first. Both filters stay when you switch environment tabs.
+**Stacks** (`/ui/stacks`) lists readable targets with state or a live plan (excluding stacks whose drift checks stopped; see [Drift](drift.md)), filterable by name and status (`waiting`, `drifted`, `failed`, or `clean`) with action items first. A stack waits when it has a `ready` plan, or its drift check is `unapplied`: merged code not applied yet, and nothing changed outside OpenTofu. Both filters stay when you switch environment tabs.
 
 ### Waiting to apply and Drift
 
 - **Waiting to apply** (`/ui/pending`) lists readable default-branch plans waiting to apply, filterable by environment, **Show** (`everyone` or `mine`), stack name, and status (`planning`, `ready`, or `applying`). A plan counts as yours when you started it, opened its merge request, or merged it. Rows mark your plans with `yours` and show who opened the merge request when that differs from who merged it.
-- **Drift** (`/ui/drift`) groups outside edits and unapplied default-branch code under **Drifted**, and failures under **Check failed**. Filter by part of a stack name or by status (`drifted`, `outside`, `code`, or `failed`); both filters stay across environment tabs. It lists drift alerts for up to 200 stacks with alerts per environment.
+- **Drift** (`/ui/drift`) groups stacks with outside edits under **Drifted**, with any unapplied default-branch code, and failures under **Check failed**. A stack with only unapplied code isn't drifted and isn't listed. Filter by part of a stack name or by status (`drifted`, `outside`, `code`, or `failed`); both filters stay across environment tabs. It lists drift alerts for up to 200 stacks with alerts per environment.
 - **Drift check** (`/ui/drift/{ref}`) shows check timing, commit, changes, or failure. Each changed address links to its resource page when the stack uses Writ's `http` backend and the resource is in the index. Stored checks also show masked before and after attribute values through the same mask the plan page uses.
 
 ### Stack pages

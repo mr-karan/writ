@@ -742,8 +742,8 @@ env "prod" {
 	// bob signs in and adopts the serial the apply outside Writ wrote: a
 	// run pulls it with the plan role, and writ serve seals with it the
 	// values the state marks sensitive. The drift check the adoption
-	// makes due knows the drift again, and a plan of it is approvable and
-	// applies from that serial.
+	// makes due finds the default branch's code unapplied, and a plan of it
+	// is approvable and applies from that serial.
 	before := gw.objects()
 	r = asBob(1, "state", "adopt", "app", "--env", "prod", "--serial", fmt.Sprint(written-1), "--reason", "a tofu apply from a laptop, OPS-311")
 	if !strings.Contains(r.stdout+r.stderr, fmt.Sprintf("is not the newest that writ serve read, serial %d", written)) {
@@ -765,7 +765,9 @@ env "prod" {
 		fmt.Sprintf("adopted serial %d of lineage %%: a tofu apply from a laptop, OPS-311", written)).Scan(&adopted); err != nil || adopted != 1 {
 		t.Fatalf("%d audit rows of the adoption: %v", adopted, err)
 	}
-	if known := checked("drifted", mainHead()); known.Check.Code != 1 || known.Check.Error != "" {
+	// The adopted state holds the laptop's change, so the check finds
+	// nothing outside OpenTofu, only the default branch's code to apply.
+	if known := checked("unapplied", mainHead()); known.Check.Code != 1 || known.Check.Error != "" {
 		t.Fatalf("the drift check after the adoption: %+v %+v", known, known.Check)
 	}
 	again := plan("after-adopt", v2)

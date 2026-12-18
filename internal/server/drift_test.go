@@ -673,7 +673,7 @@ func TestTofuPlanMasksPastSecrets(t *testing.T) {
 		got = append(got, ch.Address+" "+ch.Action)
 	}
 	slices.Sort(got)
-	if c.Status != "drifted" || c.Code != 2 || !slices.Equal(got, want) || strings.Contains(string(r.body), tofuCanary) {
+	if c.Status != "unapplied" || c.Code != 2 || !slices.Equal(got, want) || strings.Contains(string(r.body), tofuCanary) {
 		t.Fatalf("the drift check after the variable changed: %+v, changes %q, want %q\n%s", c, got, want, r.body)
 	}
 	scanForCanaries(t, f, tofuCanary, tofuRotated, tofuEnvSecret)

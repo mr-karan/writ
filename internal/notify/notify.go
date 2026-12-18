@@ -100,6 +100,11 @@ const DriftClean = "clean"
 // DriftFailed is the status of a drift event whose check made no plan.
 const DriftFailed = "failed"
 
+// DriftUnapplied is the status of a drift event whose check found no
+// change outside OpenTofu, only merged code not applied yet. It clears
+// drift as DriftClean does.
+const DriftUnapplied = "unapplied"
+
 // ParseDriftMode parses drift_mode from config.
 func ParseDriftMode(s string) (DriftMode, error) {
 	switch DriftMode(s) {
@@ -649,7 +654,7 @@ func (d *Dispatcher) deliverDrift(w *worker, ev Event) {
 		return
 	}
 	key := StackEnv{Stack: ev.Stack, Env: ev.Env}
-	if ev.Status == DriftClean {
+	if ev.Status == DriftClean || ev.Status == DriftUnapplied {
 		if !w.driftFound[key] {
 			return
 		}

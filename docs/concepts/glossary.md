@@ -40,6 +40,7 @@ Each Writ term has one meaning across the docs, CLI, and UI. Where Terraform or 
 | policy set | A directory of `.rego` files configured in a `policy` `set` block as `mandatory`, `advisory`, or `overridable`. | Policy set |
 | drift | A difference between real infrastructure and state or default-branch code. | Drift |
 | drift check | A scheduled plan of a stack's default-branch head to detect outside and code drift. Never applied. | Drift detection, health assessment |
+| unapplied | A drift check's status when it found no change outside OpenTofu, only merged default-branch code not applied yet. It isn't drift: the stack waits to apply. | |
 | notifier | A `notify` block target (`slack` or `webhook`) that receives event notifications from `writ serve`. See [Notifications](../ci/notifications.md). | |
 | agent | A language-model-driven program that edits code and calls `writ`. | |
 | control plane | The `writ serve` server that plans commits, enforces grants and policies, runs saved plans, and writes the audit log. | HCP Terraform (remote runs) |

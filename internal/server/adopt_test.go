@@ -235,7 +235,7 @@ func TestAdoptState(t *testing.T) {
 	// drift.every, and it now keeps what the plan changes.
 	time.Sleep(5 * time.Millisecond)
 	f.srv.LookForDrift(time.Hour)
-	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != "drifted" || c.Code != 2 {
+	if c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app"); c.Status != "unapplied" || c.Code != 2 {
 		t.Fatalf("the drift check after the adoption: %+v", c)
 	}
 

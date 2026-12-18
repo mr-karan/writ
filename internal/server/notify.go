@@ -257,7 +257,10 @@ func (s *Server) notificationMerger(ev *notify.Event, merge control.PlanMerge) {
 }
 
 // notifyDrift emits drift findings, recoveries, and the first failure in
-// a series with the same reason.
+// a series with the same reason. c.Status and prev.Status are as
+// control.ReadDriftStatus shows them, so a check that found only merged
+// code not applied yet is never drift: it sends nothing, or Drift cleared
+// after a check that found a change outside OpenTofu.
 func (s *Server) notifyDrift(c control.DriftCheck, prev control.PreviousDrift, backend string) {
 	if !s.wantsNotification(c.Env, c.Stack, notify.EventDrift) {
 		return
@@ -266,34 +269,30 @@ func (s *Server) notifyDrift(c control.DriftCheck, prev control.PreviousDrift, b
 		Plan: c.PlanID, URL: s.driftLink(c.Env, c.Stack), DriftStateChanged: prev.Status != c.Status}
 	switch c.Status {
 	case control.DriftDrifted:
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
 		if c.Code > 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 			covered, err := s.store.DriftCoveredByReady(ctx, c)
 			if err != nil {
 				s.log.Warn("check whether a ready notification covers code drift", "check", c.Ref, "err", err)
-			} else if covered && c.Outside == 0 {
-				return
 			}
 			ev.CodeDriftCovered = covered
-		}
-		if prev.Status == control.DriftDrifted {
-			covered, err := s.store.PreviousDriftCovered(ctx, c)
-			if err != nil {
-				s.log.Warn("check whether a ready notification covered previous code drift", "check", c.Ref, "err", err)
-			}
-			ev.DriftStateChanged = covered
 		}
 		ev.Summary = fmt.Sprintf("drifted: %s outside Writ, %s in code", changeWords(c.Outside), changeWords(c.Code))
 		ev.Counts = &notify.Counts{Outside: c.Outside, Code: c.Code}
 		ev.Drift = driftNotifyChanges(c.Changes, ev.CodeDriftCovered)
-	case control.DriftClean:
+	case control.DriftClean, control.DriftUnapplied:
 		if prev.Status != control.DriftDrifted {
-			// Clean after clean, or a first check that finds nothing, is
-			// not news under either drift_mode.
+			// Clean or unapplied after either, or a first check that
+			// finds no drift, is not news under either drift_mode.
 			return
 		}
+		ev.DriftStateChanged = true
 		ev.Summary = "drift cleared: the state matches the code"
+		if c.Status == control.DriftUnapplied {
+			ev.Summary = "drift cleared: no change outside OpenTofu, and merged code not applied yet makes " + changeWords(c.Code)
+			ev.Counts = &notify.Counts{Code: c.Code}
+		}
 	case control.DriftFailed:
 		ev.Reason = c.Reason
 		if prev.Status == control.DriftFailed && driftFailureKey(ev.Reason) == driftFailureKey(DriftFailureMessage(prev.Reason)) {

@@ -99,7 +99,7 @@
 </ul>
 {{end}}
 
-{{define "drift-status"}}{{with .Check}}{{template "status" .Status}}{{if eq .Status "drifted"}} <span class="muted">{{template "n" (exact .Outside)}} outside, {{template "n" (exact .Code)}} in code</span>{{end}}{{else}}<span class="muted">not checked</span>{{end}}{{if .Checking}} <span class="chip">checking</span>{{end}}{{if .OutsideWrite}} <span class="chip chip-warn">written outside writ</span>{{end}}{{end}}
+{{define "drift-status"}}{{with .Check}}{{template "status" .Status}}{{if eq .Status "drifted"}} <span class="muted">{{template "n" (exact .Outside)}} outside, {{template "n" (exact .Code)}} in code</span>{{else if eq .Status "unapplied"}} <span class="muted">{{template "n" (exact .Code)}} in code</span>{{end}}{{else}}<span class="muted">not checked</span>{{end}}{{if .Checking}} <span class="chip">checking</span>{{end}}{{if .OutsideWrite}} <span class="chip chip-warn">written outside writ</span>{{end}}{{end}}
 
 
 {{define "grant-rows"}}

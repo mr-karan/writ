@@ -21,9 +21,10 @@ const (
 	RunApplied  = string(control.RunApplied)
 	RunFailed   = string(control.RunFailed)
 
-	DriftClean   = string(control.DriftClean)
-	DriftDrifted = string(control.DriftDrifted)
-	DriftFailed  = string(control.DriftFailed)
+	DriftClean     = string(control.DriftClean)
+	DriftDrifted   = string(control.DriftDrifted)
+	DriftUnapplied = string(control.DriftUnapplied)
+	DriftFailed    = string(control.DriftFailed)
 )
 
 // What started a plan or a drift check, as started_by names it: a

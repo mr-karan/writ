@@ -49,3 +49,33 @@ db       prod  0      -                  -
 		t.Errorf("writ status read %q, want the overview alone", paths)
 	}
 }
+
+// A stack whose drift check found only merged code not applied yet
+// waits to apply, and isn't drift.
+func TestStatusCountsUnappliedAsWaiting(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		check := func(status string, outside, code int) *server.DriftStack {
+			return &server.DriftStack{Check: &server.DriftCheckInfo{Status: status, Outside: outside, Code: code}}
+		}
+		_ = json.NewEncoder(w).Encode(server.OverviewDoc{Format: server.FormatOverview, OK: true,
+			Stacks: []server.OverviewStack{
+				{Env: "prod", Stack: "app", Drift: check(server.DriftClean, 0, 0)},
+				{Env: "prod", Stack: "db", Drift: check(server.DriftUnapplied, 0, 2)},
+				{Env: "prod", Stack: "network", Drift: check(server.DriftDrifted, 1, 0)},
+			}})
+	}))
+	defer s.Close()
+	var out bytes.Buffer
+	if err := standInApp(t, s.URL, &out).Status(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want := `3 stacks, 1 waiting to apply, 1 with drift.
+STACK    ENV   SAVED  DEFAULT BRANCH  DRIFT
+network  prod  0      -               drifted
+db       prod  0      -               unapplied
+app      prod  0      -               clean
+`
+	if got := out.String(); got != want {
+		t.Errorf("writ status printed:\n%s\nwant:\n%s", got, want)
+	}
+}

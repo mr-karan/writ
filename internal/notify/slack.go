@@ -99,6 +99,9 @@ func formatSlack(ev Event, channel Target, others ...Event) ([]byte, error) {
 		case DriftClean:
 			a.Color, a.Title = colorGreen, "Drift cleared"
 			a.Text = "The state matches the code again."
+		case DriftUnapplied:
+			a.Color, a.Title = colorGreen, "Drift cleared"
+			a.Text = "No change outside OpenTofu remains. Merged code not applied yet: apply the default branch's plan, which makes " + changes(c.Code) + "."
 		case DriftFailed:
 			a.Color, a.Title = colorRed, "Drift check failed"
 			a.Text = failedText(ev)

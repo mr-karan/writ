@@ -59,8 +59,8 @@ type stackRow struct {
 }
 
 // The ranks of a stack, in the order the Stacks page lists them: work in
-// progress, a failed drift check, a plan that waits on a person, drift,
-// then the rest.
+// progress, a failed drift check, a plan or merged code that waits on a
+// person to apply it, drift, then the rest.
 const (
 	rankRunning = iota
 	rankCheckFailed
@@ -101,7 +101,7 @@ func newStackRow(st server.OverviewStack, more bool) stackRow {
 		r.rank, r.Tone, r.Status = rankRunning, "run", server.PlanPlanning
 	case check != nil && check.Status == server.DriftFailed:
 		r.rank, r.Tone, r.Status = rankCheckFailed, "bad", "check failed"
-	case p.Ready > 0:
+	case p.Ready > 0 || unapplied(check):
 		r.rank, r.Tone, r.Status = rankWaiting, "wait", "waiting"
 	case check != nil && check.Status == server.DriftDrifted:
 		r.rank, r.Tone, r.Status = rankDrifted, "wait", server.DriftDrifted
@@ -115,12 +115,18 @@ func newStackRow(st server.OverviewStack, more bool) stackRow {
 	return r
 }
 
+// unapplied reports whether check found merged code not applied yet and
+// no change outside OpenTofu.
+func unapplied(check *server.DriftCheckInfo) bool {
+	return check != nil && check.Status == server.DriftUnapplied
+}
+
 func stackMatchesStatus(st server.OverviewStack, row stackRow, status string) bool {
 	switch status {
 	case "":
 		return true
 	case "waiting":
-		return st.Plans.Ready > 0
+		return st.Plans.Ready > 0 || st.Drift != nil && unapplied(st.Drift.Check)
 	case "drifted":
 		return st.Drift != nil && st.Drift.Check != nil && st.Drift.Check.Status == server.DriftDrifted
 	case "failed":

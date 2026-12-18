@@ -12,6 +12,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 - A merge request comment on a plan that failed, or that OpenTofu refused, shows the plan's first error, and the warning of a preview that ran without the environment's `provider_env`. Before, it said only `This plan is failed` or `This plan is refused`.
 - The sentence that says why a plan can't apply reads as a sentence for every status, in `apply_blocked`, the control UI, and comments: `This plan failed.`, `OpenTofu couldn't complete this plan.`, `Writ is still creating this plan.`, `This plan is being applied.`, `This plan was rejected.`, and `This plan changes nothing.` It always ends with a period, so a merged plan's line no longer runs it into the comparison with the reviewed plan.
+- A drift check that finds no change outside OpenTofu, only merged code not applied yet, is `unapplied`, not `drifted`. The Drift page, the overview's alerts and **Drifted** count, and `writ status` leave it out of drift, and the Stacks page and `writ status` list the stack as waiting to apply. A `drift` notifier sends no "Drift found" for it under either `drift_mode`, and sends "Drift cleared" when it follows drift outside OpenTofu. `GET /v1/drift` returns `"status": "unapplied"` with an empty `drifted_since`. Writ still stores such a check as drifted and derives the status when it reads one, so there's no migration.
 
 ## 0.2.6 - 2026-12-17
 

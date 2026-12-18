@@ -236,7 +236,7 @@ func TestDriftListReportsOmittedChecks(t *testing.T) {
 		if err := f.store.BeginDrift(ctx, ref, "prod", stack, now); err != nil {
 			t.Fatal(err)
 		}
-		if stored, _, err := f.store.FinishDrift(ctx, control.DriftCheck{Ref: ref, Status: control.DriftDrifted, MadeAt: now, Code: 1}); err != nil || !stored {
+		if stored, _, err := f.store.FinishDrift(ctx, control.DriftCheck{Ref: ref, Status: control.DriftDrifted, MadeAt: now, Outside: 1}); err != nil || !stored {
 			t.Fatalf("finish drift check: stored %v, %v", stored, err)
 		}
 	}

@@ -122,7 +122,7 @@ func (u *UI) stack(w http.ResponseWriter, r *http.Request, s *server.Session) {
 			if c.Status == server.DriftFailed {
 				d.DriftLabel = "drift check failed"
 			}
-			if c.Status == server.DriftDrifted {
+			if c.Status == server.DriftDrifted || c.Status == server.DriftUnapplied {
 				d.DriftCount = exact(c.Outside + c.Code)
 			}
 		}

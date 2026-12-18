@@ -27,7 +27,13 @@ const (
 	DriftClean DriftStatus = "clean"
 	// DriftDrifted: the plan found a resource changed outside OpenTofu, or
 	// the code at the head of the default branch would change something.
+	// A read gives it only to a check that found a change outside
+	// OpenTofu.
 	DriftDrifted DriftStatus = "drifted"
+	// DriftUnapplied: a drifted check that found nothing changed outside
+	// OpenTofu, only merged code not applied yet. Writ stores it as
+	// drifted, and reads it as unapplied, which is not drift.
+	DriftUnapplied DriftStatus = "unapplied"
 	// DriftFailed: the check made no plan, or OpenTofu refused it.
 	DriftFailed DriftStatus = "failed"
 )
@@ -99,8 +105,19 @@ type DriftCheck struct {
 	// Reason is the failure summary used for notifications. Older checks have none.
 	Reason string
 	// DriftedSince is when the first check of an unbroken run of drifted
-	// checks ended, zero for a check that is not drifted.
+	// checks ended, zero for a check that is not drifted. A run counts
+	// only checks that found a change outside OpenTofu.
 	DriftedSince time.Time
+}
+
+// ReadDriftStatus is how a read shows a check stored with status and
+// counts outside and code: a drifted check that found only code changes
+// is unapplied.
+func ReadDriftStatus(status DriftStatus, outside, code int) DriftStatus {
+	if status == DriftDrifted && outside == 0 && code > 0 {
+		return DriftUnapplied
+	}
+	return status
 }
 
 // StackEnv names one stack@env.
@@ -175,7 +192,8 @@ func (s *Store) BeginDrift(ctx context.Context, ref, env, stack string, at time.
 }
 
 // PreviousDrift is the prior successful check for a finding or recovery,
-// or the prior completed check and its reason for a failure.
+// or the prior completed check and its reason for a failure. Its Status
+// is as ReadDriftStatus shows it.
 type PreviousDrift struct {
 	Status DriftStatus
 	Reason string
@@ -224,22 +242,25 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, PreviousDr
 		}
 		var last DriftStatus
 		var lastSince int64
-		err = tx.QueryRowContext(ctx, `SELECT status, drifted_since, COALESCE(NULLIF(reason, ''), error) FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning'
-			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&last, &lastSince, &prev.Reason)
+		var outside, code int
+		err = tx.QueryRowContext(ctx, `SELECT status, outside, code, drifted_since, COALESCE(NULLIF(reason, ''), error) FROM drift_checks WHERE env = ? AND stack = ? AND status <> 'planning'
+			ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&last, &outside, &code, &lastSince, &prev.Reason)
 		if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 			return err
 		}
+		last = ReadDriftStatus(last, outside, code)
 		prev.Status = last
 		if c.Status != DriftFailed && last == DriftFailed {
 			prev = PreviousDrift{}
-			err = tx.QueryRowContext(ctx, `SELECT status FROM drift_checks WHERE env = ? AND stack = ? AND status IN ('clean', 'drifted')
-				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&prev.Status)
+			err = tx.QueryRowContext(ctx, `SELECT status, outside, code FROM drift_checks WHERE env = ? AND stack = ? AND status IN ('clean', 'drifted')
+				ORDER BY started_at DESC, ref DESC LIMIT 1`, env, stack).Scan(&prev.Status, &outside, &code)
 			if err != nil && !errors.Is(err, sqldb.ErrNoRows) {
 				return err
 			}
+			prev.Status = ReadDriftStatus(prev.Status, outside, code)
 		}
 		var since int64
-		if c.Status == DriftDrifted {
+		if ReadDriftStatus(c.Status, c.Outside, c.Code) == DriftDrifted {
 			since = c.MadeAt.UnixMilli()
 			if last == DriftDrifted && lastSince > 0 {
 				since = lastSince
@@ -486,12 +507,12 @@ type driftRow struct {
 }
 
 func (r driftRow) check() (DriftCheck, error) {
-	c := DriftCheck{Ref: r.ref, Env: r.env, Stack: r.stack, Status: DriftStatus(r.status), StartedAt: fromMS(r.started), PlanID: r.plan,
+	c := DriftCheck{Ref: r.ref, Env: r.env, Stack: r.stack, Status: ReadDriftStatus(DriftStatus(r.status), int(r.outside), int(r.code)), StartedAt: fromMS(r.started), PlanID: r.plan,
 		Repo: r.repo, Commit: r.commit, Outside: int(r.outside), Code: int(r.code), Error: r.errText, Reason: r.reason}
 	if r.made > 0 {
 		c.MadeAt = fromMS(r.made)
 	}
-	if r.since > 0 {
+	if r.since > 0 && c.Status == DriftDrifted {
 		c.DriftedSince = fromMS(r.since)
 	}
 	dec := json.NewDecoder(strings.NewReader(r.changes))
@@ -618,7 +639,7 @@ type DriftOverview struct {
 	Stacks []DriftStack
 	More   bool
 	// Alerts are, by env, the stack@envs that need a person: the newest
-	// check that ended drifted or failed, or writ serve read a state on
+	// check that ended drifted or failed, not unapplied, or writ serve read a state on
 	// S3 that no apply of it wrote. Each env lists at most the limit, by
 	// stack, and AlertsMore names the envs that left some out.
 	Alerts     map[string][]DriftStack
@@ -652,7 +673,7 @@ func (s *Store) DriftOverview(ctx context.Context, limit int, keep func(env, sta
 		}
 		t := DriftTarget{Env: st.Env, Stack: st.Stack}
 		if checked {
-			t.Last = DriftStatus(last.status.String)
+			t.Last = ReadDriftStatus(DriftStatus(last.status.String), int(last.outside.Int64), int(last.code.Int64))
 		}
 		out.Targets = append(out.Targets, t)
 		listed := len(out.Stacks) < limit

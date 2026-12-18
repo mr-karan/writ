@@ -49,15 +49,17 @@ Changes are classified as:
 - **`outside`:** Modified or deleted outside OpenTofu, counted only when the plan changes the resource or config relies on the changed attribute (`relevant_attributes`), ignoring provider-moved fields like an autoscaling `start_time`.
 - **`code`:** Unapplied default-branch commits or external S3 writes. Changes that only undo an outside edit count once under `outside`; values or map keys hidden by [the mask](../server/secrets.md) stay `code` because Writ can't compare them.
 
+A check that finds an `outside` change is `drifted`. A check that finds only `code` changes is `unapplied`: merged code waits to apply, and nothing changed outside OpenTofu. Writ stores it as drifted and reads it as `unapplied`, so it needs no migration. An unapplied stack isn't drift: the Drift page, the overview's alerts, and `drift` notifications leave it out, and the Stacks page lists it as `waiting`.
+
 Results store only masked addresses, actions, and top-level attribute names, never attribute values:
 
 ```json
-{"format":"writ.drift/v0","ok":true,"stacks":[{"stack":"app","env":"prod","backend":"http","check":{"status":"drifted","outside":0,"code":2,"changes":[{"action":"create","address":"terraform_data.keyed[\"(sensitive)\"]","kind":"code"}, ...]}}]}
+{"format":"writ.drift/v0","ok":true,"stacks":[{"stack":"app","env":"prod","backend":"http", ...,"check":{ ...,"status":"unapplied", ...,"outside":0,"code":2,"drifted_since":"","changes":[{"address":"terraform_data.keyed[\"(sensitive)\"]","kind":"code","action":"create"}, ...]}}]}
 ```
 
-Excerpt of a real run, 2026-11-15; every field is in [JSON output](../cli/json-output.md).
+Excerpt of the document `TestTofuPlanMasksPastSecrets` read, 2026-12-18; every field is in [JSON output](../cli/json-output.md).
 
-A clean check clears the drifted flag. Writ keeps the newest 20 checks per `stack@env` (under `checks`, each with a `ref`).
+A clean or unapplied check clears the drifted flag. Writ keeps the newest 20 checks per `stack@env` (under `checks`, each with a `ref`).
 
 ## When drift checks run
 

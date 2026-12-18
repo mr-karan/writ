@@ -118,7 +118,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 
 | Event | Trigger |
 | --- | --- |
-| `drift` | Drift starts, clears (after a prior alert), or a check fails. `drift_mode` defaults to `on-change` (or `every-check`); skips code-only drift already covered by `ready-to-apply`. |
+| `drift` | Drift starts, clears (after a prior alert), or a check fails. `drift_mode` defaults to `on-change` (or `every-check`). A check that finds only merged code not applied yet isn't drift: it sends nothing, or a clear after drift outside OpenTofu. |
 | `plan-failed` | Default-branch plan ends `failed` or `refused` (check CI for branch failures). |
 | `apply-failed` | Apply ends `failed`. |
 | `applied` | Apply adds, changes, destroys, imports, or forgets at least one resource. |

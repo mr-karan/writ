@@ -168,6 +168,7 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		c.Reason = DriftFailureMessage(alertErrorText(c.Error, err))
 	}
 	stored, prev, ferr := s.store.FinishDrift(rctx, c)
+	c.Status = control.ReadDriftStatus(c.Status, c.Outside, c.Code)
 	switch {
 	case ferr != nil:
 		log.Error("record the end of a drift check", "err", ferr)
@@ -178,6 +179,9 @@ func (s *Server) runDrift(c control.DriftCheck) {
 		s.notifyDrift(c, prev, backend)
 	case c.Status == control.DriftFailed:
 		log.Warn("drift check failed", "err", c.Error)
+		s.notifyDrift(c, prev, backend)
+	case c.Status == control.DriftUnapplied:
+		log.Info("drift check found merged code not applied yet and no drift", "plan", c.PlanID, "commit", c.Commit, "code", c.Code)
 		s.notifyDrift(c, prev, backend)
 	default:
 		log.Info("drift check found no drift", "plan", c.PlanID, "commit", c.Commit)
@@ -655,7 +659,10 @@ type DriftCheckInfo struct {
 	// started the check.
 	StartedBy string `json:"started_by"`
 	// Plan is the id of the drift plan, "" when the check made none.
-	Plan         string                `json:"plan"`
+	Plan string `json:"plan"`
+	// Status is planning, clean, drifted, unapplied, or failed. A check
+	// is unapplied, not drifted, when it found no change outside
+	// OpenTofu, only merged code not applied yet.
 	Status       string                `json:"status"`
 	StartedAt    string                `json:"started_at"`
 	CheckedAt    string                `json:"checked_at"`

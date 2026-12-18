@@ -108,6 +108,7 @@ func TestPlansRunsDriftStacksUIFilters(t *testing.T) {
 	}{
 		{"prod", "api-core", control.DriftDrifted, 1, 0},
 		{"prod", "api-worker", control.DriftDrifted, 0, 2},
+		{"prod", "api-edge", control.DriftDrifted, 1, 2},
 		{"prod", "billing", control.DriftFailed, 0, 0},
 		{"prod", "clean-app", control.DriftClean, 0, 0},
 		{"prod", "secret", control.DriftDrifted, 3, 0},
@@ -202,8 +203,28 @@ func TestPlansRunsDriftStacksUIFilters(t *testing.T) {
 		t.Errorf("drift env tab did not keep find and status")
 	}
 	p = b.get("/ui/drift?env=prod&status=code")
-	if p.status != http.StatusOK || !strings.Contains(p.body, "api-worker") || strings.Contains(p.body, "api-core") {
+	if p.status != http.StatusOK || !strings.Contains(p.body, "api-edge") || strings.Contains(p.body, "api-core") || strings.Contains(p.body, "api-worker") {
 		t.Errorf("drift status=code mismatch")
+	}
+	// api-worker's check found only merged code not applied yet: it is
+	// unapplied, not drift, so the Drift page leaves it out and the
+	// Stacks page says it waits.
+	p = b.get("/ui/drift?env=prod")
+	if p.status != http.StatusOK || strings.Contains(p.body, "api-worker") || !strings.Contains(p.body, "api-edge") {
+		t.Errorf("drift list shows unapplied api-worker, or misses api-edge")
+	}
+	p = b.get("/ui/stacks?env=prod&status=waiting")
+	if p.status != http.StatusOK || !strings.Contains(p.body, "api-worker") || strings.Contains(p.body, "api-edge") {
+		t.Errorf("stacks status=waiting mismatch: %d", p.status)
+	}
+	var row string
+	for _, r := range strings.Split(p.body, "<tr>")[1:] {
+		if r, _, _ = strings.Cut(r, "</tr>"); strings.Contains(r, ">api-worker</a>") {
+			row = r
+		}
+	}
+	if !strings.Contains(row, "</span>waiting</td>") || !strings.Contains(row, `class="st-drift">unapplied</td>`) {
+		t.Errorf("api-worker's stacks row = %q, want waiting and unapplied", row)
 	}
 	p = b.get("/ui/drift?env=prod&status=failed")
 	if p.status != http.StatusOK || !strings.Contains(p.body, "billing") || strings.Contains(p.body, "api-core") {
@@ -223,7 +244,7 @@ func TestPlansRunsDriftStacksUIFilters(t *testing.T) {
 
 	// C. Stacks filters: status (waiting, drifted, failed, clean), find + status surviving env tab, empty state, bad value.
 	p = b.get("/ui/stacks?env=prod&find=api&status=drifted")
-	if p.status != http.StatusOK || !strings.Contains(p.body, "api-core") || !strings.Contains(p.body, "api-worker") || strings.Contains(p.body, "billing") {
+	if p.status != http.StatusOK || !strings.Contains(p.body, "api-core") || !strings.Contains(p.body, "api-edge") || strings.Contains(p.body, "api-worker") || strings.Contains(p.body, "billing") {
 		t.Errorf("stacks find+drifted mismatch: %d", p.status)
 	}
 	checkPage(t, p, "")

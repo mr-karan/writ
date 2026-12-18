@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -145,6 +146,84 @@ func TestFinishDriftReturnsPreviousDriftStatus(t *testing.T) {
 			if err != nil || c.Error != st.detail || c.Reason != st.reason {
 				t.Errorf("step %s stored error %q, reason %q, err %v", st.ref, c.Error, c.Reason, err)
 			}
+		}
+	})
+}
+
+// A drifted check that found only code changes reads as unapplied: no
+// alert, no drift notification to seed, and no part of a run of drift.
+// The stored status stays drifted.
+func TestUnappliedDrift(t *testing.T) {
+	t.Parallel()
+	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		ctx := context.Background()
+		s, loc := controltest.Open(t, e)
+		w := indexWrite("network", 1)
+		if _, err := s.ReplaceIndex(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+		t0 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+		made := func(i int) time.Time { return t0.Add(time.Duration(i)*time.Minute + 10*time.Second) }
+		steps := []struct {
+			status        control.DriftStatus
+			outside, code int
+			read          control.DriftStatus
+			prev          control.DriftStatus
+			since         int // the step whose check began the run of drift, -1 for none
+		}{
+			{control.DriftDrifted, 0, 2, control.DriftUnapplied, "", -1},
+			{control.DriftDrifted, 1, 2, control.DriftDrifted, control.DriftUnapplied, 1},
+			{control.DriftDrifted, 1, 0, control.DriftDrifted, control.DriftDrifted, 1},
+			{control.DriftDrifted, 0, 1, control.DriftUnapplied, control.DriftDrifted, -1},
+			{control.DriftDrifted, 2, 0, control.DriftDrifted, control.DriftUnapplied, 4},
+			{control.DriftFailed, 0, 0, control.DriftFailed, control.DriftDrifted, -1},
+			{control.DriftDrifted, 0, 1, control.DriftUnapplied, control.DriftDrifted, -1},
+		}
+		for i, st := range steps {
+			ref := fmt.Sprintf("DRIFT%d", i)
+			if err := s.BeginDrift(ctx, ref, "prod", "network", t0.Add(time.Duration(i)*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			stored, prev, err := s.FinishDrift(ctx, control.DriftCheck{Ref: ref, Env: "prod", Stack: "network", Status: st.status, MadeAt: made(i), Outside: st.outside, Code: st.code})
+			if err != nil || !stored {
+				t.Fatalf("FinishDrift %s: %v, %v", ref, stored, err)
+			}
+			if prev.Status != st.prev {
+				t.Errorf("step %d: prev %q, want %q", i, prev.Status, st.prev)
+			}
+			c, err := s.DriftCheck(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var since time.Time
+			if st.since >= 0 {
+				since = made(st.since).Truncate(time.Millisecond)
+			}
+			if c.Status != st.read || !c.DriftedSince.Equal(since) {
+				t.Errorf("step %d reads %q since %v, want %q since %v", i, c.Status, c.DriftedSince, st.read, since)
+			}
+			o, err := s.DriftOverview(ctx, 10, func(string, string) bool { return true })
+			if err != nil {
+				t.Fatal(err)
+			}
+			alert := st.read == control.DriftDrifted || st.read == control.DriftFailed
+			if len(o.Targets) != 1 || o.Targets[0].Last != st.read || (len(o.Alerts["prod"]) == 1) != alert {
+				t.Errorf("step %d: overview targets %+v, alerts %d; want %q, alert %v", i, o.Targets, len(o.Alerts["prod"]), st.read, alert)
+			}
+			seed, err := s.DriftNotificationTargets(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The newest check that planned decides, as a failed check
+			// leaves drift found standing.
+			want := st.read == control.DriftDrifted || st.status == control.DriftFailed && steps[i-1].read == control.DriftDrifted
+			if (len(seed) == 1) != want {
+				t.Errorf("step %d: notification targets %v, want drifted %v", i, seed, want)
+			}
+		}
+		var stored string
+		if err := controltest.Raw(t, loc).QueryRowContext(ctx, "SELECT status FROM drift_checks WHERE ref = 'DRIFT0'").Scan(&stored); err != nil || stored != "drifted" {
+			t.Errorf("DRIFT0 stored as %q, %v; want drifted", stored, err)
 		}
 	})
 }

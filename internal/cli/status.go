@@ -68,7 +68,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 	out := a.humanOutput()
 	var needsApply, drifted int
 	for _, row := range rows {
-		if row.defaultPlan != nil {
+		if row.defaultPlan != nil || row.drift == server.DriftUnapplied {
 			needsApply++
 		}
 		if row.drift == server.DriftDrifted {
@@ -84,7 +84,7 @@ func (a *App) printStatus(rows []stackStatus, more bool) error {
 			switch {
 			case s.drift == server.DriftDrifted:
 				return 0
-			case s.defaultPlan != nil:
+			case s.defaultPlan != nil || s.drift == server.DriftUnapplied:
 				return 1
 			case s.plans.Ready > 0:
 				return 2

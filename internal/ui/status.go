@@ -13,7 +13,7 @@ import (
 // none when it ended with nothing to do.
 var tones = map[string]string{
 	server.PlanPlanning: "run", server.PlanApplying: "run",
-	server.PlanReady: "wait", server.DriftDrifted: "wait", "warned": "wait",
+	server.PlanReady: "wait", server.DriftDrifted: "wait", server.DriftUnapplied: "wait", "warned": "wait",
 	server.PlanApplied: "ok", server.DriftClean: "ok", "ok": "ok", "passed": "ok", "allowed": "ok",
 	server.PlanRefused: "bad", server.PlanFailed: "bad", "failing": "bad", "denied": "bad", "auth-failed": "bad", "error": "bad",
 	server.PlanSuperseded: "void", server.PlanExpired: "void", server.PlanRejected: "void", planStale: "void",
