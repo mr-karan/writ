@@ -2,6 +2,16 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- Replaced `preview_provider_env` and `preview_refresh` in `env` blocks with a single `merge_request_plans` block taking `provider_env` (a map of `provider_env` names to files, or `{}` for none) and optional `refresh` (`true` by default; `false` runs `tofu plan -refresh=false` and is required with `provider_env = {}`). Omit the block to give merge request plans the environment's `provider_env` and refresh. `writ serve --check`, `GET /v1/config` (`envs[].merge_request_plans`), plan notes, and refusal warnings now describe `merge_request_plans` in plain words. No database migration is required. See [Credentials for merge request plans](docs/server/aws-credentials.md#credentials-for-merge-request-plans).
+
+### Deprecated
+
+- `env.preview_provider_env` and `env.preview_refresh` are still accepted and translated to `merge_request_plans`, with a `writ serve --check` warning naming the replacement.
+
 ## 0.2.7 - 2026-12-18
 
 ### Added

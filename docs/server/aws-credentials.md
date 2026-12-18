@@ -92,22 +92,41 @@ CloudTrail attribution (logged per STS call with `access_key_id`):
 | `DurationSeconds` | `aws.session` (default `15m`) |
 | `Tags` | With `session_tags = true`: `writ:stack`, `writ:env`, `writ:run-kind`, `writ:plan` on applies (non-transitive). |
 
-## Keep provider_env out of previews
+## Credentials for merge request plans
 
-`preview_provider_env` keeps `provider_env` for default-branch plans matching the live head. Every other plan is a preview, and gets what the setting gives it.
+A merge request plan runs unreviewed code. Add a `merge_request_plans` block inside `env` to replace `provider_env` for merge request plans and choose whether OpenTofu refreshes live infrastructure. Default-branch plans at the live head, drift checks, and applies always keep `provider_env` and refresh.
 
-When a provider has a read-only token, map the provider's name to that token. Previews refresh with it, so data sources and `import` blocks work:
+### AWS-only environment (default)
+
+Omit `merge_request_plans`. `plan_role` is already read-only, so merge request plans use it and refresh normally:
 
 ```hcl
-env "netbird" {
-  key                  = "/var/lib/writ/keys/netbird.key"
-  provider_env         = { NB_PAT = "/run/secrets/netbird/pat" }
-  preview_provider_env = { NB_PAT = "/run/secrets/netbird/read_pat" }
-  egress               = ["netbird.example.com:443"]
+env "staging" {
+  key        = "/var/lib/writ/keys/staging.key"
+  plan_role  = "arn:aws:iam::000000000000:role/writ-staging-plan"
+  apply_role = "arn:aws:iam::000000000000:role/writ-staging-apply"
 }
 ```
 
-When a provider has no read-only token, but the stacks need values from `provider_env` that aren't its credential, map only those values and set `preview_refresh = false`. Previews get no provider token and run `tofu plan -refresh=false`:
+### Provider with a read-only token
+
+Pass the read-only token in `merge_request_plans.provider_env`. Refresh stays on by default, so data sources and `import` blocks work:
+
+```hcl
+env "netbird" {
+  key          = "/var/lib/writ/keys/netbird.key"
+  provider_env = { NB_PAT = "/run/secrets/netbird/pat" }
+  egress       = ["netbird.example.com:443"]
+
+  merge_request_plans {
+    provider_env = { NB_PAT = "/run/secrets/netbird/read_pat" }
+  }
+}
+```
+
+### Provider with no read-only token, plus non-credential values
+
+Map only the non-credential values the stack needs and set `refresh = false`. Merge request plans run `tofu plan -refresh=false` without the provider token:
 
 ```hcl
 env "nomad" {
@@ -117,29 +136,37 @@ env "nomad" {
     TF_VAR_oidc_client_id     = "/run/secrets/nomad/oidc_client_id"
     TF_VAR_oidc_client_secret = "/run/secrets/nomad/oidc_client_secret"
   }
-  preview_provider_env = {
-    TF_VAR_oidc_client_id     = "/run/secrets/nomad/oidc_client_id"
-    TF_VAR_oidc_client_secret = "/run/secrets/nomad/oidc_client_secret"
+
+  merge_request_plans {
+    provider_env = {
+      TF_VAR_oidc_client_id     = "/run/secrets/nomad/oidc_client_id"
+      TF_VAR_oidc_client_secret = "/run/secrets/nomad/oidc_client_secret"
+    }
+    refresh = false
   }
-  preview_refresh = false
 }
 ```
 
-When the stacks need nothing from `provider_env` in a preview, set `preview_provider_env = false`. Previews get no value and run `tofu plan -refresh=false`:
+### Write token only
+
+Set `provider_env = {}` and `refresh = false`. Merge request plans get no `provider_env` values and run `tofu plan -refresh=false`:
 
 ```hcl
 env "prod" {
-  key                  = "/var/lib/writ/keys/prod.key"
-  provider_env         = { NOMAD_TOKEN = "/run/secrets/prod/nomad_token" }
-  preview_provider_env = false
+  key          = "/var/lib/writ/keys/prod.key"
+  provider_env = { NOMAD_TOKEN = "/run/secrets/prod/nomad_token" }
+
+  merge_request_plans {
+    provider_env = {}
+    refresh      = false
+  }
 }
 ```
 
-- **Who gets `provider_env`:** default-branch plans matching the live head and drift checks (`plan_role` unchanged). PR/MR plans, other branches, ref-less commits, stale default-branch commits, and unreadable heads run as previews, which are never applied.
-- **Preview with a map:** gets only the map's values. A `provider_env` name the map leaves out is left out, or gets `""` when it's a required string/untyped `TF_VAR_*` without a default; list a non-secret name such as `TF_VAR_region` in the map to keep it. Each map name must be in `provider_env`. `GET /v1/plans/{id}` returns `"preview_provider_env": true`. It refreshes, and its text ends with a `Preview credentials:` line, unless `preview_refresh = false`.
-- **Preview with no refresh:** with `false`, or a map and `preview_refresh = false`, it runs `tofu plan -refresh=false` and shows no drift. With `false`, it gets no `provider_env`, except required string/untyped `TF_VAR_*` without defaults get `""`. Keep non-secret config like `address` in stack code. `GET /v1/plans/{id}` returns `"no_refresh": true`, and the plan's text ends with a `No refresh:` line.
-- **Masking:** the [mask](secrets.md) of every run in the environment learns the values of `provider_env` and of the map, whichever the run got.
-- **Security and limits:** only as safe as default-branch push protection. Previews still read state, and a map's values reach code nobody has reviewed, so pair any form with `egress_mode = "enforce"` ([egress filtering](run-isolation.md#configure-egress-filtering); `--check` warns under `off`/`report`). Without the provider's token, data sources, `import` blocks (OpenTofu 1.13.11, 2026-12-11), and providers calling APIs on configure fail.
+- **Scope:** `merge_request_plans` applies to merge requests, pull requests, other branches, ref-less commits, older default-branch commits whose stack sources differ from the live head, and plans where Writ can't read the default-branch head. Those plans end `preview` and never apply. `plan_role` is unchanged.
+- **Variable rules:** Every key in `merge_request_plans.provider_env` must also exist in `provider_env`. An omitted `TF_VAR_*` variable gets `""` if it has no default and takes a string; every other omitted key is left out. Keep non-secret config like `address` in stack code.
+- **Masking:** Every run's [mask](secrets.md) learns both `provider_env` and `merge_request_plans.provider_env`.
+- **Limits:** Protection depends on default-branch push protection. Merge request plans still read state and any mapped values, so pair `merge_request_plans` with `egress_mode = "enforce"` ([egress filtering](run-isolation.md#configure-egress-filtering); `--check` warns under `off` or `report`). With `refresh = false`, plans show no drift, and data sources, `import` blocks (OpenTofu 1.13.11, 2026-12-11), and providers that call APIs on configure fail without a token.
 
 ## Per-stack roles
 
