@@ -300,29 +300,28 @@ type Env struct {
 	// ProviderEnv maps each variable a provider gets to the file that
 	// holds its value.
 	ProviderEnv map[string]string
-	// WithholdFromPreviews is preview_provider_env = false or a map: a
-	// plan gets ProviderEnv only when it is of the default branch with
-	// the stack sources of the branch's head. Any other plan is a preview
-	// that gets none of it. With false, it gets what blankVars says.
-	WithholdFromPreviews bool
-	// PreviewProviderEnv is preview_provider_env as a map, nil otherwise:
-	// each variable a preview gets in place of ProviderEnv, which names
-	// it too, mapped to the file that holds its value.
-	PreviewProviderEnv map[string]string
-	// NoPreviewRefresh is preview_refresh = false, which only a
-	// preview_provider_env map takes.
-	NoPreviewRefresh bool
+	// MergeRequestPlans, when non-nil, replaces ProviderEnv and controls
+	// refresh for merge request plans (and any other plan not of the
+	// default branch's head). Nil gives them ProviderEnv and refreshes.
+	MergeRequestPlans *MergeRequestPlans
 	// Egress is the env's egress list as the config writes it, and
 	// egress the same parsed.
 	Egress []string
 	egress egress.List
 }
 
-// PreviewRefresh reports whether a preview of the env plans with
-// refresh: always with preview_provider_env = true, never with false, and
-// with a map unless preview_refresh = false.
-func (e Env) PreviewRefresh() bool {
-	return !e.WithholdFromPreviews || e.PreviewProviderEnv != nil && !e.NoPreviewRefresh
+// MergeRequestPlans configures what provider_env values a merge request
+// plan (or any plan of another branch or a commit not at the default
+// branch's head) gets in place of the env's provider_env, and whether
+// OpenTofu refreshes live infrastructure.
+type MergeRequestPlans struct {
+	// ProviderEnv maps each variable a merge request plan gets in place
+	// of the env's provider_env to the file that holds its value. An
+	// empty map gives it none of provider_env.
+	ProviderEnv map[string]string
+	// Refresh reports whether a merge request plan refreshes live
+	// infrastructure. False runs tofu plan -refresh=false.
+	Refresh bool
 }
 
 // Defaults the design sets.

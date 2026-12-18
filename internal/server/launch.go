@@ -112,10 +112,10 @@ type runSpec struct {
 	stateCreds bool
 	// preview marks a plan that can only end as a preview: one of
 	// another ref than the default branch, as onDefaultBranch decides,
-	// or, in an env that sets preview_provider_env to false or a map, one
-	// whose stack sources are not the branch head's. In such an env, it
-	// gets none of the env's provider_env: with false, it runs without
-	// refresh, and with a map, it gets the map's values.
+	// or, in an env with merge_request_plans, one whose stack sources
+	// are not the branch head's. In such an env, it gets
+	// merge_request_plans.provider_env in place of provider_env, and
+	// runs without refresh when merge_request_plans.refresh is false.
 	preview bool
 	// what names the run in the refusal of a config with no
 	// provider_uids, "" for a run of writ serve's own.
@@ -136,10 +136,10 @@ type tofuRun struct {
 	// run with no role. The environment holds only the token that fetches
 	// them, and a refresh adds to them while the run goes on.
 	served func() []string
-	// withheld marks a preview of an env with preview_provider_env set
-	// to false or a map: its providers get none of the env's
-	// provider_env. The mask still learns those values. previewEnv marks
-	// one that gets the map's values, and noRefresh one that tofu plans
+	// withheld marks a plan of an env with merge_request_plans: its
+	// providers get none of the env's provider_env. The mask still learns
+	// those values. previewEnv marks one that gets values from
+	// merge_request_plans.provider_env, and noRefresh one that tofu plans
 	// with -refresh=false.
 	withheld, previewEnv, noRefresh bool
 	// net is the network record of the run's job, nil before it ran and
@@ -185,10 +185,12 @@ func (s *Server) startRun(ctx context.Context, spec runSpec) (_ *tofuRun, err er
 		return nil, fmt.Errorf("run %s asks for the %s role of env %s and names no stack", spec.id, spec.role, spec.env)
 	default:
 		r.creds = vars
-		if e := s.cfg.Envs[spec.env]; spec.preview && e.WithholdFromPreviews {
-			r.creds, r.withheld, r.previewEnv, r.noRefresh = blankVars(vars, spec.ts.Vars), true, e.PreviewProviderEnv != nil, !e.PreviewRefresh()
+		if mr := s.cfg.Envs[spec.env].MergeRequestPlans; spec.preview && mr != nil {
+			r.withheld, r.previewEnv, r.noRefresh = true, len(mr.ProviderEnv) > 0, !mr.Refresh
 			if r.previewEnv {
 				r.creds = previewVars(vars, preview, spec.ts.Vars)
+			} else {
+				r.creds = blankVars(vars, spec.ts.Vars)
 			}
 		}
 		if arn := s.cfg.Envs[spec.env].roleFor(spec.stack, spec.role); arn != "" {
@@ -328,9 +330,9 @@ func readEnvFiles(env, key string, files map[string]string) ([]string, error) {
 // its provider_env, or, under --dev, the TF_VAR_ variables of the shell
 // writ serve started in, and nothing else of that shell. A variable the
 // base environment already holds is not the run's own. preview are the
-// values of its preview_provider_env map, which a preview gets in place
-// of provider_env, and which every mask of env learns as it learns
-// provider_env.
+// values of its merge_request_plans.provider_env map, which a merge
+// request plan gets in place of provider_env, and which every mask of
+// env learns as it learns provider_env.
 func (s *Server) runVars(env string) (vars, preview []string, err error) {
 	if s.cfg.Dev {
 		for _, kv := range os.Environ() {
@@ -346,8 +348,10 @@ func (s *Server) runVars(env string) (vars, preview []string, err error) {
 		if vars, err = readEnvFiles(env, "provider_env", e.ProviderEnv); err != nil {
 			return nil, nil, err
 		}
-		if preview, err = readEnvFiles(env, "preview_provider_env", e.PreviewProviderEnv); err != nil {
-			return nil, nil, err
+		if e.MergeRequestPlans != nil {
+			if preview, err = readEnvFiles(env, "merge_request_plans.provider_env", e.MergeRequestPlans.ProviderEnv); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	inBase := func(kv string) bool { return slices.Contains(baseProviderEnv, kv) }
@@ -372,16 +376,15 @@ func blankVars(vars []string, declared map[string]repo.Var) []string {
 }
 
 // envSecrets are the values runVars reads for env, of provider_env and
-// preview_provider_env both, which every mask of env learns.
+// merge_request_plans.provider_env both, which every mask of env learns.
 func (s *Server) envSecrets(env string) ([]string, error) {
 	vars, preview, err := s.runVars(env)
 	return values(slices.Concat(vars, preview)), err
 }
 
-// previewVars are the variables a preview of an env whose
-// preview_provider_env is a map gets: preview, the map's, and for each
-// variable of vars the map leaves out, what blankVars gives a withheld
-// preview.
+// previewVars are the variables a merge request plan gets from a
+// non-empty merge_request_plans.provider_env: preview, the map's, and
+// for each variable of vars the map leaves out, what blankVars gives.
 func previewVars(vars, preview []string, declared map[string]repo.Var) []string {
 	left := slices.DeleteFunc(slices.Clone(vars), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")

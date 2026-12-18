@@ -251,7 +251,7 @@ func (s *Server) readMasked(w http.ResponseWriter, r *http.Request, format strin
 	secrets, err := s.envSecrets(env)
 	if err != nil {
 		s.log.Error("the run variables to mask a state", "request", req.id, "env", env, "err", err)
-		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not read the provider_env or preview_provider_env of env %s, which its mask needs; see the server's log", env)
+		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not read provider_env or merge_request_plans.provider_env of env %s, which its mask needs; see the server's log", env)
 		return maskedState{}, false
 	}
 	ck := stateReadKey{env: env, stack: stack, version: version, sha256: head.SHA256, secrets: secretsDigest(secrets, set)}

@@ -189,9 +189,11 @@ func isolationFiles(cfg *Config) map[string]string {
 		for v, p := range e.ProviderEnv {
 			secret[p] = "provider_env " + v + " of env " + name
 		}
-		for v, p := range e.PreviewProviderEnv {
-			if _, ok := secret[p]; !ok {
-				secret[p] = "preview_provider_env " + v + " of env " + name
+		if e.MergeRequestPlans != nil {
+			for v, p := range e.MergeRequestPlans.ProviderEnv {
+				if _, ok := secret[p]; !ok {
+					secret[p] = "merge_request_plans.provider_env " + v + " of env " + name
+				}
 			}
 		}
 	}

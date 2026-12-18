@@ -498,12 +498,13 @@ func planFailure(p control.Plan) (errText, warning string) {
 		return "", ""
 	}
 	withheld := withheldSetting(p.Env, p.PreviewEnv, p.NoRefresh) + ", so "
+	legacyWithheld := legacyWithheldSetting(p.Env, p.PreviewEnv, p.NoRefresh) + ", so "
 	var errs []string
 	for _, d := range doc.Diagnostics {
 		switch {
 		case d.Severity == "error":
 			errs = append(errs, d.Message)
-		case p.Withheld() && warning == "" && strings.HasPrefix(d.Message, withheld):
+		case p.Withheld() && warning == "" && (strings.HasPrefix(d.Message, withheld) || strings.HasPrefix(d.Message, legacyWithheld)):
 			warning = d.Message
 		}
 	}

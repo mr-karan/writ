@@ -321,6 +321,7 @@ func TestPlanFailure(t *testing.T) {
 	step := Diagnostic{"error", "tofu-error", "tofu plan exited with code 1"}
 	missing := Diagnostic{"error", "tofu-error", "providers.tf:2:20: Missing required argument"}
 	withheld := withheldDiagnostic("prod", false, true, false)
+	legacyWithheld := Diagnostic{"warning", "usage", "env prod sets preview_provider_env = false, so this preview ran with -refresh=false and without the environment's provider_env."}
 	for _, tc := range []struct {
 		name         string
 		p            control.Plan
@@ -330,6 +331,7 @@ func TestPlanFailure(t *testing.T) {
 		{"only the step's", control.Plan{Env: "prod", Document: refusal(step)}, step.Message, ""},
 		{"Writ's own", control.Plan{Env: "prod", Document: refusal(Diagnostic{"error", "state", "read the state version of app@prod: boom"})}, "read the state version of app@prod: boom", ""},
 		{"a withheld preview", control.Plan{Env: "prod", NoRefresh: true, Document: refusal(step, missing, withheld)}, missing.Message, withheld.Message},
+		{"a legacy withheld preview", control.Plan{Env: "prod", NoRefresh: true, Document: refusal(step, missing, legacyWithheld)}, missing.Message, legacyWithheld.Message},
 		{"the warning of another setting", control.Plan{Env: "prod", PreviewEnv: true, Document: refusal(step, missing, withheld)}, missing.Message, ""},
 		{"no document", control.Plan{Env: "prod"}, "", ""},
 	} {

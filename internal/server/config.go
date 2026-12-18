@@ -213,7 +213,7 @@ func (d *decoder) config(b *hclsyntax.Body) *Config {
 	}
 	d.drift(top, cfg)
 	d.egress(top, cfg)
-	d.previewEgress(cfg)
+	d.mergeRequestEgress(cfg)
 	d.roles(b, top, cfg)
 	d.checkPeopleOps(many["grant"], cfg)
 	d.repoParts(top, many, cfg, false)
@@ -313,8 +313,10 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(key, "environment name %q must be lowercase letters, digits, _ and -", name)
 		}
 		r, many := d.body(blk.Body, "env "+name, shape{
-			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "preview_provider_env", "preview_refresh", "egress"},
-			lists: []string{"stack_roles"},
+			attrs:           []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "egress"},
+			deprecatedAttrs: []string{"preview_provider_env", "preview_refresh"},
+			blocks:          []string{"merge_request_plans"},
+			lists:           []string{"stack_roles"},
 		})
 		env := Env{Name: name}
 		if k, ok := r["key"]; ok {
@@ -354,10 +356,7 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 				env.ProviderEnv[v] = d.path(vf.value, "provider_env."+v)
 			}
 		}
-		if x, ok := r["preview_provider_env"]; ok {
-			d.previewProviderEnv(&env, x.value)
-		}
-		d.previewRefresh(&env, r)
+		d.mergeRequestPlans(&env, r)
 		if x, ok := r["egress"]; ok {
 			env.Egress = d.strs(x.value, "egress of env "+name)
 			var err error
@@ -369,70 +368,142 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 	}
 }
 
-// previewProviderEnv reads an env's preview_provider_env: true, false,
-// or a map of names of the env's provider_env to the files of the values
-// a preview gets in their place.
-func (d *decoder) previewProviderEnv(env *Env, x hclsyntax.Node) {
-	name := env.Name
-	if _, ok := x.(*hclsyntax.ObjectConsExpr); ok {
-		env.PreviewProviderEnv = map[string]string{}
-		fields := d.object(x, "preview_provider_env of env "+name)
-		if len(fields) == 0 {
-			d.errorf(x, "env %s: preview_provider_env = {} gives a preview no credential and still refreshes; set it to false, or map a name of provider_env to a read-only credential's file", name)
+// mergeRequestPlans reads an env's merge_request_plans block, or
+// translates the deprecated preview_provider_env and preview_refresh
+// attributes to the same setting with a warning.
+func (d *decoder) mergeRequestPlans(env *Env, r map[string]field) {
+	blkField, hasBlock := r["merge_request_plans"]
+	oldEnv, hasOldEnv := r["preview_provider_env"]
+	oldRefresh, hasOldRefresh := r["preview_refresh"]
+	if !hasBlock {
+		if hasOldEnv || hasOldRefresh {
+			d.legacyPreviewProviderEnv(env, r)
 		}
-		for v, vf := range fields {
-			if !envVarRE.MatchString(v) {
-				d.errorf(vf.key, "preview_provider_env name %q is not an environment variable name", v)
-			} else if why := reservedProviderEnv(v); why != "" {
-				d.errorf(vf.key, "preview_provider_env name %s %s", v, why)
-			} else if _, ok := env.ProviderEnv[v]; !ok {
-				d.errorf(vf.key, "env %s: preview_provider_env name %s is not in provider_env, whose values it replaces in a preview", name, v)
-			}
-			env.PreviewProviderEnv[v] = d.path(vf.value, "preview_provider_env."+v)
-		}
-	} else {
-		switch d.literal(x) {
+		return
+	}
+	if hasOldEnv {
+		d.errorf(oldEnv.key, "env %s sets both merge_request_plans and preview_provider_env; remove preview_provider_env", env.Name)
+	}
+	if hasOldRefresh {
+		d.errorf(oldRefresh.key, "env %s sets both merge_request_plans and preview_refresh; remove preview_refresh", env.Name)
+	}
+	mr := d.attrs(blkField.block(), "merge_request_plans of env "+env.Name, "provider_env", "refresh")
+	refresh, refreshSet := true, false
+	if rf, ok := mr["refresh"]; ok {
+		refreshSet = true
+		switch d.literal(rf.value) {
 		case "true":
-			return
+			refresh = true
 		case "false":
+			refresh = false
 		default:
-			d.errorf(x, "env %s: preview_provider_env must be true, false, or an object { NAME = FILE }", name)
-			return
+			d.errorf(rf.value, "env %s: merge_request_plans.refresh must be true or false", env.Name)
 		}
 	}
-	env.WithholdFromPreviews = true
-	if d.previewSet == nil {
-		d.previewSet = map[string]hclsyntax.Node{}
+	pf, ok := mr["provider_env"]
+	if !ok {
+		d.errorf(blkField.block(), "env %s: merge_request_plans needs provider_env: set provider_env = {} with refresh = false, or map names of provider_env to files", env.Name)
+		return
 	}
-	d.previewSet[name] = x
+	m, ok := d.mergeRequestProviderEnv(env, pf.value, "merge_request_plans.provider_env")
+	if !ok {
+		return
+	}
+	if len(m) == 0 && refresh {
+		if refreshSet {
+			d.errorf(mr["refresh"].value, "env %s: merge_request_plans sets provider_env = {} with refresh = true; set refresh = false, or map a name of provider_env to a read-only credential's file", env.Name)
+		} else {
+			d.errorf(pf.value, "env %s: merge_request_plans sets provider_env = {} without refresh = false; set refresh = false, or map a name of provider_env to a read-only credential's file", env.Name)
+		}
+	}
+	env.MergeRequestPlans = &MergeRequestPlans{ProviderEnv: m, Refresh: refresh}
+	d.recordMergeRequestPlan(env.Name, blkField.value)
 }
 
-// previewRefresh reads an env's preview_refresh, which a
-// preview_provider_env map takes: true by default, or false for a
-// provider that cannot refresh with the map's values. preview_provider_env
-// = false always plans a preview with -refresh=false, and true gives a
-// preview provider_env, which it refreshes with.
-func (d *decoder) previewRefresh(env *Env, r map[string]field) {
-	x, ok := r["preview_refresh"]
+func (d *decoder) recordMergeRequestPlan(name string, n hclsyntax.Node) {
+	if d.mergeRequestPlanSet == nil {
+		d.mergeRequestPlanSet = map[string]hclsyntax.Node{}
+	}
+	d.mergeRequestPlanSet[name] = n
+}
+
+func (d *decoder) mergeRequestProviderEnv(env *Env, x hclsyntax.Node, what string) (map[string]string, bool) {
+	fields := d.object(x, what+" of env "+env.Name)
+	if fields == nil {
+		return nil, false
+	}
+	out := map[string]string{}
+	for _, v := range slices.Sorted(maps.Keys(fields)) {
+		vf := fields[v]
+		if !envVarRE.MatchString(v) {
+			d.errorf(vf.key, "%s name %q is not an environment variable name", what, v)
+		} else if why := reservedProviderEnv(v); why != "" {
+			d.errorf(vf.key, "%s name %s %s", what, v, why)
+		} else if _, ok := env.ProviderEnv[v]; !ok {
+			d.errorf(vf.key, "env %s: %s name %s is not in provider_env, whose values it replaces in merge request plans", env.Name, what, v)
+		}
+		out[v] = d.path(vf.value, what+"."+v)
+	}
+	return out, true
+}
+
+// legacyPreviewProviderEnv translates the deprecated preview_provider_env
+// and preview_refresh attributes into MergeRequestPlans and warns on each.
+func (d *decoder) legacyPreviewProviderEnv(env *Env, r map[string]field) {
+	name := env.Name
+	if oldEnv, ok := r["preview_provider_env"]; ok {
+		x := oldEnv.value
+		if _, isObj := x.(*hclsyntax.ObjectConsExpr); isObj {
+			m, ok := d.mergeRequestProviderEnv(env, x, "preview_provider_env")
+			if ok && len(m) == 0 {
+				d.errorf(x, "env %s: preview_provider_env = {} gives a merge request plan no credential and still refreshes; replace it with merge_request_plans { provider_env = {}; refresh = false }", name)
+			} else if ok {
+				env.MergeRequestPlans = &MergeRequestPlans{ProviderEnv: m, Refresh: true}
+				d.recordMergeRequestPlan(name, x)
+				d.warnf(oldEnv.key, "env %s: preview_provider_env is deprecated; replace it with merge_request_plans { provider_env = { ... } }", name)
+			}
+		} else {
+			switch d.literal(x) {
+			case "true":
+				d.warnf(oldEnv.key, "env %s: preview_provider_env is deprecated; remove it, because merge request plans already get provider_env by default", name)
+			case "false":
+				env.MergeRequestPlans = &MergeRequestPlans{ProviderEnv: map[string]string{}, Refresh: false}
+				d.recordMergeRequestPlan(name, x)
+				d.warnf(oldEnv.key, "env %s: preview_provider_env = false is deprecated; replace it with merge_request_plans { provider_env = {}; refresh = false }", name)
+			default:
+				d.errorf(x, "env %s: preview_provider_env must be true, false, or an object { NAME = FILE }", name)
+			}
+		}
+	}
+	oldRefresh, ok := r["preview_refresh"]
 	if !ok {
 		return
 	}
 	var refresh bool
-	switch d.literal(x.value) {
+	switch d.literal(oldRefresh.value) {
 	case "true":
 		refresh = true
 	case "false":
 	default:
-		d.errorf(x.value, "env %s: preview_refresh must be true or false", env.Name)
+		d.errorf(oldRefresh.value, "env %s: preview_refresh must be true or false", name)
 		return
 	}
 	switch {
-	case env.PreviewProviderEnv != nil:
-		env.NoPreviewRefresh = !refresh
-	case env.WithholdFromPreviews && refresh:
-		d.errorf(x.value, "env %s: preview_refresh = true needs preview_provider_env to be a map: with false, a preview has no credential to refresh with", env.Name)
-	case !env.WithholdFromPreviews && !refresh:
-		d.errorf(x.value, "env %s: preview_refresh = false needs preview_provider_env to be a map: with true, a preview gets provider_env and refreshes", env.Name)
+	case env.MergeRequestPlans != nil && len(env.MergeRequestPlans.ProviderEnv) > 0:
+		env.MergeRequestPlans.Refresh = refresh
+		if !refresh {
+			d.warnf(oldRefresh.key, "env %s: preview_refresh is deprecated; set refresh = false inside merge_request_plans", name)
+		} else {
+			d.warnf(oldRefresh.key, "env %s: preview_refresh is deprecated; remove it or set refresh = true inside merge_request_plans", name)
+		}
+	case env.MergeRequestPlans != nil && refresh:
+		d.errorf(oldRefresh.value, "env %s: preview_refresh = true needs preview_provider_env to be a map: with false, a merge request plan has no credential to refresh with", name)
+	case env.MergeRequestPlans != nil && !refresh:
+		d.warnf(oldRefresh.key, "env %s: preview_refresh is deprecated; set refresh = false inside merge_request_plans", name)
+	case !refresh:
+		d.errorf(oldRefresh.value, "env %s: preview_refresh = false needs preview_provider_env to be a map: with true, a merge request plan gets provider_env and refreshes", name)
+	default:
+		d.warnf(oldRefresh.key, "env %s: preview_refresh is deprecated; remove it, because merge request plans already refresh by default", name)
 	}
 }
 
@@ -492,20 +563,20 @@ func (d *decoder) egress(top map[string]field, cfg *Config) {
 	}
 }
 
-// previewEgress warns of each env that keeps provider_env from previews
-// while egress_mode lets a run reach any host: a preview still reads the
-// stack's state, which can hold a secret, and the values of a
-// preview_provider_env map, and can send them out.
-func (d *decoder) previewEgress(cfg *Config) {
+// mergeRequestEgress warns of each env that restricts merge request plans
+// while egress_mode lets a run reach any host: a merge request plan still
+// reads the stack's state, which can hold a secret, and any values in
+// merge_request_plans.provider_env, and can send them out.
+func (d *decoder) mergeRequestEgress(cfg *Config) {
 	if cfg.EgressMode == egress.Enforce {
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(d.previewSet)) {
-		if cfg.Envs[name].PreviewProviderEnv != nil {
-			d.warnf(d.previewSet[name], "env %s sets preview_provider_env to a map under egress_mode %s, so a preview's code can send its values, and what it reads from the stack's state, to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
+	for _, name := range slices.Sorted(maps.Keys(d.mergeRequestPlanSet)) {
+		if mr := cfg.Envs[name].MergeRequestPlans; mr != nil && len(mr.ProviderEnv) > 0 {
+			d.warnf(d.mergeRequestPlanSet[name], "env %s sets merge_request_plans under egress_mode %s, so a merge request plan can send its provider_env values and what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
 			continue
 		}
-		d.warnf(d.previewSet[name], "env %s sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
+		d.warnf(d.mergeRequestPlanSet[name], "env %s sets merge_request_plans under egress_mode %s, so a merge request plan can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
 	}
 }
 

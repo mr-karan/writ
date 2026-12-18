@@ -489,7 +489,7 @@ func TestWriteBackFailedPlan(t *testing.T) {
 	}
 	const head = "#### `app` in `prod`: OpenTofu couldn't complete this plan.\n\n"
 	const missing = " Error `providers.tf:2:20: Missing required argument`.\n\n"
-	const warning = "Warning: env prod sets preview&#95;provider&#95;env = false, so this preview ran with -refresh=false and without the environment's provider&#95;env. " +
+	const warning = "Warning: env prod sets merge&#95;request&#95;plans with provider&#95;env = {} and refresh = false, so this plan ran with -refresh=false and without the environment's provider&#95;env. " +
 		"It may have failed because a data source needs those credentials. The default branch's plan has them.\n\n"
 	for _, tc := range []struct {
 		name     string
@@ -509,8 +509,8 @@ func TestWriteBackFailedPlan(t *testing.T) {
 			p, sha := f.mrPlanOf("add-provider", "needs a token", 42)
 			link := "[Plan](" + f.cfg.URL + "/ui/plans/" + p.Plan.Ref + ") of `" + sha[:8] + "`:"
 			note := f.waitNote(t, 42, append(tc.want, link)...)
-			if got := strings.Contains(note, "preview&#95;provider&#95;env"); got != tc.withheld {
-				t.Errorf("the note names preview_provider_env: %v, want %v\n%s", got, tc.withheld, note)
+			if got := strings.Contains(note, "merge&#95;request&#95;plans"); got != tc.withheld {
+				t.Errorf("the note names merge_request_plans: %v, want %v\n%s", got, tc.withheld, note)
 			}
 		})
 	}

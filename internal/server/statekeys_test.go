@@ -61,13 +61,23 @@ func TestIsolationFilesIncludeAllStateKeys(t *testing.T) {
 		Data:              "/data",
 		StateKey:          "/keys/shared",
 		PreviousStateKeys: []string{"/keys/shared", "/keys/prod", "/keys/old"},
-		Envs:              map[string]Env{"prod": {Name: "prod", Key: "/keys/prod"}},
+		Envs: map[string]Env{"prod": {
+			Name:        "prod",
+			Key:         "/keys/prod",
+			ProviderEnv: map[string]string{"NB_PAT": "/secrets/pat"},
+			MergeRequestPlans: &MergeRequestPlans{
+				ProviderEnv: map[string]string{"NB_PAT": "/secrets/read_pat"},
+				Refresh:     true,
+			},
+		}},
 	}
 	got := isolationFiles(cfg)
 	for path, want := range map[string]string{
-		"/keys/shared": "state_key",
-		"/keys/prod":   "the state key of env prod",
-		"/keys/old":    "previous_state_keys",
+		"/keys/shared":      "state_key",
+		"/keys/prod":        "the state key of env prod",
+		"/keys/old":         "previous_state_keys",
+		"/secrets/pat":      "provider_env NB_PAT of env prod",
+		"/secrets/read_pat": "merge_request_plans.provider_env NB_PAT of env prod",
 	} {
 		if got[path] != want {
 			t.Errorf("isolation label for %q = %q, want %q", path, got[path], want)

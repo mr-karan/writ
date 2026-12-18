@@ -114,16 +114,19 @@ type GrantInfo struct {
 // EnvInfo is one environment.
 type EnvInfo struct {
 	Name string `json:"name"`
-	// PreviewProviderEnv is false when a plan that can only end as a
-	// preview gets none of the env's provider_env: preview_provider_env
-	// is false or a map.
-	PreviewProviderEnv bool `json:"preview_provider_env"`
-	// PreviewProviderEnvNames are the names of a preview_provider_env
-	// map, which a preview gets in place of provider_env, and refreshes
-	// with. Empty when preview_provider_env is true or false.
-	PreviewProviderEnvNames []string `json:"preview_provider_env_names,omitempty"`
-	// PreviewRefresh is false when a preview plans with -refresh=false.
-	PreviewRefresh bool `json:"preview_refresh"`
+	// MergeRequestPlans is how merge request plans run when the env
+	// restricts them; omitted when they get the env's provider_env and
+	// refresh normally.
+	MergeRequestPlans *MergeRequestPlansInfo `json:"merge_request_plans,omitempty"`
+}
+
+// MergeRequestPlansInfo is an env's merge_request_plans block: the
+// variable names merge request plans get in place of provider_env (an
+// empty list for none), and whether they refresh live infrastructure.
+// File paths stay out of the document.
+type MergeRequestPlansInfo struct {
+	ProviderEnv []string `json:"provider_env"`
+	Refresh     bool     `json:"refresh"`
 }
 
 // AdminConfig is the part of the config only admin reads.
@@ -239,7 +242,15 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range envs {
 		e, _ := s.envOf(name)
-		doc.Envs = append(doc.Envs, EnvInfo{Name: name, PreviewProviderEnv: !e.WithholdFromPreviews, PreviewProviderEnvNames: slices.Sorted(maps.Keys(e.PreviewProviderEnv)), PreviewRefresh: e.PreviewRefresh()})
+		ei := EnvInfo{Name: name}
+		if mr := e.MergeRequestPlans; mr != nil {
+			names := slices.Sorted(maps.Keys(mr.ProviderEnv))
+			if names == nil {
+				names = []string{}
+			}
+			ei.MergeRequestPlans = &MergeRequestPlansInfo{ProviderEnv: names, Refresh: mr.Refresh}
+		}
+		doc.Envs = append(doc.Envs, ei)
 	}
 	if admin {
 		doc.Admin = &AdminConfig{

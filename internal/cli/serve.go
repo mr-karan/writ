@@ -146,15 +146,16 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 			field = "state_key"
 		}
 		fmt.Fprintf(w, "env %s seals with %s %q\n", name, field, cfg.StateKeyPath(env))
-		switch {
-		case env.PreviewProviderEnv != nil:
-			refresh := "refresh"
-			if !env.PreviewRefresh() {
-				refresh = "-refresh=false"
+		if mr := env.MergeRequestPlans; mr != nil {
+			refresh := "and refresh"
+			if !mr.Refresh {
+				refresh = "and skip refresh (-refresh=false)"
 			}
-			fmt.Fprintf(w, "env %s preview_provider_env sets %s: a preview gets these in place of its provider_env and plans with %s\n", name, strings.Join(sortedKeys(env.PreviewProviderEnv), ", "), refresh)
-		case env.WithholdFromPreviews:
-			fmt.Fprintf(w, "env %s preview_provider_env = false: a preview gets none of its provider_env and plans with -refresh=false\n", name)
+			if len(mr.ProviderEnv) > 0 {
+				fmt.Fprintf(w, "env %s: merge request plans get %s instead of provider_env %s\n", name, strings.Join(sortedKeys(mr.ProviderEnv), ", "), refresh)
+			} else {
+				fmt.Fprintf(w, "env %s: merge request plans get none of provider_env %s\n", name, refresh)
+			}
 		}
 	}
 	if n := len(cfg.PreviousStateKeys); n > 0 {

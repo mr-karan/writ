@@ -46,9 +46,9 @@ type decoder struct {
 	dir   string
 	src   []byte
 	diags diag.List
-	// previewSet is where each env sets preview_provider_env to false or
-	// a map.
-	previewSet map[string]hclsyntax.Node
+	// mergeRequestPlanSet is where each env restricts merge request plans
+	// via merge_request_plans (or the deprecated preview_provider_env).
+	mergeRequestPlanSet map[string]hclsyntax.Node
 }
 
 func spanOf(r hcl.Range) diag.Span {
@@ -90,9 +90,10 @@ func (f field) block() *hclsyntax.Block { return f.value.(*hclsyntax.Block) }
 
 // shape is what a body may hold: attributes, blocks that appear at most
 // once, blocks that repeat, and blocks that repeat with one label, a name
-// that no other block of the type has.
+// that no other block of the type has. deprecatedAttrs are accepted like
+// attrs without appearing in unknown-field error lists.
 type shape struct {
-	attrs, blocks, lists, named []string
+	attrs, deprecatedAttrs, blocks, lists, named []string
 }
 
 // body reads b as s allows. Attributes and single blocks come back by
@@ -107,7 +108,7 @@ func (d *decoder) body(b *hclsyntax.Body, what string, s shape) (map[string]fiel
 	for _, name := range slices.Sorted(maps.Keys(b.Attributes)) {
 		a := b.Attributes[name]
 		switch {
-		case slices.Contains(s.attrs, name):
+		case slices.Contains(s.attrs, name), slices.Contains(s.deprecatedAttrs, name):
 			one[name] = field{key: a.NameRange, value: a.Expr}
 		case slices.Contains(s.named, name):
 			d.errorf(a.NameRange, "%s is a block in %s: write %s \"NAME\" { ... }", name, what, name)
@@ -144,7 +145,7 @@ func (d *decoder) body(b *hclsyntax.Body, what string, s shape) (map[string]fiel
 			}
 			names[t+" "+blk.Labels[0]] = true
 			many[t] = append(many[t], blk)
-		case slices.Contains(s.attrs, t):
+		case slices.Contains(s.attrs, t), slices.Contains(s.deprecatedAttrs, t):
 			d.errorf(blk.TypeRange, "%s is an attribute in %s: write %s = ...", t, what, t)
 		default:
 			unknown(blk.TypeRange, t)

@@ -143,16 +143,16 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	// A drift check plans the head writ serve polled, which no request
 	// chose.
 	var notAtHead string
-	e := s.cfg.Envs[env]
-	if onDefault && kind != kindDrift && e.WithholdFromPreviews {
+	mr := s.cfg.Envs[env].MergeRequestPlans
+	if onDefault && kind != kindDrift && mr != nil {
 		if notAtHead = s.atDefaultHead(ctx, in, stack, ts); notAtHead != "" {
 			onDefault = false
 		}
 	}
-	// A plan that fails before it runs is still a preview of the env, and
-	// no default-branch plan.
-	withheld := !onDefault && !s.cfg.Dev && e.WithholdFromPreviews
-	res.NoRefresh, res.PreviewEnv = withheld && !e.PreviewRefresh(), withheld && e.PreviewProviderEnv != nil
+	// A plan that fails before it runs is still a merge request plan of
+	// the env, and no default-branch plan.
+	withheld := !onDefault && !s.cfg.Dev && mr != nil
+	res.NoRefresh, res.PreviewEnv = withheld && !mr.Refresh, withheld && len(mr.ProviderEnv) > 0
 	run, err := s.startRun(ctx, runSpec{id: ref, env: env, stack: stack, kind: kind, commit: in.source.Commit, ts: ts, dir: in.dir, role: planRole, p: p, stateCreds: onS3,
 		preview: !onDefault, what: fmt.Sprintf("stack %s is an OpenTofu stack", stack)})
 	if err != nil {
@@ -527,10 +527,22 @@ func (s *Server) atDefaultHead(ctx context.Context, in planInput, stack string, 
 	return ""
 }
 
-// withheldSetting is env's setting that withheld its provider_env from a
-// preview, which got a preview_provider_env map's values when mapped, and
-// planned with -refresh=false when noRefresh.
+// withheldSetting is env's merge_request_plans setting for a plan that
+// ran without the env's provider_env: with merge_request_plans.provider_env
+// values when mapped, and with -refresh=false when noRefresh.
 func withheldSetting(env string, mapped, noRefresh bool) string {
+	switch {
+	case !mapped:
+		return "env " + env + " sets merge_request_plans with provider_env = {} and refresh = false"
+	case noRefresh:
+		return "env " + env + " sets merge_request_plans with refresh = false"
+	}
+	return "env " + env + " sets merge_request_plans"
+}
+
+// legacyWithheldSetting matches warnings written by versions before
+// merge_request_plans replaced preview_provider_env.
+func legacyWithheldSetting(env string, mapped, noRefresh bool) string {
 	switch {
 	case !mapped:
 		return "env " + env + " sets preview_provider_env = false"
@@ -540,11 +552,11 @@ func withheldSetting(env string, mapped, noRefresh bool) string {
 	return "env " + env + " sets preview_provider_env"
 }
 
-// withheldNote is the line of a withheld preview's text, as
-// withheldSetting says, with why, when not "", a plan of the default
-// branch is one.
+// withheldNote is the note appended to a plan that ran under
+// merge_request_plans, with why, when not "", a plan of the default
+// branch ran that way.
 func withheldNote(env string, mapped, noRefresh bool, why string) string {
-	note := "Preview credentials: "
+	note := "Merge request credentials: "
 	if noRefresh {
 		note = "No refresh: "
 	}
@@ -554,33 +566,34 @@ func withheldNote(env string, mapped, noRefresh bool, why string) string {
 	}
 	switch {
 	case !mapped:
-		return note + ", so this preview ran with -refresh=false and without the environment's provider_env. It compares the code with the stored state and shows no drift."
+		return note + ", so this plan ran with -refresh=false and without the environment's provider_env. It compares the code with the stored state and shows no drift."
 	case noRefresh:
-		return note + ", so this preview ran with -refresh=false and with those values in place of the environment's provider_env. It compares the code with the stored state and shows no drift."
+		return note + ", so this plan ran with -refresh=false and with merge_request_plans.provider_env instead of the environment's provider_env. It compares the code with the stored state and shows no drift."
 	}
-	return note + ", so this preview ran with those values in place of the environment's provider_env."
+	return note + ", so this plan ran with merge_request_plans.provider_env instead of the environment's provider_env."
 }
 
-// withheldDiagnostic says why a withheld preview, as withheldSetting
-// says, may have failed: an import block reads the object it imports
-// even with -refresh=false, a data source reads with the provider's
-// credentials, and a map's credentials can do less than provider_env's.
+// withheldDiagnostic says why a plan under merge_request_plans may have
+// failed: an import block reads the object it imports even with
+// -refresh=false, a data source reads with the provider's credentials,
+// and merge_request_plans.provider_env can have fewer permissions than
+// provider_env.
 func withheldDiagnostic(env string, mapped, noRefresh, imports bool) Diagnostic {
 	setting := withheldSetting(env, mapped, noRefresh)
 	var text string
 	switch {
 	case !mapped && imports:
-		text = setting + ", so this preview ran without the environment's provider_env. " +
+		text = setting + ", so this plan ran without the environment's provider_env. " +
 			"It may have failed because an import block reads the object it imports, which needs those credentials. The default branch's plan has them and imports the object once the change merges."
 	case !mapped:
-		text = setting + ", so this preview ran with -refresh=false and without the environment's provider_env. " +
+		text = setting + ", so this plan ran with -refresh=false and without the environment's provider_env. " +
 			"It may have failed because a data source needs those credentials. The default branch's plan has them."
 	case noRefresh:
-		text = setting + ", so this preview ran with -refresh=false and with those values in place of the environment's provider_env. " +
-			"It may have failed because a data source or an import block needs a credential the map leaves out. The default branch's plan has provider_env."
+		text = setting + ", so this plan ran with -refresh=false and with merge_request_plans.provider_env instead of the environment's provider_env. " +
+			"It may have failed because a data source or an import block needs a credential that merge_request_plans leaves out. The default branch's plan has provider_env."
 	default:
-		text = setting + ", so this preview ran with those values in place of the environment's provider_env. " +
-			"It may have failed because they lack a permission the plan needs. The default branch's plan has provider_env."
+		text = setting + ", so this plan ran with merge_request_plans.provider_env instead of the environment's provider_env. " +
+			"It may have failed because those credentials lack a permission the plan needs. The default branch's plan has provider_env."
 	}
 	return Diagnostic{"warning", string(diag.Usage), text}
 }
