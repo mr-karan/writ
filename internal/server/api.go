@@ -232,10 +232,14 @@ type PlanInfo struct {
 	Run string `json:"run,omitempty"`
 	// Override is the reason recorded on the run that applied this plan.
 	Override string `json:"override,omitempty"`
-	// NoRefresh is true for a preview of an env with preview_provider_env
-	// = false: it ran with -refresh=false and none of the env's
-	// provider_env, so it shows no drift.
+	// NoRefresh is true for a preview that ran with -refresh=false and
+	// none of the env's provider_env, as preview_provider_env = false, or
+	// a map with preview_refresh = false, makes one, so it shows no drift.
 	NoRefresh bool `json:"no_refresh,omitempty"`
+	// PreviewProviderEnv is true for a preview of an env whose
+	// preview_provider_env is a map: it ran with those values in place
+	// of the env's provider_env, and with -refresh=false when NoRefresh.
+	PreviewProviderEnv bool `json:"preview_provider_env,omitempty"`
 	// PolicyOutcome is what the set GET /v1/plans?policy_set= names did
 	// to the plan at the plan point, deny or warn. Only that list fills it.
 	PolicyOutcome string `json:"policy_outcome,omitempty"`

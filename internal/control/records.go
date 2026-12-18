@@ -149,9 +149,16 @@ type Plan struct {
 	// no egress proxy.
 	Network json.RawMessage
 	// NoRefresh marks a plan that ran with -refresh=false and none of
-	// its env's provider_env.
+	// its env's provider_env, as preview_provider_env decides.
 	NoRefresh bool
+	// PreviewEnv marks a plan that ran with its env's preview_provider_env
+	// in place of provider_env.
+	PreviewEnv bool
 }
+
+// Withheld reports whether the plan ran without its env's provider_env,
+// as preview_provider_env decides: it is a preview, whatever its branch.
+func (p Plan) Withheld() bool { return p.NoRefresh || p.PreviewEnv }
 
 // TofuPlan is what a plan of an OpenTofu stack adds to a plan.
 type TofuPlan struct {
@@ -359,9 +366,16 @@ type PlanResult struct {
 	// no egress proxy.
 	Network json.RawMessage
 	// NoRefresh marks a plan that ran with -refresh=false and none of
-	// its env's provider_env.
+	// its env's provider_env, as preview_provider_env decides.
 	NoRefresh bool
+	// PreviewEnv marks a plan that ran with its env's preview_provider_env
+	// in place of provider_env.
+	PreviewEnv bool
 }
+
+// Withheld reports whether the plan ran without its env's provider_env,
+// as Plan's Withheld does.
+func (r PlanResult) Withheld() bool { return r.NoRefresh || r.PreviewEnv }
 
 // FinishPlan records how a plan ended, ends its state tokens, and writes
 // its audit row, in one transaction. A plan that would be live or
@@ -466,10 +480,10 @@ func finishOwn(ctx context.Context, tx *sqldb.Tx, ref, env, stack string, reques
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE plans SET id = ?, made_at = ?, expires_at = ?, risks = ?, changes = ?,
 				document = ?, text = ?, saved = ?, source_digest = CASE WHEN ? = '' THEN source_digest ELSE ? END,
-				lock = ?, tofu_state = ?, policy = ?, network = ?, tofu_text = ?, tofu_text_note = ?, no_refresh = ?
+				lock = ?, tofu_state = ?, policy = ?, network = ?, tofu_text = ?, tofu_text_note = ?, no_refresh = ?, preview_env = ?
 			WHERE ref = ?`,
 		id, r.MadeAt.UnixMilli(), msOrNil(r.ExpiresAt), list(r.Risks), r.Changes, doc, r.Text, r.Saved, r.SourceDigest, r.SourceDigest,
-		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), tofuText, r.TofuTextNote, boolInt(r.NoRefresh), ref)
+		"", tofuState, rawOrNil(r.Policy), rawOrNil(r.Network), tofuText, r.TofuTextNote, boolInt(r.NoRefresh), boolInt(r.PreviewEnv), ref)
 	if err != nil {
 		return err
 	}
@@ -534,7 +548,7 @@ const planColumns = `ref, coalesce(id, ''),
 	env, stack, author_issuer, author_subject, author_person, author_display, author, teams, origin,
 	requested_at, made_at, expires_at, risks, changes, source_digest, config_id, coalesce(document, 'null'), coalesce(text, ''),
 	coalesce(superseded_by, ''), repo, source_ref, source_commit, source_ref_check, superseded_why, tofu_state,
-	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info, no_refresh`
+	coalesce(policy, 'null'), coalesce(network, 'null'), merge_info, no_refresh, preview_env`
 
 // planListColumns are planColumns without the document and the text,
 // which are most of a plan's row and which no list shows: a list reads a
@@ -551,16 +565,16 @@ type scanner interface{ Scan(dest ...any) error }
 func scanPlan(r scanner) (Plan, error) {
 	var p Plan
 	var made, expires, tofuState sqldb.NullInt64
-	var requested, noRefresh int64
+	var requested, noRefresh, previewEnv int64
 	var author, teams, origin, risks, doc, policy, network, merge string
 	err := r.Scan(&p.Ref, &p.ID, &p.Status, &p.Env, &p.Stack, &p.Author.Issuer, &p.Author.Subject, &p.Author.Person, &p.Author.Display,
 		&author, &teams, &origin, &requested, &made, &expires, &risks, &p.Changes, &p.SourceDigest, &p.ConfigID, &doc, &p.Text, &p.SupersededBy,
 		&p.Source.Repo, &p.Source.Ref, &p.Source.Commit, &p.Source.RefCheck, &p.SupersededWhy, &tofuState, &policy, &network,
-		&merge, &noRefresh)
+		&merge, &noRefresh, &previewEnv)
 	if err != nil {
 		return Plan{}, err
 	}
-	p.NoRefresh = noRefresh != 0
+	p.NoRefresh, p.PreviewEnv = noRefresh != 0, previewEnv != 0
 	if err := json.Unmarshal([]byte(merge), &p.Merge); err != nil {
 		return Plan{}, err
 	}

@@ -146,7 +146,14 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 			field = "state_key"
 		}
 		fmt.Fprintf(w, "env %s seals with %s %q\n", name, field, cfg.StateKeyPath(env))
-		if env.WithholdFromPreviews {
+		switch {
+		case env.PreviewProviderEnv != nil:
+			refresh := "refresh"
+			if !env.PreviewRefresh() {
+				refresh = "-refresh=false"
+			}
+			fmt.Fprintf(w, "env %s preview_provider_env sets %s: a preview gets these in place of its provider_env and plans with %s\n", name, strings.Join(sortedKeys(env.PreviewProviderEnv), ", "), refresh)
+		case env.WithholdFromPreviews:
 			fmt.Fprintf(w, "env %s preview_provider_env = false: a preview gets none of its provider_env and plans with -refresh=false\n", name)
 		}
 	}

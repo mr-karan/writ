@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -189,7 +190,19 @@ func TestParseConfigErrors(t *testing.T) {
 		{"provider_env TMPDIR", key, env(`provider_env = { TMPDIR = "/k" }`), "own directory"},
 		{"provider_env WRIT_ name", key, env(`provider_env = { WRIT_DATA = "/k" }`), "starts with WRIT_"},
 		{"provider_env PLUGIN_ name", key, env(`provider_env = { PLUGIN_PROTOCOL_VERSIONS = "/k" }`), "is a plugin setting"},
-		{"preview_provider_env not a bool", key, env(`preview_provider_env = "no"`), "env prod: preview_provider_env must be true or false"},
+		{"preview_provider_env a string", key, env(`preview_provider_env = "no"`), "env prod: preview_provider_env must be true, false, or an object { NAME = FILE }"},
+		{"preview_provider_env a list", key, env(`preview_provider_env = ["/k"]`), "env prod: preview_provider_env must be true, false, or an object { NAME = FILE }"},
+		{"preview_provider_env empty", key, env("provider_env = { NB_PAT = \"/k\" }\n  preview_provider_env = {}"), "env prod: preview_provider_env = {} gives a preview no credential and still refreshes"},
+		{"preview_provider_env not in provider_env", key, env("provider_env = { NB_PAT = \"/k\" }\n  preview_provider_env = { NB_TOKEN = \"/r\" }"), "env prod: preview_provider_env name NB_TOKEN is not in provider_env, whose values it replaces in a preview"},
+		{"preview_provider_env without provider_env", key, env(`preview_provider_env = { NB_PAT = "/r" }`), "preview_provider_env name NB_PAT is not in provider_env"},
+		{"preview_provider_env AWS name", key, env(`preview_provider_env = { AWS_SECRET_ACCESS_KEY = "/r" }`), "preview_provider_env name AWS_SECRET_ACCESS_KEY starts with AWS_"},
+		{"preview_provider_env not a variable name", key, env(`preview_provider_env = { "NB-PAT" = "/r" }`), `preview_provider_env name "NB-PAT" is not an environment variable name`},
+		{"preview_provider_env empty path", key, env("provider_env = { NB_PAT = \"/k\" }\n  preview_provider_env = { NB_PAT = \"\" }"), "preview_provider_env.NB_PAT must not be empty"},
+		{"preview_provider_env a reference", key, env("provider_env = { NB_PAT = \"/k\" }\n  preview_provider_env = { NB_PAT = var.read }"), "preview_provider_env.NB_PAT must be a plain string"},
+		{"preview_refresh a string", key, env("provider_env = { NB_PAT = \"/k\" }\n  preview_provider_env = { NB_PAT = \"/r\" }\n  preview_refresh = \"no\""), "env prod: preview_refresh must be true or false"},
+		{"preview_refresh true with false", key, env("preview_provider_env = false\n  preview_refresh = true"), "env prod: preview_refresh = true needs preview_provider_env to be a map: with false, a preview has no credential to refresh with"},
+		{"preview_refresh false with true", key, env("preview_provider_env = true\n  preview_refresh = false"), "env prod: preview_refresh = false needs preview_provider_env to be a map: with true, a preview gets provider_env and refreshes"},
+		{"preview_refresh false alone", key, env("preview_refresh = false"), "env prod: preview_refresh = false needs preview_provider_env to be a map"},
 		{"bad uid range", "", `provider_uids = "61000"`, "provider_uids must be a range"},
 		{"system uids", "", `provider_uids = "0-63"`, "provider_uids must be a range"},
 		{"too few uids", "", "provider_uids = \"61000-61003\"", "fewer than limits.plans"},
@@ -817,25 +830,38 @@ func TestStateKeyConfig(t *testing.T) {
 	}
 }
 
-// preview_provider_env is true unless the env sets it false, which only
-// that env's previews feel. Under any egress_mode but enforce, --check
-// warns that a preview can still send out what it reads from state.
+// preview_provider_env is true unless the env sets it false, or to a map
+// of names of its provider_env to files a preview reads in their place,
+// which only that env's previews feel. Under any egress_mode but
+// enforce, --check warns that a preview can still send out what it
+// reads from state, and the map's credentials.
 func TestParseConfigPreviewProviderEnv(t *testing.T) {
 	t.Parallel()
 	const key = `key = "keys/prod.key"`
 	const off = key + "\n  preview_provider_env = false"
+	const read = key + "\n  provider_env = { NB_PAT = \"/secrets/nb_pat\", TF_VAR_region = \"region\" }\n  preview_provider_env = { NB_PAT = \"secrets/nb_read_pat\" }"
 	const tofuBlock = "provider_uids = \"61000-61063\"\ntofu {\n  binary = \"tofu\"\n  plugin_cache = \"/var/lib/writ-tofu/plugins\"\n  scratch_dir = \"/var/lib/writ-tofu/runs\"\n}\n"
 	const warning = "env prod sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\""
+	const mapWarning = "env prod sets preview_provider_env to a map under egress_mode %s, so a preview's code can send its values, and what it reads from the stack's state, to any host; set egress_mode = \"enforce\""
+	const enforce = tofuBlock + "egress_mode = \"enforce\"\n"
+	readFiles := map[string]string{"NB_PAT": "/etc/writ/secrets/nb_read_pat"}
 	for _, tc := range []struct {
-		name, src string
-		withhold  bool
-		warn      string
+		name, src           string
+		withhold, noRefresh bool
+		preview             map[string]string
+		warn                string
 	}{
-		{"unset", edited(t, "", ""), false, ""},
-		{"true", edited(t, key, key+"\n  preview_provider_env = true"), false, ""},
-		{"false under egress_mode off", edited(t, key, off), true, fmt.Sprintf(warning, "off")},
-		{"false under egress_mode report", edited(t, key, off) + tofuBlock, true, fmt.Sprintf(warning, "report")},
-		{"false under egress_mode enforce", edited(t, key, off) + tofuBlock + "egress_mode = \"enforce\"\n", true, ""},
+		{"unset", edited(t, "", ""), false, false, nil, ""},
+		{"true", edited(t, key, key+"\n  preview_provider_env = true"), false, false, nil, ""},
+		{"true with preview_refresh = true", edited(t, key, key+"\n  preview_refresh = true"), false, false, nil, ""},
+		{"false under egress_mode off", edited(t, key, off), true, true, nil, fmt.Sprintf(warning, "off")},
+		{"false under egress_mode report", edited(t, key, off) + tofuBlock, true, true, nil, fmt.Sprintf(warning, "report")},
+		{"false under egress_mode enforce", edited(t, key, off) + enforce, true, true, nil, ""},
+		{"false with preview_refresh = false", edited(t, key, off+"\n  preview_refresh = false") + enforce, true, true, nil, ""},
+		{"a map under egress_mode report", edited(t, key, read) + tofuBlock, true, false, readFiles, fmt.Sprintf(mapWarning, "report")},
+		{"a map under egress_mode enforce", edited(t, key, read) + enforce, true, false, readFiles, ""},
+		{"a map with preview_refresh = true", edited(t, key, read+"\n  preview_refresh = true") + enforce, true, false, readFiles, ""},
+		{"a map with preview_refresh = false", edited(t, key, read+"\n  preview_refresh = false") + enforce, true, true, readFiles, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, diags := ParseConfig("/etc/writ/serve.hcl", []byte(tc.src))
@@ -844,6 +870,12 @@ func TestParseConfigPreviewProviderEnv(t *testing.T) {
 			}
 			if got := cfg.Envs["prod"].WithholdFromPreviews; got != tc.withhold {
 				t.Fatalf("env prod withholds provider_env from previews: %v, want %v", got, tc.withhold)
+			}
+			if got := cfg.Envs["prod"].PreviewProviderEnv; !maps.Equal(got, tc.preview) || (got == nil) != (tc.preview == nil) {
+				t.Fatalf("env prod's preview_provider_env map is %v, want %v", got, tc.preview)
+			}
+			if got := !cfg.Envs["prod"].PreviewRefresh(); got != tc.noRefresh {
+				t.Fatalf("env prod's previews plan with -refresh=false: %v, want %v", got, tc.noRefresh)
 			}
 			text := diagText(diags)
 			if tc.warn != "" && !strings.Contains(text, tc.warn) || tc.warn == "" && strings.Contains(text, "preview_provider_env") {

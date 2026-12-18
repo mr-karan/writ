@@ -94,7 +94,38 @@ CloudTrail attribution (logged per STS call with `access_key_id`):
 
 ## Keep provider_env out of previews
 
-For providers without a read-only token, set `preview_provider_env = false` so `provider_env` goes only to default-branch plans matching the live head:
+`preview_provider_env` keeps `provider_env` for default-branch plans matching the live head. Every other plan is a preview, and gets what the setting gives it.
+
+When a provider has a read-only token, map the provider's name to that token. Previews refresh with it, so data sources and `import` blocks work:
+
+```hcl
+env "netbird" {
+  key                  = "/var/lib/writ/keys/netbird.key"
+  provider_env         = { NB_PAT = "/run/secrets/netbird/pat" }
+  preview_provider_env = { NB_PAT = "/run/secrets/netbird/read_pat" }
+  egress               = ["netbird.example.com:443"]
+}
+```
+
+When a provider has no read-only token, but the stacks need values from `provider_env` that aren't its credential, map only those values and set `preview_refresh = false`. Previews get no provider token and run `tofu plan -refresh=false`:
+
+```hcl
+env "nomad" {
+  key = "/var/lib/writ/keys/nomad.key"
+  provider_env = {
+    NOMAD_TOKEN               = "/run/secrets/nomad/token"
+    TF_VAR_oidc_client_id     = "/run/secrets/nomad/oidc_client_id"
+    TF_VAR_oidc_client_secret = "/run/secrets/nomad/oidc_client_secret"
+  }
+  preview_provider_env = {
+    TF_VAR_oidc_client_id     = "/run/secrets/nomad/oidc_client_id"
+    TF_VAR_oidc_client_secret = "/run/secrets/nomad/oidc_client_secret"
+  }
+  preview_refresh = false
+}
+```
+
+When the stacks need nothing from `provider_env` in a preview, set `preview_provider_env = false`. Previews get no value and run `tofu plan -refresh=false`:
 
 ```hcl
 env "prod" {
@@ -104,9 +135,11 @@ env "prod" {
 }
 ```
 
-- **Who gets `provider_env`:** default-branch plans matching the live head and drift checks (`plan_role` unchanged). PR/MR plans, other branches, ref-less commits, stale default-branch commits, and unreadable heads run as previews (`no_refresh: true`, never applied).
-- **Preview behavior:** runs `tofu plan -refresh=false` (no drift) with no `provider_env`, except required string/untyped `TF_VAR_*` without defaults get `""`. Keep non-secret config like `address` in stack code. The [mask](secrets.md) still learns `provider_env` values.
-- **Security and limits:** only as safe as default-branch push protection. Previews still read state, so pair with `egress_mode = "enforce"` ([egress filtering](run-isolation.md#configure-egress-filtering); `--check` warns under `off`/`report`). Data sources, `import` blocks (OpenTofu 1.13.11, 2026-12-11), and providers calling APIs on configure fail without withheld creds.
+- **Who gets `provider_env`:** default-branch plans matching the live head and drift checks (`plan_role` unchanged). PR/MR plans, other branches, ref-less commits, stale default-branch commits, and unreadable heads run as previews, which are never applied.
+- **Preview with a map:** gets only the map's values. A `provider_env` name the map leaves out is left out, or gets `""` when it's a required string/untyped `TF_VAR_*` without a default; list a non-secret name such as `TF_VAR_region` in the map to keep it. Each map name must be in `provider_env`. `GET /v1/plans/{id}` returns `"preview_provider_env": true`. It refreshes, and its text ends with a `Preview credentials:` line, unless `preview_refresh = false`.
+- **Preview with no refresh:** with `false`, or a map and `preview_refresh = false`, it runs `tofu plan -refresh=false` and shows no drift. With `false`, it gets no `provider_env`, except required string/untyped `TF_VAR_*` without defaults get `""`. Keep non-secret config like `address` in stack code. `GET /v1/plans/{id}` returns `"no_refresh": true`, and the plan's text ends with a `No refresh:` line.
+- **Masking:** the [mask](secrets.md) of every run in the environment learns the values of `provider_env` and of the map, whichever the run got.
+- **Security and limits:** only as safe as default-branch push protection. Previews still read state, and a map's values reach code nobody has reviewed, so pair any form with `egress_mode = "enforce"` ([egress filtering](run-isolation.md#configure-egress-filtering); `--check` warns under `off`/`report`). Without the provider's token, data sources, `import` blocks (OpenTofu 1.13.11, 2026-12-11), and providers calling APIs on configure fail.
 
 ## Per-stack roles
 

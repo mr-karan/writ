@@ -1,6 +1,7 @@
 package server
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -113,10 +114,16 @@ type GrantInfo struct {
 // EnvInfo is one environment.
 type EnvInfo struct {
 	Name string `json:"name"`
-	// PreviewProviderEnv is the env's preview_provider_env: false when a
-	// plan that can only end as a preview gets none of the env's
-	// provider_env and runs with -refresh=false.
+	// PreviewProviderEnv is false when a plan that can only end as a
+	// preview gets none of the env's provider_env: preview_provider_env
+	// is false or a map.
 	PreviewProviderEnv bool `json:"preview_provider_env"`
+	// PreviewProviderEnvNames are the names of a preview_provider_env
+	// map, which a preview gets in place of provider_env, and refreshes
+	// with. Empty when preview_provider_env is true or false.
+	PreviewProviderEnvNames []string `json:"preview_provider_env_names,omitempty"`
+	// PreviewRefresh is false when a preview plans with -refresh=false.
+	PreviewRefresh bool `json:"preview_refresh"`
 }
 
 // AdminConfig is the part of the config only admin reads.
@@ -232,7 +239,7 @@ func (s *Server) configDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, name := range envs {
 		e, _ := s.envOf(name)
-		doc.Envs = append(doc.Envs, EnvInfo{Name: name, PreviewProviderEnv: !e.WithholdFromPreviews})
+		doc.Envs = append(doc.Envs, EnvInfo{Name: name, PreviewProviderEnv: !e.WithholdFromPreviews, PreviewProviderEnvNames: slices.Sorted(maps.Keys(e.PreviewProviderEnv)), PreviewRefresh: e.PreviewRefresh()})
 	}
 	if admin {
 		doc.Admin = &AdminConfig{

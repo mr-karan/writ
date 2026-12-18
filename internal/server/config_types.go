@@ -300,15 +300,29 @@ type Env struct {
 	// ProviderEnv maps each variable a provider gets to the file that
 	// holds its value.
 	ProviderEnv map[string]string
-	// WithholdFromPreviews is preview_provider_env = false: a plan gets
-	// ProviderEnv only when it is of the default branch with the stack
-	// sources of the branch's head. Any other plan is a preview that
-	// gets none of it, as blankVars says, and plans with -refresh=false.
+	// WithholdFromPreviews is preview_provider_env = false or a map: a
+	// plan gets ProviderEnv only when it is of the default branch with
+	// the stack sources of the branch's head. Any other plan is a preview
+	// that gets none of it. With false, it gets what blankVars says.
 	WithholdFromPreviews bool
+	// PreviewProviderEnv is preview_provider_env as a map, nil otherwise:
+	// each variable a preview gets in place of ProviderEnv, which names
+	// it too, mapped to the file that holds its value.
+	PreviewProviderEnv map[string]string
+	// NoPreviewRefresh is preview_refresh = false, which only a
+	// preview_provider_env map takes.
+	NoPreviewRefresh bool
 	// Egress is the env's egress list as the config writes it, and
 	// egress the same parsed.
 	Egress []string
 	egress egress.List
+}
+
+// PreviewRefresh reports whether a preview of the env plans with
+// refresh: always with preview_provider_env = true, never with false, and
+// with a map unless preview_refresh = false.
+func (e Env) PreviewRefresh() bool {
+	return !e.WithholdFromPreviews || e.PreviewProviderEnv != nil && !e.NoPreviewRefresh
 }
 
 // Defaults the design sets.

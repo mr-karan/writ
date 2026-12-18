@@ -217,7 +217,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 		}
 		res.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(class), err.Error()}}})
 		res.Text = "writ: " + err.Error() + "\n"
-		res.SourceDigest, res.Network, res.NoRefresh = text.SourceDigest, text.Network, text.NoRefresh
+		res.SourceDigest, res.Network, res.NoRefresh, res.PreviewEnv = text.SourceDigest, text.Network, text.NoRefresh, text.PreviewEnv
 	} else {
 		res = text
 	}
@@ -225,7 +225,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	// A plan of the default branch that ran without its env's
 	// provider_env, as planTofuSources decides, is a preview however it
 	// ended.
-	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch) && !res.NoRefresh
+	onDefault := onDefaultBranch(in.source, in.repo.DefaultBranch) && !res.Withheld()
 	if p != defaultPlanPrincipal && onDefault {
 		ctx, cancel := context.WithTimeout(s.ctx, forge.CallTimeout)
 		res.Merge = s.mergeOfPlan(ctx, in, stack, res.SourceDigest)
@@ -246,7 +246,7 @@ func (s *Server) runPlan(ref, env, stack string, in planInput, p *principal, don
 	if err := s.store.FinishPlan(ctx, ref, res, e); err != nil {
 		s.log.Error("record the end of a plan", "plan", ref, "err", err)
 		const msg = "the control database could not record the plan; the server's log has the error"
-		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, NoRefresh: res.NoRefresh, Text: "writ: " + msg + "\n"}
+		failed := control.PlanResult{Status: control.Failed, MadeAt: res.MadeAt, SourceDigest: res.SourceDigest, Merge: res.Merge, NoRefresh: res.NoRefresh, PreviewEnv: res.PreviewEnv, Text: "writ: " + msg + "\n"}
 		failed.Document, _ = json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: []Diagnostic{{"error", string(diag.StateIO), msg}}})
 		e.Plan, e.Risks, e.Reason, e.Summary = ref, nil, string(control.Failed), planAuditSummary(failed)
 		// The first write may have spent its deadline. If this one fails
@@ -309,7 +309,7 @@ func (s *Server) planInfo(p control.Plan, viewer string) *PlanInfo {
 		Author: author, StartedBy: control.StartedByOf(author.Kind),
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
-		NoRefresh: p.NoRefresh, Yours: s.planIsYours(p, viewer),
+		NoRefresh: p.NoRefresh, PreviewProviderEnv: p.PreviewEnv, Yours: s.planIsYours(p, viewer),
 	}
 	if p.Merge.Number > 0 {
 		info.Merge = &PlanMergeInfo{

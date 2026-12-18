@@ -248,13 +248,13 @@ func (s *Server) readMasked(w http.ResponseWriter, r *http.Request, format strin
 		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not open the secret set of state version %d of %s@%s; see the server's log", version, stack, env)
 		return maskedState{}, false
 	}
-	vars, err := s.runVars(env)
+	secrets, err := s.envSecrets(env)
 	if err != nil {
 		s.log.Error("the run variables to mask a state", "request", req.id, "env", env, "err", err)
-		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not read the provider_env of env %s, which its mask needs; see the server's log", env)
+		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not read the provider_env or preview_provider_env of env %s, which its mask needs; see the server's log", env)
 		return maskedState{}, false
 	}
-	ck := stateReadKey{env: env, stack: stack, version: version, sha256: head.SHA256, secrets: secretsDigest(values(vars), set)}
+	ck := stateReadKey{env: env, stack: stack, version: version, sha256: head.SHA256, secrets: secretsDigest(secrets, set)}
 	if c, ok := s.reads.get(ck); ok {
 		return maskedState{env: env, stack: stack, version: head, state: c.state}, true
 	}
@@ -284,7 +284,7 @@ func (s *Server) readMasked(w http.ResponseWriter, r *http.Request, format strin
 		s.refuse(w, r, format, diag.Internal, http.StatusInternalServerError, "writ serve could not unseal state version %d of %s@%s; see the server's log", v.Version, stack, env)
 		return maskedState{}, false
 	}
-	st, err := mask.New(slices.Concat(values(vars), set)).State(raw)
+	st, err := mask.New(slices.Concat(secrets, set)).State(raw)
 	if err != nil {
 		s.refuse(w, r, format, diag.State, http.StatusConflict, "the mask refused state version %d of %s@%s, so writ serve shows nothing of it: %v", v.Version, stack, env, err)
 		return maskedState{}, false

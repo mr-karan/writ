@@ -143,14 +143,16 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 	// A drift check plans the head writ serve polled, which no request
 	// chose.
 	var notAtHead string
-	if onDefault && kind != kindDrift && s.cfg.Envs[env].WithholdFromPreviews {
+	e := s.cfg.Envs[env]
+	if onDefault && kind != kindDrift && e.WithholdFromPreviews {
 		if notAtHead = s.atDefaultHead(ctx, in, stack, ts); notAtHead != "" {
 			onDefault = false
 		}
 	}
 	// A plan that fails before it runs is still a preview of the env, and
 	// no default-branch plan.
-	res.NoRefresh = !onDefault && !s.cfg.Dev && s.cfg.Envs[env].WithholdFromPreviews
+	withheld := !onDefault && !s.cfg.Dev && e.WithholdFromPreviews
+	res.NoRefresh, res.PreviewEnv = withheld && !e.PreviewRefresh(), withheld && e.PreviewProviderEnv != nil
 	run, err := s.startRun(ctx, runSpec{id: ref, env: env, stack: stack, kind: kind, commit: in.source.Commit, ts: ts, dir: in.dir, role: planRole, p: p, stateCreds: onS3,
 		preview: !onDefault, what: fmt.Sprintf("stack %s is an OpenTofu stack", stack)})
 	if err != nil {
@@ -201,7 +203,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 		res.Network = net.raw()
 		extra := egressDiagnostics(net, env, se.Stdout, se.Stderr)
 		if run.withheld {
-			extra = append(extra, withheldDiagnostic(env, ts.Imports))
+			extra = append(extra, withheldDiagnostic(env, run.previewEnv, run.noRefresh, ts.Imports))
 		}
 		return refusedTofu(res, se, m, onS3, extra), nil
 	}
@@ -227,7 +229,7 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 		res.Text += "\nRisk: data-loss. This plan deletes or replaces a stateful resource.\n"
 	}
 	if run.withheld {
-		res.Text += "\n" + noRefreshNote(env, notAtHead) + "\n"
+		res.Text += "\n" + withheldNote(env, run.previewEnv, run.noRefresh, notAtHead) + "\n"
 	}
 	res.Status = control.RefusedPlan
 	if !doc.Errored {
@@ -525,27 +527,62 @@ func (s *Server) atDefaultHead(ctx context.Context, in planInput, stack string, 
 	return ""
 }
 
-// noRefreshNote is the line of a withheld preview's text, with why, when
-// not "", a plan of the default branch is one.
-func noRefreshNote(env, why string) string {
-	note := "No refresh: env " + env + " sets preview_provider_env = false"
+// withheldSetting is env's setting that withheld its provider_env from a
+// preview, which got a preview_provider_env map's values when mapped, and
+// planned with -refresh=false when noRefresh.
+func withheldSetting(env string, mapped, noRefresh bool) string {
+	switch {
+	case !mapped:
+		return "env " + env + " sets preview_provider_env = false"
+	case noRefresh:
+		return "env " + env + " sets preview_provider_env with preview_refresh = false"
+	}
+	return "env " + env + " sets preview_provider_env"
+}
+
+// withheldNote is the line of a withheld preview's text, as
+// withheldSetting says, with why, when not "", a plan of the default
+// branch is one.
+func withheldNote(env string, mapped, noRefresh bool, why string) string {
+	note := "Preview credentials: "
+	if noRefresh {
+		note = "No refresh: "
+	}
+	note += withheldSetting(env, mapped, noRefresh)
 	if why != "" {
 		note += ", and " + why
 	}
-	return note + ", so this preview ran with -refresh=false and without the environment's provider_env. It compares the code with the stored state and shows no drift."
+	switch {
+	case !mapped:
+		return note + ", so this preview ran with -refresh=false and without the environment's provider_env. It compares the code with the stored state and shows no drift."
+	case noRefresh:
+		return note + ", so this preview ran with -refresh=false and with those values in place of the environment's provider_env. It compares the code with the stored state and shows no drift."
+	}
+	return note + ", so this preview ran with those values in place of the environment's provider_env."
 }
 
-// withheldDiagnostic says why a preview that ran without env's
-// provider_env may have failed: an import block reads the object it
-// imports even with -refresh=false, and a data source reads with the
-// provider's credentials.
-func withheldDiagnostic(env string, imports bool) Diagnostic {
-	if imports {
-		return Diagnostic{"warning", string(diag.Usage), fmt.Sprintf("env %s sets preview_provider_env = false, so this preview ran without the environment's provider_env. "+
-			"It may have failed because an import block reads the object it imports, which needs those credentials. The default branch's plan has them and imports the object once the change merges.", env)}
+// withheldDiagnostic says why a withheld preview, as withheldSetting
+// says, may have failed: an import block reads the object it imports
+// even with -refresh=false, a data source reads with the provider's
+// credentials, and a map's credentials can do less than provider_env's.
+func withheldDiagnostic(env string, mapped, noRefresh, imports bool) Diagnostic {
+	setting := withheldSetting(env, mapped, noRefresh)
+	var text string
+	switch {
+	case !mapped && imports:
+		text = setting + ", so this preview ran without the environment's provider_env. " +
+			"It may have failed because an import block reads the object it imports, which needs those credentials. The default branch's plan has them and imports the object once the change merges."
+	case !mapped:
+		text = setting + ", so this preview ran with -refresh=false and without the environment's provider_env. " +
+			"It may have failed because a data source needs those credentials. The default branch's plan has them."
+	case noRefresh:
+		text = setting + ", so this preview ran with -refresh=false and with those values in place of the environment's provider_env. " +
+			"It may have failed because a data source or an import block needs a credential the map leaves out. The default branch's plan has provider_env."
+	default:
+		text = setting + ", so this preview ran with those values in place of the environment's provider_env. " +
+			"It may have failed because they lack a permission the plan needs. The default branch's plan has provider_env."
 	}
-	return Diagnostic{"warning", string(diag.Usage), fmt.Sprintf("env %s sets preview_provider_env = false, so this preview ran with -refresh=false and without the environment's provider_env. "+
-		"It may have failed because a data source needs those credentials. The default branch's plan has them.", env)}
+	return Diagnostic{"warning", string(diag.Usage), text}
 }
 
 // instanceKeys matches a quoted instance key of an address, as OpenTofu

@@ -46,8 +46,9 @@ type decoder struct {
 	dir   string
 	src   []byte
 	diags diag.List
-	// previewOff is where each env sets preview_provider_env = false.
-	previewOff map[string]hclsyntax.Node
+	// previewSet is where each env sets preview_provider_env to false or
+	// a map.
+	previewSet map[string]hclsyntax.Node
 }
 
 func spanOf(r hcl.Range) diag.Span {

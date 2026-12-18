@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Added
+
+- `preview_provider_env` takes a map of `provider_env` names to files. A preview, which would otherwise get none of `provider_env`, gets the map's values and plans with refresh, so with a provider's read-only token, data sources and `import` blocks work in merge request plans. For a provider with no read-only token, map only the values that aren't its credential and set `preview_refresh = false`, and a preview plans with `-refresh=false`. A name the map leaves out is withheld as with `false`, and each map name must be in `provider_env`. Plans of the default branch's head, drift checks, and applies keep `provider_env`. Every run's mask learns the map's values. `GET /v1/plans/{id}` returns `"preview_provider_env": true` for such a preview, and `"no_refresh": true` with `preview_refresh = false`. Its text says which values it ran with, and a failed one gets a warning that names the setting. `GET /v1/config` adds `preview_provider_env_names` and `preview_refresh`, and `writ serve --check` prints both and warns under `egress_mode` `off` or `report`. Migration 0039 adds the `preview_env` column. See [Keep provider_env out of previews](docs/server/aws-credentials.md#keep-provider_env-out-of-previews).
+
 ## 0.2.6 - 2026-12-17
 
 ### Changed

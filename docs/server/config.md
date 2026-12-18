@@ -219,7 +219,8 @@ See [AWS roles, credentials, and S3 state](aws-credentials.md), [Run isolation a
 | `stack_roles` | Optional repeated block: `stacks` (list of [stack patterns](#stack-patterns), required), `plan_role`, and `apply_role`. A stack takes the roles of the first block, in config order, that matches it, and the env's roles when none does. A block must set each role the env sets ([Per-stack roles](aws-credentials.md#per-stack-roles)). |
 | `s3_endpoints` | Optional list of custom `https://` (or loopback `http://`) endpoint URLs allowed in `backend "s3"`. |
 | `provider_env` | Optional map of environment variable names to secret file paths (read and masked per run; refuses `AWS_*`, `TF_*` except `TF_VAR_*`, `PLUGIN_*`, `WRIT_*`, `HOME`, `TMPDIR`). |
-| `preview_provider_env` | Optional `true` or `false`. Default `true`. With `false`, a plan gets `provider_env` only when it's of the default branch and its stack sources match those at the branch's head; any other plan is a `preview` that runs `tofu plan -refresh=false` and gets none of `provider_env`, except an empty value for a `TF_VAR_*` name whose variable has no default and takes a string. Drift checks keep `provider_env` and refresh, and `plan_role` is unchanged. Use it with `egress_mode = "enforce"`. See [Keep provider_env out of previews](aws-credentials.md#keep-provider_env-out-of-previews). |
+| `preview_provider_env` | Optional `true`, `false`, or a map of `provider_env` names to secret file paths. Default `true`. With `false` or a map, a plan gets `provider_env` only when it's of the default branch and its stack sources match those at the branch's head; any other plan is a `preview` that gets none of `provider_env`. With `false`, a preview runs `tofu plan -refresh=false` and gets only an empty value for a `TF_VAR_*` name whose variable has no default and takes a string. With a map, a preview gets the map's values, refreshes unless `preview_refresh = false`, and gets that empty value for a `provider_env` name the map leaves out. Each map name must be in `provider_env`. Drift checks keep `provider_env` and refresh, and `plan_role` is unchanged. Use it with `egress_mode = "enforce"`. See [Keep provider_env out of previews](aws-credentials.md#keep-provider_env-out-of-previews). |
+| `preview_refresh` | Optional `true` or `false`, with a `preview_provider_env` map. Default `true`. With `false`, a preview runs `tofu plan -refresh=false`, for a provider that can't read with the map's values. |
 | `egress` | Optional list of allowed `HOST`, `*.DOMAIN` (subdomains only, >= 2 labels), or IP/IPv6 with optional `:PORT` (default `443`) under `egress_mode` `report`/`enforce`. |
 
 ## forge and repo
@@ -299,7 +300,15 @@ Host-side Rego directories loaded at startup (never from stack commits). See [Po
 
 ## What writ serve --check refuses and warns on
 
-`--check` prints the current key path for each environment and indicates when there are previous keys. It prints a line for each environment that sets `preview_provider_env = false`.
+`--check` prints the current key path for each environment and indicates when there are previous keys. It prints a line for each environment that sets `preview_provider_env` to `false` or a map, with the map's names:
+
+```
+env netbird preview_provider_env sets NB_PAT, TF_VAR_region: a preview gets these in place of its provider_env and plans with refresh
+env nomad preview_provider_env = false: a preview gets none of its provider_env and plans with -refresh=false
+env nomad-acl preview_provider_env sets TF_VAR_oidc_client_id, TF_VAR_oidc_client_secret: a preview gets these in place of its provider_env and plans with -refresh=false
+```
+
+_Printed by `TestServeCheckPreviewProviderEnv` on 2026-12-18._
 
 When `state_key` is set or `previous_state_keys` contains any keys, startup and `--check` require readable, valid current and previous key files.
 
@@ -314,7 +323,8 @@ When `state_key` is set or `previous_state_keys` contains any keys, startup and 
 - Invalid stack patterns and `override` or `adopt` grants to a CI team.
 - A `stack_roles` block without `stacks`, without a role, or missing a role its env sets; a `stack_roles` pattern that an earlier one covers (the same pattern, any pattern after `**`, or a stack name after a pattern that matches it).
 - `aws.session` outside `15m` to `12h`, or `aws.session_tags` that isn't `true` or `false`.
-- `env.preview_provider_env` that isn't `true` or `false`.
+- `env.preview_provider_env` that isn't `true`, `false`, or a map; an empty map; or a map name that isn't in the environment's `provider_env`.
+- `env.preview_refresh` that isn't `true` or `false`; `preview_refresh = true` with `preview_provider_env = false`; or `preview_refresh = false` without a `preview_provider_env` map.
 
 `--check` warns on:
 
@@ -323,5 +333,5 @@ When `state_key` is set or `previous_state_keys` contains any keys, startup and 
 - Missing `provider_uids`; distinct issuer identities pointing to the same host.
 - `env.egress` or `provider_registries` set while `egress_mode = "off"`.
 - `notify` subscribing to `drift` while drift checks are off.
-- `env.preview_provider_env = false` under `egress_mode` `off` or `report`, where a preview can send what it reads from the stack's state to any host.
+- `env.preview_provider_env` set to `false` or a map under `egress_mode` `off` or `report`, where a preview can send what it reads from the stack's state, and a map's credentials, to any host.
 - Unenforceable cgroup run limits or unavailable seccomp filter ([Run isolation and egress](run-isolation.md#configure-per-step-resource-limits)).

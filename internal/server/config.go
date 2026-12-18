@@ -313,7 +313,7 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 			d.errorf(key, "environment name %q must be lowercase letters, digits, _ and -", name)
 		}
 		r, many := d.body(blk.Body, "env "+name, shape{
-			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "preview_provider_env", "egress"},
+			attrs: []string{"key", "plan_role", "apply_role", "s3_endpoints", "provider_env", "preview_provider_env", "preview_refresh", "egress"},
 			lists: []string{"stack_roles"},
 		})
 		env := Env{Name: name}
@@ -355,18 +355,9 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 			}
 		}
 		if x, ok := r["preview_provider_env"]; ok {
-			switch d.literal(x.value) {
-			case "true":
-			case "false":
-				env.WithholdFromPreviews = true
-				if d.previewOff == nil {
-					d.previewOff = map[string]hclsyntax.Node{}
-				}
-				d.previewOff[name] = x.value
-			default:
-				d.errorf(x.value, "env %s: preview_provider_env must be true or false", name)
-			}
+			d.previewProviderEnv(&env, x.value)
 		}
+		d.previewRefresh(&env, r)
 		if x, ok := r["egress"]; ok {
 			env.Egress = d.strs(x.value, "egress of env "+name)
 			var err error
@@ -375,6 +366,73 @@ func (d *decoder) envs(bs []*hclsyntax.Block, cfg *Config) {
 			}
 		}
 		cfg.Envs[name] = env
+	}
+}
+
+// previewProviderEnv reads an env's preview_provider_env: true, false,
+// or a map of names of the env's provider_env to the files of the values
+// a preview gets in their place.
+func (d *decoder) previewProviderEnv(env *Env, x hclsyntax.Node) {
+	name := env.Name
+	if _, ok := x.(*hclsyntax.ObjectConsExpr); ok {
+		env.PreviewProviderEnv = map[string]string{}
+		fields := d.object(x, "preview_provider_env of env "+name)
+		if len(fields) == 0 {
+			d.errorf(x, "env %s: preview_provider_env = {} gives a preview no credential and still refreshes; set it to false, or map a name of provider_env to a read-only credential's file", name)
+		}
+		for v, vf := range fields {
+			if !envVarRE.MatchString(v) {
+				d.errorf(vf.key, "preview_provider_env name %q is not an environment variable name", v)
+			} else if why := reservedProviderEnv(v); why != "" {
+				d.errorf(vf.key, "preview_provider_env name %s %s", v, why)
+			} else if _, ok := env.ProviderEnv[v]; !ok {
+				d.errorf(vf.key, "env %s: preview_provider_env name %s is not in provider_env, whose values it replaces in a preview", name, v)
+			}
+			env.PreviewProviderEnv[v] = d.path(vf.value, "preview_provider_env."+v)
+		}
+	} else {
+		switch d.literal(x) {
+		case "true":
+			return
+		case "false":
+		default:
+			d.errorf(x, "env %s: preview_provider_env must be true, false, or an object { NAME = FILE }", name)
+			return
+		}
+	}
+	env.WithholdFromPreviews = true
+	if d.previewSet == nil {
+		d.previewSet = map[string]hclsyntax.Node{}
+	}
+	d.previewSet[name] = x
+}
+
+// previewRefresh reads an env's preview_refresh, which a
+// preview_provider_env map takes: true by default, or false for a
+// provider that cannot refresh with the map's values. preview_provider_env
+// = false always plans a preview with -refresh=false, and true gives a
+// preview provider_env, which it refreshes with.
+func (d *decoder) previewRefresh(env *Env, r map[string]field) {
+	x, ok := r["preview_refresh"]
+	if !ok {
+		return
+	}
+	var refresh bool
+	switch d.literal(x.value) {
+	case "true":
+		refresh = true
+	case "false":
+	default:
+		d.errorf(x.value, "env %s: preview_refresh must be true or false", env.Name)
+		return
+	}
+	switch {
+	case env.PreviewProviderEnv != nil:
+		env.NoPreviewRefresh = !refresh
+	case env.WithholdFromPreviews && refresh:
+		d.errorf(x.value, "env %s: preview_refresh = true needs preview_provider_env to be a map: with false, a preview has no credential to refresh with", env.Name)
+	case !env.WithholdFromPreviews && !refresh:
+		d.errorf(x.value, "env %s: preview_refresh = false needs preview_provider_env to be a map: with true, a preview gets provider_env and refreshes", env.Name)
 	}
 }
 
@@ -436,13 +494,18 @@ func (d *decoder) egress(top map[string]field, cfg *Config) {
 
 // previewEgress warns of each env that keeps provider_env from previews
 // while egress_mode lets a run reach any host: a preview still reads the
-// stack's state, which can hold a secret, and can send it out.
+// stack's state, which can hold a secret, and the values of a
+// preview_provider_env map, and can send them out.
 func (d *decoder) previewEgress(cfg *Config) {
 	if cfg.EgressMode == egress.Enforce {
 		return
 	}
-	for _, name := range slices.Sorted(maps.Keys(d.previewOff)) {
-		d.warnf(d.previewOff[name], "env %s sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
+	for _, name := range slices.Sorted(maps.Keys(d.previewSet)) {
+		if cfg.Envs[name].PreviewProviderEnv != nil {
+			d.warnf(d.previewSet[name], "env %s sets preview_provider_env to a map under egress_mode %s, so a preview's code can send its values, and what it reads from the stack's state, to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
+			continue
+		}
+		d.warnf(d.previewSet[name], "env %s sets preview_provider_env = false under egress_mode %s, so a preview's code can still send what it reads from the stack's state to any host; set egress_mode = \"enforce\"", name, cfg.EgressMode)
 	}
 }
 

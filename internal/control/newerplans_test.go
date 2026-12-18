@@ -22,7 +22,7 @@ func (l *lifecycle) refPlan(stack, ref string, at time.Time) control.Plan {
 // commitPlan is refPlan of commit.
 func (l *lifecycle) commitPlan(stack, ref, commit string, at time.Time) control.Plan {
 	l.t.Helper()
-	return l.madePlan(stack, ref, commit, at, false)
+	return l.madePlan(stack, ref, commit, at, nil)
 }
 
 // noRefreshPlan is commitPlan of a preview that ran with -refresh=false
@@ -30,11 +30,19 @@ func (l *lifecycle) commitPlan(stack, ref, commit string, at time.Time) control.
 // makes one.
 func (l *lifecycle) noRefreshPlan(stack, ref, commit string, at time.Time) control.Plan {
 	l.t.Helper()
-	return l.madePlan(stack, ref, commit, at, true)
+	return l.madePlan(stack, ref, commit, at, func(r *control.PlanResult) { r.NoRefresh = true })
 }
 
-// madePlan is commitPlan, or noRefreshPlan when noRefresh is set.
-func (l *lifecycle) madePlan(stack, ref, commit string, at time.Time, noRefresh bool) control.Plan {
+// previewEnvPlan is commitPlan of a preview that ran with the env's
+// preview_provider_env in place of provider_env, as a map makes one.
+func (l *lifecycle) previewEnvPlan(stack, ref, commit string, at time.Time) control.Plan {
+	l.t.Helper()
+	return l.madePlan(stack, ref, commit, at, func(r *control.PlanResult) { r.PreviewEnv = true })
+}
+
+// madePlan is commitPlan, or, when withhold is not nil, a preview it
+// marks.
+func (l *lifecycle) madePlan(stack, ref, commit string, at time.Time, withhold func(*control.PlanResult)) control.Plan {
 	l.t.Helper()
 	ctx := context.Background()
 	l.n++
@@ -45,8 +53,9 @@ func (l *lifecycle) madePlan(stack, ref, commit string, at time.Time, noRefresh 
 	}
 	res := control.PlanResult{ID: fmt.Sprintf("%032x", l.n), Status: control.Ready, MadeAt: at, ExpiresAt: at.Add(24 * time.Hour), Risks: []string{"create"}, Changes: 1,
 		Saved: []byte("sealed saved plan"), Tofu: &control.TofuPlan{}}
-	if noRefresh {
-		res.Status, res.Saved, res.NoRefresh = control.Preview, nil, true
+	if withhold != nil {
+		res.Status, res.Saved = control.Preview, nil
+		withhold(&res)
 	}
 	if err := l.s.FinishPlan(ctx, p.Ref, res, l.entry("plan")); err != nil {
 		l.t.Fatal(err)
@@ -136,18 +145,25 @@ func TestNewerPlansAgree(t *testing.T) {
 			t.Errorf("NewerPlans of no plan: %v, %v", none, err)
 		}
 
-		// A preview of main that ran without provider_env and refresh
-		// replaces no plan of main, so the head plan before it stays
-		// applicable and hide_stale keeps it.
-		head := l.refPlan("vpc", main, t0.Add(10*time.Minute))
-		preview := l.noRefreshPlan("vpc", main, strings.Repeat("c", 40), t0.Add(11*time.Minute))
-		if !preview.NoRefresh || preview.ID == "" {
-			t.Fatalf("the preview: no_refresh %v, id %q", preview.NoRefresh, preview.ID)
+		// A preview of main that ran without provider_env, with no
+		// refresh or with preview_provider_env's values, replaces no plan
+		// of main, so the head plan before it stays applicable and
+		// hide_stale keeps it.
+		for i, stack := range []string{"vpc", "dns-zone"} {
+			head := l.refPlan(stack, main, t0.Add(10*time.Minute))
+			made := l.noRefreshPlan
+			if i == 1 {
+				made = l.previewEnvPlan
+			}
+			preview := made(stack, main, strings.Repeat("c", 40), t0.Add(11*time.Minute))
+			if !preview.Withheld() || preview.NoRefresh == preview.PreviewEnv || preview.ID == "" {
+				t.Fatalf("the preview of %s: no_refresh %v, preview_env %v, id %q", stack, preview.NoRefresh, preview.PreviewEnv, preview.ID)
+			}
+			if got, err := s.NewerPlans(ctx, []control.Plan{head}, map[string]string{head.Ref: main}); err != nil || got[head.Ref] != "" {
+				t.Fatalf("the plan newer than main's head plan of %s: %v, %v; want none", stack, got, err)
+			}
+			hideStaleAgrees(t, s, t0.Add(time.Hour))
 		}
-		if got, err := s.NewerPlans(ctx, []control.Plan{head}, map[string]string{head.Ref: main}); err != nil || got[head.Ref] != "" {
-			t.Fatalf("the plan newer than main's head plan of vpc: %v, %v; want none", got, err)
-		}
-		hideStaleAgrees(t, s, t0.Add(time.Hour))
 	})
 }
 

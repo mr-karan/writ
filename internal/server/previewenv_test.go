@@ -410,13 +410,19 @@ func TestConfigPreviewProviderEnv(t *testing.T) {
 	if r.status != http.StatusOK || json.Unmarshal(r.body, &doc) != nil {
 		t.Fatalf("GET /v1/config: %d %s", r.status, r.body)
 	}
-	if len(doc.Envs) != 1 || doc.Envs[0] != (server.EnvInfo{Name: "prod", PreviewProviderEnv: false}) || !strings.Contains(string(r.body), `"preview_provider_env":false`) {
-		t.Fatalf("envs %+v\n%s", doc.Envs, r.body)
+	if !strings.Contains(string(r.body), `{"name":"prod","preview_provider_env":false,"preview_refresh":false}`) {
+		t.Fatalf("GET /v1/config of an env that sets preview_provider_env = false:\n%s", r.body)
 	}
-	f = previewEnvFixture(t, &fakeTofu{}, "")
-	r = f.do("GET", "/v1/config", admin(f), nil)
-	if !strings.Contains(string(r.body), `{"name":"prod","preview_provider_env":true}`) {
-		t.Fatalf("GET /v1/config of an env that leaves preview_provider_env out:\n%s", r.body)
+	for _, tc := range []struct{ setting, want string }{
+		{"", `{"name":"prod","preview_provider_env":true,"preview_refresh":true}`},
+		{readSetting(t), `{"name":"prod","preview_provider_env":false,"preview_provider_env_names":["NOMAD_TOKEN","TF_VAR_region"],"preview_refresh":true}`},
+		{valuesCase(t).setting, `{"name":"prod","preview_provider_env":false,"preview_provider_env_names":["TF_VAR_note"],"preview_refresh":false}`},
+	} {
+		f = previewEnvFixture(t, &fakeTofu{}, tc.setting)
+		r = f.do("GET", "/v1/config", admin(f), nil)
+		if !strings.Contains(string(r.body), tc.want) || strings.Contains(string(r.body), t.TempDir()[:8]+"/") && strings.Contains(string(r.body), "nomad_read") {
+			t.Fatalf("GET /v1/config of an env with %q:\n%s\nwant %s", tc.setting, r.body, tc.want)
+		}
 	}
 }
 
@@ -565,5 +571,245 @@ notify "alerts" {
 				t.Fatalf("the head's plan is %s with newer plan %q, want ready with none", got.Plan.Status, got.Plan.NewerPlan)
 			}
 		})
+	}
+}
+
+const (
+	nomadReadToken = "canary-nomad-read-token-7c21"
+	previewRegion  = "eu-central-1"
+)
+
+// readSetting is a preview_provider_env map for previewEnvFixture: a
+// read-only NOMAD_TOKEN, and a region of its own.
+func readSetting(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	token, region := filepath.Join(dir, "nomad_read"), filepath.Join(dir, "region_read")
+	if err := os.WriteFile(token, []byte(nomadReadToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(region, []byte(previewRegion+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("preview_provider_env = { NOMAD_TOKEN = %q, TF_VAR_region = %q }", token, region)
+}
+
+// readPreview is what a preview of app gets with readSetting: the map's
+// values, and what a withheld preview gets of the names the map leaves out.
+var readPreview = []string{"NOMAD_TOKEN=" + nomadReadToken, "TF_VAR_region=" + previewRegion, "TF_VAR_extra=", "TF_VAR_note="}
+
+// mapCase is a preview_provider_env map in previewEnvFixture's env prod:
+// its setting, what a preview of app gets, whether it plans with
+// -refresh=false, the line its text ends with, and the value of the map
+// that a canary plan prints.
+type mapCase struct {
+	setting   string
+	creds     []string
+	noRefresh bool
+	note      string
+	canary    string
+}
+
+// plan is canaryPlan with the canary of mc in its output too, so a mask
+// that did not learn it would keep it.
+func (mc mapCase) plan() (tofu.Plan, error) {
+	p, _ := canaryPlan()
+	p.JSON = []byte(strings.Replace(string(p.JSON), nomadToken, nomadToken+" "+mc.canary, 1))
+	return p, nil
+}
+
+// readCase is a read-only token that refreshes, as for a provider with a
+// read-only role.
+func readCase(t *testing.T) mapCase {
+	return mapCase{readSetting(t), readPreview, false,
+		"Preview credentials: env prod sets preview_provider_env, so this preview ran with those values in place of the environment's provider_env.", nomadReadToken}
+}
+
+// previewNoteValue is the value valuesCase maps TF_VAR_note to.
+const previewNoteValue = "canary-preview-note-5d0e"
+
+// valuesCase is a map of a variable that is no credential, and
+// preview_refresh = false, as for a provider with no read-only token: the
+// preview gets TF_VAR_note's value, "" for TF_VAR_extra, which the map
+// leaves out, and no NOMAD_TOKEN.
+func valuesCase(t *testing.T) mapCase {
+	t.Helper()
+	note := filepath.Join(t.TempDir(), "note")
+	if err := os.WriteFile(note, []byte(previewNoteValue+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return mapCase{fmt.Sprintf("preview_provider_env = { TF_VAR_note = %q }\n  preview_refresh = false", note), []string{"TF_VAR_note=" + previewNoteValue, "TF_VAR_extra="}, true,
+		"No refresh: env prod sets preview_provider_env with preview_refresh = false, so this preview ran with -refresh=false and with those values in place of the environment's provider_env. It compares the code with the stored state and shows no drift.",
+		previewNoteValue}
+}
+
+// checkMapPlan holds a plan of an env with the map of mc: a preview ran
+// with the map's values, refreshed or not as mc says, says so in its
+// text, no_refresh, and preview_provider_env, and a plan of the default
+// branch's head ran with the env's provider_env and a refresh. Neither
+// the read-only token nor a provider_env value is served.
+func checkMapPlan(t *testing.T, f *fixture, runner *fakeTofu, mc mapCase, p server.RemotePlan, tok string, preview bool, why string) {
+	t.Helper()
+	runner.mu.Lock()
+	stacks := slices.Clone(runner.stacks)
+	runner.mu.Unlock()
+	if len(stacks) != 1 {
+		t.Fatalf("%d runs, want 1", len(stacks))
+	}
+	s := stacks[0]
+	if s.NoRefresh != (preview && mc.noRefresh) {
+		t.Fatalf("the plan ran with -refresh=false: %v, want %v", s.NoRefresh, preview && mc.noRefresh)
+	}
+	if preview && !slices.Equal(s.Creds, mc.creds) {
+		t.Fatalf("the preview's credentials %q, want %q", s.Creds, mc.creds)
+	}
+	if !preview && (envValue(s.Creds, "NOMAD_TOKEN") != nomadToken || envValue(s.Creds, "TF_VAR_extra") != tofuEnvSecret || envValue(s.Creds, "TF_VAR_region") != "ap-south-1") {
+		t.Fatalf("the plan's credentials %q, want the env's provider_env", s.Creds)
+	}
+	note := mc.note
+	if why != "" {
+		setting, ran, _ := strings.Cut(note, ", so ")
+		note = setting + ", and " + why + ", so " + ran
+	}
+	if got := strings.Contains(p.Text, note); got != preview || strings.Contains(p.Text, noRefresh) {
+		t.Errorf("the plan's text has %q: %v, want %v\n%s", note, got, preview, p.Text)
+	}
+	got := f.do("GET", "/v1/plans/"+p.Plan.Ref, tok, nil)
+	var doc struct {
+		Plan map[string]any `json:"plan"`
+	}
+	if got.status != http.StatusOK || json.Unmarshal(got.body, &doc) != nil {
+		t.Fatalf("GET the plan: %d %s", got.status, got.body)
+	}
+	mapped, _ := doc.Plan["preview_provider_env"].(bool)
+	noRefresh, _ := doc.Plan["no_refresh"].(bool)
+	if mapped != preview || noRefresh != (preview && mc.noRefresh) {
+		t.Errorf("the plan's preview_provider_env is %v and no_refresh %v, want %v and %v", doc.Plan["preview_provider_env"], doc.Plan["no_refresh"], preview, preview && mc.noRefresh)
+	}
+	for _, secret := range []string{tofuEnvSecret, nomadToken, mc.canary} {
+		if strings.Contains(string(got.body), secret) || strings.Contains(p.Text, secret) {
+			t.Errorf("the plan holds %s, which its mask must know:\n%s", secret, got.body)
+		}
+	}
+}
+
+// An env whose preview_provider_env is a map gives a merge request's
+// plan the map's values in place of its provider_env, and an empty
+// value for each TF_VAR_ variable the map leaves out that the stack needs
+// as a string. tofu refreshes unless preview_refresh = false. A plan of
+// the default branch's head gets the env's provider_env and refreshes.
+// The masks of both know every value.
+func TestPreviewProviderEnvMap(t *testing.T) {
+	t.Parallel()
+	for _, mc := range []struct {
+		name string
+		mc   func(*testing.T) mapCase
+	}{{"read-only token", readCase}, {"values and no refresh", valuesCase}} {
+		for _, tc := range []struct {
+			name, branch, status string
+			preview              bool
+		}{
+			{"preview", "add-cert", "preview", true},
+			{"default branch", "main", "ready", false},
+		} {
+			t.Run(mc.name+", "+tc.name, func(t *testing.T) {
+				c := mc.mc(t)
+				runner := &fakeTofu{plan: c.plan}
+				f := previewEnvFixture(t, runner, c.setting)
+				p, tok := f.planCommit(previewFiles(), tc.branch)
+				if p.Plan.Status != tc.status {
+					t.Fatalf("plan of %s: %s, want %s\n%s", tc.branch, p.Plan.Status, tc.status, p.Text)
+				}
+				checkMapPlan(t, f, runner, c, p, tok, tc.preview, "")
+			})
+		}
+	}
+}
+
+// A plan of an older commit of the default branch, in an env whose
+// preview_provider_env is a map, is a preview with the map's values
+// when main reverted its code since, and never applies.
+func TestPreviewProviderEnvMapOlderCommit(t *testing.T) {
+	t.Parallel()
+	for name, mc := range map[string]func(*testing.T) mapCase{"read-only token": readCase, "values and no refresh": valuesCase} {
+		t.Run(name, func(t *testing.T) {
+			c := mc(t)
+			runner := &fakeTofu{plan: c.plan}
+			f := previewEnvFixture(t, runner, c.setting)
+			older := f.gitlab.Commit(4242, "main", withFiles(map[string]string{"infra/app/read.tf": "# reads the token\n"}))
+			f.gitlab.Commit(4242, "main", previewFiles())
+			p := personPlan(t, f, older)
+			if p.Plan.Status != "preview" {
+				t.Fatalf("plan of %s on main: %s, want preview\n%s", older, p.Plan.Status, p.Text)
+			}
+			checkMapPlan(t, f, runner, c, p, f.person("3003", "infra_mr"), true, "stack app's sources at this commit differ from the default branch's head")
+			if rr := f.do("POST", "/v1/runs", f.person("2002", "infra_mr"), runRequest(runPlanID(p.Plan.ID))); rr.status == http.StatusAccepted {
+				t.Fatalf("an apply of the preview began: %s", rr.body)
+			}
+		})
+	}
+}
+
+// A preview that ran with a preview_provider_env map, and that OpenTofu
+// refuses, says why it may have failed: the map's credentials may lack a
+// permission, or, with no refresh, a data source or an import block may
+// need a credential the map leaves out.
+func TestPreviewProviderEnvMapRefused(t *testing.T) {
+	t.Parallel()
+	step := &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Forbidden"}}` + "\n")}
+	for _, tc := range []struct {
+		name string
+		mc   func(*testing.T) mapCase
+		want string
+	}{
+		{"read-only token", readCase, "warning: env prod sets preview_provider_env, so this preview ran with those values in place of the environment's provider_env. " +
+			"It may have failed because they lack a permission the plan needs. The default branch's plan has provider_env.\n"},
+		{"values and no refresh", valuesCase, "warning: env prod sets preview_provider_env with preview_refresh = false, so this preview ran with -refresh=false and with those values in place of the environment's provider_env. " +
+			"It may have failed because a data source or an import block needs a credential the map leaves out. The default branch's plan has provider_env.\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeTofu{plan: func() (tofu.Plan, error) { return tofu.Plan{}, step }}
+			f := previewEnvFixture(t, runner, tc.mc(t).setting)
+			p, _ := f.planCommit(previewFiles(), "add-cert")
+			if p.Plan.Status != "refused" || !strings.Contains(p.Text, "error: Forbidden\n") || !strings.Contains(p.Text, tc.want) || strings.Contains(p.Text, "preview_provider_env = false") {
+				t.Fatalf("plan %s, want refused with %q:\n%s", p.Plan.Status, tc.want, p.Text)
+			}
+		})
+	}
+}
+
+// previewMap sets preview_provider_env in env prod to a map of
+// TF_VAR_extra to file.
+func previewMap(file string) func(*server.Options) {
+	return func(o *server.Options) {
+		e := o.Config.Envs["prod"]
+		e.WithholdFromPreviews, e.PreviewProviderEnv = true, map[string]string{"TF_VAR_extra": file}
+		o.Config.Envs["prod"] = e
+	}
+}
+
+// A drift check in an env whose preview_provider_env is a map keeps the
+// env's provider_env and refreshes.
+func TestPreviewProviderEnvMapDrift(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "extra_read")
+	if err := os.WriteFile(file, []byte("read-only"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeTofu{}
+	f := driftFixtureSetup(t, controltest.Default(), runner, nil, previewMap(file))
+	runner.mu.Lock()
+	runner.plan = driftPlan(false)
+	runner.mu.Unlock()
+	n := runner.plans()
+	f.srv.LookForDrift(time.Hour)
+	if got := runner.planned(n); !slices.Equal(got, []string{"app"}) {
+		t.Fatalf("the look planned %v, want app", got)
+	}
+	runner.mu.Lock()
+	s := runner.stacks[n]
+	runner.mu.Unlock()
+	if envValue(s.Creds, "TF_VAR_extra") != tofuEnvSecret || s.NoRefresh {
+		t.Fatalf("the drift check's credentials %q and no-refresh %v; want the env's provider_env and a refresh", s.Creds, s.NoRefresh)
 	}
 }

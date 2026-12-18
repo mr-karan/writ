@@ -241,7 +241,7 @@ func (s *Store) MergeRequestPlanDetails(ctx context.Context, refs []string) (map
 		COALESCE((SELECT m.moved_to FROM state_moves m WHERE m.env = p.env AND m.stack = p.stack), ''),
 		COALESCE((SELECT n.id FROM plans n WHERE n.env = p.env AND n.stack = p.stack AND n.ref <> p.ref
 			AND n.id IS NOT NULL AND n.seq > p.seq
-			AND (p.source_ref = '' OR n.repo = p.repo AND n.source_ref = p.source_ref AND n.no_refresh = 0 AND ` + newerCommit + `)
+			AND (p.source_ref = '' OR n.repo = p.repo AND n.source_ref = p.source_ref AND n.no_refresh = 0 AND n.preview_env = 0 AND ` + newerCommit + `)
 			ORDER BY n.seq DESC LIMIT 1), ''),
 		COALESCE((SELECT r.id FROM runs r WHERE r.env = p.env AND r.stack = p.stack AND r.plan_id <> COALESCE(p.id, '')
 			AND (r.ended_at IS NULL OR r.ended_at >= p.requested_at)

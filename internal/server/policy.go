@@ -136,7 +136,7 @@ func (s *Server) applyPolicy(ctx context.Context, plan control.Plan, p *principa
 // plan read. A policy can build a past secret that the state keeps where
 // nothing marks it, and only that set names it.
 func (s *Server) applyPointMask(ctx context.Context, plan control.Plan) (*mask.Mask, error) {
-	vars, err := s.runVars(plan.Env)
+	secrets, err := s.envSecrets(plan.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +167,7 @@ func (s *Server) applyPointMask(ctx context.Context, plan control.Plan) (*mask.M
 	if err != nil {
 		return nil, err
 	}
-	return mask.New(append(values(vars), learned...)), nil
+	return mask.New(append(secrets, learned...)), nil
 }
 
 func policyActor(p *principal) policy.Actor {

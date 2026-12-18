@@ -590,7 +590,7 @@ func (s *Server) batchApplyVerdict(rp control.Repo, p control.Plan, d control.Pl
 		return planStatusVerdict(p)
 	}
 	if p.Status == control.Preview {
-		if !onDefaultBranch(p.Source, rp.DefaultBranch) || p.NoRefresh {
+		if !onDefaultBranch(p.Source, rp.DefaultBranch) || p.Withheld() {
 			return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict,
 				"This plan is a preview of "+refWords(p.Source.Ref),
 				"Merge the change, then apply the default-branch plan.")
@@ -619,7 +619,7 @@ func (s *Server) batchApplyVerdict(rp control.Repo, p control.Plan, d control.Pl
 	if p.Tofu != nil && d.StateVersion != p.Tofu.StateVersion {
 		return stateMovedVerdict(p, "the state of "+p.Stack+"@"+p.Env+" moved after the plan was made")
 	}
-	if !onDefaultBranch(p.Source, rp.DefaultBranch) || p.NoRefresh {
+	if !onDefaultBranch(p.Source, rp.DefaultBranch) || p.Withheld() {
 		return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict,
 			"This plan is a preview of "+refWords(p.Source.Ref),
 			"Merge the change, then apply the default-branch plan.")
