@@ -38,6 +38,9 @@ const (
 	maxCommentStacks = 20
 	// maxCommentAddress bounds the runes of an address the comment shows.
 	maxCommentAddress = 120
+	// maxCommentError is the most of a failed plan's error a comment
+	// shows, in runes.
+	maxCommentError = 300
 )
 
 // writeBackName is the name a forge's write-back deliveries are recorded

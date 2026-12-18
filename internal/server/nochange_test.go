@@ -97,7 +97,7 @@ func TestNoChangePlan(t *testing.T) {
 
 		// A no-change plan cannot apply.
 		r := f.do("POST", "/v1/runs", f.person("3003", "infra_main"), runRequest(map[string]any{"plan": id}))
-		if want := "This plan changes no resource"; r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
+		if want := "This plan changes nothing"; r.status != http.StatusConflict || r.class() != "state" || !strings.Contains(string(r.body), want) {
 			t.Fatalf("an apply by id: %d %s", r.status, r.body)
 		}
 

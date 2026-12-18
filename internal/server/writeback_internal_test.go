@@ -274,3 +274,69 @@ func TestCommentMergeRequestLinkAndCut(t *testing.T) {
 		}
 	}
 }
+
+// TestPlanStatusSentences holds each status that no other verdict covers
+// to a sentence that says why the plan can't apply, ending with a period.
+func TestPlanStatusSentences(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[control.PlanStatus]string{
+		control.Planning:    "Writ is still creating this plan.",
+		control.Applying:    "This plan is being applied.",
+		control.Applied:     "This plan is already applied.",
+		control.RefusedPlan: "OpenTofu couldn't complete this plan.",
+		control.Failed:      "This plan failed.",
+		control.Rejected:    "This plan was rejected.",
+		control.NoChanges:   "This plan changes nothing.",
+		control.Expired:     "This plan expired. Plan again.",
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			if got := planStatusVerdict(control.Plan{Status: status}).Text(); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// TestCommentMergedJoinsSentences keeps a verdict and the comparison with
+// the reviewed plan two sentences on a merged plan's line.
+func TestCommentMergedJoinsSentences(t *testing.T) {
+	t.Parallel()
+	m := stackView{Stack: "app", Env: "prod", Status: control.NoChanges, Verdict: planStatusVerdict(control.Plan{Status: control.NoChanges}).ApplyVerdict,
+		Compare: compareWords(control.Plan{}, control.Plan{}, false)}
+	want := "- `app` in `prod`: This plan changes nothing. No plan of this stack was reviewed in this merge request.\n"
+	if got := renderComment(commentView{AfterMerge: true, Merged: []stackView{m}}); !strings.Contains(got, want) {
+		t.Errorf("comment\n%s\nlacks %q", got, want)
+	}
+}
+
+// TestPlanFailure holds a failed plan's comment to the first error that
+// says why, past the line that says how the step ended, and to the
+// warning of a withheld preview, which no other plan shows.
+func TestPlanFailure(t *testing.T) {
+	t.Parallel()
+	refusal := func(diags ...Diagnostic) json.RawMessage {
+		b, _ := json.Marshal(refusal{Format: "writ.plan.json/v2", Diagnostics: diags})
+		return b
+	}
+	step := Diagnostic{"error", "tofu-error", "tofu plan exited with code 1"}
+	missing := Diagnostic{"error", "tofu-error", "providers.tf:2:20: Missing required argument"}
+	withheld := withheldDiagnostic("prod", false, true, false)
+	for _, tc := range []struct {
+		name         string
+		p            control.Plan
+		err, warning string
+	}{
+		{"OpenTofu's error", control.Plan{Env: "prod", Document: refusal(step, missing, Diagnostic{"error", "tofu-error", "main.tf:1:1: second"})}, missing.Message, ""},
+		{"only the step's", control.Plan{Env: "prod", Document: refusal(step)}, step.Message, ""},
+		{"Writ's own", control.Plan{Env: "prod", Document: refusal(Diagnostic{"error", "state", "read the state version of app@prod: boom"})}, "read the state version of app@prod: boom", ""},
+		{"a withheld preview", control.Plan{Env: "prod", NoRefresh: true, Document: refusal(step, missing, withheld)}, missing.Message, withheld.Message},
+		{"the warning of another setting", control.Plan{Env: "prod", PreviewEnv: true, Document: refusal(step, missing, withheld)}, missing.Message, ""},
+		{"no document", control.Plan{Env: "prod"}, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err, warning := planFailure(tc.p); err != tc.err || warning != tc.warning {
+				t.Errorf("planFailure = %q, %q; want %q, %q", err, warning, tc.err, tc.warning)
+			}
+		})
+	}
+}

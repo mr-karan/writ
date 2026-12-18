@@ -477,3 +477,41 @@ func importPlan(n int) func() (tofu.Plan, error) {
 		return tofu.Plan{File: []byte("saved imports"), JSON: []byte(`{"format_version":"1.2","terraform_version":"1.13.9","resource_changes":[` + strings.Join(changes, ",") + `]}`)}, nil
 	}
 }
+
+// A merge request's plan that OpenTofu refused, or that failed, says why
+// in its comment: the first error, and, for a preview that ran without
+// the env's provider_env, the warning that says so.
+func TestWriteBackFailedPlan(t *testing.T) {
+	t.Parallel()
+	refused := func() (tofu.Plan, error) {
+		return tofu.Plan{}, &tofu.StepError{Step: "plan", Code: 1, Stdout: []byte(
+			`{"type":"diagnostic","diagnostic":{"severity":"error","summary":"Missing required argument","range":{"filename":"providers.tf","start":{"line":2,"column":20}}}}` + "\n")}
+	}
+	const head = "#### `app` in `prod`: OpenTofu couldn't complete this plan.\n\n"
+	const missing = " Error `providers.tf:2:20: Missing required argument`.\n\n"
+	const warning = "Warning: env prod sets preview&#95;provider&#95;env = false, so this preview ran with -refresh=false and without the environment's provider&#95;env. " +
+		"It may have failed because a data source needs those credentials. The default branch's plan has them.\n\n"
+	for _, tc := range []struct {
+		name     string
+		plan     func() (tofu.Plan, error)
+		setup    []func(*server.Options)
+		want     []string
+		withheld bool
+	}{
+		{"refused, with provider_env withheld", refused, []func(*server.Options){withholdPreviews}, []string{head, missing, warning}, true},
+		{"refused", refused, nil, []string{head, missing}, false},
+		{"failed", func() (tofu.Plan, error) { return tofu.Plan{}, fmt.Errorf("the runner lost its slot") }, nil,
+			[]string{"#### `app` in `prod`: This plan failed.\n\n", " Error `the runner lost its slot`.\n"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := &fakeTofu{plan: tc.plan}
+			f := writeBackFixture(t, runner, true, "", tc.setup...)
+			p, sha := f.mrPlanOf("add-provider", "needs a token", 42)
+			link := "[Plan](" + f.cfg.URL + "/ui/plans/" + p.Plan.Ref + ") of `" + sha[:8] + "`:"
+			note := f.waitNote(t, 42, append(tc.want, link)...)
+			if got := strings.Contains(note, "preview&#95;provider&#95;env"); got != tc.withheld {
+				t.Errorf("the note names preview_provider_env: %v, want %v\n%s", got, tc.withheld, note)
+			}
+		})
+	}
+}

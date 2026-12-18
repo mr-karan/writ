@@ -74,6 +74,9 @@ type stackView struct {
 	Compare string
 	// SkippedGate is set when the plan's job skipped the merge gate.
 	SkippedGate bool
+	// Error and Warning are why a plan that failed, or that OpenTofu
+	// refused, did, as planFailure says.
+	Error, Warning string
 }
 
 // runView is the run of a plan.
@@ -200,6 +203,9 @@ func (s *Server) newestViews(ctx context.Context, plans []control.Plan, runs map
 		seen[k] = true
 		v := stackView{Stack: p.Stack, Env: p.Env, Status: p.Status, ID: p.ID, URL: s.planLink(cmpOr(p.ID, p.Ref)), Commit: p.Source.Commit,
 			Policy: policyOutcome(p.Policy), Warnings: tofuWarnings(p.Text), DataLoss: slices.Contains(p.Risks, authz.RiskDataLoss), SkippedGate: skippedGate(p.Origin)}
+		if p.Status == control.Failed || p.Status == control.RefusedPlan && v.Policy != "denied" {
+			v.Error, v.Warning = planFailure(p)
+		}
 		if p.Tofu != nil {
 			v.Resources = planResources(p.Document)
 			if doc, ok := readPlanGuidance(p.Document); ok {
@@ -309,6 +315,9 @@ func renderComment(v commentView) string {
 	if len(v.Merged) > 0 {
 		for _, m := range v.Merged {
 			line := fmt.Sprintf("- %s in %s: %s", code(m.Stack), code(m.Env), mergedWords(m))
+			if m.Error != "" {
+				line += " " + errorWords(m.Error)
+			}
 			if m.DataLoss {
 				line += " Risk: `data-loss`."
 			}
@@ -341,12 +350,18 @@ func renderComment(v commentView) string {
 		if st.Resources != nil {
 			facts = append(facts, warningWords(st.Warnings))
 		}
+		if st.Error != "" {
+			facts = append(facts, errorWords(st.Error))
+		}
 		if len(facts) > 0 {
 			plan += ": " + strings.Join(facts, " ")
 		} else {
 			plan += "."
 		}
 		b.WriteString(plan + "\n\n")
+		if st.Warning != "" {
+			b.WriteString("Warning: " + commentSentence(st.Warning) + "\n\n")
+		}
 		if st.SkippedGate {
 			b.WriteString("Planned with `--skip-merge-gate`: the plan may include changes merged to the default branch that are not applied yet.\n\n")
 		}
@@ -469,6 +484,42 @@ func writeRemovals(b *strings.Builder, st stackView, source string) {
 		b.WriteByte('\n')
 	}
 	b.WriteByte('\n')
+}
+
+// planFailure is why plan p, which failed or which OpenTofu refused, did,
+// from its masked document: the first error after the first diagnostic,
+// which says how the step, or Writ, failed, or that one when no error
+// follows it; and the warning of a withheld preview.
+func planFailure(p control.Plan) (errText, warning string) {
+	var doc struct {
+		Diagnostics []Diagnostic `json:"diagnostics"`
+	}
+	if json.Unmarshal(p.Document, &doc) != nil {
+		return "", ""
+	}
+	withheld := withheldSetting(p.Env, p.PreviewEnv, p.NoRefresh) + ", so "
+	var errs []string
+	for _, d := range doc.Diagnostics {
+		switch {
+		case d.Severity == "error":
+			errs = append(errs, d.Message)
+		case p.Withheld() && warning == "" && strings.HasPrefix(d.Message, withheld):
+			warning = d.Message
+		}
+	}
+	switch len(errs) {
+	case 0:
+	case 1:
+		errText = errs[0]
+	default:
+		errText = errs[1]
+	}
+	return errText, warning
+}
+
+// errorWords is a plan's error as a comment shows it.
+func errorWords(text string) string {
+	return "Error " + code(clip(text, maxCommentError)) + "."
 }
 
 // markdownLink is text linked to u, or text alone when u is "".

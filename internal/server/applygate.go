@@ -55,10 +55,11 @@ type ApplyVerdict struct {
 func (v ApplyVerdict) Allowed() bool { return v.Reason == "" }
 
 func (v ApplyVerdict) Text() string {
+	text := strings.TrimSuffix(v.Sentence, ".") + "."
 	if v.Fix == "" {
-		return v.Sentence
+		return text
 	}
-	return v.Sentence + ". " + v.Fix
+	return text + " " + v.Fix
 }
 
 type applyCheck struct {
@@ -291,7 +292,7 @@ func planStatusVerdict(p control.Plan) applyCheck {
 		}
 		return c
 	case control.NoChanges:
-		return blockApply(ApplyNoChanges, diag.State, http.StatusConflict, "This plan changes no resource", "")
+		return blockApply(ApplyNoChanges, diag.State, http.StatusConflict, "This plan changes nothing", "")
 	case control.Preview:
 		return blockApply(ApplyNotDefaultBranch, diag.State, http.StatusConflict, "This plan is a preview of "+refWords(p.Source.Ref),
 			"Merge the change, then apply the default-branch plan.")
@@ -301,11 +302,29 @@ func planStatusVerdict(p control.Plan) applyCheck {
 			return policyVerdict(d, http.StatusConflict)
 		}
 	}
-	sentence := "This plan is " + string(p.Status)
-	if p.Status == control.Applied {
-		sentence = "This plan is already applied"
+	return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, statusSentence(p.Status), "")
+}
+
+// statusSentence says why a plan of status, which no other verdict
+// covers, can't apply. A plan is refused when OpenTofu reported an error,
+// or a policy denied it, which policyVerdict says, and failed when Writ
+// couldn't run OpenTofu or keep what it returned.
+func statusSentence(status control.PlanStatus) string {
+	switch status {
+	case control.Planning:
+		return "Writ is still creating this plan"
+	case control.Applying:
+		return "This plan is being applied"
+	case control.Applied:
+		return "This plan is already applied"
+	case control.RefusedPlan:
+		return "OpenTofu couldn't complete this plan"
+	case control.Failed:
+		return "This plan failed"
+	case control.Rejected:
+		return "This plan was rejected"
 	}
-	return blockApply(ApplyPlanStatus, diag.State, http.StatusConflict, sentence, "")
+	return "This plan's status is " + string(status)
 }
 
 func conflictVerdict(p control.Plan, conflict control.ApplyConflict) applyCheck {

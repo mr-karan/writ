@@ -59,7 +59,7 @@ Stacks whose plans change nothing share one line, each with a link to its plan. 
 | Superseded (newer plan) | `superseded: a newer plan replaced this one:` and link |
 | Superseded (state changed) | `superseded: the stack's state changed after this plan: re-run the writ-plan job on BRANCH` |
 | Expired | `expired: plans expire after 24h: re-run the writ-plan job on BRANCH` (uses `plan_ttl`) |
-| Failed or refused | `failed: fix the code and push`, or `refused by policy: fix the code and push` |
+| Failed or refused | `This plan failed.` or `OpenTofu couldn't complete this plan.`, the first error, and a warning when a preview ran without the environment's `provider_env`; `A policy denies this apply.` when a policy refused it |
 | Applied | `applied by NAME at TIME` and run link |
 | Apply failed | Open the run for the cause; choose **Retry** on transient failures |
 
