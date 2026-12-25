@@ -480,10 +480,10 @@ func (x *showcase) seed() map[string]string {
 	x.apply(merged.ID, true)
 	x.recommit("edge")
 	mr57FirstCommit := x.commit
-	x.ciPlanOf(merged, "GL1850001GL1850001GL185000", "7a10c4e95b3d4f02a6e8d1c35f9b2e47", "1850001", 57, "replica-count", true)
+	x.ciPlanOf(merged, "GL1850001GL1850001GL185000", "7a10c4e95b3d4f02a6e8d1c35f9b2e47", "1850001", 57, "replica-count")
 	x.recommit("edge")
 	mr57SecondCommit := x.commit
-	replaced := x.ciPlanOf(merged, "GL1850002GL1850002GL185000", "c93f5e1ab2d74c68905e3fa17d40b6e2", "1850002", 57, "replica-count", true)
+	replaced := x.ciPlanOf(merged, "GL1850002GL1850002GL185000", "c93f5e1ab2d74c68905e3fa17d40b6e2", "1850002", 57, "replica-count")
 	waiting := x.planOf(x.srv, "edge", server.DevEnv, "refs/heads/main", true)
 	reviewer.Close()
 
@@ -606,20 +606,21 @@ func (x *showcase) seed() map[string]string {
 }
 
 // ciPlan stores a pending plan that a CI job of merge request 42 of
-// acme/infra started, with the document and the source of plan from, as
-// writ serve stores a CI job's plan, and returns its id. A dev control
-// plane verifies no CI token, so the plan is written to the store.
+// acme/infra started, with the document of plan from, as writ serve
+// stores a CI job's plan, and returns its id. A dev control plane
+// verifies no CI token, so the plan is written to the store.
 func (x *showcase) ciPlan(from *server.PlanInfo) string {
 	x.t.Helper()
-	return x.ciPlanOf(from, "GL1849213GL1849213GL184921", "5be0c1d27f3a4e968b2d0a71c4f9e352", "1849213", 42, "add-subnet", false)
+	return x.ciPlanOf(from, "GL1849213GL1849213GL184921", "5be0c1d27f3a4e968b2d0a71c4f9e352", "1849213", 42, "add-subnet")
 }
 
 // ciPlanOf stores a pending plan with ref and id that pipeline of merge
-// request mr of acme/infra, on branch, started, as ciPlan does. With
-// onBranch the plan names the branch as its source's ref, as a CI job's
-// plan does; the showcase's repository has no such branch, so writ serve
-// would refuse to apply it.
-func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr int, branch string, onBranch bool) string {
+// request mr of acme/infra, on branch, started, as ciPlan does. The plan
+// names the branch as its source's ref, as a CI job's plan does, so writ
+// serve refuses to apply it. Any later plan of the stack replaces a plan
+// that names no ref, and the control planes plan the default branch in the
+// background, so without the ref the refusal would depend on their timing.
+func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr int, branch string) string {
 	x.t.Helper()
 	ctx := context.Background()
 	src, err := x.store.Plan(ctx, from.ID, time.Now())
@@ -629,9 +630,7 @@ func (x *showcase) ciPlanOf(from *server.PlanInfo, ref, id, pipeline string, mr 
 	now := time.Now()
 	subject, display := "project_path:acme/infra:ref_type:branch:ref:"+branch, "gitlab acme/infra #"+pipeline+" (alice)"
 	source := src.Source
-	if onBranch {
-		source.Ref, source.Commit = "refs/heads/"+branch, x.commit
-	}
+	source.Ref, source.Commit = "refs/heads/"+branch, x.commit
 	p := control.Plan{Ref: ref, Env: src.Env, Stack: src.Stack, RequestedAt: now, SourceDigest: src.SourceDigest, ConfigID: src.ConfigID, Source: source,
 		Author: control.Principal{Issuer: "gitlab", Subject: subject, Person: "gitlab/user/1001",
 			Display: display, Detail: json.RawMessage(`{"kind":"ci-job","issuer":"gitlab","subject":"` + subject + `",` +
