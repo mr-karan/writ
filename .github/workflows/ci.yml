@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -38,6 +38,15 @@ jobs:
           nix develop --command go vet -tags failpoint ./...
       - name: just lint
         run: nix develop --command just lint
+      # Only main saves: a pull request reads main's cache, and its own would
+      # push it out of the repository's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ hashFiles('go.sum', 'flake.lock') }}-${{ github.sha }}
 
   test:
     name: test (${{ matrix.shard }})
@@ -59,7 +68,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -75,5 +84,14 @@ jobs:
       - name: just test, with Postgres
         run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just test ${{ matrix.shard }}
       - name: Control UI showcase
-        if: matrix.shard == 'ui'
+        if: matrix.shard == 'rest'
         run: nix develop --command go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
+      # Only main saves: a pull request reads main's cache, and its own would
+      # push it out of the repository's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ matrix.shard }}-${{ hashFiles('go.sum', 'flake.lock') }}-${{ github.sha }}
