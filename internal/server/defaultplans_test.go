@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,9 +52,11 @@ func postAsPerson(f *fixture, path string, body []byte, user string) response {
 }
 
 func TestAutomaticDefaultBranchPlan(t *testing.T) {
-	// Not parallel: it holds Writ to a short time, and shares the CPU with
-	// no other test of the package.
-	f, setPlan := applyFromFixture(t, defaultPlanConfig+`plan_ttl = "2s"`)
+	t.Parallel()
+	var advance atomic.Int64
+	f, setPlan := applyFromFixture(t, defaultPlanConfig+`plan_ttl = "10m"`, func(o *server.Options) {
+		o.Now = func() time.Time { return time.Now().Add(time.Duration(advance.Load())) }
+	})
 	files := changed("resource \"random_pet\" \"extra\" {}\n")
 	branch := f.gitlab.Commit(4242, "topic", files)
 	f.mrPlan(branch, "topic", "network", "101")
@@ -83,6 +86,8 @@ func TestAutomaticDefaultBranchPlan(t *testing.T) {
 		t.Fatalf("after the unrelated commit: %d Writ plans, %v", len(list), err)
 	}
 
+	// Nothing wakes the planner when a plan expires: its next tick does.
+	advance.Store(int64(11 * time.Minute))
 	q := waitWritPlan(t, f, p.ID, server.PlanReady)
 	if q.Source.Commit != next || q.NewerPlan != "" {
 		t.Fatalf("replacement after expiry = %+v", q)
@@ -128,6 +133,7 @@ func TestAutomaticDefaultBranchPlanWaitsForPoll(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	f.srv.WakeDefaultPlans()
 	if p := waitWritPlan(t, f, "", server.PlanReady); p.Source.Commit != merged {
 		t.Fatalf("Writ planned %s, want main's head %s", p.Source.Commit, merged)
 	}

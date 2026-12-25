@@ -87,45 +87,67 @@ func TestLocalPartialCloneRunsNoProgram(t *testing.T) {
 }
 
 // fakeGit puts a git on PATH that starts a process that holds stdout and
-// stderr open, then runs script. Cleanup ends that process.
-func fakeGit(t *testing.T, script string) {
+// stderr open, then runs the script then.sh of the repository git is
+// given. fakeRepo makes one.
+func fakeGit(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	pidFile := filepath.Join(dir, "child.pid")
-	text := "#!/bin/sh\nsleep 30 &\necho $! > " + pidFile + "\n" + script
+	const text = `#!/bin/sh
+while [ "$1" != -C ]; do shift; done
+sleep 30 &
+echo $! > "$2/child.pid"
+. "$2/then.sh"
+`
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(text), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// fakeRepo makes a repository for fakeGit, which runs script. Cleanup ends
+// the process that git started.
+func fakeRepo(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "then.sh"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
-		if b, err := os.ReadFile(pidFile); err == nil {
+		if b, err := os.ReadFile(filepath.Join(dir, "child.pid")); err == nil {
 			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
 				_ = syscall.Kill(pid, syscall.SIGKILL)
 			}
 		}
 	})
+	return dir
 }
 
 // A process that git starts can hold git's stdout open after git exits or
 // is killed. The call returns soon after git ends, not when that process
 // does.
 func TestLocalReturnsWhileAChildHoldsStdout(t *testing.T) {
+	fakeGit(t)
 	for name, script := range map[string]string{
 		"git exits":  "echo out\n",
 		"git hangs":  "exec sleep 30\n",
 		"git killed": "echo out\nexec sleep 30\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			fakeGit(t, script)
+			// Each waits out the call's deadline and git's wait delay.
+			t.Parallel()
+			repo := fakeRepo(t, script)
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			start := time.Now()
-			_, err := forge.Local{}.Blob(ctx, t.TempDir(), strings.Repeat("a", 40), 1<<20)
+			_, err := forge.Local{}.Blob(ctx, repo, strings.Repeat("a", 40), 1<<20)
 			if took := time.Since(start); took > 10*time.Second {
 				t.Fatalf("the call took %s", took)
 			}
 			if err == nil {
 				t.Fatal("a call whose output stayed open succeeded")
+			}
+			if _, err := os.Stat(filepath.Join(repo, "child.pid")); err != nil {
+				t.Fatalf("the fake git started no process: %v", err)
 			}
 		})
 	}

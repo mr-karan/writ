@@ -281,11 +281,7 @@ func newHookSink(t *testing.T) *hookSink {
 // next waits for the next delivery.
 func (h *hookSink) next() receivedHook {
 	h.t.Helper()
-	return h.nextWithin(10 * time.Second)
-}
-
-func (h *hookSink) nextWithin(wait time.Duration) receivedHook {
-	h.t.Helper()
+	const wait = 10 * time.Second
 	select {
 	case rec := <-h.ch:
 		return rec
@@ -790,11 +786,26 @@ notify %q {
 		got.Resources == nil || got.Resources.Create != 1 || got.Counts.Changes != 1 {
 		t.Fatalf("ready event = %+v", got)
 	}
+	// The dispatcher groups a merge request's plans for a minute before it
+	// posts them to chat, which internal/notify tests on a fake clock. So
+	// this posts the event it sent the webhook to the chat targets that
+	// writ serve loads.
+	targets, err := server.LoadNotifiers(f.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range targets {
+		if target.Kind == notify.KindSlack {
+			if err := notify.SendTest(t.Context(), target, got, notify.DefaultTimeout); err != nil {
+				t.Fatalf("notify %s: %v", target.Name, err)
+			}
+		}
+	}
 	for _, tc := range []struct {
 		sink    *hookSink
 		mention string
 	}{{slack, "<@U123ABC>"}, {mattermost, "@carol"}, {plain, "`Carol`"}} {
-		rec := tc.sink.nextWithin(75 * time.Second)
+		rec := tc.sink.next()
 		if rec.event.Event != notify.EventReadyToApply ||
 			!strings.Contains(string(rec.raw), `"title":"Merged by","value":"`+tc.mention+`"`) ||
 			!strings.Contains(string(rec.raw), `"text":"Adds 1.`) ||

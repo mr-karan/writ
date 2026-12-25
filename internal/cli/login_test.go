@@ -194,6 +194,7 @@ func sessionToken(t *testing.T, l *laptop) string {
 }
 
 func TestLoginWhoamiLogout(t *testing.T) {
+	t.Parallel()
 	tm := startTeam(t)
 	l := newLaptop(t)
 	ctx := context.Background()
@@ -266,6 +267,7 @@ func TestLoginWhoamiLogout(t *testing.T) {
 }
 
 func TestLoginRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("denied", func(t *testing.T) {
 		tm := startTeam(t)
