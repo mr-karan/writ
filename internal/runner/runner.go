@@ -58,7 +58,10 @@ type Job struct {
 	// NoRefresh makes a Plan run tofu plan with -refresh=false, as
 	// tofu.Stack's NoRefresh does.
 	NoRefresh bool
-	Egress    Egress
+	// NoText makes a Plan skip the show that prints the plan's text, as
+	// tofu.Stack's NoText does.
+	NoText bool
+	Egress Egress
 	// SavedPlan is the saved plan an Apply applies, which writ serve
 	// opened and checked against the plan's id.
 	SavedPlan []byte
