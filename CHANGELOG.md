@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- A plan, apply, or drift check starts sooner when `writ serve` already installed the providers of its `.terraform.lock.hcl`: it no longer runs an extra `tofu init` to install them again, and runs that start together no longer wait for each other to do so. Each run still checks every provider against the lock file's hashes. If you clear `tofu.plugin_cache` while `writ serve` runs, the next run installs the providers again.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed
