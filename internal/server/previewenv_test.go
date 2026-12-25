@@ -167,14 +167,14 @@ func checkPlan(t *testing.T, f *fixture, p server.RemotePlan, tok string, withhe
 	}
 }
 
-// An env with preview_provider_env = false gives a merge request job's
-// plan of a branch, which can only end as a preview, none of its
-// provider_env: "" for each TF_VAR_ variable the stack needs as a string,
-// and nothing else. tofu plans it with -refresh=false. Its mask still
-// knows the values, and the plan says it ran so. A plan of the default
-// branch's head gets them and refreshes, and an env that leaves the
-// setting out, or sets it true, gives both plans them. The job takes the
-// merge gate, or skips it.
+// An env whose merge_request_plans sets provider_env = {} and
+// refresh = false gives a merge request job's plan of a branch, which can
+// only end as a preview, none of its provider_env: "" for each TF_VAR_
+// variable the stack needs as a string, and nothing else. tofu plans it
+// with -refresh=false. Its mask still knows the values, and the plan says
+// it ran so. A plan of the default branch's head gets them and refreshes,
+// and an env that leaves the setting out gives both plans them. The job
+// takes the merge gate, or skips it.
 func TestPreviewProviderEnv(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -186,10 +186,8 @@ func TestPreviewProviderEnv(t *testing.T) {
 		{"withheld preview", emptyBlock, "add-cert", false, "preview", true},
 		{"withheld preview that skips the merge gate", emptyBlock, "add-cert", true, "preview", true},
 		{"withheld env, default branch", emptyBlock, "main", false, "ready", false},
-		{"legacy preview_provider_env = false", "preview_provider_env = false", "add-cert", false, "preview", true},
 		{"unset, preview", "", "add-cert", false, "preview", false},
 		{"unset, default branch", "", "main", false, "ready", false},
-		{"legacy true, preview", "preview_provider_env = true", "add-cert", false, "preview", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runner := &fakeTofu{plan: canaryPlan}
@@ -412,7 +410,6 @@ func TestConfigPreviewProviderEnv(t *testing.T) {
 		{"empty no refresh", emptyBlock, `{"name":"prod","merge_request_plans":{"provider_env":[],"refresh":false}}`},
 		{"read-only token", readSetting(t), `{"name":"prod","merge_request_plans":{"provider_env":["NOMAD_TOKEN","TF_VAR_region"],"refresh":true}}`},
 		{"subset no refresh", valuesCase(t).setting, `{"name":"prod","merge_request_plans":{"provider_env":["TF_VAR_note"],"refresh":false}}`},
-		{"legacy false", "preview_provider_env = false", `{"name":"prod","merge_request_plans":{"provider_env":[],"refresh":false}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := previewEnvFixture(t, &fakeTofu{}, tc.setting)
@@ -596,20 +593,6 @@ func readSetting(t *testing.T) string {
 	return fmt.Sprintf("merge_request_plans {\n    provider_env = { NOMAD_TOKEN = %q, TF_VAR_region = %q }\n  }", token, region)
 }
 
-// legacyReadSetting is the deprecated preview_provider_env map form of readSetting.
-func legacyReadSetting(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	token, region := filepath.Join(dir, "nomad_read"), filepath.Join(dir, "region_read")
-	if err := os.WriteFile(token, []byte(nomadReadToken+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(region, []byte(previewRegion+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return fmt.Sprintf("preview_provider_env = { NOMAD_TOKEN = %q, TF_VAR_region = %q }", token, region)
-}
-
 // readPreview is what a preview of app gets with readSetting: the map's
 // values, and what a withheld preview gets of the names the map leaves out.
 var readPreview = []string{"NOMAD_TOKEN=" + nomadReadToken, "TF_VAR_region=" + previewRegion, "TF_VAR_extra=", "TF_VAR_note="}
@@ -641,13 +624,6 @@ func readCase(t *testing.T) mapCase {
 		"Merge request credentials: env prod sets merge_request_plans, so this plan ran with merge_request_plans.provider_env instead of the environment's provider_env.", nomadReadToken}
 }
 
-// legacyReadCase is readCase written with the deprecated preview_provider_env map.
-func legacyReadCase(t *testing.T) mapCase {
-	c := readCase(t)
-	c.setting = legacyReadSetting(t)
-	return c
-}
-
 // previewNoteValue is the value valuesCase maps TF_VAR_note to.
 const previewNoteValue = "canary-preview-note-5d0e"
 
@@ -664,18 +640,6 @@ func valuesCase(t *testing.T) mapCase {
 	return mapCase{fmt.Sprintf("merge_request_plans {\n    provider_env = { TF_VAR_note = %q }\n    refresh = false\n  }", note), []string{"TF_VAR_note=" + previewNoteValue, "TF_VAR_extra="}, true,
 		"No refresh: env prod sets merge_request_plans with refresh = false, so this plan ran with -refresh=false and with merge_request_plans.provider_env instead of the environment's provider_env. It compares the code with the stored state and shows no drift.",
 		previewNoteValue}
-}
-
-// legacyValuesCase is valuesCase written with the deprecated preview_provider_env + preview_refresh.
-func legacyValuesCase(t *testing.T) mapCase {
-	t.Helper()
-	note := filepath.Join(t.TempDir(), "note")
-	if err := os.WriteFile(note, []byte(previewNoteValue+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	c := valuesCase(t)
-	c.setting = fmt.Sprintf("preview_provider_env = { TF_VAR_note = %q }\n  preview_refresh = false", note)
-	return c
 }
 
 // checkMapPlan holds a plan of an env with the map of mc: a preview ran
@@ -728,10 +692,10 @@ func checkMapPlan(t *testing.T, f *fixture, runner *fakeTofu, mc mapCase, p serv
 	}
 }
 
-// An env whose preview_provider_env is a map gives a merge request's
-// plan the map's values in place of its provider_env, and an empty
+// An env whose merge_request_plans sets a provider_env map gives a merge
+// request's plan the map's values in place of its provider_env, and an empty
 // value for each TF_VAR_ variable the map leaves out that the stack needs
-// as a string. tofu refreshes unless preview_refresh = false. A plan of
+// as a string. tofu refreshes unless refresh = false. A plan of
 // the default branch's head gets the env's provider_env and refreshes.
 // The masks of both know every value.
 func TestPreviewProviderEnvMap(t *testing.T) {
@@ -741,9 +705,7 @@ func TestPreviewProviderEnvMap(t *testing.T) {
 		mc   func(*testing.T) mapCase
 	}{
 		{"read-only token", readCase},
-		{"legacy read-only token", legacyReadCase},
 		{"values and no refresh", valuesCase},
-		{"legacy values and no refresh", legacyValuesCase},
 	} {
 		for _, tc := range []struct {
 			name, branch, status string
@@ -767,8 +729,8 @@ func TestPreviewProviderEnvMap(t *testing.T) {
 }
 
 // A plan of an older commit of the default branch, in an env whose
-// preview_provider_env is a map, is a preview with the map's values
-// when main reverted its code since, and never applies.
+// merge_request_plans sets a provider_env map, is a preview with the map's
+// values when main reverted its code since, and never applies.
 func TestPreviewProviderEnvMapOlderCommit(t *testing.T) {
 	t.Parallel()
 	for name, mc := range map[string]func(*testing.T) mapCase{"read-only token": readCase, "values and no refresh": valuesCase} {
@@ -790,7 +752,7 @@ func TestPreviewProviderEnvMapOlderCommit(t *testing.T) {
 	}
 }
 
-// A preview that ran with a preview_provider_env map, and that OpenTofu
+// A preview that ran with a merge_request_plans provider_env map, and that OpenTofu
 // refuses, says why it may have failed: the map's credentials may lack a
 // permission, or, with no refresh, a data source or an import block may
 // need a credential the map leaves out.
@@ -815,41 +777,5 @@ func TestPreviewProviderEnvMapRefused(t *testing.T) {
 				t.Fatalf("plan %s, want refused with %q:\n%s", p.Plan.Status, tc.want, p.Text)
 			}
 		})
-	}
-}
-
-// previewMap sets merge_request_plans.provider_env in env prod to a map of
-// TF_VAR_extra to file.
-func previewMap(file string) func(*server.Options) {
-	return func(o *server.Options) {
-		e := o.Config.Envs["prod"]
-		e.MergeRequestPlans = &server.MergeRequestPlans{ProviderEnv: map[string]string{"TF_VAR_extra": file}, Refresh: true}
-		o.Config.Envs["prod"] = e
-	}
-}
-
-// A drift check in an env whose preview_provider_env is a map keeps the
-// env's provider_env and refreshes.
-func TestPreviewProviderEnvMapDrift(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "extra_read")
-	if err := os.WriteFile(file, []byte("read-only"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runner := &fakeTofu{}
-	f := driftFixtureSetup(t, controltest.Default(), runner, nil, previewMap(file))
-	runner.mu.Lock()
-	runner.plan = driftPlan(false)
-	runner.mu.Unlock()
-	n := runner.plans()
-	f.srv.LookForDrift(time.Hour)
-	if got := runner.planned(n); !slices.Equal(got, []string{"app"}) {
-		t.Fatalf("the look planned %v, want app", got)
-	}
-	runner.mu.Lock()
-	s := runner.stacks[n]
-	runner.mu.Unlock()
-	if envValue(s.Creds, "TF_VAR_extra") != tofuEnvSecret || s.NoRefresh {
-		t.Fatalf("the drift check's credentials %q and no-refresh %v; want the env's provider_env and a refresh", s.Creds, s.NoRefresh)
 	}
 }

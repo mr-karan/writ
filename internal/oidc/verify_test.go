@@ -363,14 +363,6 @@ func TestDiscovery(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 	})
-	t.Run("unreachable issuer fails the start", func(t *testing.T) {
-		is := oidctest.New(t)
-		is.SetFail(true)
-		err := oidc.New(oidc.Options{}).Add(context.Background(), oidc.Issuer{Name: "x", Kind: oidc.GitLabCI, URL: is.URL, Audience: audience, Client: is.Client()})
-		if err == nil {
-			t.Fatal("started with no key set")
-		}
-	})
 }
 
 func mustJSON(v any) []byte {

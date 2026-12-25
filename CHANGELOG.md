@@ -4,6 +4,9 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Changed
+
+- On a new default-branch commit, Writ keeps the stack files it reads from the Git host. Before, it read the files that no plan had stored yet twice at every commit, and kept none of them. A repository with more of these files than Writ could read in 2 minutes stayed at its old commit, because each poll started again. Now the next poll goes on from where the last one stopped.
 ### Added
 
 - `GET /v1/plans/{id}/status` returns only a plan's `status` and `newer_plan`, as `writ.plan-status/v0`. It takes `wait`, as `GET /v1/plans/{id}` does, and never calls the Git host or evaluates a policy.

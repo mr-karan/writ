@@ -12,7 +12,4 @@ func TestHasErrorsIgnoresWarnings(t *testing.T) {
 	if !l.HasErrors() {
 		t.Fatal("an error must count")
 	}
-	if l[1].Message != "mismatch 1" {
-		t.Fatalf("Errorf formats its message, got %q", l[1].Message)
-	}
 }

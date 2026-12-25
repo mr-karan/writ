@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"maps"
@@ -14,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -28,7 +30,15 @@ import (
 	"github.com/mr-karan/writ/internal/tofu"
 )
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+func TestMain(m *testing.M) {
+	// Several tests wait out a limit of five or ten seconds and use no CPU
+	// meanwhile, so a small machine runs more tests at once than it has
+	// CPUs. go test -parallel still wins.
+	if runtime.GOMAXPROCS(0) < 8 {
+		_ = flag.Set("test.parallel", "8")
+	}
+	os.Exit(pgtest.Main(m))
+}
 
 const audience = "http://127.0.0.1:8080"
 

@@ -117,8 +117,9 @@ func (s *Server) readCommit(ctx context.Context, r control.Repo, c forge.Client,
 // keepTimeout bounds the write of a commit's blobs to the cache.
 const keepTimeout = 30 * time.Second
 
-// keepBlobs stores the blobs a snapshot read from the forge, once its
-// commit passed every check. It runs under the server's context, not the
+// keepBlobs stores the blobs a snapshot read from the forge: once its
+// commit passed every check, or in the default branch poll as it reads each
+// stack. It runs under the server's context, not the
 // request's, so a client that leaves does not stop it, and a stop of the
 // server does, after the blob being written. The blobs are a cache, so a
 // failure is logged and costs only a later fetch: the next read of the

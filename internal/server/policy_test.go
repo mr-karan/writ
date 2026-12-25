@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/policy"
+	_ "github.com/mr-karan/writ/internal/policy/policytest" // evaluations end at once under -race
 	"github.com/mr-karan/writ/internal/server"
 	"github.com/mr-karan/writ/internal/tofu"
 )

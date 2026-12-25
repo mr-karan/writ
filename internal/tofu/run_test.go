@@ -40,7 +40,9 @@ func init() {
 	if !ok {
 		return
 	}
-	os.Exit(fakeTofuMain(behaviour, os.Args[1:]))
+	// Not os.Exit: under the race detector it sleeps a second, and a plan
+	// starts five fakes.
+	syscall.Exit(fakeTofuMain(behaviour, os.Args[1:]))
 }
 
 func fakeTofuMain(behaviour string, args []string) int {
@@ -660,13 +662,18 @@ func TestOutputOverTheLimitAlwaysFails(t *testing.T) {
 	// Every step writes past the limit and exits 0 at once. Which the run
 	// sees first varies from run to run.
 	r := fakeRunner(t, fakeTofu(t, "loud"), time.Minute, 256)
-	const runs = 200
-	var missed []error
-	for range runs {
-		if _, err := r.Plan(context.Background(), fakeStack()); !errors.Is(err, ErrOutputLimit) {
-			missed = append(missed, err)
-		}
+	const runs, workers = 200, 4
+	errs := make([]error, runs)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for i := w; i < runs; i += workers {
+				_, errs[i] = r.Plan(context.Background(), fakeStack())
+			}
+		})
 	}
+	wg.Wait()
+	missed := slices.DeleteFunc(errs, func(err error) bool { return errors.Is(err, ErrOutputLimit) })
 	if len(missed) > 0 {
 		t.Fatalf("%d of %d plans over the output limit returned another result; the first: %v", len(missed), runs, missed[0])
 	}
@@ -720,6 +727,7 @@ func TestVersionProbeIsBounded(t *testing.T) {
 // At its timeout an apply is interrupted, not killed, so tofu writes the
 // state of the changes it made, and its events are kept.
 func TestApplyTimeoutInterrupts(t *testing.T) {
+	t.Parallel()
 	bin := fakeTofu(t, "apply-event")
 	// The timeout must fall in apply, after init and show have started a
 	// process each, which takes seconds under the race detector.
@@ -902,6 +910,23 @@ func TestPlanWithoutItsText(t *testing.T) {
 	}
 	if p.Text != nil || p.TextErr == nil || strings.Contains(p.TextErr.Error(), "token-7f3a") {
 		t.Errorf("Plan's text is %q, %v, want no text and an error that quotes nothing of tofu's", p.Text, p.TextErr)
+	}
+}
+
+// A plan of a stack with NoText runs show -json and no second show: it
+// has no text and no error, though the show that prints the text would
+// have failed here. A caller that reads only the JSON starts one process
+// fewer.
+func TestPlanNoTextRunsNoTextShow(t *testing.T) {
+	r := fakeRunner(t, fakeTofu(t, "no-text"), time.Minute, 1<<20)
+	s := fakeStack()
+	s.NoText = true
+	p, err := r.Plan(context.Background(), s)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if string(p.File) != "saved" || string(p.JSON) != "{}\n" || p.Text != nil || p.TextErr != nil {
+		t.Errorf("Plan returned the saved plan %q, the JSON %q, the text %q and %v, want no text and no error", p.File, p.JSON, p.Text, p.TextErr)
 	}
 }
 

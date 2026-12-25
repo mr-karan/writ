@@ -64,6 +64,10 @@ func (s *Server) Running() (plans, applies int) {
 // does.
 func (s *Server) Poll() { s.pollOnce(context.Background(), make(map[string]pollSourceFailures)) }
 
+// WakeDefaultPlans has the default branch planner look now, as a moved
+// head does, not at its next tick.
+func (s *Server) WakeDefaultPlans() { s.wakeDefaultPlans() }
+
 // Shed counts the requests refused over the address limit.
 func (s *Server) Shed() int64 { return s.shed.count() }
 
