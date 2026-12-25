@@ -102,7 +102,7 @@ Opening `/ui/plans/{short}`, `/ui/runs/{short}`, or `/ui/drift/{short}` with at 
 - Session cookie flags are in [Sign-in and access](../server/sign-in-and-access.md#control-ui-sign-in); forms enforce `Sec-Fetch-Site` and `Origin` checks.
 - If a page can't commit its audit row, it returns `503` without setting cookies or redirecting (a failed sign-out keeps the session).
 - Pages work without JavaScript (JS adds timezone tooltips, relative times, menu drawer, command palette, and copy buttons), load no external assets, and support light, dark, and system themes.
-- Pages and JSON documents are compressed with gzip, except on a link from another site that has a query or names no page: there, the size of a compressed answer could tell a watcher of the network what the page holds. A reverse proxy in front of Writ shouldn't compress `/ui/` itself.
+- Pages and JSON documents are compressed with gzip. A link from another site stays uncompressed when it has a query or names no page, because there the size of a compressed answer could tell a watcher of the network what the page holds. A browser that sends no `Sec-Fetch-Site` header gets the same treatment for every request. A reverse proxy in front of Writ shouldn't compress `/ui/` itself.
 - Every `/ui/` response sends a strict Content Security Policy (no inline scripts, inline styles, or third-party origins):
 
 ```

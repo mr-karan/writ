@@ -6,7 +6,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ### Changed
 
-- The control UI compresses its pages and JSON documents with gzip. A plan page takes about a fifth of the bytes it did, so it opens sooner on a slow link. A link from another site with a query in it gets an uncompressed answer, so the answer's size can't tell a watcher of the network what the page holds. See [Security headers and browser behavior](docs/use/control-ui.md#security-headers-and-browser-behavior).
+- The control UI compresses its pages and JSON documents with gzip. A plan page takes about a fifth of the bytes it did, so it opens sooner on a slow link. A link from another site with a query in it gets an uncompressed answer, to keep the answer's size from telling a watcher of the network what the page holds. See [Security headers and browser behavior](docs/use/control-ui.md#security-headers-and-browser-behavior).
 
 ## 0.2.8 - 2026-12-18
 
