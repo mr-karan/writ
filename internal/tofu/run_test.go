@@ -40,7 +40,9 @@ func init() {
 	if !ok {
 		return
 	}
-	os.Exit(fakeTofuMain(behaviour, os.Args[1:]))
+	// Not os.Exit: under the race detector it sleeps a second, and a plan
+	// starts five fakes.
+	syscall.Exit(fakeTofuMain(behaviour, os.Args[1:]))
 }
 
 func fakeTofuMain(behaviour string, args []string) int {
@@ -403,15 +405,28 @@ func fakeTofuMain(behaviour string, args []string) int {
 			seen := append(main, strings.Join(args, " ")+"\n"...)
 			err = os.WriteFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), seen, 0o666)
 		}
-	case "fill-record", "fill-bump":
+	case "fill-record", "fill-bump", "fill-install":
 		// The fake logs each init's flags, and an init that may write the
 		// lock file records a hash of each provider that has none, as
 		// tofu does. fill-bump writes another version too, which tofu
-		// does not.
+		// does not. fill-install puts each provider's package in the cache,
+		// and fails while the cache holds a file named fail, and in a run's
+		// own init, as tofu does on a damaged package.
 		if cmd != "init" {
 			return 3
 		}
-		if err = appendFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), strings.Join(args, " ")+"\n"); err != nil || slices.Contains(args, "-lockfile=readonly") {
+		if err = appendFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), strings.Join(args, " ")+"\n"); err != nil {
+			break
+		}
+		if behaviour == "fill-install" {
+			if _, failing := os.Stat(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "fail")); failing == nil || !slices.Contains(args, "-backend=false") {
+				return 1
+			}
+			if err = installPackages(os.Getenv("TF_PLUGIN_CACHE_DIR")); err != nil {
+				break
+			}
+		}
+		if slices.Contains(args, "-lockfile=readonly") {
 			break
 		}
 		var lock []byte
@@ -441,6 +456,32 @@ func fakeTofuMain(behaviour string, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// installPackages writes a package into cache for each provider of the lock
+// file that has none there.
+func installPackages(cache string) error {
+	lock, err := os.ReadFile(LockFile)
+	if err != nil {
+		return err
+	}
+	ps, err := LockedProviders(lock)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		exe := filepath.Join(packageDir(cache, p), "terraform-provider-x")
+		if _, err := os.Stat(exe); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(exe, []byte(p.Source), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func appendFile(name, text string) error {
@@ -660,13 +701,18 @@ func TestOutputOverTheLimitAlwaysFails(t *testing.T) {
 	// Every step writes past the limit and exits 0 at once. Which the run
 	// sees first varies from run to run.
 	r := fakeRunner(t, fakeTofu(t, "loud"), time.Minute, 256)
-	const runs = 200
-	var missed []error
-	for range runs {
-		if _, err := r.Plan(context.Background(), fakeStack()); !errors.Is(err, ErrOutputLimit) {
-			missed = append(missed, err)
-		}
+	const runs, workers = 200, 4
+	errs := make([]error, runs)
+	var wg sync.WaitGroup
+	for w := range workers {
+		wg.Go(func() {
+			for i := w; i < runs; i += workers {
+				_, errs[i] = r.Plan(context.Background(), fakeStack())
+			}
+		})
 	}
+	wg.Wait()
+	missed := slices.DeleteFunc(errs, func(err error) bool { return errors.Is(err, ErrOutputLimit) })
 	if len(missed) > 0 {
 		t.Fatalf("%d of %d plans over the output limit returned another result; the first: %v", len(missed), runs, missed[0])
 	}
@@ -720,6 +766,7 @@ func TestVersionProbeIsBounded(t *testing.T) {
 // At its timeout an apply is interrupted, not killed, so tofu writes the
 // state of the changes it made, and its events are kept.
 func TestApplyTimeoutInterrupts(t *testing.T) {
+	t.Parallel()
 	bin := fakeTofu(t, "apply-event")
 	// The timeout must fall in apply, after init and show have started a
 	// process each, which takes seconds under the race detector.

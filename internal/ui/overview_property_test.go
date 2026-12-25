@@ -62,6 +62,19 @@ var overviewReaders = []overviewReader{
 	{"prod", "acme/prod", "5005", []string{"prod"}, func(env, _ string) bool { return env == "prod" }},
 }
 
+// readersOn are the readers a property checks est for on e: each on the
+// engine the other UI tests run on, and on the second engine the web
+// reader, the only one whose grants name stacks by a pattern, and the
+// reader est is about. Each engine matches a pattern, and a plan's owner,
+// in SQL of its own. Nearly all the rest of the SQL is one text for both,
+// and the store's tests run it on both.
+func readersOn(e controltest.Engine, est estate) []overviewReader {
+	if e.Name == controltest.Default().Name {
+		return overviewReaders
+	}
+	return slices.DeleteFunc(slices.Clone(overviewReaders), func(rd overviewReader) bool { return rd.name != "web" && rd.name != est.reader })
+}
+
 // estate is what one property case seeds beside the fixture's own rows:
 // stacks with state and their newest drift check, plans, and failed runs.
 // A part of stacks with n of 1 names its stack prefix, a larger one
@@ -75,6 +88,8 @@ type estate struct {
 	plans  []planPart
 	failed []estatePart
 	cut    string
+	// reader names the reader whose own plans the estate is about, if any.
+	reader string
 }
 
 type estatePart struct {
@@ -206,7 +221,8 @@ var overviewEstates = []estate{
 }
 
 // TestOverviewProperty checks GET /v1/overview, the overview page, and the
-// sidebar as properties over estates and readers, on SQLite and Postgres:
+// sidebar as properties over estates and the readers of readersOn, on
+// SQLite and Postgres:
 //
 //	(a) the answer is the same with and without the rows the reader may
 //	    not read;
@@ -255,7 +271,7 @@ func overviewProperty(t *testing.T, estates []estate) {
 				f := newFixtureOn(t, e, overviewGrants)
 				raw := controltest.Raw(t, f.loc)
 				seedEstate(t, f, raw, est)
-				for _, rd := range overviewReaders {
+				for _, rd := range readersOn(e, est) {
 					t.Run(rd.name, func(t *testing.T) {
 						b := signInAs(f, rd)
 						full := b.get("/ui/?as=json")

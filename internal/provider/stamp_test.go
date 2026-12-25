@@ -197,16 +197,20 @@ func TestPoolRejectsUnauthenticatedStamp(t *testing.T) {
 }
 
 func TestBinaryHashUnavailableStampKey(t *testing.T) {
-	for _, name := range []string{"missing", "unreadable", "short", "public directory"} {
+	names := []string{"missing", "unreadable", "short", "public directory"}
+	bins := make([]string, len(names))
+	content := []byte("provider binary")
+	for i := range names {
+		bins[i] = filepath.Join(t.TempDir(), "provider")
+		if err := os.WriteFile(bins[i], content, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(racyMargin + 100*time.Millisecond)
+	for i, name := range names {
 		t.Run(name, func(t *testing.T) {
-			config := t.TempDir()
+			config, bin := t.TempDir(), bins[i]
 			t.Setenv("XDG_CONFIG_HOME", config)
-			bin := filepath.Join(t.TempDir(), "provider")
-			content := []byte("provider binary")
-			if err := os.WriteFile(bin, content, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			time.Sleep(racyMargin + 100*time.Millisecond)
 			if _, err := binaryHash(bin, false, slog.New(slog.DiscardHandler)); err != nil {
 				t.Fatal(err)
 			}

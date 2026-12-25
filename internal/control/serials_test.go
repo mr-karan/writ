@@ -99,7 +99,9 @@ func TestJudgeSerial(t *testing.T) {
 }
 
 // A refresh reads the stacks on S3 that an apply of writ serve wrote,
-// from the newest such apply, and none whose apply runs now.
+// from the newest such apply, and none whose apply runs now. Each comes
+// with the newest read of its state, and changes when a run reads another
+// serial, an adoption seals a secret set, or an apply ends.
 func TestS3Stacks(t *testing.T) {
 	t.Parallel()
 	each(t, func(t *testing.T, s *control.Store, loc string) {
@@ -117,20 +119,56 @@ func TestS3Stacks(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		want := []control.S3Stack{{"prod", "app", "RUN2"}, {"prod", "stack", "RUN3"}}
-		if got, err := s.S3Stacks(ctx, 10); err != nil || !slices.Equal(got, want) {
+		want := []control.S3Stack{
+			{Env: "prod", Stack: "app", RunID: "RUN2", Lineage: "L1", Serial: 4, HasSet: true},
+			{Env: "prod", Stack: "stack", RunID: "RUN3", Lineage: "L5", Serial: 6, HasSet: true},
+		}
+		if got, err := s.S3Stacks(ctx); err != nil || !slices.Equal(got, want) {
 			t.Fatalf("stacks on S3: %v %v, want %v", got, err, want)
 		}
-		if got, err := s.S3Stacks(ctx, 1); err != nil || len(got) != 1 {
-			t.Fatalf("stacks on S3 with a limit of one: %v %v", got, err)
-		}
+		// Another read of the same serial changes nothing, and one of a
+		// serial written elsewhere, which has no secret set, does.
 		since := t0.Add(time.Hour)
+		for _, serial := range []int64{4, 9} {
+			if _, seq, err := s.ObserveSerial(ctx, control.SerialRead{Env: "prod", Stack: "app", Lineage: "L1", Serial: serial, At: since, Since: since}); err != nil || seq == 0 {
+				t.Fatalf("read of serial %d: place %d %v", serial, seq, err)
+			}
+			if serial == 9 {
+				want[0].Serial, want[0].HasSet = 9, false
+			}
+			if got, err := s.S3Stacks(ctx); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("stacks on S3 after a read of serial %d: %v %v, want %v", serial, got, err, want)
+			}
+		}
+		// An index of the newest read says whether the state is empty.
+		_, seq, err := s.ObserveSerial(ctx, control.SerialRead{Env: "prod", Stack: "app", Lineage: "L1", Serial: 9, At: since, Since: since})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, rows := range [][]control.IndexRow{nil, {{Address: "random_id.a", Type: "random_id"}}} {
+			w := control.IndexWrite{Env: "prod", Stack: "app", Backend: control.BackendS3, Lineage: "L1", Version: 9, Seq: seq, At: since, Rows: rows}
+			if ok, err := s.ReplaceIndex(ctx, w); err != nil || !ok {
+				t.Fatalf("index serial 9: %v %v", ok, err)
+			}
+			want[0].Empty = len(rows) == 0
+			if got, err := s.S3Stacks(ctx); err != nil || !slices.Equal(got, want) {
+				t.Fatalf("stacks on S3 with %d resources indexed: %v %v, want %v", len(rows), got, err, want)
+			}
+		}
 		id := l.plan("stack", since, control.Ready)
 		if _, err := l.begin(id, "RUN9", "", since); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.S3Stacks(ctx, 10); err != nil || !slices.Equal(got, want[:1]) {
+		if got, err := s.S3Stacks(ctx); err != nil || !slices.Equal(got, want[:1]) {
 			t.Fatalf("stacks on S3 while an apply of stack runs: %v %v", got, err)
+		}
+		// An apply that recorded no serial still shows by when it ended.
+		if _, err := s.FinishRun(ctx, "RUN9", control.RunResult{Status: control.RunFailed, EndedAt: since.Add(time.Minute)}, l.entry("apply")); err != nil {
+			t.Fatal(err)
+		}
+		want[1].ApplyEnded = since.Add(time.Minute).UnixMilli()
+		if got, err := s.S3Stacks(ctx); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("stacks on S3 after the apply of stack: %v %v, want %v", got, err, want)
 		}
 	})
 }
@@ -152,11 +190,11 @@ func TestS3StacksTakeTurns(t *testing.T) {
 		seen := map[string]int{}
 		at := t0
 		for look := range 3 {
-			got, err := s.S3Stacks(ctx, limit)
-			if err != nil || len(got) != limit {
-				t.Fatalf("look %d: %v %v, want %d stacks", look, got, err, limit)
+			got, err := s.S3Stacks(ctx)
+			if err != nil || len(got) != stacks {
+				t.Fatalf("look %d: %v %v, want %d stacks", look, got, err, stacks)
 			}
-			for _, st := range got {
+			for _, st := range got[:limit] {
 				seen[st.Stack]++
 				at = at.Add(time.Minute)
 				if err := s.CheckedS3(ctx, st.Env, st.Stack, at); err != nil {

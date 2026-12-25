@@ -14,6 +14,7 @@ const (
 	FormatWhoami      = "writ.whoami/v0"
 	FormatPlanRequest = "writ.plan-request/v1"
 	FormatRemotePlan  = "writ.remote-plan/v0"
+	FormatPlanStatus  = "writ.plan-status/v0"
 	FormatRemotePlans = "writ.remote-plans/v0"
 	FormatError       = "writ.error/v0"
 	FormatRepoRequest = "writ.repo-request/v0"
@@ -181,6 +182,16 @@ type RemotePlan struct {
 	// MergeGate is the merge gate's answer when it started no plan: on 200
 	// when the merge request leaves the stack unchanged, and on 409.
 	MergeGate   *MergeGate   `json:"merge_gate,omitempty"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+}
+
+// PlanStatus is GET /v1/plans/{id}/status: the status and newer_plan that
+// GET /v1/plans/{id} gives the same caller.
+type PlanStatus struct {
+	Format      string       `json:"format"`
+	OK          bool         `json:"ok"`
+	Status      string       `json:"status"`
+	NewerPlan   string       `json:"newer_plan,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 

@@ -10,6 +10,7 @@ import (
 )
 
 func TestDebugTracesHTTPAndRetriesWithoutRequestValues(t *testing.T) {
+	t.Parallel()
 	const secret = "debug-secret-canary"
 	var requests atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

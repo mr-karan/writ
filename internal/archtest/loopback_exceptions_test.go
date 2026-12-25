@@ -11,7 +11,7 @@ import (
 var cloudSDKs = []string{"github.com/aws/", "cloud.google.com/", "github.com/Azure/", "google.golang.org/api/"}
 
 // TestOnlyRunasRunsOutsideLoopback holds just check to its promise: every
-// test binary runs through loopback.sh but that of internal/runas, whose
+// test binary runs in loopback.sh but that of internal/runas, whose
 // tests map subordinate uids, and that package and what it imports can
 // build no request to a cloud API.
 func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
@@ -19,24 +19,36 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, recipe, found := strings.Cut(string(b), "\ncheck:\n")
-	if !found {
-		t.Fatal("the justfile has no check recipe")
+	if !strings.Contains(string(b), "\ncheck: lint test\n") {
+		t.Error("just check does not run lint and test")
 	}
-	var tests []string
+	_, recipe, found := strings.Cut(string(b), "\ntest shard=\"all\":\n")
+	if !found {
+		t.Fatal("the justfile has no test recipe")
+	}
+	_, goTest, _ := strings.Cut(string(b), "\ngo-test +args:\n")
+	goTest, _, _ = strings.Cut(goTest, "\n\n")
+	if !strings.Contains(goTest, "loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh\n") ||
+		!strings.HasSuffix(goTest, "\t\"$loopback\" go test \"$@\"") || strings.Count(goTest, "\t\"$loopback\" ") != 1 {
+		t.Errorf("just go-test does not run go test in loopback.sh:\n%s", goTest)
+	}
+	const outside = "go test -race -timeout 20m ./internal/runas"
+	var inside, bare []string
 	for _, line := range strings.Split(recipe, "\n") {
 		if !strings.HasPrefix(line, "\t") {
 			break
 		}
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, "go test ") {
-			tests = append(tests, line)
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "{{quote(just_executable())}} go-test "):
+			inside = append(inside, line)
+		case strings.Contains(line, "go test ") && !strings.HasPrefix(line, "#"):
+			bare = append(bare, line)
 		}
 	}
-	const outside = "go test -race -timeout 20m ./internal/runas"
-	if len(tests) != 2 || tests[1] != outside ||
-		!strings.Contains(tests[0], "-exec {{justfile_directory()}}/internal/archtest/loopback.sh") ||
-		!strings.HasSuffix(tests[0], "$(go list ./... | grep -v '/internal/runas$')") {
-		t.Errorf("just check runs %q: every package but internal/runas goes through loopback.sh, and only %q runs outside it", tests, outside)
+	if len(inside) == 0 || len(bare) != 1 || bare[0] != outside ||
+		!strings.Contains(recipe, `packages="$(go list ./... | grep -v '/internal/runas$')"`) {
+		t.Errorf("just test runs %q through just go-test and %q outside it: every package but internal/runas goes through it, and only %q runs outside it", inside, bare, outside)
 	}
 	out, err := exec.Command("go", "list", "-deps", "-test", module+"/internal/runas").Output()
 	if err != nil {
