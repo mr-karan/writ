@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Fixed
+
+- Stopping `writ serve` no longer kills a running apply, which lost the state of what the apply had created. Writ interrupts OpenTofu as it does at `limits.apply_timeout`: it starts no more changes, finishes the ones it started, and writes its state, which `writ serve` stays up to receive for up to 2 hours. Meanwhile it serves reads and returns `503` for new work. Under systemd, set `KillMode=mixed` and a `TimeoutStopSec` longer than your slowest change. See [Stop during an apply](docs/server/deploy.md#stop-during-an-apply).
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed

@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
+	"github.com/mr-karan/writ/internal/diag"
 	"github.com/mr-karan/writ/internal/oidc"
+	"github.com/mr-karan/writ/internal/tofu"
 )
 
 // Timeouts of the HTTP server. WriteTimeout covers the longest ?wait=.
@@ -25,7 +27,13 @@ const (
 	idleTimeout       = 120 * time.Second
 	maxHeaderBytes    = 64 << 10
 	pruneEvery        = time.Hour
+	// drainTimeout is how long the running requests, and the plans they
+	// may wait for, have to end when writ serve stops.
+	drainTimeout = 30 * time.Second
 )
+
+// errStopped is why an apply's context ended when writ serve stopped.
+var errStopped = errors.New("writ serve stopped")
 
 func osHostname() (string, error) {
 	h, err := os.Hostname()
@@ -123,9 +131,10 @@ func People(ctx context.Context, cfg *Config, log *slog.Logger, now func() time.
 	return out, nil
 }
 
-// Serve listens on the config's address and serves until ctx ends, then
-// stops taking requests, waits up to 30 seconds for the ones running, and
-// stops the running plans. It prunes the control database every hour.
+// Serve listens on the config's address and serves until ctx ends. Then it
+// interrupts the running applies and waits for them to end, stops taking
+// requests, waits up to 30 seconds for the ones running, and stops the
+// running plans. It prunes the control database every hour.
 func (s *Server) Serve(ctx context.Context, ready func(addr string)) error {
 	ln, err := net.Listen("tcp", s.cfg.Listen)
 	if err != nil {
@@ -167,13 +176,16 @@ func (s *Server) ServeOn(ctx context.Context, ln net.Listener, ready func(addr s
 	for {
 		select {
 		case err := <-errc:
+			s.log.Error("writ serve stopping: its listener failed", "err", err)
+			s.stopApplies()
 			s.Close()
 			return err
 		case <-prune.C:
 			s.prune(ctx)
 		case <-ctx.Done():
 			s.log.Info("writ serve stopping")
-			sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			s.stopApplies()
+			sctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 			err := srv.Shutdown(sctx)
 			cancel()
 			s.Close()
@@ -183,6 +195,57 @@ func (s *Server) ServeOn(ctx context.Context, ln net.Listener, ready func(addr s
 			return err
 		}
 	}
+}
+
+// stopApplies interrupts every running apply, as limits.apply_timeout does,
+// and waits for each to end. A listener that still works stays open
+// meanwhile: a stack on the http backend writes the state it reached to
+// writ serve itself. The kill of OpenTofu after tofu.ApplyStop bounds the
+// wait. A second signal, or the service manager's own timeout, ends writ
+// serve sooner. No new plan starts, and the running ones get no longer than
+// drainTimeout, as when no apply runs.
+func (s *Server) stopApplies() {
+	s.stopping.Store(true)
+	s.stopLooking()
+	s.interruptApplies(errStopped)
+	stopPlans := time.AfterFunc(drainTimeout, s.cancel)
+	defer stopPlans.Stop()
+	for {
+		var runs []string
+		var ended chan struct{}
+		s.mu.Lock()
+		for run, done := range s.runDone {
+			runs, ended = append(runs, run), done
+		}
+		s.mu.Unlock()
+		if ended == nil {
+			return
+		}
+		s.log.Warn("writ serve waits for the interrupted applies to finish the changes they started and write their state; a second signal stops now and can lose that state",
+			"runs", runs, "kill_after", tofu.ApplyStop.String())
+		<-ended
+	}
+}
+
+// whileStopping refuses new work while writ serve waits for its applies to
+// end. It still serves the state backend, which those applies write to, and
+// reads, so a client can follow them and a proxy's health check keeps the
+// state backend reachable. It runs behind the audit row, and answers in the
+// format of the route the request asked for.
+func (s *Server) whileStopping(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.stopping.Load() || r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasPrefix(r.URL.Path, "/v1/tfstate/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		const msg = "writ serve is stopping and takes no new work: try again once it is back"
+		req := reqOf(r)
+		_, pattern := s.api.Handler(r)
+		req.route = routeOf(pattern)
+		req.entry.Route, req.entry.Decision, req.entry.Reason = req.route, control.Refused, msg
+		s.fail(req.rec, r, req, http.StatusServiceUnavailable, diag.Usage, msg)
+		w.Header().Set("Retry-After", "5")
+	})
 }
 
 func (s *Server) prune(ctx context.Context) {

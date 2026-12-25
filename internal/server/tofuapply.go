@@ -108,8 +108,8 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 	}
 	defer tr.done()
 	// A stack on S3 writes its state and its lock file with the apply
-	// role. tofu writes the state it reached after an interrupt at the
-	// apply's timeout, within ApplyStop.
+	// role. tofu writes the state it reached after an interrupt, at the
+	// apply's timeout or when writ serve stops, within ApplyStop.
 	if !onS3 {
 		if err := tr.stateToken(startCtx, plan.Stack, control.StateApply, s.cfg.Limits.ApplyStartTimeout+s.cfg.Limits.ApplyTimeout+tofu.ApplyStop+time.Minute); err != nil {
 			return ApplyOutput{}, err
@@ -178,6 +178,8 @@ func (s *Server) applyTofu(startCtx, ctx context.Context, run control.Run, plan 
 			doc.Diagnostics = append(doc.Diagnostics, stepDiagnostics(m, se.Stdout, false)...)
 		}
 		doc.Diagnostics = append(doc.Diagnostics, egressDiagnostics(net, plan.Env, se.Stdout, se.Stderr)...)
+	case err != nil && errors.Is(context.Cause(ctx), errStopped):
+		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.Usage), "writ serve stopped during the apply: OpenTofu was interrupted and started no more changes; plan again"})
 	case err != nil:
 		doc.Diagnostics = append(doc.Diagnostics, Diagnostic{"error", string(diag.Usage), err.Error()})
 	default:

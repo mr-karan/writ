@@ -84,7 +84,7 @@ Apply: 4 added, 0 changed, 0 destroyed.
 State version 1 of app@prod.
 ```
 
-Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, Writ sends `SIGINT` so running operations finish without starting new ones, fails the run, and kills OpenTofu 2 hours later if still running.
+Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, or when `writ serve` [stops](../server/deploy.md#stop-during-an-apply), Writ sends `SIGINT` so running operations finish without starting new ones, fails the run, and kills OpenTofu 2 hours later if still running.
 
 ## After an apply
 

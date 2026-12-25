@@ -186,6 +186,29 @@ func fakeTofuMain(behaviour string, args []string) int {
 			case <-time.After(time.Hour):
 			}
 		}
+	case "deaf-init":
+		// No SIGINT ends init.
+		if cmd == "init" {
+			signal.Ignore(os.Interrupt)
+			time.Sleep(time.Hour)
+		}
+	case "loud-apply":
+		// apply writes more than TestApplyKillsWhatItMayNotInterrupt
+		// allows, and no SIGINT ends it.
+		if cmd == "apply" {
+			signal.Ignore(os.Interrupt)
+			fmt.Printf("%4096s", "x")
+			time.Sleep(time.Hour)
+		}
+	case "full-apply":
+		// apply fills more of the stack's directory than that test allows,
+		// and no SIGINT ends it.
+		if cmd == "apply" {
+			signal.Ignore(os.Interrupt)
+			if err = os.WriteFile("fill.bin", bytes.Repeat([]byte{1}, 32<<20), 0o600); err == nil {
+				time.Sleep(time.Hour)
+			}
+		}
 	case "fifo-dir":
 		if cmd == "init" {
 			if err = os.Rename("../files", "../files.old"); err == nil {
@@ -731,6 +754,71 @@ func TestApplyTimeoutInterrupts(t *testing.T) {
 	}
 	if !bytes.Contains(log, []byte(applyEvent)) || !bytes.Contains(log, []byte(stoppedEvent)) {
 		t.Fatalf("the timed-out apply returned this event stream:\n%s\nwant the event tofu wrote before the timeout and the one it wrote on SIGINT", log)
+	}
+}
+
+// onEvent is an apply's follower that calls itself at each write.
+type onEvent func()
+
+func (onEvent) Plan([]byte) {}
+
+func (f onEvent) Write(b []byte) (int, error) { f(); return len(b), nil }
+
+// When its context ends, as when writ serve stops, an apply is
+// interrupted as at its timeout.
+func TestApplyCancelInterrupts(t *testing.T) {
+	r := fakeRunner(t, fakeTofu(t, "apply-event"), time.Hour, 1<<20)
+	stopped := errors.New("writ serve stopped")
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	s := fakeStack()
+	s.Progress = onEvent(func() { cancel(stopped) })
+	res, err := r.Apply(ctx, s, []byte("saved plan"))
+	if !errors.Is(err, stopped) {
+		t.Fatalf("apply: %v, want the cancel's cause", err)
+	}
+	if !bytes.Contains(res.Log, []byte(stoppedEvent)) {
+		t.Fatalf("the cancelled apply returned this event stream:\n%s\nwant the event tofu wrote on SIGINT", res.Log)
+	}
+}
+
+// Only a cancel or a timeout of the apply step interrupts it. One that
+// passes a limit of writ's own, and an init when the context ends, are
+// killed at once.
+func TestApplyKillsWhatItMayNotInterrupt(t *testing.T) {
+	is := func(want error) func(error) bool { return func(err error) bool { return errors.Is(err, want) } }
+	for _, tc := range []struct {
+		fake string
+		// after is when the apply's context ends.
+		after time.Duration
+		want  func(error) bool
+	}{
+		{"loud-apply", time.Hour, is(ErrOutputLimit)},
+		{"full-apply", time.Hour, func(err error) bool {
+			se, ok := errors.AsType[*StepError](err)
+			return ok && se.Step == "apply" && strings.Contains(se.Limit, "limits.run_scratch")
+		}},
+		{"deaf-init", 2 * time.Second, is(context.DeadlineExceeded)},
+	} {
+		t.Run(tc.fake, func(t *testing.T) {
+			r := newRunnerOpts(t, Options{Binary: fakeTofu(t, tc.fake), PluginCache: t.TempDir(), ScratchRoot: t.TempDir(),
+				Timeout: time.Hour, ApplyTimeout: time.Hour, MaxOutput: 256, Limits: Limits{Scratch: 16 << 20}})
+			ctx, cancel := context.WithTimeout(context.Background(), tc.after)
+			defer cancel()
+			ended := make(chan error, 1)
+			go func() {
+				_, err := r.Apply(ctx, fakeStack(), []byte("saved plan"))
+				ended <- err
+			}()
+			select {
+			case err := <-ended:
+				if !tc.want(err) {
+					t.Fatalf("apply: %v", err)
+				}
+			case <-time.After(time.Minute):
+				t.Fatal("the step still ran after a minute")
+			}
+		})
 	}
 }
 
