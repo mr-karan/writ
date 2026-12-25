@@ -275,6 +275,8 @@ func (r *tofuRun) job(kind runner.Kind) runner.Job {
 	e, _ := s.envOf(r.spec.env)
 	return runner.Job{ID: r.spec.id, Kind: kind, Files: r.spec.ts.Files, Dir: r.spec.dir, Lock: r.spec.ts.Lock,
 		Env: r.env, Creds: r.creds, StateCreds: r.spec.stateCreds, NoRefresh: r.noRefresh,
+		// A drift check reads the masked document and no text.
+		NoText: r.spec.kind == kindDrift,
 		Egress: runner.Egress{Mode: s.cfg.EgressMode, List: e.egress, Registries: s.cfg.ProviderRegistries}}
 }
 

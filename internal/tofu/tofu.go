@@ -275,6 +275,10 @@ type Stack struct {
 	// NoRefresh makes Plan run tofu plan with -refresh=false: it compares
 	// the code with the stored state and reads no real object.
 	NoRefresh bool
+	// NoText makes Plan skip the show that prints the plan's text, for a
+	// caller that reads only the JSON: the plan then has no Text and no
+	// TextErr.
+	NoText bool
 	// User, when set, is the uid every process of the run runs as. It
 	// may not be uid 0 or one of writ's own uids.
 	User *User
@@ -354,6 +358,7 @@ const planFile = "tfplan"
 // that show starts may write what the run may, and the JSON and the text
 // must be of the File that Plan returns. The second show gets no
 // credentials and a short time of its own, and its failure fails no plan.
+// A Stack with NoText runs no second show.
 func (r *Runner) Plan(ctx context.Context, s Stack) (Plan, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.opts.Timeout)
 	defer cancel()
@@ -385,6 +390,9 @@ func (r *Runner) Plan(ctx context.Context, s Stack) (Plan, error) {
 	js, err := r.step(ctx, sc, true, "show", "show", "-json", saved)
 	if err != nil {
 		return Plan{}, err
+	}
+	if s.NoText {
+		return Plan{File: file, JSON: js, Log: log}, nil
 	}
 	// The plan event stream of -json has no diff, and tofu prints one only
 	// with a provider's schema, so the text is a step of its own. It does

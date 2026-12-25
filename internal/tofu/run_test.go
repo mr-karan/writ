@@ -905,6 +905,23 @@ func TestPlanWithoutItsText(t *testing.T) {
 	}
 }
 
+// A plan of a stack with NoText runs show -json and no second show: it
+// has no text and no error, though the show that prints the text would
+// have failed here. A caller that reads only the JSON starts one process
+// fewer.
+func TestPlanNoTextRunsNoTextShow(t *testing.T) {
+	r := fakeRunner(t, fakeTofu(t, "no-text"), time.Minute, 1<<20)
+	s := fakeStack()
+	s.NoText = true
+	p, err := r.Plan(context.Background(), s)
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if string(p.File) != "saved" || string(p.JSON) != "{}\n" || p.Text != nil || p.TextErr != nil {
+		t.Errorf("Plan returned the saved plan %q, the JSON %q, the text %q and %v, want no text and no error", p.File, p.JSON, p.Text, p.TextErr)
+	}
+}
+
 // The show that prints a plan's text has a short time of its own, so one
 // that hangs costs the plan its text and not the plan's whole timeout.
 func TestPlanTextStepHasItsOwnTimeout(t *testing.T) {
