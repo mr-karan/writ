@@ -392,6 +392,36 @@ grant {
 	}
 }
 
+// The warnings of one team come in the same order each time, so two runs
+// of writ serve --check compare equal.
+func TestParseConfigWarningOrder(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(minimal, `match = { project_id = ["1"] }`, `match = { project_path = ["acme/infra"], namespace_path = ["acme"] }`, 1)
+	for range 50 {
+		_, diags := ParseConfig("/etc/writ/serve", []byte(src))
+		text := diagText(diags)
+		namespace, project := strings.Index(text, "without namespace_id"), strings.Index(text, "without project_id")
+		if namespace < 0 || project < namespace {
+			t.Fatalf("want the warning of namespace_path, then of project_path:\n%s", text)
+		}
+	}
+}
+
+// A tofu.binary that is not a string is one error, printed once.
+func TestParseConfigTofuBinaryOnce(t *testing.T) {
+	t.Parallel()
+	_, diags := ParseConfig("/etc/writ/serve", []byte(minimal+`provider_uids = "61000-61063"
+tofu {
+  binary       = 1
+  plugin_cache = "/var/lib/writ-tofu/plugins"
+  scratch_dir  = "/var/lib/writ-tofu/runs"
+}
+`))
+	if n := strings.Count(diagText(diags), "tofu.binary must be a plain string"); n != 1 {
+		t.Fatalf("the error is printed %d times, want 1:\n%s", n, diagText(diags))
+	}
+}
+
 // HCL's other spellings read the same: comments of each kind, a quoted
 // key, and a key set with a colon.
 func TestParseConfigHCLForms(t *testing.T) {
