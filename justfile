@@ -1,5 +1,13 @@
 staticcheck := "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 
+# The race detector also turns on checkptr, which checks each conversion of
+# an unsafe.Pointer. modernc.org/sqlite is C translated to Go and converts one
+# at nearly every memory access, so checkptr took more than a third of the
+# time of the control UI's property tests. It stays on for every other
+# package. The race detector stays on for modernc.org too: with that package
+# left out it reports races that are none.
+race := "-race -gcflags=modernc.org/...=-d=checkptr=0"
+
 # Build the writ binary into ./bin.
 build:
 	CGO_ENABLED=0 go build -ldflags "-X main.version=$(git describe --always --dirty)" -o bin/writ ./cmd/writ
@@ -39,7 +47,7 @@ test shard="all":
 	rest) packages="$(grep -vE "/internal/(${named%|})\$" <<<"$packages")" ;;
 	*) packages="$(grep -E "/internal/($(tr + '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
 	esac
-	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $packages
+	go test {{race}} -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $packages
 	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
 		go test -race -timeout 20m ./internal/runas
 	fi
@@ -248,8 +256,8 @@ fuzz-oidc time="2m":
 # without cgo, as writ ships, so no -race there. just e2e runs writ
 # serve end to end.
 test-serve:
-	nix shell nixpkgs#postgresql_18 -c go test -race -count=1 -timeout 20m ./internal/control/... ./internal/tfstate/... ./internal/server/... ./internal/ui/... ./internal/awsrole/...
-	go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
+	nix shell nixpkgs#postgresql_18 -c go test {{race}} -count=1 -timeout 20m ./internal/control/... ./internal/tfstate/... ./internal/server/... ./internal/ui/... ./internal/awsrole/...
+	go test {{race}} -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
 	CGO_ENABLED=0 nix shell nixpkgs#nftables -c go test -count=1 -run 'TestProviderIsolation|TestAWSProviderRefreshesCredentials|TestPlanAsRunUserWithoutRoot|TestRunLimits|TestRunLimitsUnderTheShippedUnit|TestSeccompFilter' ./internal/provider ./internal/tofu
 	CGO_ENABLED=0 nix shell nixpkgs#nftables -c go test -count=1 -run '^TestRunEgressIsolation$' ./internal/tofu
 

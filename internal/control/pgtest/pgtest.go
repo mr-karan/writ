@@ -61,8 +61,8 @@ func Start() (string, func(), error) {
 		remove()
 		return "", nil, err
 	}
-	// Each parallel test's store may open 16 connections, and as many tests
-	// run at once as there are CPUs, so the default of 100 is too few.
+	// Each parallel test's store may open 16 connections, and at least 8
+	// tests run at once, so the default of 100 is too few.
 	if err := run("pg_ctl", "-D", data, "-l", filepath.Join(dir, "server.log"), "-o", fmt.Sprintf("-k %s -c listen_addresses='' -c fsync=off -c max_connections=1000", sock), "-w", "start"); err != nil {
 		remove()
 		return "", nil, err
@@ -96,12 +96,28 @@ func New(t testing.TB) string {
 // its URL.
 func Database(t testing.TB, base string) string {
 	t.Helper()
+	return create(t, base)
+}
+
+// Copy makes a copy of the database at template, which nothing may have
+// open, and returns its URL.
+func Copy(t testing.TB, template string) string {
+	t.Helper()
+	u, err := url.Parse(template)
+	if err != nil {
+		t.Fatal("the test Postgres URL is not a URL")
+	}
+	return create(t, os.Getenv(Env), "--template", strings.TrimPrefix(u.Path, "/"))
+}
+
+func create(t testing.TB, base string, args ...string) string {
+	t.Helper()
 	u, err := url.Parse(base)
 	if err != nil {
 		t.Fatal("the test Postgres URL is not a URL")
 	}
 	name := "test_" + strings.ToLower(rand.Text())
-	if err := run("createdb", "--maintenance-db", base, name); err != nil {
+	if err := run("createdb", append(args, "--maintenance-db", base, name)...); err != nil {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
