@@ -278,13 +278,15 @@ func (s *TofuStack) version(src schema.Source) string {
 
 // Prepare resolves the provider configuration of every selection before
 // any read, so a provider block writ import cannot read refuses the run
-// first, and Secrets holds every secret of the configurations.
+// first, and Secrets holds every secret of the configurations. It sets
+// Secret in each selection.
 func (s *TofuStack) Prepare(sels []Selection) error {
-	for _, sel := range sels {
-		_, src, ref, err := s.resource(sel.Type, sel.Provider)
+	for i, sel := range sels {
+		r, src, ref, err := s.resource(sel.Type, sel.Provider)
 		if err != nil {
 			return err
 		}
+		sels[i].Secret = r.Block.HasSecret()
 		if c := s.config(ref, src); c.err != nil {
 			return c.err
 		}

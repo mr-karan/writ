@@ -262,20 +262,13 @@ func (c *Client) Import(ctx context.Context, req ImportRequest) (ImportResponse,
 	// random_password's is. The import's own calls may quote it, so their
 	// text is held. An id that is a secret is also in the object's
 	// sensitive state, which the process then holds for the run.
-	if w, werr := c.wire.resource(req.Type); werr == nil && hasSensitive(w.block) {
+	if w, werr := c.wire.resource(req.Type); werr == nil && w.block.HasSecret() {
 		for i := range resp.Warnings {
 			resp.Warnings[i].Held = true
 		}
 		err = heldError(err)
 	}
 	return resp, err
-}
-
-// hasSensitive reports whether b has an attribute that is sensitive or
-// whose type holds a secret, at any depth.
-func hasSensitive(b schema.Block) bool {
-	return slices.ContainsFunc(b.Attributes, func(a schema.Attribute) bool { return a.Sensitive || a.Type.HasSecret() }) ||
-		slices.ContainsFunc(b.Blocks, func(nb schema.NestedBlock) bool { return hasSensitive(nb.Block) })
 }
 
 // importObject is Import, before it marks its text held.

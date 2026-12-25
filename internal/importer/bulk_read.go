@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,55 +54,89 @@ type reader struct {
 	reads, expansions int
 }
 
+// readAll reads the objects of every selection. It reads the objects of
+// selections in a row together, so many short selections take no longer than
+// one long one, and stops at one that must wait; see waits. The result is the
+// one of reading each selection in turn.
 func readAll(ctx context.Context, opts BulkOptions, res *BulkResult) (*reader, error) {
 	r := &reader{opts: opts, res: res, seen: map[string]string{}}
+	// pending are the objects of the selections before this one that are
+	// not read yet.
+	var pending []want
+	read := func() error {
+		wants := pending
+		pending = nil
+		return r.read(ctx, wants)
+	}
 	for i := range opts.Selections {
 		s := &opts.Selections[i]
-		at := fmt.Sprintf("objects[%d]", i)
-		var wants []want
-		var err error
-		switch {
-		case s.IDs != nil:
-			for j, id := range s.IDs {
-				wants = append(wants, want{sel: s, id: id, origin: fmt.Sprintf("%s.ids[%d]", at, j), typed: true})
+		if waits(s, pending) {
+			if err := read(); err != nil {
+				return nil, err
 			}
-		case s.Values != nil:
-			for j, rec := range s.Values {
-				if wants, err = r.derive(wants, s, value.ObjectVal(rec), fmt.Sprintf("%s.values[%d]", at, j)); err != nil {
+		}
+		wants, err := r.wants(ctx, s, fmt.Sprintf("objects[%d]", i))
+		if err == nil {
+			wants, err = r.fresh(wants)
+		}
+		if err != nil {
+			// An error of the objects before this selection comes first.
+			return nil, cmp.Or(read(), err)
+		}
+		pending = append(pending, wants...)
+	}
+	if err := read(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// waits reports whether pending must be read before s: s lists objects or
+// derives its ids from some of pending, or only one of them can hold secrets.
+func waits(s *Selection, pending []want) bool {
+	lists := s.IDs == nil && s.Values == nil && s.From == (types.Name{})
+	return slices.ContainsFunc(pending, func(w want) bool {
+		return lists || w.sel.Type == s.From || w.sel.Secret != s.Secret
+	})
+}
+
+// wants returns the objects that s, the selection at at, names.
+func (r *reader) wants(ctx context.Context, s *Selection, at string) (wants []want, err error) {
+	switch {
+	case s.IDs != nil:
+		for j, id := range s.IDs {
+			wants = append(wants, want{sel: s, id: id, origin: fmt.Sprintf("%s.ids[%d]", at, j), typed: true})
+		}
+	case s.Values != nil:
+		for j, rec := range s.Values {
+			if wants, err = r.derive(wants, s, value.ObjectVal(rec), fmt.Sprintf("%s.values[%d]", at, j)); err != nil {
+				return nil, err
+			}
+		}
+	case s.From != (types.Name{}):
+		parents := slices.DeleteFunc(slices.Clone(r.nodes), func(n *bnode) bool { return n.typ != s.From })
+		if len(parents) == 0 {
+			r.res.Problems = append(r.res.Problems, Problem{Kind: Skipped, From: at, Reason: fmt.Sprintf("this run read no %s object to derive ids from", s.From)})
+		}
+		for j, p := range parents {
+			origin := fmt.Sprintf("%s.from[%d]", at, j)
+			if len(s.Over) == 0 {
+				if wants, err = r.derive(wants, s, value.ObjectVal(map[string]value.Value{"parent": p.state}), origin); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			items := p.state.At(s.Over)
+			for k, item := range elements(items) {
+				if wants, err = r.derive(wants, s, value.ObjectVal(map[string]value.Value{"parent": p.state, "item": item}), fmt.Sprintf("%s.%s[%d]", origin, s.Over, k)); err != nil {
 					return nil, err
 				}
 			}
-		case s.From != (types.Name{}):
-			parents := slices.DeleteFunc(slices.Clone(r.nodes), func(n *bnode) bool { return n.typ != s.From })
-			if len(parents) == 0 {
-				r.res.Problems = append(r.res.Problems, Problem{Kind: Skipped, From: at, Reason: fmt.Sprintf("this run read no %s object to derive ids from", s.From)})
-			}
-			for j, p := range parents {
-				origin := fmt.Sprintf("%s.from[%d]", at, j)
-				if len(s.Over) == 0 {
-					if wants, err = r.derive(wants, s, value.ObjectVal(map[string]value.Value{"parent": p.state}), origin); err != nil {
-						return nil, err
-					}
-					continue
-				}
-				items := p.state.At(s.Over)
-				for k, item := range elements(items) {
-					if wants, err = r.derive(wants, s, value.ObjectVal(map[string]value.Value{"parent": p.state, "item": item}), fmt.Sprintf("%s.%s[%d]", origin, s.Over, k)); err != nil {
-						return nil, err
-					}
-				}
-			}
-		default:
-			if err := r.list(ctx, s, at); err != nil {
-				return nil, err
-			}
-			continue
 		}
-		if err := r.readEntry(ctx, wants); err != nil {
-			return nil, err
-		}
+	default:
+		return r.list(ctx, s, at)
 	}
-	return r, nil
+	return wants, nil
 }
 
 // elements returns the elements of a list, or the values of a map in key
@@ -156,36 +191,41 @@ func (r *reader) count(more int) error {
 	return nil
 }
 
-// readEntry reads the objects of one entry, at most Parallelism at a time.
-// It counts every new id against the limit before the first read, so an
-// entry that would pass the limit reads nothing. Results are kept in the
-// order of wants, so the run does not depend on which read ends first.
-func (r *reader) readEntry(ctx context.Context, wants []want) error {
+// fresh returns the objects of wants, those of one entry, that no earlier
+// entry selected. It counts them against the limit before any is read, so an
+// entry that would pass the limit reads nothing.
+func (r *reader) fresh(wants []want) ([]want, error) {
 	var fresh []want
 	for _, w := range wants {
 		again, err := r.again(w.sel, w.id, w.origin, w.typed)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !again {
 			fresh = append(fresh, w)
 		}
 	}
 	if err := r.count(len(fresh)); err != nil {
-		return err
+		return nil, err
 	}
+	return fresh, nil
+}
+
+// read reads wants, at most Parallelism at a time. Results are kept in the
+// order of wants, so the run does not depend on which read ends first.
+func (r *reader) read(ctx context.Context, wants []want) error {
 	type result struct {
 		found Found
 		diags diag.List
 	}
-	results := make([]result, len(fresh))
+	results := make([]result, len(wants))
 	// The first error stops the other reads, which then fail with the
 	// cancellation, so only the first is reported.
 	rctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	slots := make(chan struct{}, max(r.opts.Parallelism, 1))
 	var wg sync.WaitGroup
-	for i, w := range fresh {
+	for i, w := range wants {
 		select {
 		case slots <- struct{}{}:
 		case <-rctx.Done():
@@ -207,7 +247,7 @@ func (r *reader) readEntry(ctx context.Context, wants []want) error {
 	if rctx.Err() != nil {
 		return context.Cause(rctx)
 	}
-	for i, w := range fresh {
+	for i, w := range wants {
 		res := results[i]
 		if res.diags.HasErrors() {
 			r.res.Problems = append(r.res.Problems, Problem{Kind: NotImported, From: w.origin, Reason: errorMessages(res.diags)})
@@ -260,13 +300,13 @@ func distinct(ids []string) map[string]bool {
 // no match on its bytes can be trusted.
 const listWithheld = "the provider refused the listing, and its text is withheld because the list query holds a secret"
 
-// list reads the objects the provider lists for s, as an entry of ids
-// would. Only new ids count against the object limit. It asks for one more
+// list returns the objects the provider lists for s, as an entry of ids
+// does. Only new ids count against the object limit. It asks for one more
 // id than the room left, plus one for each id the run already selected of
 // this type and provider configuration, which the listing may repeat. A
 // full answer then holds more new ids than the room, so a listing that
 // would pass the limit stops the run before any read.
-func (r *reader) list(ctx context.Context, s *Selection, at string) error {
+func (r *reader) list(ctx context.Context, s *Selection, at string) ([]want, error) {
 	room := r.opts.MaxObjects - r.reads
 	prefix := identity(s, "")
 	known := 0
@@ -278,7 +318,7 @@ func (r *reader) list(ctx context.Context, s *Selection, at string) error {
 	limit := room + 1 + known
 	ids, diags, err := r.opts.Lister.List(ctx, s.Type, s.Provider, s.List, limit)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if diags.HasErrors() {
 		reason := errorMessages(diags)
@@ -286,14 +326,14 @@ func (r *reader) list(ctx context.Context, s *Selection, at string) error {
 			reason = listWithheld
 		}
 		r.res.Problems = append(r.res.Problems, Problem{Kind: NotImported, From: at, Reason: reason})
-		return nil
+		return nil, nil
 	}
 	// A full answer that repeats an id holds fewer distinct ids than it
 	// asked for, so it proves neither that the list ends there nor that
 	// it passes the limit.
 	if len(ids) >= limit && len(distinct(ids)) < len(ids) {
 		r.res.Problems = append(r.res.Problems, Problem{Kind: NotImported, From: at, Reason: fmt.Sprintf("the provider repeated an object in a listing that reached the request limit of %d, so writ cannot tell whether it lists every object; narrow the query or raise --max-objects", limit)})
-		return nil
+		return nil, nil
 	}
 	var wants []want
 	for j, id := range ids {
@@ -304,7 +344,7 @@ func (r *reader) list(ctx context.Context, s *Selection, at string) error {
 		}
 		wants = append(wants, want{sel: s, id: id, origin: origin})
 	}
-	return r.readEntry(ctx, wants)
+	return wants, nil
 }
 
 // add keeps an object the provider read, unless the stack or an earlier

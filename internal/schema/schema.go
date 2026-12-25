@@ -498,6 +498,13 @@ func (p *Provider) Err() error {
 	return p.loadErr
 }
 
+// HasSecret reports whether b has an attribute that is sensitive or whose
+// type holds a secret, at any depth.
+func (b Block) HasSecret() bool {
+	return slices.ContainsFunc(b.Attributes, func(a Attribute) bool { return a.Sensitive || a.Type.HasSecret() }) ||
+		slices.ContainsFunc(b.Blocks, func(nb NestedBlock) bool { return nb.Block.HasSecret() })
+}
+
 // Lookup finds the attribute at a path such as subject.common_name, crossing
 // nested blocks. The planner uses it to decide computed-ness when building the
 // proposed new state.

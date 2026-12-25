@@ -49,6 +49,11 @@ type Selection struct {
 	ID   *Template
 	// List is the query a provider lists objects by, or null.
 	List value.Value
+	// Secret is set when an object of Type may hold a secret. Bulk does not
+	// read such objects beside others: once a provider holds a secret, Writ
+	// withholds its text, so what a refusal of another object says would
+	// depend on which read ended first. TofuStack.Prepare sets it.
+	Secret bool
 }
 
 // selectionFile is the JSON form of a selection file.
