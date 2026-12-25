@@ -18,7 +18,7 @@ Verifies the minisign signature and SHA-256, checks `writ version`, and installs
 ```sh
 curl -fsSL https://writ.mrkaran.dev/install.sh | sh
 # Pin a version or directory (see install.sh flags in cli/commands.md):
-curl -fsSL https://writ.mrkaran.dev/install.sh | sh -s -- --version v0.2.8 --dir /opt/writ/bin
+curl -fsSL https://writ.mrkaran.dev/install.sh | sh -s -- --version v0.2.9 --dir /opt/writ/bin
 ```
 
 See [install.sh flags](../cli/commands.md#installsh-flags) for `--version`, `--dir`, and `--from`. To verify a download manually against [`release/minisign.pub`](../../release/minisign.pub) (key ID `D2D9A37AF1098999`; use `shasum -a 256` on macOS):
@@ -30,17 +30,17 @@ sha256sum -c --ignore-missing SHA256SUMS
 
 ## The container image
 
-`ghcr.io/mr-karan/writ:0.2.8` (`amd64`, `arm64`) includes `writ`, OpenTofu 1.13.9 (`/bin/tofu`), CA certs, tzdata, and user `writ` (UID 65532), with no shell, `git`, or `latest` tag.
+`ghcr.io/mr-karan/writ:0.2.9` (`amd64`, `arm64`) includes `writ`, OpenTofu 1.13.9 (`/bin/tofu`), CA certs, tzdata, and user `writ` (UID 65532), with no shell, `git`, or `latest` tag.
 
 ```sh
-podman pull ghcr.io/mr-karan/writ:0.2.8
+podman pull ghcr.io/mr-karan/writ:0.2.9
 nix build .#image && podman load -i result   # local Nix build
 ```
 
 It defaults to `writ serve --config /etc/writ/serve` in `/var/lib/writ` ([Run in a container](../server/deploy.md#run-in-a-container)). To run `--dev`:
 
 ```sh
-podman run --rm --network host ghcr.io/mr-karan/writ:0.2.8 serve --dev
+podman run --rm --network host ghcr.io/mr-karan/writ:0.2.9 serve --dev
 ```
 
 ```
