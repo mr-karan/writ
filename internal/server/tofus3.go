@@ -219,58 +219,61 @@ var indexPrincipal = &principal{info: Principal{Display: "index", Person: "writ-
 // wrote the state applied, init with the plan role, state pull with it,
 // and show -json of what it pulled with none, as a provider uid. A serial
 // no apply of writ serve wrote is marked as drift and is
-// not indexed: no apply's mask knew its plan's secrets.
-func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) error {
+// not indexed: no apply's mask knew its plan's secrets. It reports true
+// when another refresh of the same state would change nothing: the index
+// holds the state, or the error is a notIndexed. Otherwise the refresh
+// failed, or a later read or an apply overlapped it.
+func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) (bool, error) {
 	started := s.now()
 	run, err := s.store.GetRun(ctx, st.RunID)
 	if err != nil {
-		return fmt.Errorf("run %s, which wrote the state: %w", st.RunID, err)
+		return false, fmt.Errorf("run %s, which wrote the state: %w", st.RunID, err)
 	}
 	plan, err := s.store.Plan(ctx, run.PlanID, s.now())
 	if err != nil {
-		return fmt.Errorf("plan %s, which run %s applied: %w", run.PlanID, run.ID, err)
+		return false, fmt.Errorf("plan %s, which run %s applied: %w", run.PlanID, run.ID, err)
 	}
 	ts, dir, err := s.tofuSourcesOf(ctx, plan)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if kind, err := s.stateBackend(st.Env, st.Stack, ts); err != nil {
-		return err
+		return false, err
 	} else if kind != control.BackendS3 {
-		return fmt.Errorf("the code run %s applied keeps its state on backend %s, not S3", run.ID, kind)
+		return false, fmt.Errorf("the code run %s applied keeps its state on backend %s, not S3", run.ID, kind)
 	}
 	if err := s.s3Role(st.Env, st.Stack, planRole); err != nil {
-		return err
+		return false, err
 	}
 	tr, err := s.startRun(ctx, runSpec{id: "index-" + newID(), env: st.Env, stack: st.Stack, kind: kindIndex, commit: plan.Source.Commit, ts: ts, dir: dir, role: planRole, p: indexPrincipal, stateCreds: true})
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tr.done()
 	m := tr.mask()
 	out, err := tr.run(ctx, ctx, tr.job(runner.Pull), m)
 	if notStarted(err) {
-		return err
+		return false, err
 	}
 	defer tr.network(m)
 	if err != nil {
-		return fmt.Errorf("%w%s", err, stepLines(m, err))
+		return false, fmt.Errorf("%w%s", err, stepLines(m, err))
 	}
 	state := out.State
 	read := state.Serial
 	// A refresh that overlapped untracking must not start tracking again.
 	j, seq, err := s.observeSerial(ctx, st.Env, st.Stack, ts.Backend, read, started, true)
 	if err != nil || seq == 0 {
-		return err
+		return false, err
 	}
 	switch held, err := s.store.S3IndexHolds(ctx, st.Env, st.Stack, read.Lineage, read.Serial, seq); {
 	case errors.Is(err, control.ErrStaleRead):
 		s.log.Debug("a later read of the state follows the refresh's, so the refresh indexes nothing", "stack", st.Stack, "env", st.Env, "serial", read.Serial)
-		return nil
+		return false, nil
 	case err != nil:
-		return err
+		return false, err
 	case held:
-		return nil
+		return true, nil
 	}
 	sealed, err := s.store.SerialSecrets(ctx, st.Env, st.Stack, read.Lineage, read.Serial)
 	if errors.Is(err, control.ErrNotFound) {
@@ -278,24 +281,24 @@ func (s *Server) refreshS3(ctx context.Context, st control.S3Stack) error {
 		if j.Writer == control.SerialWrit || j.RunID != "" {
 			why = "it is not the serial an apply of writ serve ended at"
 		}
-		return fmt.Errorf("serial %d of the state is not indexed: %s, so no mask knew its plan's secrets; the index stays at its older serial until an apply of writ serve writes a newer one", read.Serial, why)
+		return true, notIndexed(fmt.Sprintf("serial %d of the state is not indexed: %s, so no mask knew its plan's secrets; the index stays at its older serial until an apply of writ serve writes a newer one", read.Serial, why))
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	key, err := s.stateKey(st.Env)
 	if err != nil {
-		return fmt.Errorf("the state key of env %s: %w", st.Env, err)
+		return false, fmt.Errorf("the state key of env %s: %w", st.Env, err)
 	}
 	learned, err := key.OpenIndexSecrets(sealed, st.Env, st.Stack, read.Serial)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if stored, err := s.fillIndex(ctx, st.Env, st.Stack, control.BackendS3, read, seq, tr.mask(learned), state); err != nil || !stored {
-		return err
+		return false, err
 	}
 	s.log.Info("state index refreshed", "stack", st.Stack, "env", st.Env, "serial", read.Serial)
-	return nil
+	return true, nil
 }
 
 // changedResources reports whether an `apply -json` stream shows that
