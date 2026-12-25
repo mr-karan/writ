@@ -55,7 +55,7 @@ Your service manager has a stop timeout of its own. When it passes, Writ and Ope
 | --- | --- | --- |
 | systemd | `TimeoutStopSec` and `KillMode=mixed` | `90s`, `control-group` |
 | Podman, Docker | `--stop-timeout` on `run` | `10s` |
-| Nomad | `kill_timeout` in the task, up to the client's `max_kill_timeout` | `5s`, `30s` |
+| Nomad | `kill_timeout` in the task, and `max_kill_timeout` in the client's config, which caps it | `5s`, `30s` |
 
 ```ini
 [Service]
