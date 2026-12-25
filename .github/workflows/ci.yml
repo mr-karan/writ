@@ -89,7 +89,7 @@ jobs:
         run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just test ${{ matrix.shard }}
       - name: Control UI showcase
         if: matrix.shard == 'rest'
-        run: nix develop --command go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
+        run: nix develop --command go test -race -gcflags=modernc.org/...=-d=checkptr=0 -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
       # Only main saves: a pull request reads main's cache, and its own would
       # push it out of the repository's 10 GB.
       - if: github.ref == 'refs/heads/main'

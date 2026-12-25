@@ -1,6 +1,8 @@
 package mask
 
 import (
+	"fmt"
+	"iter"
 	"math/rand/v2"
 	"path/filepath"
 	"strconv"
@@ -47,15 +49,16 @@ func (r *textRecording) load(t testing.TB) {
 
 // holds fails t when PlanText lets out a text of the recording's plan
 // that shows one of its secrets, whatever the text is: a text the pass
-// cannot read must be refused, not let out as it is.
-func (r *textRecording) holds(t testing.TB, text []byte) {
+// cannot read must be refused, not let out as it is. It reports whether
+// PlanText refused the text.
+func (r *textRecording) holds(t testing.TB, text []byte) (refused bool) {
 	t.Helper()
 	got, err := r.m.PlanText(r.raw, r.doc, text)
 	if err != nil {
 		if got != "" {
 			t.Fatalf("PlanText returned a text with the error %v", err)
 		}
-		return
+		return true
 	}
 	if f := shows(got, r.long, r.short); f != "" {
 		t.Fatalf("PlanText let out a text that holds %q:\n%s", f, got)
@@ -65,6 +68,7 @@ func (r *textRecording) holds(t testing.TB, text []byte) {
 			t.Fatalf("line %d of the text holds a character a terminal acts on: %q", i+1, line)
 		}
 	}
+	return false
 }
 
 // FuzzPlanText gives PlanText a text that OpenTofu did not write for the
@@ -91,46 +95,66 @@ func FuzzPlanText(f *testing.F) {
 // itself, the same ones on every run: each recording's text with parts
 // cut, copied, moved, and overwritten, and with the pieces that change
 // how the pass reads a line, among them the plan's own secrets in each
-// form OpenTofu prints.
+// form OpenTofu prints. The texts of a recording are shared out over
+// shards that run at once, each with a Mask of its own.
 func TestPlanTextMutations(t *testing.T) {
-	const rounds = 250
-	for _, r := range textRecordings {
-		t.Run(r.name, func(t *testing.T) {
-			r.load(t)
-			tokens := []string{`"`, "\n", "<<-EOT", "EOT", "{", "}", "[", "]", " = ", "  # ", "-> ", "+ ", "- ", "~ ", "jsonencode(", ")", " # forces replacement", "\x1b[2J", "\xff"}
-			for _, s := range append(append([]string{}, r.long...), r.short...) {
-				q := strconv.Quote(s)
-				tokens = append(tokens, s, q, q[1:len(q)-1], "= "+q, `(imported from "`+s+`")`)
-				tokens = append(tokens, strings.Split(s, "\n")...)
-			}
-			rng := rand.New(rand.NewPCG(1, uint64(len(r.text))))
-			refused := 0
-			for range rounds {
-				text := append([]byte{}, r.text...)
-				for range 1 + rng.IntN(4) {
-					at := rng.IntN(len(text) + 1)
-					n := min(rng.IntN(120), len(text)-at)
-					switch rng.IntN(5) {
-					case 0: // cut
-						text = append(text[:at], text[at+n:]...)
-					case 1: // copy to another place
-						to := rng.IntN(len(text) + 1)
-						part := append([]byte{}, text[at:at+n]...)
-						text = append(text[:to], append(part, text[to:]...)...)
-					case 2: // overwrite with a token
-						tok := tokens[rng.IntN(len(tokens))]
-						text = append(text[:at], append([]byte(tok), text[at+n:]...)...)
-					default: // put a token in
-						tok := tokens[rng.IntN(len(tokens))]
-						text = append(text[:at], append([]byte(tok), text[at:]...)...)
+	const rounds, shards = 250, 4
+	for _, rec := range textRecordings {
+		for shard := range shards {
+			t.Run(fmt.Sprintf("%s/%d", rec.name, shard), func(t *testing.T) {
+				t.Parallel()
+				r := &textRecording{name: rec.name, long: rec.long, short: rec.short}
+				r.load(t)
+				texts, refused := 0, 0
+				for i, text := range mutations(r, rounds) {
+					if i%shards != shard {
+						continue
+					}
+					texts++
+					if r.holds(t, text) {
+						refused++
 					}
 				}
-				if _, err := r.m.PlanText(r.raw, r.doc, text); err != nil {
-					refused++
+				t.Logf("%d of %d texts refused", refused, texts)
+			})
+		}
+	}
+}
+
+// mutations are count texts made of the recording's, the same on every
+// call.
+func mutations(r *textRecording, count int) iter.Seq2[int, []byte] {
+	tokens := []string{`"`, "\n", "<<-EOT", "EOT", "{", "}", "[", "]", " = ", "  # ", "-> ", "+ ", "- ", "~ ", "jsonencode(", ")", " # forces replacement", "\x1b[2J", "\xff"}
+	for _, s := range append(append([]string{}, r.long...), r.short...) {
+		q := strconv.Quote(s)
+		tokens = append(tokens, s, q, q[1:len(q)-1], "= "+q, `(imported from "`+s+`")`)
+		tokens = append(tokens, strings.Split(s, "\n")...)
+	}
+	return func(yield func(int, []byte) bool) {
+		rng := rand.New(rand.NewPCG(1, uint64(len(r.text))))
+		for i := range count {
+			text := append([]byte{}, r.text...)
+			for range 1 + rng.IntN(4) {
+				at := rng.IntN(len(text) + 1)
+				n := min(rng.IntN(120), len(text)-at)
+				switch rng.IntN(5) {
+				case 0: // cut
+					text = append(text[:at], text[at+n:]...)
+				case 1: // copy to another place
+					to := rng.IntN(len(text) + 1)
+					part := append([]byte{}, text[at:at+n]...)
+					text = append(text[:to], append(part, text[to:]...)...)
+				case 2: // overwrite with a token
+					tok := tokens[rng.IntN(len(tokens))]
+					text = append(text[:at], append([]byte(tok), text[at+n:]...)...)
+				default: // put a token in
+					tok := tokens[rng.IntN(len(tokens))]
+					text = append(text[:at], append([]byte(tok), text[at:]...)...)
 				}
-				r.holds(t, text)
 			}
-			t.Logf("%d of %d texts refused", refused, rounds)
-		})
+			if !yield(i, text) {
+				return
+			}
+		}
 	}
 }
