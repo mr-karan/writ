@@ -147,23 +147,24 @@ type Plan struct {
 // list order, and set elements included, and the two plans replace the
 // object on the same paths and keep the same private data. Then they stay
 // out with no note. Otherwise the code keeps every "", with one note that
-// says why, and is validated again. A plan that fails keeps every "" too. It costs two provider calls,
-// made at once, for each object that left out a "".
-func prove(ctx context.Context, ask Validator, n *node, ss sources, writeOnly bool) ([]Problem, error) {
+// says why, and prove reports true: the code must be validated again. A plan
+// that fails keeps every "" too. It costs two provider calls, made at once,
+// for each object that left out a "".
+func prove(ctx context.Context, n *node, writeOnly bool) (notes []Problem, restored bool) {
 	if n.pruningStopped {
 		n.config = restore(n.config, n.emptied)
 		n.emptied = nil
-		return nil, nil
+		return nil, false
 	}
 	if len(n.emptied) == 0 {
-		return nil, nil
+		return nil, false
 	}
 	kept := restore(n.config, n.emptied)
 	n.emptied = nil
 	if writeOnly {
 		// A config without its write-only value cannot be planned.
 		n.config = kept
-		return nil, nil
+		return nil, false
 	}
 	// The two plans are independent, so they run at once.
 	var with Plan
@@ -196,19 +197,14 @@ func prove(ctx context.Context, ask Validator, n *node, ss sources, writeOnly bo
 		case !bytes.Equal(without.Private, with.Private):
 			why = "the provider keeps other private data with a plan without them than with them"
 		default:
-			return nil, nil
+			return nil, false
 		}
 	}
-	var notes []Problem
 	if why != "" {
 		notes = append(notes, Problem{Kind: Gap, From: n.tf, Reason: n.redactor().Text(`the code keeps every "" this object holds, because ` + why)})
 	}
 	n.config = kept
-	more, err := validate(ctx, ask, n, ss)
-	if err != nil {
-		return nil, err
-	}
-	return append(notes, more...), nil
+	return notes, true
 }
 
 // unknownAttrs names the top-level attributes of a planned object that

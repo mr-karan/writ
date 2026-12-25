@@ -28,7 +28,9 @@ const (
 // String slot. Shorter values, such as "1" or "true", are coincidences.
 const minPlainLink = 8
 
-// Reader reads existing objects through their providers.
+// Reader reads existing objects through their providers. Bulk calls Read, and
+// the Validators and Planners of different objects, at the same time when
+// BulkOptions.Parallelism is over one.
 type Reader interface {
 	// Read reads the object id names. Diagnostics are refusals of this one
 	// object, and the error stops the whole import.
@@ -81,7 +83,8 @@ type BulkOptions struct {
 	// means the default.
 	MaxObjects int
 	MaxBytes   int
-	// Parallelism bounds the reads in flight. Zero means one at a time.
+	// Parallelism bounds the calls in flight, to read the objects and to
+	// check their code. Zero means one object at a time.
 	Parallelism int
 	// File names the generated file, for messages.
 	File string
@@ -258,39 +261,11 @@ func Bulk(ctx context.Context, opts BulkOptions) (*BulkResult, error) {
 		sortProblems(res.Problems)
 		return res, nil
 	}
-	ss := indexSources(innerNodes(nodes))
-	for _, n := range nodes {
-		if !n.writeOnly {
-			more, err := omitDisabled(ctx, n.node)
-			if err != nil {
-				return nil, err
-			}
-			res.Problems = append(res.Problems, more...)
-		}
+	checked, err := checkObjects(ctx, opts, nodes)
+	if err != nil {
+		return nil, err
 	}
-
-	for _, n := range nodes {
-		ask := opts.Reader.Validator(n.typ, n.via)
-		if !n.writeOnly {
-			p, err := validate(ctx, ask, n.node, ss)
-			if err != nil {
-				return nil, err
-			}
-			res.Problems = append(res.Problems, p...)
-		}
-		p, err := prove(ctx, ask, n.node, ss, n.writeOnly)
-		if err != nil {
-			return nil, err
-		}
-		res.Problems = append(res.Problems, p...)
-		if !n.writeOnly {
-			more, err := planConfig(ctx, ask, n.node)
-			if err != nil {
-				return nil, err
-			}
-			res.Problems = append(res.Problems, more...)
-		}
-	}
+	res.Problems = append(res.Problems, checked...)
 	b := newBulkGen(opts, nodes)
 	b.plan()
 	groups := b.order()

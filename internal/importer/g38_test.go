@@ -221,8 +221,8 @@ func TestValidationBoundStopsLaterPruningPasses(t *testing.T) {
 	plans := 0
 	n.plan = func(context.Context, value.Value) (Plan, error) { plans++; return Plan{Value: n.state}, nil }
 	n.emptied = []emptied{{path: value.Path{}.Attr("optional_000")}}
-	if _, err := prove(context.Background(), ask, n, nil, false); err != nil {
-		t.Fatal(err)
+	if _, restored := prove(context.Background(), n, false); restored {
+		t.Fatal("prove asks to validate the code again after the bound")
 	}
 	if _, err := planConfig(context.Background(), acceptPlanConfig, n); err != nil {
 		t.Fatal(err)

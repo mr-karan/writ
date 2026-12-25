@@ -73,7 +73,9 @@ type node struct {
 	pruningStopped bool
 	plan           Planner
 	emptied        []emptied
-	addr           addr.Addr
+	// planFailed is set when planConfig's plan failed without diagnostics.
+	planFailed bool
+	addr       addr.Addr
 	// provider is the provider configuration the object was read through,
 	// and "" for the default one.
 	provider string

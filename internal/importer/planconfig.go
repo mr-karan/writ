@@ -34,6 +34,7 @@ func planConfig(ctx context.Context, ask Validator, n *node) ([]Problem, error) 
 	}
 	e, ok := errors.AsType[*provider.Error](err)
 	if !ok {
+		n.planFailed = true
 		return unproven("the plan request failed; provider error text is withheld")
 	}
 	var shown []string
