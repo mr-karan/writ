@@ -27,10 +27,6 @@ func TestRemoteCommandsFindTheDevControlPlane(t *testing.T) {
 	ctx := context.Background()
 	var out bytes.Buffer
 	app := cli.New(srv.Client(cli.Options{Dir: t.TempDir(), Stdout: &out, Stderr: &out}, nil))
-	if err := app.Whoami(ctx, false); err != nil || !strings.HasPrefix(out.String(), srv.URL) || !strings.Contains(out.String(), servetest.User+" (dev)") {
-		t.Fatalf("whoami: %v\n%s", err, out.String())
-	}
-	out.Reset()
 	if err := app.RemoteRuns(ctx, cli.RemoteOptions{}, cli.DefaultRunsLimit, false); err != nil || out.String() != "writ serve has started no run in dev.\n" {
 		t.Fatalf("runs: %v\n%s", err, out.String())
 	}
@@ -54,7 +50,7 @@ func TestRemoteCommandsWaitForABusyDevControlPlane(t *testing.T) {
 	defer held.Stop()
 	var out bytes.Buffer
 	app := cli.New(srv.Client(cli.Options{Dir: t.TempDir(), Stdout: &out, Stderr: &out}, nil))
-	if err := app.Whoami(ctx, false); err != nil || !strings.Contains(out.String(), servetest.User+" (dev)") {
+	if err := app.Whoami(ctx, false); err != nil || !strings.HasPrefix(out.String(), srv.URL) || !strings.Contains(out.String(), servetest.User+" (dev)") {
 		t.Fatalf("whoami while another write holds the control database: %v\n%s", err, out.String())
 	}
 

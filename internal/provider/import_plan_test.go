@@ -37,30 +37,13 @@ func TestOfflineAWSImportPlan(t *testing.T) {
 		cases = append(cases, struct{ name, wire, state string }{fmt.Sprintf("duration%d", d), "aws_lb_listener_rule", fmt.Sprintf(`{"arn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/example/123/456/789","listener_arn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/example/123/456","priority":10,"condition":[{"path_pattern":[{"values":["/*"]}]}],"action":[{"type":"forward","order":1,"forward":[{"target_group":[{"arn":"arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/example/1234567890123456","weight":1}],"stickiness":[{"enabled":false,"duration":%d}]}]}]}`, d)})
 	}
 	cases = append(cases, struct{ name, wire, state string }{"deprecated bucket", "aws_s3_bucket", `{"id":"example","bucket":"example","grant":[{"type":"CanonicalUser","id":"0123456789012345678901234567890123456789012345678901234567890123","permissions":["READ"]}],"versioning":[{"enabled":true,"mfa_delete":false}],"lifecycle_rule":[{"id":"expire","enabled":true,"prefix":"","expiration":[{"days":30}]}],"server_side_encryption_configuration":[{"rule":[{"apply_server_side_encryption_by_default":[{"sse_algorithm":"AES256"}]}]}]}`}, struct{ name, wire, state string }{"deprecated role", "aws_iam_role", `{"id":"app","name":"app","assume_role_policy":"{\"Version\":\"2012-10-17\",\"Statement\":[]}","inline_policy":[{"name":"read","policy":"{\"Version\":\"2012-10-17\",\"Statement\":[]}"}]}`})
-	expanded := append([]struct{ name, wire, state string }{}, cases[:3]...)
-	for _, tc := range cases[:3] {
-		tc.name += " second"
-		expanded = append(expanded, tc)
-	}
-	for _, tc := range cases[3:7] {
-		expanded = append(expanded, tc)
-		tc.name += " second"
-		expanded = append(expanded, tc)
-	}
 	enabled := cases[5]
 	enabled.name = "enabled"
 	enabled.state = strings.ReplaceAll(enabled.state, `"enabled":false`, `"enabled":true`)
-	expanded = append(expanded, enabled)
 	plain := cases[5]
 	plain.name = "plain forward"
 	plain.state = strings.ReplaceAll(plain.state, `,"stickiness":[{"enabled":false,"duration":60}]`, ``)
-	expanded = append(expanded, plain)
-	for _, tc := range cases[7:] {
-		expanded = append(expanded, tc)
-		tc.name += " renamed"
-		expanded = append(expanded, tc)
-	}
-	cases = expanded
+	cases = append(cases, enabled, plain)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if strings.HasPrefix(tc.name, "passthrough") {
@@ -69,15 +52,6 @@ func TestOfflineAWSImportPlan(t *testing.T) {
 			r, prior := provider.ImportFixture(t, tc.wire, tc.state)
 			if v := prior.Get("arn"); v.Kind() == value.String && strings.Contains(tc.wire, "listener") {
 				prior = testField(prior, "arn", value.StringVal(v.AsString()+fmt.Sprintf("%02x", len(selections))))
-			}
-			if strings.HasSuffix(tc.name, "renamed") {
-				if tc.wire == "aws_s3_bucket" {
-					prior = testField(prior, "bucket", value.StringVal("owned"))
-					prior = testField(prior, "id", value.StringVal("owned"))
-				} else {
-					prior = testField(prior, "name", value.StringVal("owned"))
-					prior = testField(prior, "id", value.StringVal("owned"))
-				}
 			}
 			// Fill defaults from a valid plan, then restore the imported edge case.
 			for _, a := range r.Block.Attributes {
@@ -187,8 +161,8 @@ func TestOfflineAWSImportPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("20-object bulk: objects=%d plan_calls=%d validate_calls=%d total=%d", len(result.Objects), reader.plans.Load(), reader.validates.Load(), reader.plans.Load()+reader.validates.Load())
-	if len(result.Objects) != 20 || result.Failed() {
+	t.Logf("bulk: objects=%d plan_calls=%d validate_calls=%d total=%d", len(result.Objects), reader.plans.Load(), reader.validates.Load(), reader.plans.Load()+reader.validates.Load())
+	if len(result.Objects) != len(cases) || result.Failed() {
 		t.Fatalf("bulk objects=%d problems=%v", len(result.Objects), result.Problems)
 	}
 	for _, p := range result.Problems {

@@ -2,8 +2,8 @@
 # Runs a command where no network exists but loopback, as the user who
 # called it: loopback.sh COMMAND [ARGS].
 #
-# just check runs every test binary through it (go test -exec), so a test
-# whose stand-in was missed cannot reach a real cloud host: twice one
+# just check runs go test in it, and so every test binary, so a test whose
+# stand-in was missed cannot reach a real cloud host: twice one
 # reached AWS. Run any other code that builds requests to a cloud API the
 # same way, such as a scratch probe or a shim of old code.
 #
@@ -25,7 +25,9 @@ WRIT_TEST_LOOPBACK=1 WRIT_TEST_HOST_TMPDIR="${TMPDIR:-/tmp}" exec unshare --user
 	ip link set lo up
 	uid="$1" gid="$2" cwd="$3"
 	shift 3
-	root="$(mktemp -d)"
+	base="$(mktemp -d)"
+	root="$base/root"
+	mkdir -m 0700 "$root" "$base/tmp"
 	mount -t tmpfs -o mode=0755 tmpfs "$root"
 	for entry in /*; do
 		if [ -L "$entry" ]; then
@@ -35,7 +37,10 @@ WRIT_TEST_LOOPBACK=1 WRIT_TEST_HOST_TMPDIR="${TMPDIR:-/tmp}" exec unshare --user
 			mount --rbind "$entry" "$root$entry"
 		fi
 	done
-	mkdir -m 0700 "$root/test-tmp"
+	# On disk and not in the tmpfs: the tests of one go test run share it,
+	# and together they write several gigabytes.
+	mkdir "$root/test-tmp"
+	mount --bind "$base/tmp" "$root/test-tmp"
 	cd "$root"
 	pivot_root . .
 	umount -l .

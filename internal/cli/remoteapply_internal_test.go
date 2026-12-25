@@ -118,6 +118,7 @@ func standInApp(t *testing.T, url string, out *bytes.Buffer) *App {
 // same request again, and follows the run the plan has: the one this
 // command started, or one that started before.
 func TestRemoteApplyRetry(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		runs   []string
@@ -138,6 +139,8 @@ func TestRemoteApplyRetry(t *testing.T) {
 		{"a refusal", []string{"409"}, false, "", 1, []string{"error: state: plan d3f700d8 expired"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// Most cases wait out the client's pause before it asks again.
+			t.Parallel()
 			s := newStandIn(t, c.runs, c.starts)
 			s.by = c.by
 			s.started = c.by != ""

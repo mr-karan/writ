@@ -114,6 +114,7 @@ func TestActionsToken(t *testing.T) {
 // holds the request token, the ID token, the request URL's query, or the
 // answer's text.
 func TestActionsTokenRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	writ := newCapture(t)
 	for _, tc := range []struct {

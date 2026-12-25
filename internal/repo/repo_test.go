@@ -188,20 +188,14 @@ func TestReadChecksSizesBeforeLoading(t *testing.T) {
 	if err := snap.Keep(ctx, st, now); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		lim  repo.Limits
-		want string
-	}{
-		{repo.Limits{Files: 100, Bytes: 100, File: 1 << 20}, "the lock files of commit"},
-	} {
-		lc := &loadCounter{Store: st}
-		_, err := repo.Read(ctx, c, "4242", sha, "infra", snap.Tree, lc, tc.lim)
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Fatalf("limits %+v: %v", tc.lim, err)
-		}
-		if lc.loaded != 0 {
-			t.Fatalf("limits %+v: loaded %d blobs before the sizes refused the commit", tc.lim, lc.loaded)
-		}
+	lim := repo.Limits{Files: 100, Bytes: 100, File: 1 << 20}
+	lc := &loadCounter{Store: st}
+	_, err = repo.Read(ctx, c, "4242", sha, "infra", snap.Tree, lc, lim)
+	if err == nil || !strings.Contains(err.Error(), "the lock files of commit") {
+		t.Fatalf("limits %+v: %v", lim, err)
+	}
+	if lc.loaded != 0 {
+		t.Fatalf("limits %+v: loaded %d blobs before the sizes refused the commit", lim, lc.loaded)
 	}
 	if calls := g.Calls(); blobCalls(calls) != 3 {
 		t.Fatalf("the stored blobs were fetched again: %v", calls)

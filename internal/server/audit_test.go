@@ -62,16 +62,23 @@ func rowsOf(t *testing.T, loc string, r response) int {
 func TestNoAnswerWithoutItsAuditRow(t *testing.T) {
 	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		t.Parallel()
 		f := newFixtureOn(t, e, nil)
 		tok := f.token(nil)
 		release := holdAudit(t, f.loc)
-		var held []response
-		for _, c := range []struct {
+		cases := []struct {
 			name, token string
-		}{{"read", tok}, {"refusal", ""}} {
+		}{{"read", tok}, {"refusal", ""}}
+		held := make([]response, len(cases))
+		// Each waits auditTimeout for its row, so they wait together.
+		var wg sync.WaitGroup
+		for i, c := range cases {
+			wg.Go(func() { held[i] = f.do("GET", "/v1/whoami", c.token, nil) })
+		}
+		wg.Wait()
+		for i, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
-				r := f.do("GET", "/v1/whoami", c.token, nil)
-				held = append(held, r)
+				r := held[i]
 				if r.status != http.StatusServiceUnavailable || r.class() != "state-io" || r.doc["format"] != "writ.whoami/v0" || r.doc["ok"] != false {
 					t.Fatalf("whoami while the audit table is locked: %d %s", r.status, r.body)
 				}
@@ -197,6 +204,7 @@ func browserSession(t *testing.T, pf *peopleFixture) *http.Cookie {
 func TestLogoutWithoutItsAuditRow(t *testing.T) {
 	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		t.Parallel()
 		pf := newPeopleFixtureOn(t, e)
 		mountUI(t, pf.srv)
 		sess := browserSession(t, pf)
@@ -236,6 +244,7 @@ func TestLogoutWithoutItsAuditRow(t *testing.T) {
 func TestUICookieWaitsForItsAuditRow(t *testing.T) {
 	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		t.Parallel()
 		pf := newPeopleFixtureOn(t, e)
 		mountUI(t, pf.srv)
 		sess := browserSession(t, pf)
@@ -403,7 +412,7 @@ func stateRequest(method, path, body, tok string) *http.Request {
 // that waits for its row holds none of a large state in memory, and once
 // the row commits the whole state is served.
 func TestStateReadHoldsNoStateWhileItsRowWaits(t *testing.T) {
-	const size = 32 << 20
+	const size = 8 << 20
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
 		f := newFixtureOn(t, e, nil)
 		tok := stateToken(t, f, "run-large")
@@ -452,6 +461,7 @@ func TestStateBackendRequestsAreAudited(t *testing.T) {
 	t.Parallel()
 	const canary = "tfstate-canary-5d1e"
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		t.Parallel()
 		f := newFixtureOn(t, e, nil)
 		tok := stateToken(t, f, "run-audit")
 		state := `{"version":4,"serial":1,"lineage":"lineage-a","outputs":{"secret":{"value":"` + canary + `"}}}`

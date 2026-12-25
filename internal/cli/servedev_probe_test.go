@@ -17,6 +17,7 @@ import (
 // holds: the probe gives up after devProbeTimeout, not remoteTimeout. While
 // the process lives, the probe waits for a slow answer.
 func TestAnswersDevWaitsOnlyForALiveProcess(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {

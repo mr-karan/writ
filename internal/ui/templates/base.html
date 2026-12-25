@@ -109,7 +109,7 @@
 </main>
 {{- if .Session}}
 <footer class="foot">
-<span>Loaded <time datetime="{{.Now}}" data-loaded>{{clock .Now}}</time>{{if .Follows}} · follows the run{{else if .Refresh}} · reloads every {{.Refresh}} seconds{{end}}</span>
+<span>Loaded <time datetime="{{.Now}}" data-loaded>{{clock .Now}}</time>{{if .Follows}} · follows the {{if eq .Section "plans"}}plan{{else}}run{{end}}{{else if .Refresh}} · reloads every {{.Refresh}} seconds{{end}}</span>
 {{- if or .API .CLI}}
 <details><summary>API</summary>
 {{- if .API}}<p>{{range $i, $a := .API}}{{if $i}} {{end}}<code>{{if not (hasMethod $a)}}GET {{end}}{{$a}}</code>{{end}}</p>{{end}}

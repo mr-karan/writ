@@ -43,12 +43,9 @@ forge "gh" {
 		t.Fatalf("settings: %d", p.status)
 	}
 	page := strings.Join(strings.Fields(text(p.doc)), " ")
-	for _, want := range []string{
-		"gh github https://github.com posts plans back: 0 sent, 1 failed failed comment on pull request 42: the forge answered 502; the forge failed",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the Settings page lacks %q:\n%s", want, page)
-		}
+	const want = "gh github https://github.com posts plans back: 0 sent, 1 failed failed comment on pull request 42: the forge answered 502; the forge failed"
+	if !strings.Contains(page, want) {
+		t.Errorf("the Settings page lacks %q:\n%s", want, page)
 	}
 	if n := strings.Count(page, "posts plans back"); n != 1 {
 		t.Errorf("%d forges post plans back, want only gh", n)
