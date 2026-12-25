@@ -29,7 +29,7 @@ var defaultPlanPrincipal = &principal{
 // that the apply gate uses to decide whether a saved plan is current.
 func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client forge.Client, head *repo.Snapshot, commit control.Commit, sourceFailures *pollSourceFailures) (*control.DefaultPlanChanges, error) {
 	before, old, err := s.readCommit(ctx, r, client, r.Head)
-	changes := control.DefaultPlanChanges{}
+	changes := control.DefaultPlanChanges{From: r.Head}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -68,6 +68,7 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 			if readErr == nil {
 				prev, prevErr := repo.TofuSources(ctx, client, r.ProjectID, before, st.Dir, s.store, repo.DefaultLimits)
 				if prevErr == nil && prev.Digest == after.Digest {
+					changes.Unchanged = append(changes.Unchanged, stack)
 					continue
 				}
 				readErr = prevErr

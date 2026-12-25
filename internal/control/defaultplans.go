@@ -41,6 +41,10 @@ type DefaultPlanChanges struct {
 	Keep    []string
 	// Present is every stack at the new head. A retired one resumes.
 	Present []string
+	// From is the head before the new one, and Unchanged the stacks whose
+	// sources are the same at both.
+	From      string
+	Unchanged []string
 }
 
 func recordDefaultPlanChanges(ctx context.Context, tx *sqldb.Tx, repo string, changes *DefaultPlanChanges, now time.Time) error {

@@ -4,14 +4,18 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/mr-karan/writ/internal/control"
 	"github.com/mr-karan/writ/internal/control/controltest"
+	"github.com/mr-karan/writ/internal/sqldb"
 )
 
 func TestFailedDriftCheckBecomesDue(t *testing.T) {
@@ -51,6 +55,139 @@ func TestFailedDriftCheckBecomesDue(t *testing.T) {
 					t.Fatalf("due stacks: %v, %v; want %v", got, err, tc.want)
 				}
 			})
+		}
+	})
+}
+
+// A new head leaves a stack's drift check current only when the poll found
+// the stack's sources unchanged from the commit the check is current at.
+func TestDriftDueAfterHead(t *testing.T) {
+	t.Parallel()
+	each(t, func(t *testing.T, s *control.Store, _ string) {
+		ctx := t.Context()
+		r := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42", DefaultBranch: "main", Origin: control.FromAPI, AddedAt: t0}
+		if err := s.AddRepo(ctx, r, control.Commit{Repo: r.Name, SHA: "c1", ReadAt: t0}, control.Entry{Kind: "test", Decision: control.Allowed, At: t0}, nil); err != nil {
+			t.Fatal(err)
+		}
+		at := t0
+		stacks := []string{"behind", "changed", "gone", "same"}
+		check := func(stack, commit string) {
+			t.Helper()
+			at = at.Add(time.Second)
+			ref := stack + "-" + commit
+			if err := s.BeginDrift(ctx, ref, "prod", stack, at); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.FinishDrift(ctx, control.DriftCheck{Ref: ref, Status: control.DriftClean, MadeAt: at, Repo: r.Name, Commit: commit}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, stack := range stacks {
+			if _, err := s.ReplaceIndex(ctx, indexWrite(stack, 1)); err != nil {
+				t.Fatal(err)
+			}
+			if stack == "behind" {
+				check(stack, "c0")
+			} else {
+				check(stack, "c1")
+			}
+		}
+		due := func() []string {
+			t.Helper()
+			got, err := s.DriftDue(ctx, at, time.Hour, nil, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, st := range got {
+				names = append(names, st.Stack)
+			}
+			slices.Sort(names)
+			return names
+		}
+		head := func(sha string, changes *control.DefaultPlanChanges) {
+			t.Helper()
+			at = at.Add(time.Second)
+			if err := s.RecordHeadWithPlans(ctx, control.Commit{Repo: r.Name, SHA: sha, ReadAt: at}, at, nil, changes); err != nil {
+				t.Fatal(err)
+			}
+		}
+		head("c2", &control.DefaultPlanChanges{From: "c1", Unchanged: []string{"behind", "same"}, Removed: []string{"gone"},
+			Changed: []control.DefaultPlanTarget{{Stack: "changed", Commit: "c2", Digest: "d2"}}})
+		if got, want := due(), []string{"behind", "changed", "gone"}; !slices.Equal(got, want) {
+			t.Fatalf("due at c2: %v, want %v", got, want)
+		}
+		// None of them changes in c3, but only same was checked since c1.
+		head("c3", &control.DefaultPlanChanges{From: "c2", Unchanged: stacks})
+		if got, want := due(), []string{"behind", "changed", "gone"}; !slices.Equal(got, want) {
+			t.Fatalf("due at c3: %v, want %v", got, want)
+		}
+		for _, stack := range []string{"behind", "changed", "gone"} {
+			check(stack, "c3")
+		}
+		if got := due(); len(got) != 0 {
+			t.Fatalf("due after each stack was checked at the head: %v", got)
+		}
+		// A server that doesn't compare sources says nothing of them.
+		head("c4", nil)
+		if got := due(); !slices.Equal(got, stacks) {
+			t.Fatalf("due at a head nothing was compared for: %v, want %v", got, stacks)
+		}
+	})
+}
+
+// A server that starts on migration 0040 checks no stack again that was
+// checked at the head.
+func TestMigrateDriftCurrentCommit(t *testing.T) {
+	t.Parallel()
+	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		ctx := t.Context()
+		loc := e.New(t)
+		files := fstest.MapFS{}
+		names, err := filepath.Glob("migrations/*.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if strings.HasPrefix(filepath.Base(name), "0040_") {
+				break
+			}
+			b, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[name] = &fstest.MapFile{Data: b}
+		}
+		raw := controltest.Raw(t, loc)
+		if err := raw.Migrate(ctx, sqldb.Migrations{Files: files, Dir: "migrations", Schema: control.Schema, What: "db at 0039", Now: time.Now}); err != nil {
+			t.Fatal(err)
+		}
+		at := t0.UnixMilli()
+		if _, err := raw.ExecContext(ctx, `INSERT INTO repos (name, forge, kind, forge_url, project, project_id, path, prefix, default_branch, web_url, origin, added_by, added_at, head, polled_at)
+			VALUES ('infra', 'gitlab', 'gitlab', 'https://gitlab.example.com', 'acme/infra', '4242', '', '', 'main', '', 'api', 'alice', ?, 'c1', ?)`, at, at+1); err != nil {
+			t.Fatal(err)
+		}
+		for stack, commit := range map[string]string{"app": "c1", "web": "c0"} {
+			for _, q := range []struct {
+				sql  string
+				args []any
+			}{
+				{"INSERT INTO state_index_stacks (env, stack, backend, version, indexed_at) VALUES ('prod', ?, 'http', 1, ?)", []any{stack, at}},
+				{"INSERT INTO drift_checks (ref, env, stack, status, started_at, made_at, repo, source_commit) VALUES (?, 'prod', ?, 'clean', ?, ?, 'infra', ?)", []any{stack, stack, at, at, commit}},
+			} {
+				if _, err := raw.ExecContext(ctx, q.sql, q.args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		s, err := control.Open(ctx, control.Options{Location: loc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		want := []control.StackEnv{{Env: "prod", Stack: "web"}}
+		if got, err := s.DriftDue(ctx, t0.Add(time.Minute), time.Hour, nil, 10); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("due after the migration: %v, %v; want %v", got, err, want)
 		}
 	})
 }

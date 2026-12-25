@@ -226,6 +226,11 @@ func (s *Store) DeleteRepo(ctx context.Context, name string, e Entry) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM repo_commits WHERE repo = ?", name); err != nil {
 			return err
 		}
+		// A repository added again under this name may map its stacks to
+		// other sources at the same commit.
+		if _, err := tx.ExecContext(ctx, "UPDATE drift_checks SET current_commit = '' WHERE repo = ?", name); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, "DELETE FROM repos WHERE name = ?", name)
 		if err != nil {
 			return err
@@ -309,7 +314,12 @@ func (s *Store) RecordHeadWithPlans(ctx context.Context, c Commit, now time.Time
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return cmpErr(err, ErrNotFound)
 		}
-		return recordDefaultPlanChanges(ctx, tx, c.Repo, changes, now)
+		// UntrackMissing takes a stack's turn before its drift checks, so
+		// the turns go first here too.
+		if err := recordDefaultPlanChanges(ctx, tx, c.Repo, changes, now); err != nil {
+			return err
+		}
+		return keepDriftCurrent(ctx, tx, c.Repo, c.SHA, changes)
 	})
 }
 

@@ -66,6 +66,7 @@ A clean or unapplied check clears the drifted flag. Writ keeps the newest 20 che
 Writ checks every OpenTofu `stack@env` with HTTP state, a [state index](../concepts/glossary.md), or tracked S3 state (tracked once a plan, apply, or adoption reads it on a default branch; branch-only S3 stacks aren't tracked).
 
 - **Schedule:** Scans at startup and every quarter of `every` (at most every 30s), plus after an apply, outside S3 write, or [`writ state adopt`](adopt-state.md). When more checks are due than it has plan slots for, Writ starts the next one as soon as a slot frees.
+- **New commits:** A commit on the default branch makes a check due at once for each stack whose sources it changed (the stack's directory, its lock file, and the local modules it calls) and each stack it removed. Other stacks wait for the schedule, and their last check keeps showing the older commit it planned. A stack Writ can't compare with the previous head is checked too.
 - **Concurrency and retries:** Skips active applies; checks interrupted by an apply or restart requeue. Failed checks retry after 15m (or `every`, if shorter); `drift` notifiers alert on first failure, then only if the reason changes or after a clean check.
 - **Automatic stop:** Stops without alerting if you remove a stack from every default branch once its newest indexed state has zero resources (keeping state versions/serials, showing **not checked**, and resuming if re-added), or if its newest S3 lineage and serial match a [migration](migrate-state.md) to an HTTP stack in the same environment.
 

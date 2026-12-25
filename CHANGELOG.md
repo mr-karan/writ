@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- A commit on the default branch makes a drift check due at once only for the stacks whose sources it changed: a file in the stack's directory, its lock file, or a local module it calls. A stack that leaves the branch is due at once too. Before, every commit, even to a README, checked every stack in every environment. Every other stack keeps its last check, with the commit that check planned, until `drift.every`, an apply, or an outside write makes it due, and a failed check still retries after 15 minutes. A `drift` notifier with `drift_mode = "every-check"` sends fewer messages for the same reason. When Writ can't compare a stack with the previous head, it checks the stack as before. Migration 0040 adds the `current_commit` column to `drift_checks`. See [When drift checks run](docs/use/drift.md#when-drift-checks-run).
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed

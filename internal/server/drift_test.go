@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -244,23 +245,6 @@ func TestDriftChecks(t *testing.T) {
 	if got := runner.planned(n); len(got) != 0 {
 		t.Fatalf("a look within drift.every of each check planned %v", got)
 	}
-	// A new commit on the default branch makes each stack's check due
-	// again, within drift.every, so a merged change shows up at once.
-	files := driftFiles()
-	files["README.md"] = forgetest.File{Content: "a new commit\n"}
-	f.gitlab.Commit(4242, "main", files)
-	f.srv.Poll()
-	for range 2 {
-		f.srv.LookForDrift(time.Hour)
-	}
-	if got := runner.planned(n); !slices.Equal(got, []string{"app", "web"}) {
-		t.Fatalf("looks after the default branch moved planned %v, want app and web", got)
-	}
-	n = runner.plans()
-	f.srv.LookForDrift(time.Hour)
-	if got := runner.planned(n); len(got) != 0 {
-		t.Fatalf("a look after each stack was checked at the new head planned %v", got)
-	}
 	for _, want := range []string{"app", "web", "app"} {
 		time.Sleep(5 * time.Millisecond)
 		n = runner.plans()
@@ -345,6 +329,142 @@ func TestDriftChecks(t *testing.T) {
 		t.Fatalf("the check of app after a clean plan: %+v", clean)
 	}
 	scanForCanaries(t, f, tofuCanary, tofuEnvSecret, tofuOutside)
+}
+
+// A commit on the default branch makes the check of each stack whose
+// sources it changed due at once, so a merged change shows up before
+// drift.every ends, and leaves every other stack to drift.every.
+func TestDriftChecksAfterCommit(t *testing.T) {
+	t.Parallel()
+	runner := &fakeTofu{}
+	f := driftFixture(t, runner)
+	runner.mu.Lock()
+	runner.plan = driftPlan(false)
+	runner.mu.Unlock()
+	files := driftFiles()
+	web := files["infra/web/main.tf"]
+	web.Content += "\nmodule \"cert\" {\n  source = \"../modules/cert\"\n}\n"
+	files["infra/web/main.tf"] = web
+	edit := func(name string) {
+		file := files[name]
+		file.Content += "\n# another change\n"
+		files[name] = file
+	}
+	wantDue := func(when string, want ...string) {
+		t.Helper()
+		due, err := f.store.DriftDue(t.Context(), time.Now(), time.Hour, nil, 10)
+		var got []string
+		for _, st := range due {
+			got = append(got, st.Stack)
+		}
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("after %s, due %v, %v; want %v", when, got, err, want)
+		}
+	}
+	// check runs the due checks. A look can find every slot taken by a
+	// default branch plan of the same commit.
+	check := func() {
+		t.Helper()
+		for range 200 {
+			due, err := f.store.DriftDue(t.Context(), time.Now(), time.Hour, nil, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(due) == 0 {
+				return
+			}
+			f.srv.LookForDrift(time.Hour)
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("drift checks are still due")
+	}
+	merge := func() string {
+		t.Helper()
+		sha := f.gitlab.Commit(4242, "main", files)
+		f.srv.Poll()
+		return sha
+	}
+	merge()
+	check()
+
+	for _, tc := range []struct {
+		name, file string
+		want       []string
+	}{
+		{"a README", "README.md", nil},
+		{"a second README commit", "README.md", nil},
+		{"one stack", "infra/web/main.tf", []string{"web"}},
+		{"a module both stacks call", "infra/modules/cert/main.tf", []string{"app", "web"}},
+		{"a file of a stack that is not code", "infra/app/values.tfvars", []string{"app"}},
+		{"a lock file", "infra/web/.terraform.lock.hcl", []string{"web"}},
+	} {
+		edit(tc.name)
+		edit(tc.file)
+		merge()
+		wantDue(tc.name, tc.want...)
+		check()
+	}
+
+	// Commits after the one that changed a stack don't hide its change.
+	edit("infra/web/main.tf")
+	merge()
+	edit("README.md")
+	head := merge()
+	wantDue("a change and then a README", "web")
+	check()
+	if c := checkOf(t, f.drift(f.token(nil), ""), "web"); c.Commit != head {
+		t.Fatalf("the check of web planned %s, want the head %s", c.Commit, head)
+	}
+	if c := checkOf(t, f.drift(f.token(nil), ""), "app"); c.Commit == head || c.Status != "clean" {
+		t.Fatalf("the check of app: %+v, want the clean one of the commit it planned", c)
+	}
+
+	// A poll that can't read the sources keeps the old head, and the next
+	// one compares from there.
+	edit("infra/app/main.tf")
+	f.gitlab.FailReads("/repository/blobs/", http.StatusServiceUnavailable)
+	merge()
+	wantDue("a poll that failed")
+	f.gitlab.FailReads("", 0)
+	f.srv.Poll()
+	wantDue("the next poll", "app")
+	check()
+
+	// Two commits land while a check of app plans the commit before them.
+	edit("infra/app/main.tf")
+	merge()
+	var during sync.Once
+	runner.mu.Lock()
+	runner.plan = func() (tofu.Plan, error) {
+		during.Do(func() {
+			edit("infra/app/main.tf")
+			merge()
+			edit("README.md")
+			merge()
+		})
+		return driftPlan(false)()
+	}
+	runner.mu.Unlock()
+	f.srv.LookForDrift(time.Hour)
+	wantDue("two commits during a check", "app")
+	check()
+
+	// A config that maps the repository to another path removes and adds
+	// it, and the same commit can then hold other sources.
+	entry := control.Entry{At: time.Now(), Kind: "repo-removed", Op: "admin", Principal: "config", Decision: control.NoDecision}
+	if err := f.store.DeleteRepo(t.Context(), "infra", entry); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.do("POST", "/v1/repos", admin(f), repoRequest(nil)); r.status != http.StatusCreated {
+		t.Fatalf("add: %d %s", r.status, r.body)
+	}
+	wantDue("the repository was added again", "app", "web")
+	check()
+
+	delete(files, "infra/web/main.tf")
+	merge()
+	wantDue("web left the default branch", "web")
 }
 
 // GET /v1/drift lists only the stack@envs the principal may read, before

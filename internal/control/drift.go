@@ -131,9 +131,9 @@ const driftTargets = `SELECT t.env, t.stack FROM (` + stateStacks + `) t
 // DriftDue returns up to limit stack@envs of envs, or of any environment
 // when envs is nil, whose drift check is due, those checked longest ago
 // first. A check is due on its regular interval, after a failure's retry
-// backoff, or when an apply, outside write, adoption, or new commit makes
-// the last check stale. A stack@env with a check planning or an apply
-// running is skipped.
+// backoff, or when an apply, outside write, adoption, or commit that may
+// change the stack's sources makes the last check stale. A stack@env with a
+// check planning or an apply running is skipped.
 func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration, envs []string, limit int) ([]StackEnv, error) {
 	// A check can read a live head ahead of the index. Only a later
 	// successful poll can make the check due on a different head.
@@ -149,7 +149,7 @@ func (s *Store) DriftDue(ctx context.Context, now time.Time, every time.Duration
 			OR d.started_at < (SELECT i.outside_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
 			OR d.started_at < (SELECT i.adopted_at FROM state_index_stacks i WHERE i.env = t.env AND i.stack = t.stack)
 			OR EXISTS (SELECT 1 FROM repos r WHERE r.name = d.repo AND r.polled_at > d.started_at AND r.error = ''
-			  AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.source_commit))`
+			  AND d.source_commit <> '' AND r.head <> '' AND r.head <> d.current_commit))`
 	args := []any{now.Add(-every).UnixMilli(), now.Add(-DriftRetryBackoff).UnixMilli()}
 	if envs != nil {
 		if len(envs) == 0 {
@@ -266,9 +266,9 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, PreviousDr
 				since = lastSince
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE drift_checks SET status = ?, made_at = ?, plan_id = ?, repo = ?, source_commit = ?, outside = ?, code = ?,
+		_, err = tx.ExecContext(ctx, `UPDATE drift_checks SET status = ?, made_at = ?, plan_id = ?, repo = ?, source_commit = ?, current_commit = ?, outside = ?, code = ?,
 				changes = ?, error = ?, reason = ?, drifted_since = ? WHERE ref = ?`,
-			string(c.Status), c.MadeAt.UnixMilli(), c.PlanID, c.Repo, c.Commit, c.Outside, c.Code, string(changes), c.Error, c.Reason, since, c.Ref)
+			string(c.Status), c.MadeAt.UnixMilli(), c.PlanID, c.Repo, c.Commit, c.Commit, c.Outside, c.Code, string(changes), c.Error, c.Reason, since, c.Ref)
 		if err != nil {
 			return err
 		}
@@ -279,6 +279,25 @@ func (s *Store) FinishDrift(ctx context.Context, c DriftCheck) (bool, PreviousDr
 		return err
 	})
 	return stored, prev, err
+}
+
+// keepDriftCurrent moves the newest drift check of each stack that changes
+// lists as unchanged from the old head to the new one. Any other check stays
+// behind the head, so DriftDue finds it due: one of a stack that changed or
+// left the branch, and one of a commit other than the old head, such as a
+// check that planned while the head moved.
+func keepDriftCurrent(ctx context.Context, tx *sqldb.Tx, repo, head string, changes *DefaultPlanChanges) error {
+	if changes == nil || len(changes.Unchanged) == 0 {
+		return nil
+	}
+	args := []any{head, repo, changes.From}
+	for _, stack := range changes.Unchanged {
+		args = append(args, stack)
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE drift_checks SET current_commit = ? WHERE repo = ? AND current_commit = ?
+		AND stack IN (`+marks(len(changes.Unchanged))+`) AND started_at = (SELECT max(e.started_at) FROM drift_checks e
+			WHERE e.env = drift_checks.env AND e.stack = drift_checks.stack AND e.status <> 'planning')`, args...)
+	return err
 }
 
 func orNone(cs []DriftChange) []DriftChange {
