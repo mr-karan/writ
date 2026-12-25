@@ -92,6 +92,38 @@ type applyOptions struct {
 // A nil principal asks about the plan itself. Comments and notifications
 // have no applicant whose grants or apply policy can be checked.
 func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, opts applyOptions) (applyCheck, error) {
+	check, err := s.storedApplyGate(ctx, p, pr, opts)
+	if err != nil || !check.Allowed() {
+		return check, err
+	}
+	source, err := s.applyDefaultBranch(ctx, p)
+	if re, ok := errors.AsType[*repoError](err); ok {
+		return sourceUnavailableVerdict(re), nil
+	}
+	if err != nil || !source.Allowed() {
+		return source, err
+	}
+	// A preview says what a plan of the default branch would need, as a
+	// ready plan of another ref does.
+	if p.Status == control.Preview {
+		return planStatusVerdict(p), nil
+	}
+	saved, err := s.store.HasSavedPlan(ctx, p.ID)
+	if err != nil {
+		return applyCheck{}, err
+	}
+	if !saved {
+		return blockApply(ApplyNoSavedPlan, diag.SavedPlan, http.StatusConflict,
+			"This plan has no saved plan", "Plan the commit again."), nil
+	}
+	return s.applyRequirements(ctx, p, pr, opts, check), nil
+}
+
+// storedApplyGate is the checks of applyGate that the config and the
+// control database answer, which come first: they never call the Git host
+// or evaluate a policy. No later check finds a newer plan. An allowed
+// check says only that these passed, so applyGate alone allows an apply.
+func (s *Server) storedApplyGate(ctx context.Context, p control.Plan, pr *principal, opts applyOptions) (applyCheck, error) {
 	if pr != nil && !pr.isPerson() {
 		return s.applyDetails(ctx, p, personApplyRequired(), opts)
 	}
@@ -132,16 +164,7 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, o
 		return c, nil
 	}
 	if p.Status == control.Preview {
-		// A preview says what a plan of the default branch would need,
-		// as a ready plan of another ref does.
-		c, err := s.applyDefaultBranch(ctx, p)
-		if re, ok := errors.AsType[*repoError](err); ok {
-			return sourceUnavailableVerdict(re), nil
-		}
-		if err != nil || !c.Allowed() {
-			return c, err
-		}
-		return planStatusVerdict(p), nil
+		return check, nil
 	}
 	if !p.Status.Live() {
 		c := planStatusVerdict(p)
@@ -172,22 +195,7 @@ func (s *Server) applyGate(ctx context.Context, p control.Plan, pr *principal, o
 		c.staleRef = check.staleRef
 		return c, nil
 	}
-	source, err := s.applyDefaultBranch(ctx, p)
-	if re, ok := errors.AsType[*repoError](err); ok {
-		return sourceUnavailableVerdict(re), nil
-	}
-	if err != nil || !source.Allowed() {
-		return source, err
-	}
-	saved, err := s.store.HasSavedPlan(ctx, p.ID)
-	if err != nil {
-		return applyCheck{}, err
-	}
-	if !saved {
-		return blockApply(ApplyNoSavedPlan, diag.SavedPlan, http.StatusConflict,
-			"This plan has no saved plan", "Plan the commit again."), nil
-	}
-	return s.applyRequirements(ctx, p, pr, opts, check), nil
+	return check, nil
 }
 
 func (s *Server) applyRequirements(ctx context.Context, p control.Plan, pr *principal, opts applyOptions, check applyCheck) applyCheck {

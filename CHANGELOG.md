@@ -2,6 +2,17 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Added
+
+- `GET /v1/plans/{id}/status` returns only a plan's `status` and `newer_plan`, as `writ.plan-status/v0`. It takes `wait`, as `GET /v1/plans/{id}` does, and never calls the Git host or evaluates a policy.
+
+### Changed
+
+- The page of a plan still being created reloads once, when the plan ends. Before, it reloaded every 3 seconds. Without JavaScript, it still does.
+- An open page of a ready plan checks for changes with `GET /v1/plans/{id}/status`. Before, each check every 15 seconds read the whole plan, called the Git host for the default branch's newest commit, and evaluated the apply-time policy.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed
