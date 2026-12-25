@@ -217,13 +217,13 @@ func TestAuditRowOfManyStacks(t *testing.T) {
 			stacks = append(stacks, fmt.Sprintf("stack-%04d", i))
 		}
 		for i, e := range []control.Entry{{Request: "many", Stacks: stacks}, {Request: "one", Stacks: []string{"stack-0700"}}, {Request: "none"}} {
-			e.At, e.Kind, e.Decision = t0.Add(time.Duration(i)*time.Minute), "t", control.Allowed
+			e.At, e.Kind, e.Env, e.Decision = t0.Add(time.Duration(i)*time.Minute), "t", "prod", control.Allowed
 			if err := s.Audit(ctx, e); err != nil {
 				t.Fatal(err)
 			}
 		}
 		for stack, want := range map[string]string{"stack-0000": "many", "stack-0499": "many", "stack-0500": "many", "stack-0700": "one many", "stack-1200": "many", "stack-1201": ""} {
-			rows, _, err := s.AuditRows(ctx, control.AuditFilter{Stack: stack, Limit: 10})
+			rows, _, err := s.AuditRows(ctx, control.AuditFilter{Env: "prod", Stack: stack, Limit: 10})
 			if err != nil || requests(rows) != want {
 				t.Errorf("rows of %s: %q, %v, want %q", stack, requests(rows), err, want)
 			}
@@ -236,6 +236,100 @@ func TestAuditRowOfManyStacks(t *testing.T) {
 			if e.Request == "many" && !slices.Equal(e.Stacks, stacks) {
 				t.Errorf("the row lists %d stacks, want the %d it was written with", len(e.Stacks), len(stacks))
 			}
+		}
+	})
+}
+
+// A row that names stacks but no environment, as the overview's does,
+// writes nothing to audit_stacks. Every filter GET /v1/audit takes returns
+// the same rows and cursors as with the audit_stacks rows an older version
+// wrote for it, and the row still lists its stacks.
+func TestAuditRowOfNoEnvironment(t *testing.T) {
+	t.Parallel()
+	each(t, func(t *testing.T, s *control.Store, loc string) {
+		ctx := context.Background()
+		both := []string{"app", "network"}
+		for i, e := range []control.Entry{
+			{Request: "plan", Op: "plan", Env: "prod", Stacks: []string{"network"}, Person: "gitlab/user/1"},
+			{Request: "overview", Op: "read", Method: "GET", Route: "/v1/overview", Stacks: both, Person: "gitlab/user/1"},
+			{Request: "drift", Op: "read", Method: "GET", Route: "/v1/drift", Env: "prod", Stacks: both, Person: "gitlab/user/1"},
+			{Request: "staging", Op: "plan", Env: "staging", Stacks: []string{"network"}, Person: "gitlab/user/2"},
+			{Request: "every", Op: "read", Env: "*", Stacks: []string{"app"}, Person: "gitlab/user/2"},
+		} {
+			e.At, e.Kind, e.Decision = t0.Add(time.Duration(i)*time.Minute), "t", control.Allowed
+			if err := s.Audit(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		raw := controltest.Raw(t, loc)
+		indexed := func(request string) (n int) {
+			t.Helper()
+			if err := raw.QueryRowContext(ctx, "SELECT count(*) FROM audit_stacks WHERE audit_id = (SELECT id FROM audit WHERE request = ?)", request).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		for request, want := range map[string]int{"plan": 1, "overview": 0, "drift": 2, "staging": 1, "every": 1} {
+			if n := indexed(request); n != want {
+				t.Errorf("%s has %d rows in audit_stacks, want %d", request, n, want)
+			}
+		}
+
+		// Stack without Env is left out: GET /v1/audit refuses it.
+		type target struct{ env, stack string }
+		var filters []control.AuditFilter
+		for _, at := range []target{{}, {env: "prod"}, {env: "staging"}, {env: "*"}, {"prod", "app"}, {"prod", "network"}, {"prod", "none"}, {"staging", "network"}, {"staging", "app"}, {"*", "app"}} {
+			for _, person := range []string{"", "gitlab/user/1"} {
+				for _, op := range []string{"", "read"} {
+					for _, changes := range []bool{false, true} {
+						for _, oldest := range []bool{false, true} {
+							for _, limit := range []int{1, 100} {
+								filters = append(filters, control.AuditFilter{Env: at.env, Stack: at.stack, Person: person, Op: op, Changes: changes, OldestFirst: oldest, Limit: limit})
+							}
+						}
+					}
+				}
+			}
+		}
+		read := func() []string {
+			t.Helper()
+			var out []string
+			for _, f := range filters {
+				for {
+					rows, next, err := s.AuditRows(ctx, f)
+					if err != nil {
+						t.Fatal(err)
+					}
+					out = append(out, fmt.Sprintf("%+v next %q", rows, next))
+					if next == "" {
+						break
+					}
+					f.Cursor = next
+				}
+			}
+			return out
+		}
+		got := read()
+		if _, err := raw.ExecContext(ctx, "INSERT INTO audit_stacks (audit_id, stack) SELECT id, 'app' FROM audit WHERE request = 'overview' UNION ALL SELECT id, 'network' FROM audit WHERE request = 'overview'"); err != nil {
+			t.Fatal(err)
+		}
+		if n := indexed("overview"); n != 2 {
+			t.Fatalf("the older version's rows: %d, want 2", n)
+		}
+		older := read()
+		if len(got) != len(older) {
+			t.Fatalf("%d pages, and %d with the older version's rows", len(got), len(older))
+		}
+		for i := range got {
+			if got[i] != older[i] {
+				t.Errorf("page %d:\n%s\nwith the older version's rows:\n%s", i, got[i], older[i])
+			}
+		}
+
+		rows, _, err := s.AuditRows(ctx, control.AuditFilter{Limit: 100})
+		i := slices.IndexFunc(rows, func(e control.Entry) bool { return e.Request == "overview" })
+		if err != nil || i < 0 || !slices.Equal(rows[i].Stacks, both) {
+			t.Fatalf("the overview's row does not list its stacks: %+v, %v", rows, err)
 		}
 	})
 }

@@ -10,7 +10,7 @@ import (
 )
 
 // TestSuiteReachesOnlyLoopback holds loopback.sh, which just check runs
-// every test binary through, to what it promises: no interface but
+// go test in, to what it promises: no interface but
 // loopback, no route to any other host, and a root and a temporary
 // directory that belong to the caller.
 func TestSuiteReachesOnlyLoopback(t *testing.T) {

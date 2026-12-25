@@ -511,6 +511,40 @@ resource "random_pet" "p" {
 		if err == nil {
 			t.Fatal("the run's uid wrote into the plugin cache")
 		}
+
+		// A package whose content alone changed looks to Fill as it left
+		// it, so Fill starts no tofu, and the run's own init must refuse it.
+		changed := filepath.Join(own, "registry.opentofu.org", "hashicorp", "random", "3.9.1", runtime.GOOS+"_"+runtime.GOARCH)
+		exes, err := filepath.Glob(filepath.Join(changed, "terraform-provider-random*"))
+		if err != nil || len(exes) != 1 {
+			t.Fatalf("the cached package's executable: %v, %v", exes, err)
+		}
+		st, err := os.Stat(exes[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(exes[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		data[len(data)-1] ^= 1
+		if err := os.WriteFile(exes[0], data, 0); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(exes[0], st.ModTime(), st.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fr.Fill(ctx, lock, nil, nil); err != nil {
+			t.Fatalf("fill again: %v, want no tofu, which has no registry here to install from", stepText(err))
+		}
+		s.Lock = lock
+		if _, err := fr.Plan(ctx, s); err == nil || !strings.Contains(stepText(err), "Error while installing hashicorp/random") {
+			t.Fatalf("a plan with a changed package: %v, want its init to trust it no more", stepText(err))
+		}
+		// That failure makes the next Fill install the package again.
+		if _, err := fr.Fill(ctx, lock, nil, nil); err == nil || !strings.Contains(stepText(err), "Error while installing hashicorp/random") {
+			t.Fatalf("a fill after that plan: %v, want tofu to install the package, for which it has no registry here", stepText(err))
+		}
 	})
 
 	t.Run("a stale saved plan is refused", func(t *testing.T) {

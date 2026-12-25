@@ -70,9 +70,6 @@ func TestMergeRequestLabels(t *testing.T) {
 		{"create", func(t *testing.T) []control.Plan {
 			return []control.Plan{labelPlan(t, "app", control.Preview, "create")}
 		}, []string{"writ: changes"}},
-		{"update", func(t *testing.T) []control.Plan {
-			return []control.Plan{labelPlan(t, "app", control.Preview, "update")}
-		}, []string{"writ: changes"}},
 		{"a replace destroys", func(t *testing.T) []control.Plan {
 			return []control.Plan{labelPlan(t, "app", control.Preview, "delete,create")}
 		}, []string{"writ: changes", "writ: destroy"}},

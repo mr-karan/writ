@@ -96,6 +96,8 @@ Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, or when `writ se
 
 Served at `GET /v1/index` and `/ui/stack` (Resources tab), storing only `address`, `type`, `provider`, and allow-listed identifiers (`id`, `arn`, `identifier`, `region`, plus `namespace` and `modify_index` for `nomad_job`), with sensitive values empty. It refreshes offline after applies and every 5 minutes (up to 50 lagging stacks per sweep), skipping unadopted state.
 
+Refreshing an S3 stack runs OpenTofu to read its state. While the state stays the same and holds resources, Writ doubles the wait between reads, from 5 up to 30 minutes, so it can take 30 minutes to notice a write made outside Writ. A plan or drift check that runs sooner notices it then. A new serial, an apply, or an [adoption](../use/adopt-state.md) sets the wait back to 5 minutes.
+
 ## What a run records
 
 Runs store plan ID, actor, override reason, role session, structured document, and masked output, readable via `writ show --remote RUN`, `GET /v1/runs/{id}`, or `writ runs --remote`:

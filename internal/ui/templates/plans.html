@@ -74,7 +74,7 @@
 {{with .Adopt}}{{template "adopt-hint" .}}{{end}}
 
 <div class="card">
-<section class="decision" aria-labelledby="h-plan-progress"{{if $o.Live}} data-watch="{{$p.Status}} | {{$p.NewerPlan}}"{{end}}>
+<section class="decision" aria-labelledby="h-plan-progress"{{if $o.Live}} data-watch="{{$p.Status}} | {{$p.NewerPlan}}"{{else if eq $p.Status "planning"}} data-planning{{end}}>
 <h2 id="h-plan-progress" class="sr-only">Plan progress</h2>
 {{if or (not $p.ApplyVerdict) (ne $p.ApplyVerdict.Reason "not-default-branch")}}{{template "steps" .Steps}}{{else}}<p>Preview only. Merge on the Git host to generate a default-branch plan.</p>{{end}}
 {{if $p.Run}}<p>Run <a class="id" href="/ui/runs/{{$p.Run}}?env={{$p.Env}}&amp;stack={{range $i, $s := $p.Stacks}}{{if not $i}}{{$s.Stack}}{{end}}{{end}}">{{$p.Run}}</a> {{.RunLine}}{{with .RunInfo}}, started by <span class="ref" data-record="{{record "id" .ID}}" data-field="actor.display">{{.Actor.Display}}</span> at {{template "time" .StartedAt}}{{end}}.</p>{{end}}

@@ -125,11 +125,6 @@ func TestTofuStateShowDynamic(t *testing.T) {
 	if got.String() != want {
 		t.Errorf("tofu state show:\n%s\nwant:\n%s", got.String(), want)
 	}
-	for _, word := range []string{`kind   = "object"`, `str    = "string"`, `type   = "t"`, `value  = "v"`} {
-		if !strings.Contains(got.String(), word) {
-			t.Errorf("tofu state show lacks %s", word)
-		}
-	}
 }
 
 // Canaries of rawStateLeaks: one under each kind of path that

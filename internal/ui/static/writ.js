@@ -111,8 +111,9 @@ document.addEventListener("keydown", (e) => {
 
 // A run that applies shows its log as it grows: each request long-polls
 // for the lines past those shown, and the log stays at its end unless the
-// reader scrolled up. When the run ends or a request fails, the page
-// reloads; without the script it reloads itself.
+// reader scrolled up. A 429 counts the person's requests in every tab, so
+// the script asks again a second later. When the run ends or a request
+// fails otherwise, the page reloads; without the script it reloads itself.
 const log = document.querySelector("pre[data-follow]");
 if (log) {
   let next = Number(log.dataset.next) || 0;
@@ -120,6 +121,10 @@ if (log) {
   const follow = async () => {
     try {
       const r = await fetch(log.dataset.follow + "?after=" + next);
+      if (r.status === 429) {
+        setTimeout(follow, 1000);
+        return;
+      }
       const doc = await r.json();
       if (!r.ok || doc.status !== "applying") {
         location.reload();
@@ -210,14 +215,11 @@ if (watched) {
       return;
     }
     try {
-      const r = await fetch(location.pathname + "?as=json");
+      const r = await fetch(location.pathname + "/status");
       if (!r.ok) {
         return;
       }
-      const p = (await r.json()).plan;
-      if (!p) {
-        return;
-      }
+      const p = await r.json();
       const now = p.status + " | " + (p.newer_plan ?? "");
       const reason = document.querySelector("#override-reason");
       if (now !== watched.dataset.watch && !(reason && reason.value.trim())) {
@@ -233,6 +235,27 @@ if (watched) {
   document.addEventListener("visibilitychange", poll);
   addEventListener("focus", poll);
   addEventListener("pageshow", (e) => { if (e.persisted) poll(); });
+}
+
+// A page of a plan still being made reloads once the plan ends. The
+// request is held until then, or for 20 seconds. A server that restarted
+// holds none, so ask again no sooner than every 3 seconds.
+if (document.querySelector("[data-planning]")) {
+  const follow = async () => {
+    const asked = performance.now();
+    try {
+      const r = await fetch(location.pathname + "/status");
+      if (!r.ok) throw new Error(r.status);
+      if ((await r.json()).status !== "planning") {
+        location.reload();
+        return;
+      }
+      setTimeout(follow, Math.max(0, asked + 3000 - performance.now()));
+    } catch {
+      setTimeout(() => location.reload(), 5000);
+    }
+  };
+  follow();
 }
 
 // Command palette (Ctrl K / Cmd K or /).

@@ -64,12 +64,23 @@ func (s *Server) Running() (plans, applies int) {
 // does.
 func (s *Server) Poll() { s.pollOnce(context.Background(), make(map[string]pollSourceFailures)) }
 
+// WakeDefaultPlans has the default branch planner look now, as a moved
+// head does, not at its next tick.
+func (s *Server) WakeDefaultPlans() { s.wakeDefaultPlans() }
+
 // Shed counts the requests refused over the address limit.
 func (s *Server) Shed() int64 { return s.shed.count() }
 
 // RefreshIndexes refreshes the state index of each stack whose state is
 // newer than its index, as the look every few minutes does.
-func (s *Server) RefreshIndexes() { s.refreshStale(context.Background()) }
+func (s *Server) RefreshIndexes() { s.IndexLooks()(s.now()) }
+
+// IndexLooks returns a function that runs one such look at the time it is
+// given. Its looks remember each other, as those of one server do.
+func (s *Server) IndexLooks() func(now time.Time) {
+	looks := newIndexLooks()
+	return func(now time.Time) { s.refreshStale(context.Background(), looks, now) }
+}
 
 // FillIndex indexes state as version version of stack@env's state, as an
 // apply's fill does, through a mask that knows no secret.

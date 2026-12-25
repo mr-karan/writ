@@ -7,6 +7,22 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 ### Fixed
 
 - Stopping `writ serve` no longer kills a running apply, which lost the state of what the apply had created. Writ interrupts OpenTofu as it does at `limits.apply_timeout`: it starts no more changes, finishes the ones it started, and writes its state, which `writ serve` stays up to receive for up to 2 hours. Meanwhile it serves reads and returns `503` for new work. Under systemd, set `KillMode=mixed` and a `TimeoutStopSec` longer than your slowest change. Under Nomad, raise both the task's `kill_timeout` and the client's `max_kill_timeout`. See [Stop during an apply](docs/server/deploy.md#stop-during-an-apply).
+### Changed
+
+- On a new default-branch commit, Writ keeps the stack files it reads from the Git host. Before, it read the files that no plan had stored yet twice at every commit, and kept none of them. A repository with more of these files than Writ could read in 2 minutes stayed at its old commit, because each poll started again. Now the next poll goes on from where the last one stopped.
+### Added
+
+- `GET /v1/plans/{id}/status` returns only a plan's `status` and `newer_plan`, as `writ.plan-status/v0`. It takes `wait`, as `GET /v1/plans/{id}` does, and never calls the Git host or evaluates a policy.
+
+### Changed
+
+- The page of a plan still being created reloads once, when the plan ends. Before, it reloaded every 3 seconds. Without JavaScript, it still does.
+- An open page of a ready plan checks for changes with `GET /v1/plans/{id}/status`. Before, each check every 15 seconds read the whole plan, called the Git host for the default branch's newest commit, and evaluated the apply-time policy.
+- A plan, apply, or drift check starts sooner when `writ serve` already installed the providers of its `.terraform.lock.hcl`: it no longer runs an extra `tofu init` to install them again, and runs that start together no longer wait for each other to do so. Each run still checks every provider against the lock file's hashes. If you clear `tofu.plugin_cache` while `writ serve` runs, the next run installs the providers again.
+- Writ reads the state of an unchanged S3 stack less often. Each read is an OpenTofu job. The wait between reads doubles from 5 up to 30 minutes, so a write made outside Writ, and its `outside-write` notification, can take up to 30 minutes to show instead of 5. A plan or drift check that runs sooner still notices it then, and a new serial, an apply, or an adoption sets the wait back to 5 minutes. When Writ can't index a state because it has no secret set, it logs the reason once as a warning, not every 5 minutes as an error. See [The state index](docs/concepts/how-writ-works.md#the-state-index).
+### Fixed
+
+- The log on a run's page no longer stops for five seconds when an apply writes many lines a second. `GET /v1/runs/{id}/log` with `wait` gathers new lines for up to half a second before it returns, so following a run takes about two requests a second at most. Before, each line could cost a request, which passed `limits.requests_per_second`.
 
 ## 0.2.8 - 2026-12-18
 

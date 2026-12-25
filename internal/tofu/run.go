@@ -310,6 +310,8 @@ type scratch struct {
 	stateCreds bool
 	user       *User
 	net        *Net
+	// lock is the lock file that Fill returned for the run, if any.
+	lock []byte
 	// fill marks Fill's run, the one that may write the plugin cache.
 	fill bool
 	stop time.Duration
@@ -434,7 +436,7 @@ func (r *Runner) newScratch(s Stack) (*scratch, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc.creds, sc.stateCreds, sc.net = s.Creds, s.StateCreds, s.Net
+	sc.creds, sc.stateCreds, sc.net, sc.lock = s.Creds, s.StateCreds, s.Net, s.Lock
 	return sc, nil
 }
 
