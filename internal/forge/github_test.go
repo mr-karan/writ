@@ -175,7 +175,7 @@ func hostileGitHub(t *testing.T, h http.HandlerFunc) *forge.GitHub {
 // forge sent, and that an answer holding the token is refused.
 func TestGitHubNeverRepeatsTheForge(t *testing.T) {
 	ctx := context.Background()
-	escaped := strings.ReplaceAll(ghToken, "g", `g`)
+	escaped := strings.ReplaceAll(ghToken, "g", `\u0067`)
 	for _, tc := range []struct {
 		name   string
 		status int

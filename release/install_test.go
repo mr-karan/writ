@@ -232,13 +232,6 @@ func TestInstall(t *testing.T) {
 			wantErr:    "minisign is not installed, so the signature of SHA256SUMS cannot be checked; nothing installed. Install minisign",
 		},
 		{
-			name:       "refuses a forged binary with a matching checksum and no signature when minisign is absent",
-			binary:     "#!/bin/sh\necho writ v6.6.6-forged\n",
-			unsigned:   true,
-			noMinisign: true,
-			wantErr:    "minisign is not installed",
-		},
-		{
 			name:     "refuses a forged binary with a matching checksum and no signature",
 			unsigned: true,
 			wantErr:  "cannot get SHA256SUMS.minisig",

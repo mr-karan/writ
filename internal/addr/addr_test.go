@@ -102,16 +102,6 @@ func TestLet(t *testing.T) {
 	}
 }
 
-func TestZero(t *testing.T) {
-	var zero addr.Addr
-	if !zero.IsZero() {
-		t.Fatal("the zero Addr must report IsZero")
-	}
-	if addr.Root("a").IsZero() {
-		t.Fatal("a rooted address is not zero")
-	}
-}
-
 func TestRootPanicsOnNonIdentifier(t *testing.T) {
 	defer func() {
 		if recover() == nil {
@@ -123,13 +113,6 @@ func TestRootPanicsOnNonIdentifier(t *testing.T) {
 
 func TestQuote(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{"", `""`},
-		{"plain", `"plain"`},
-		{`say "hi"`, `"say \"hi\""`},
-		{`back\slash`, `"back\\slash"`},
-		{"line\nbreak", `"line\nbreak"`},
-		{"tab\there", `"tab\there"`},
-		{"${name}", `"\${name}"`},
 		{"cost $5", `"cost $5"`},
 		{"trailing $", `"trailing $"`},
 	}

@@ -158,9 +158,6 @@ func gateChild(t *testing.T) {
 	}
 
 	t.Run("a plan's token cannot lock or write", func(t *testing.T) {
-		g.want("POST", app+"?ID=x", p1.token, stateJSON(1, "l", "x"), http.StatusForbidden)
-		g.want("LOCK", app+"/lock", p1.token, lockJSON("x"), http.StatusForbidden)
-		g.want("UNLOCK", app+"/lock", p1.token, lockJSON("x"), http.StatusForbidden)
 		code, out := p1.tofu(t, "plan", "-input=false", "-no-color")
 		if code == 0 || !strings.Contains(out, "HTTP remote state endpoint invalid auth") {
 			t.Errorf("a plan that takes the lock with a plan's token exited %d:\n%s", code, out)

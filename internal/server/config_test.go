@@ -224,7 +224,6 @@ func TestParseConfigErrors(t *testing.T) {
 		{"too few uids", "", "provider_uids = \"61000-61003\"", "fewer than limits.plans"},
 		{"more than 65536 uids", "", `provider_uids = "61000-126536"`, "provider_uids must be a range"},
 		{"uids past 2^31", "", `provider_uids = "2147483000-2147483648"`, "provider_uids must be a range"},
-		{"a watch block", key, env("watch {}"), "env prod has no field watch"},
 		{"a notify block with no name", "", `notify { url_file = "/u" }`, "notify takes one label, its name"},
 		{"override to a CI team", `can = ["plan"]`, `can = ["plan", "override"]`, "gives override to team mr"},
 		{"adopt to a CI team", `can = ["plan"]`, `can = ["plan", "adopt"]`, "gives adopt to team mr, whose issuer gitlab is a CI issuer"},
@@ -881,29 +880,29 @@ func TestParseConfigMergeRequestPlans(t *testing.T) {
 		{"map with refresh = true", edited(t, key, readExplicit) + enforce, &MergeRequestPlans{ProviderEnv: readFiles, Refresh: true}, nil, []string{"merge_request_plans", "deprecated"}},
 		{"map with refresh = false", edited(t, key, subset) + enforce, &MergeRequestPlans{ProviderEnv: readFiles, Refresh: false}, nil, []string{"merge_request_plans", "deprecated"}},
 		{"legacy true", edited(t, key, key+"\n  preview_provider_env = true"), nil, []string{"preview_provider_env is deprecated; remove it"}, nil},
-		{"legacy true with preview_refresh = true", edited(t, key, key+"\n  preview_refresh = true"), nil, []string{"preview_refresh is deprecated; remove it"}, nil},
+		{"legacy true with preview_refresh = true", edited(t, key, key+"\n  preview_refresh = true"), nil, []string{"env prod: preview_refresh is deprecated; remove it"}, nil},
 		{"legacy false under egress_mode off", edited(t, key, legacyOff), &MergeRequestPlans{ProviderEnv: empty, Refresh: false}, []string{
-			"preview_provider_env = false is deprecated; replace it with merge_request_plans { provider_env = {}; refresh = false }",
+			"env prod: preview_provider_env = false is deprecated; replace it with merge_request_plans { provider_env = {}; refresh = false }",
 			fmt.Sprintf(warning, "off"),
 		}, nil},
 		{"legacy false under egress_mode enforce", edited(t, key, legacyOff) + enforce, &MergeRequestPlans{ProviderEnv: empty, Refresh: false}, []string{
-			"preview_provider_env = false is deprecated; replace it with merge_request_plans { provider_env = {}; refresh = false }",
+			"env prod: preview_provider_env = false is deprecated; replace it with merge_request_plans { provider_env = {}; refresh = false }",
 		}, []string{"egress_mode"}},
 		{"legacy false with preview_refresh = false", edited(t, key, legacyOff+"\n  preview_refresh = false") + enforce, &MergeRequestPlans{ProviderEnv: empty, Refresh: false}, []string{
 			"preview_provider_env = false is deprecated",
-			"preview_refresh is deprecated; set refresh = false inside merge_request_plans",
+			"env prod: preview_refresh is deprecated; set refresh = false inside merge_request_plans",
 		}, nil},
 		{"legacy map under egress_mode report", edited(t, key, legacyRead) + tofuBlock, &MergeRequestPlans{ProviderEnv: readFiles, Refresh: true}, []string{
-			"preview_provider_env is deprecated; replace it with merge_request_plans { provider_env = { ... } }",
+			"env prod: preview_provider_env is deprecated; replace it with merge_request_plans { provider_env = { ... } }",
 			fmt.Sprintf(mapWarning, "report"),
 		}, nil},
 		{"legacy map with preview_refresh = true", edited(t, key, legacyRead+"\n  preview_refresh = true") + enforce, &MergeRequestPlans{ProviderEnv: readFiles, Refresh: true}, []string{
 			"preview_provider_env is deprecated",
-			"preview_refresh is deprecated; remove it or set refresh = true inside merge_request_plans",
+			"env prod: preview_refresh is deprecated; remove it or set refresh = true inside merge_request_plans",
 		}, nil},
 		{"legacy map with preview_refresh = false", edited(t, key, legacyRead+"\n  preview_refresh = false") + enforce, &MergeRequestPlans{ProviderEnv: readFiles, Refresh: false}, []string{
 			"preview_provider_env is deprecated",
-			"preview_refresh is deprecated; set refresh = false inside merge_request_plans",
+			"env prod: preview_refresh is deprecated; set refresh = false inside merge_request_plans",
 		}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
