@@ -453,7 +453,7 @@ func TestUntrackMissingState(t *testing.T) {
 					if err != nil || string(set) != "sealed set" {
 						t.Fatalf("retired S3 serial's secret set: %q %v", set, err)
 					}
-					if stacks, err := s.S3Stacks(ctx, 10); err != nil || len(stacks) != 0 {
+					if stacks, err := s.S3Stacks(ctx); err != nil || len(stacks) != 0 {
 						t.Fatalf("S3 refresh targets: %+v %v", stacks, err)
 					}
 					if _, seq, err := s.ObserveSerial(ctx, control.SerialRead{

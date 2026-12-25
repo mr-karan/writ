@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- Writ reads the state of an unchanged S3 stack less often. Each read is an OpenTofu job. The wait between reads doubles from 5 up to 30 minutes, so a write made outside Writ, and its `outside-write` notification, can take up to 30 minutes to show instead of 5. A plan or drift check that runs sooner still notices it then, and a new serial, an apply, or an adoption sets the wait back to 5 minutes. When Writ can't index a state because it has no secret set, it logs the reason once as a warning, not every 5 minutes as an error. See [The state index](docs/concepts/how-writ-works.md#the-state-index).
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed

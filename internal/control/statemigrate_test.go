@@ -99,7 +99,7 @@ func TestMigrateState(t *testing.T) {
 		seq := put("app", 5, "RUN9")
 		inS3 := func() bool {
 			t.Helper()
-			stacks, err := s.S3Stacks(ctx, 100)
+			stacks, err := s.S3Stacks(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}

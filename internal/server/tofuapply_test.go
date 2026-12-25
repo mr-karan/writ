@@ -850,11 +850,13 @@ func TestTofuIndexRefresh(t *testing.T) {
 // A state version with no sealed secrets of its apply's mask, as one
 // written before writ serve kept them, is not indexed: a refresh cannot
 // know the plan's secrets, so it runs nothing and the index stays as it
-// was until an apply writes a newer version.
+// was until an apply writes a newer version. The looks log why once, not
+// each time.
 func TestTofuIndexRefreshWithoutSecrets(t *testing.T) {
 	t.Parallel()
 	runner := &fakeTofu{showErr: errors.New("tofu show exited with code 1")}
-	f := tofuApplyFixture(t, runner)
+	var logs lockedBuffer
+	f := tofuApplyFixtureEdit(t, runner, func(text string) string { return text }, logTo(&logs))
 	appliedApp(t, f, "add-cert")
 	if _, err := controltest.Raw(t, f.loc).ExecContext(context.Background(), "UPDATE tfstate_versions SET index_secrets = NULL"); err != nil {
 		t.Fatal(err)
@@ -862,9 +864,15 @@ func TestTofuIndexRefreshWithoutSecrets(t *testing.T) {
 	runner.mu.Lock()
 	runner.showErr = nil
 	runner.mu.Unlock()
-	f.srv.RefreshIndexes()
+	look := f.srv.IndexLooks()
+	for range 3 {
+		look(time.Now())
+	}
 	if ix, err := f.store.Index(context.Background(), "prod", "app"); !errors.Is(err, control.ErrNotFound) {
 		t.Fatalf("the index of a version with no sealed secrets: %+v %v, want none", ix, err)
+	}
+	if n := strings.Count(logs.String(), "version 1 has no sealed secrets"); n != 1 {
+		t.Errorf("three looks logged why the version is not indexed %d times, want once:\n%s", n, logs.String())
 	}
 	runner.mu.Lock()
 	defer runner.mu.Unlock()

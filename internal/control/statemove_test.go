@@ -54,8 +54,8 @@ func TestRefusedStateMoveLeavesS3StackUsable(t *testing.T) {
 		}
 		_, _ = moveStateUnchanged(l, "app", "net")
 		_, _ = moveStateUnchanged(l, "net", "app")
-		want := []control.S3Stack{{Env: "prod", Stack: "net", RunID: "s3-apply"}}
-		if stacks, err := s.S3Stacks(ctx, 10); err != nil || !slices.Equal(stacks, want) {
+		want := []control.S3Stack{{Env: "prod", Stack: "net", RunID: "s3-apply", Lineage: "s3-lineage", Serial: 7, HasSet: true}}
+		if stacks, err := s.S3Stacks(ctx); err != nil || !slices.Equal(stacks, want) {
 			t.Errorf("S3 refresh targets: %v, %v", stacks, err)
 		}
 		if err := s.CreatePlan(ctx, newPlan("REFNET", l.cfg, "prod", "net", t0), control.TokenUse{}, l.entry("plan")); err != nil {
@@ -120,7 +120,7 @@ func TestMoveStateReusePreservesS3Guard(t *testing.T) {
 		if err != nil || !h.HTTP || h.S3Serial != 4 || h.Migrated == nil || h.Migrated.Serial != 4 || h.MovedTo != "" {
 			t.Errorf("reused destination lost its S3 guard: %+v, %v", h, err)
 		}
-		if stacks, err := s.S3Stacks(t.Context(), 10); err != nil || len(stacks) != 0 {
+		if stacks, err := s.S3Stacks(t.Context()); err != nil || len(stacks) != 0 {
 			t.Errorf("S3 refresh targets: %v, %v", stacks, err)
 		}
 	})

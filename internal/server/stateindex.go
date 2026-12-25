@@ -20,9 +20,76 @@ const (
 	// indexEvery is how often writ serve looks for states newer than
 	// their index, and refreshes those.
 	indexEvery = 5 * time.Minute
+	// maxIndexWait bounds how long writ serve waits between two reads of
+	// a state on S3 that does not change.
+	maxIndexWait = 30 * time.Minute
 	// maxIndexRefresh bounds the stacks one look refreshes.
 	maxIndexRefresh = 50
 )
+
+// notIndexed is why a refresh leaves a state out of the index. The next
+// refresh of the same state finds the same.
+type notIndexed string
+
+func (e notIndexed) Error() string { return string(e) }
+
+// indexLooks is what the looks of refreshIndexes keep in memory, by env
+// and stack. A restart forgets it, so the first look reads every stack.
+type indexLooks struct {
+	s3 map[[2]string]s3Look
+	// left is why each stack@env's newest state is not indexed, as
+	// logged, so a look logs each reason once.
+	left map[[2]string]notIndexed
+}
+
+// s3Look is the last refresh of a stack@env on S3: the stack as it was
+// before it, when its look began, and how long until the next.
+type s3Look struct {
+	stack control.S3Stack
+	at    time.Time
+	wait  time.Duration
+}
+
+func newIndexLooks() *indexLooks {
+	return &indexLooks{s3: map[[2]string]s3Look{}, left: map[[2]string]notIndexed{}}
+}
+
+// due returns up to maxIndexRefresh of stacks that a look at now
+// refreshes, in order: those that changed since their last refresh, and
+// those whose wait is over.
+func (l *indexLooks) due(stacks []control.S3Stack, now time.Time) []control.S3Stack {
+	var due []control.S3Stack
+	for _, st := range stacks {
+		last, ok := l.s3[[2]string{st.Env, st.Stack}]
+		// The looks are indexEvery apart, give or take the timer's
+		// delay, which must not put off a refresh by a whole look.
+		if ok && last.stack == st && now.Sub(last.at) < last.wait-indexEvery/2 {
+			continue
+		}
+		if due = append(due, st); len(due) == maxIndexRefresh {
+			break
+		}
+	}
+	return due
+}
+
+// refreshed records the refresh of st by the look at now. One that found
+// what the last did doubles the wait, but not for an empty state: once a
+// stack is gone from the default branch, writ serve stops reading a state
+// it last read as empty, so a write to it in a long wait would never show.
+// One that settled nothing keeps no wait, so the next look tries again.
+func (l *indexLooks) refreshed(st control.S3Stack, now time.Time, settled bool) {
+	key := [2]string{st.Env, st.Stack}
+	if !settled {
+		delete(l.s3, key)
+		return
+	}
+	wait := indexEvery
+	if last, ok := l.s3[key]; ok && last.stack == st && !st.Empty {
+		wait = min(2*last.wait, maxIndexWait)
+	}
+	l.s3[key] = s3Look{stack: st, at: now, wait: wait}
+}
 
 // indexAttrs are the attributes the state index keeps of a resource of
 // type typ: the identifiers of a cloud object, and a nomad_job's
@@ -150,12 +217,15 @@ func (s *Server) keepIndexSecrets(ctx context.Context, run control.Run, plan con
 // than its index, at start and then every indexEvery, until ctx ends: a
 // stack on the http backend whose apply wrote a state and failed to fill
 // the index, or whose state predates the index, and each stack on S3 that
-// an apply of writ serve wrote, whose bucket anyone may write.
+// an apply of writ serve wrote, whose bucket anyone may write. Each read
+// of S3 is a run of OpenTofu, so the reads of a state that does not change
+// get further apart, up to maxIndexWait.
 func (s *Server) refreshIndexes(ctx context.Context) {
 	t := time.NewTicker(indexEvery)
 	defer t.Stop()
+	looks := newIndexLooks()
 	for {
-		s.refreshStale(ctx)
+		s.refreshStale(ctx, looks, s.now())
 		select {
 		case <-ctx.Done():
 			return
@@ -164,34 +234,50 @@ func (s *Server) refreshIndexes(ctx context.Context) {
 	}
 }
 
-// refreshStale is one look of refreshIndexes.
-func (s *Server) refreshStale(ctx context.Context) {
+// refreshStale is the look of refreshIndexes at now.
+func (s *Server) refreshStale(ctx context.Context, looks *indexLooks, now time.Time) {
 	stale, err := s.store.StaleIndexes(ctx, maxIndexRefresh)
 	if err != nil && ctx.Err() == nil {
 		s.log.Error("find the states newer than their index", "err", err)
 	}
 	for _, st := range stale {
-		if err := s.refreshIndex(ctx, st); err != nil && ctx.Err() == nil {
+		if err := s.refreshIndex(ctx, st); err != nil && ctx.Err() == nil && !s.leftOut(looks, st.Env, st.Stack, err) {
 			s.log.Error("refresh the state index; the next look tries again", "stack", st.Stack, "env", st.Env, "version", st.Version, "err", err)
 		}
 	}
-	onS3, err := s.store.S3Stacks(ctx, maxIndexRefresh)
+	onS3, err := s.store.S3Stacks(ctx)
 	if err != nil && ctx.Err() == nil {
 		s.log.Error("find the stacks on S3", "err", err)
 	}
-	for _, st := range onS3 {
-		if err := s.refreshS3(ctx, st); err != nil && ctx.Err() == nil {
+	for _, st := range looks.due(onS3, now) {
+		settled, err := s.refreshS3(ctx, st)
+		if err != nil && ctx.Err() == nil && !s.leftOut(looks, st.Env, st.Stack, err) {
 			s.log.Error("refresh the state index of a stack on S3; the next look tries again", "stack", st.Stack, "env", st.Env, "err", err)
 		}
 		if ctx.Err() != nil {
 			return
 		}
+		looks.refreshed(st, now, settled)
 		// A failed read takes its turn too, so a stack that always fails
 		// keeps none from the stacks after it.
 		if err := s.store.CheckedS3(ctx, st.Env, st.Stack, s.now()); err != nil {
 			s.log.Error("record the check of a stack on S3", "stack", st.Stack, "env", st.Env, "err", err)
 		}
 	}
+}
+
+// leftOut reports whether err is a notIndexed, and logs it unless the
+// last one of the stack@env was the same.
+func (s *Server) leftOut(looks *indexLooks, env, stack string, err error) bool {
+	var why notIndexed
+	if !errors.As(err, &why) {
+		return false
+	}
+	if key := [2]string{env, stack}; looks.left[key] != why {
+		looks.left[key] = why
+		s.log.Warn("the state index leaves out the newest state", "stack", stack, "env", env, "reason", why)
+	}
+	return true
 }
 
 // refreshIndex indexes the newest state of a stack@env on the http
@@ -208,8 +294,8 @@ func (s *Server) refreshIndex(ctx context.Context, st control.StaleIndex) error 
 	}
 	sealedSecrets, err := s.store.IndexSecrets(ctx, st.Env, st.Stack, v.Version)
 	if errors.Is(err, control.ErrNotFound) {
-		return fmt.Errorf("version %d has no sealed secrets of the mask of the apply that wrote it, so a refresh cannot know its plan's secrets and does not index it: "+
-			"it was written before writ serve kept them, that apply's mask could not read its plan, or that apply is still running; the index stays at its older version until an apply writes a newer one", v.Version)
+		return notIndexed(fmt.Sprintf("version %d has no sealed secrets of the mask of the apply that wrote it, so a refresh cannot know its plan's secrets and does not index it: "+
+			"it was written before writ serve kept them, that apply's mask could not read its plan, or that apply is still running; the index stays at its older version until an apply writes a newer one", v.Version))
 	}
 	if err != nil {
 		return err

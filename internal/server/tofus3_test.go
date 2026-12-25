@@ -232,6 +232,82 @@ func TestTofuS3RefreshTakesTurns(t *testing.T) {
 	}
 }
 
+// Each read of a state on S3 is a job of tofu, so a stack whose state does
+// not change is read 5, 10, 20 and then every 30 minutes after the last
+// read, not at each look. A serial that a refresh or a plan had not read
+// before brings the next read back to the next look, and so does a read
+// that fails.
+func TestTofuS3RefreshBacksOff(t *testing.T) {
+	var serial atomic.Int64
+	var failing atomic.Bool
+	state := func() tofu.State {
+		return tofu.State{Serial: tofu.Serial{Lineage: "L", Serial: serial.Load()}, Unmasked: []byte(tofuStateJSON)}
+	}
+	runner := &fakeTofu{
+		plan: func() (tofu.Plan, error) {
+			return tofu.Plan{File: savedPlan(t, "L", serial.Load()), JSON: []byte(tofuPlanJSON)}, nil
+		},
+		applyS3: func() (tofu.Applied, error) {
+			serial.Store(5)
+			return tofu.Applied{Plan: []byte(tofuPlanJSON), State: state()}, nil
+		},
+		pull: func() (tofu.State, error) {
+			if failing.Load() {
+				return tofu.State{}, &tofu.StepError{Step: "state pull", Code: 1}
+			}
+			return state(), nil
+		},
+	}
+	f := tofuS3Fixture(t, runner)
+	p, _ := f.planCommit(tofuS3Files(), "main")
+	if r := f.tofuRun(f.reviewer(), map[string]any{"plan": p.Plan.ID}); r.Run.Status != "applied" {
+		t.Fatalf("run %+v\n%s", r.Run, r.Text)
+	}
+	// The first read starts after the apply ended, by the millisecond the
+	// runs table counts in.
+	time.Sleep(5 * time.Millisecond)
+
+	look, start, minute := f.srv.IndexLooks(), time.Now(), 0
+	pulls := func() int {
+		runner.mu.Lock()
+		defer runner.mu.Unlock()
+		return len(runner.pulled)
+	}
+	// want runs a look every 5 minutes up to minute until, and fails the
+	// test unless those at the minutes read the state.
+	want := func(when string, until int, minutes ...int) {
+		t.Helper()
+		var got []int
+		for ; minute <= until; minute += 5 {
+			before := pulls()
+			look(start.Add(time.Duration(minute) * time.Minute))
+			if pulls() > before {
+				got = append(got, minute)
+			}
+		}
+		if !slices.Equal(got, minutes) {
+			t.Fatalf("%s: read the state at minutes %v, want %v", when, got, minutes)
+		}
+	}
+	want("an unchanged state", 125, 0, 5, 15, 35, 65, 95, 125)
+
+	serial.Store(9)
+	want("after a write from elsewhere", 175, 155, 160, 165, 175)
+	if ix, err := f.store.Index(context.Background(), "prod", "app"); err != nil || ix.Drift != 9 || ix.Version != 5 {
+		t.Fatalf("the index after a write from elsewhere: %+v %v, want serial 5 marked with serial 9", ix, err)
+	}
+
+	serial.Store(10)
+	f.planCommit(tofuS3Files(), "main")
+	want("after a plan read a new serial", 185, 180, 185)
+
+	want("before the next read is due", 190)
+	failing.Store(true)
+	want("while the read fails", 205, 195, 200, 205)
+	failing.Store(false)
+	want("after it works again", 225, 210, 215, 225)
+}
+
 // tofuS3Applied is app@prod on S3 after applies applies: each plan reads
 // the serial the state of lineage L is at, the first none, the first
 // apply writes serial 5 and each later apply the next, and indexes it,
