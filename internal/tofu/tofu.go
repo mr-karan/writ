@@ -17,6 +17,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,7 +87,8 @@ type Options struct {
 }
 
 // Runner starts tofu. It holds no state between runs but the open
-// scratch root, which Close releases, and the hashes Fill recorded.
+// scratch root, which Close releases, the hashes Fill recorded, and which
+// Fills succeeded.
 type Runner struct {
 	opts         Options
 	unconfined   bool
@@ -106,6 +108,12 @@ type Runner struct {
 	// lock pinned with none, by source and version. Fill holds cache to
 	// read or write them.
 	hashes map[string][]string
+	// fills are the Fills that succeeded, each with the digest of its
+	// packages, so that a Fill with nothing to do starts no tofu. fillsMu
+	// guards them, since a run's init that fails drops some while it only
+	// reads cache.
+	fillsMu sync.Mutex
+	fills   map[fillKey][sha256.Size]byte
 }
 
 // New checks opts, that the scratch root is safe from other users, that
@@ -686,8 +694,12 @@ func (r *Runner) init(ctx context.Context, sc *scratch, flags ...string) error {
 	if se, ok := errors.AsType[*StepError](err); ok && r.git == nil && needsGit(se.Stderr) {
 		se.Reason = "a module source needs git, which a run has only when writ serve's tofu block sets git"
 	}
-	if err != nil || !backend {
+	if err != nil {
+		r.forget(sc.lock)
 		return err
+	}
+	if !backend {
+		return nil
 	}
 	_, err = r.step(ctx, sc, true, "init", append(append(args, flags...), "-get=false")...)
 	return err

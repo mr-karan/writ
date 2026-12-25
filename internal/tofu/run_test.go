@@ -405,15 +405,28 @@ func fakeTofuMain(behaviour string, args []string) int {
 			seen := append(main, strings.Join(args, " ")+"\n"...)
 			err = os.WriteFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), seen, 0o666)
 		}
-	case "fill-record", "fill-bump":
+	case "fill-record", "fill-bump", "fill-install":
 		// The fake logs each init's flags, and an init that may write the
 		// lock file records a hash of each provider that has none, as
 		// tofu does. fill-bump writes another version too, which tofu
-		// does not.
+		// does not. fill-install puts each provider's package in the cache,
+		// and fails while the cache holds a file named fail, and in a run's
+		// own init, as tofu does on a damaged package.
 		if cmd != "init" {
 			return 3
 		}
-		if err = appendFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), strings.Join(args, " ")+"\n"); err != nil || slices.Contains(args, "-lockfile=readonly") {
+		if err = appendFile(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "seen"), strings.Join(args, " ")+"\n"); err != nil {
+			break
+		}
+		if behaviour == "fill-install" {
+			if _, failing := os.Stat(filepath.Join(os.Getenv("TF_PLUGIN_CACHE_DIR"), "fail")); failing == nil || !slices.Contains(args, "-backend=false") {
+				return 1
+			}
+			if err = installPackages(os.Getenv("TF_PLUGIN_CACHE_DIR")); err != nil {
+				break
+			}
+		}
+		if slices.Contains(args, "-lockfile=readonly") {
 			break
 		}
 		var lock []byte
@@ -443,6 +456,32 @@ func fakeTofuMain(behaviour string, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// installPackages writes a package into cache for each provider of the lock
+// file that has none there.
+func installPackages(cache string) error {
+	lock, err := os.ReadFile(LockFile)
+	if err != nil {
+		return err
+	}
+	ps, err := LockedProviders(lock)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		exe := filepath.Join(packageDir(cache, p), "terraform-provider-x")
+		if _, err := os.Stat(exe); err == nil {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(exe, []byte(p.Source), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func appendFile(name, text string) error {

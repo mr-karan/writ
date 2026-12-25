@@ -15,6 +15,7 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 - The page of a plan still being created reloads once, when the plan ends. Before, it reloaded every 3 seconds. Without JavaScript, it still does.
 - An open page of a ready plan checks for changes with `GET /v1/plans/{id}/status`. Before, each check every 15 seconds read the whole plan, called the Git host for the default branch's newest commit, and evaluated the apply-time policy.
+- A plan, apply, or drift check starts sooner when `writ serve` already installed the providers of its `.terraform.lock.hcl`: it no longer runs an extra `tofu init` to install them again, and runs that start together no longer wait for each other to do so. Each run still checks every provider against the lock file's hashes. If you clear `tofu.plugin_cache` while `writ serve` runs, the next run installs the providers again.
 
 ## 0.2.8 - 2026-12-18
 
