@@ -222,8 +222,11 @@ func (s *Server) planTofuSources(ctx context.Context, ref, env, stack string, in
 		return res, tofuRefused("stack %s: %w; plan with a version of writ serve that knows it", stack, err)
 	}
 	res.Document, res.Text = body, tofuText(stack, env, doc, append(movedNotes(ts.Moved), tofuEvents(m, raw.Log, "warning")...))
-	if res.TofuText, res.TofuTextNote = ownText(m, raw, doc); res.TofuTextNote != "" {
-		s.log.Warn("a plan keeps no text of OpenTofu's", "plan", ref, "stack", stack, "env", env, "why", res.TofuTextNote)
+	// A drift check ran no show for the text and keeps no plan to show it in.
+	if kind != kindDrift {
+		if res.TofuText, res.TofuTextNote = ownText(m, raw, doc); res.TofuTextNote != "" {
+			s.log.Warn("a plan keeps no text of OpenTofu's", "plan", ref, "stack", stack, "env", env, "why", res.TofuTextNote)
+		}
 	}
 	if slices.Contains(res.Risks, authz.RiskDataLoss) {
 		res.Text += "\nRisk: data-loss. This plan deletes or replaces a stateful resource.\n"

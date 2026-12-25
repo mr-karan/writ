@@ -215,6 +215,15 @@ func TestDriftChecks(t *testing.T) {
 	if !slices.Equal(during, []int{http.StatusOK}) {
 		t.Fatalf("the state backend answered the check's token with %v after a sweep, want 200", during)
 	}
+	// A drift check reads the masked document and no text, so it asks
+	// tofu for none; the plan that applied app, before it, asks for it.
+	runner.mu.Lock()
+	for i, s := range runner.stacks {
+		if s.NoText != (i >= n) {
+			t.Errorf("plan %d of %d, NoText is %v, want %v: only a drift check skips the text", i, len(runner.stacks), s.NoText, i >= n)
+		}
+	}
+	runner.mu.Unlock()
 	tok := f.token(nil)
 	listed := f.drift(tok, "?env=prod")
 	app := checkOf(t, listed, "app")
