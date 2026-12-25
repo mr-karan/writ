@@ -10,8 +10,13 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 - A write to an S3 state made outside Writ can take up to 30 minutes to show, instead of 5. This also delays its `outside-write` notification.
 - A new line in a live run log shows up to half a second later.
 - Writ no longer adds `audit_stacks` rows for audit rows without an environment. The audit log returns the same rows. If your own SQL reads `audit_stacks`, read the `stacks` column of `audit` for these rows.
-- Give your service manager a long stop timeout. `writ serve` now waits for running applies when it stops, for up to 2 hours. If it's killed during the wait, plans of the stack can fail with `no secret set` until you run [`writ state adopt`](docs/use/adopt-state.md). Under systemd, set `KillMode=mixed` and `TimeoutStopSec`. See [Stop during an apply](docs/server/deploy.md#stop-during-an-apply) for Podman, Docker, and Nomad. A Nomad client caps every task's `kill_timeout` at its own `max_kill_timeout`, `30s` by default, so raise both.
-- v0.2.8 still kills a running apply when it stops, so check that no apply is running before you stop it for this upgrade.
+- Stop v0.2.8 only when no apply is running. It kills a running apply when it stops, and the state of what that apply created is lost. The same is true if you go back to v0.2.8 later.
+- Give your service manager a long stop timeout. When `writ serve` stops, it now waits up to 2 hours for running applies. Under systemd, set `KillMode=mixed` and `TimeoutStopSec`. Under Nomad, raise three settings: the task's `kill_timeout`, the client's `max_kill_timeout`, which caps it at `30s` by default, and the job's `progress_deadline`, which must be longer than `kill_timeout`. See [Stop during an apply](docs/server/deploy.md#stop-during-an-apply).
+- If Writ is killed during that wait, the stack's next plan can fail with `no secret set for state version N`. OpenTofu's last stored state is kept, but Writ didn't get to seal the secrets it masks for it. [Adopt that state](docs/use/adopt-state.md), then plan again. A change that was still running can be missing from the state, so check for it at the provider before you apply.
+
+  ```sh
+  writ state adopt app --env prod --version 7 --reason "writ serve was killed during an apply"
+  ```
 
 ### Added
 
