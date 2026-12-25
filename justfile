@@ -8,20 +8,41 @@ build:
 providers:
 	WRIT_TEST_FILL_PROVIDERS=1 go test -count=1 -run '^TestPopulateProviderCache$' ./internal/provider
 
-# Format, vet, lint, and run the unit tests. Fail, without running Nix,
-# when go.mod, go.sum, or flake.lock changed since vendorHash in
-# deploy/nix/package.nix was last computed. Every test binary runs through
-# internal/archtest/loopback.sh, where no network exists but loopback, so a
-# test that reaches a real host fails. internal/runas runs outside it: its
-# tests map subordinate uids, which a user namespace of one uid cannot, and
-# it imports no cloud SDK. Needs unshare, ip and pivot_root.
-check:
+# Format, vet, lint, and run the unit tests.
+check: lint test
+
+# Check the format, vet, and lint. Fail, without running Nix, when go.mod,
+# go.sum, or flake.lock changed since vendorHash in deploy/nix/package.nix
+# was last computed.
+lint:
 	deploy/nix/vendor-hash.sh stamp
 	test -z "$(gofmt -l $(git ls-files '*.go'))" || (gofmt -l $(git ls-files '*.go'); exit 1)
 	go vet ./...
 	go run {{staticcheck}} ./...
-	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $(go list ./... | grep -v '/internal/runas$')
-	go test -race -timeout 20m ./internal/runas
+
+# Run the unit tests: every package, or one shard of them. CI runs each
+# shard on a runner of its own: a shard is the name of a package under
+# internal, or several joined by +, and "rest" is every package that
+# ci.yml names in no other shard, so a new package always runs. Every test
+# binary runs through internal/archtest/loopback.sh, where no network
+# exists but loopback, so a test that reaches a real host fails.
+# internal/runas, in "rest", runs outside it: its tests map subordinate
+# uids, which a user namespace of one uid cannot, and it imports no cloud
+# SDK. Needs unshare, ip and pivot_root.
+test shard="all":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	named="$(sed -n 's/^ *- shard: //p' .github/workflows/ci.yml | grep -vx rest | tr '\n+' '||')"
+	packages="$(go list ./... | grep -v '/internal/runas$')"
+	case {{quote(shard)}} in
+	all) ;;
+	rest) packages="$(grep -vE "/internal/(${named%|})\$" <<<"$packages")" ;;
+	*) packages="$(grep -E "/internal/($(tr + '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
+	esac
+	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $packages
+	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
+		go test -race -timeout 20m ./internal/runas
+	fi
 
 # Generate Go code for both plugin protocols into internal/tfplugin5 and internal/tfplugin6.
 # The Go plugins are built at pinned versions; protoc comes from nixpkgs.
