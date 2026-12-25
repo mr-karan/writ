@@ -25,7 +25,7 @@ writ serve --config /etc/writ/serve
 
 ### Run in a container
 
-The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.2.8`) bundles `writ` and OpenTofu 1.13.9, with no shell or `git` (team servers read GitHub and GitLab over HTTPS and need `git` only for `git::https://` modules).
+The [container image](../get-started/install.md#the-container-image) (`ghcr.io/mr-karan/writ:0.2.9`) bundles `writ` and OpenTofu 1.13.9, with no shell or `git` (team servers read GitHub and GitLab over HTTPS and need `git` only for `git::https://` modules).
 
 It runs as UID 65532, so set `listen` above port 1024 (such as `"0.0.0.0:7340"`) behind a TLS reverse proxy:
 
@@ -34,7 +34,7 @@ podman run -d --name writ \
   -v ./serve:/etc/writ/serve:ro \
   -v writ-data:/var/lib/writ \
   -p 7340:7340 \
-  ghcr.io/mr-karan/writ:0.2.8
+  ghcr.io/mr-karan/writ:0.2.9
 ```
 
 Validate with `serve --config /etc/writ/serve --check`.
@@ -55,7 +55,7 @@ Your service manager has a stop timeout of its own. When it passes, Writ and Ope
 | --- | --- | --- |
 | systemd | `TimeoutStopSec` and `KillMode=mixed` | `90s`, `control-group` |
 | Podman, Docker | `--stop-timeout` on `run` | `10s` |
-| Nomad | `kill_timeout` in the task, and `max_kill_timeout` in the client's config, which caps it | `5s`, `30s` |
+| Nomad | `kill_timeout` in the task, `max_kill_timeout` in the client's config, which caps it, and `progress_deadline` in the job's `update` block, which must be longer than `kill_timeout` | `5s`, `30s`, `10m` |
 
 ```ini
 [Service]
