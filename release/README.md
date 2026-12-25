@@ -72,11 +72,11 @@ git push origin v0.1.0
 
 The tag starts `.github/workflows/release.yml`. Each job has only the permissions it needs:
 
-1. `build`, with read access to the repository: builds `dist/` in the flake's dev shell with the real key, as in [Sign in CI](#sign-in-ci), with the tag as the version. It fails when the secret `WRIT_MINISIGN_KEY` is empty or doesn't match `release/minisign.pub`. Then it installs from `dist/` with `install.sh`, which checks the signature and the checksum, and requires `writ version` to report the tag. It keeps `dist/` as a workflow artifact for 7 days.
+1. `build`, with read access to the repository: builds `dist/` in the flake's dev shell with the real key, as in [Sign in CI](#sign-in-ci), with the tag as the version. It fails when the secret `WRIT_MINISIGN_KEY` is empty or doesn't match `release/minisign.pub`. Then it installs from `dist/` with `install.sh`, which checks the signature and the checksum, and requires `writ version` to report the tag. It runs while the checks of `ci.yml` run on the tag. It keeps `dist/` as a workflow artifact for one day: when the checks fail, that artifact is a signed build that was never released, so make a new version and never move the tag.
 2. `github-release`, with write access to the repository's contents: creates the GitHub release of the tag with every file in `dist/` and generated notes. A tag with a `-`, such as `v0.1.0-rc1`, makes a prerelease. The image archives stay in the release for hosts that cannot reach the registry, and `SHA256SUMS` covers them.
 3. `image`, with write access to packages: pushes each image archive with `skopeo` from the flake's nixpkgs as `ghcr.io/mr-karan/writ:0.1.0-amd64` and `ghcr.io/mr-karan/writ:0.1.0-arm64`, then joins them in one manifest list, `ghcr.io/mr-karan/writ:0.1.0`, with `docker buildx imagetools`. It pushes no `latest` tag.
 
-`github-release` and `image` run after `build`, side by side. When one fails, rerun only that job from the workflow run's page: it takes `dist/` from the artifact again.
+`github-release` and `image` run side by side once both the checks and `build` pass. When one fails, rerun only that job from the workflow run's page within a day: it takes `dist/` from the artifact again.
 
 Then check the release from a clean machine with `minisign` installed, with the one-line install of [Install](../docs/get-started/install.md#the-install-script).
 

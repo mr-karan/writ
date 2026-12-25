@@ -11,14 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A tag releases only a commit that passes the same checks as main.
+  # A tag releases only a commit that passes the same checks as main. build
+  # runs meanwhile, and the jobs that publish wait for both.
   check:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   build:
-    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -52,10 +52,12 @@ jobs:
           name: dist
           path: dist/
           if-no-files-found: error
-          retention-days: 7
+          # Short: when the checks fail, this is a signed build of a tag
+          # that was never released.
+          retention-days: 1
 
   github-release:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -85,7 +87,7 @@ jobs:
             --notes-file "$RUNNER_TEMP/notes.md" --generate-notes "${pre[@]}" dist/*
 
   image:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
