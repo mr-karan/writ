@@ -8,6 +8,10 @@ on:
 
 permissions: {}
 
+# As in the justfile, so that commands outside it share its builds.
+env:
+  GOFLAGS: -trimpath
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

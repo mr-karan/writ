@@ -8,6 +8,10 @@ staticcheck := "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 # left out it reports races that are none.
 race := "-race -gcflags=modernc.org/...=-d=checkptr=0"
 
+# Without -trimpath, Go compiles each package again in each new checkout,
+# because the directory is part of what it builds.
+export GOFLAGS := trim(env("GOFLAGS", "") + " -trimpath")
+
 # Build the writ binary into ./bin.
 build:
 	CGO_ENABLED=0 go build -ldflags "-X main.version=$(git describe --always --dirty)" -o bin/writ ./cmd/writ
