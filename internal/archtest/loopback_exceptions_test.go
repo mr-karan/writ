@@ -26,6 +26,12 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 	if !found {
 		t.Fatal("the justfile has no test recipe")
 	}
+	_, goTest, _ := strings.Cut(string(b), "\ngo-test +args:\n")
+	goTest, _, _ = strings.Cut(goTest, "\n\n")
+	if !strings.Contains(goTest, "loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh\n") ||
+		!strings.HasSuffix(goTest, "\t\"$loopback\" go test \"$@\"") || strings.Count(goTest, "\t\"$loopback\" ") != 1 {
+		t.Errorf("just go-test does not run go test in loopback.sh:\n%s", goTest)
+	}
 	const outside = "go test -race -timeout 20m ./internal/runas"
 	var inside, bare []string
 	for _, line := range strings.Split(recipe, "\n") {
@@ -34,16 +40,15 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 		}
 		line = strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, `"$loopback" go test `):
+		case strings.HasPrefix(line, "{{quote(just_executable())}} go-test "):
 			inside = append(inside, line)
 		case strings.Contains(line, "go test ") && !strings.HasPrefix(line, "#"):
 			bare = append(bare, line)
 		}
 	}
 	if len(inside) == 0 || len(bare) != 1 || bare[0] != outside ||
-		!strings.Contains(recipe, "loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh\n") ||
 		!strings.Contains(recipe, `packages="$(go list ./... | grep -v '/internal/runas$')"`) {
-		t.Errorf("just test runs %q in loopback.sh and %q outside it: every package but internal/runas goes through loopback.sh, and only %q runs outside it", inside, bare, outside)
+		t.Errorf("just test runs %q through just go-test and %q outside it: every package but internal/runas goes through it, and only %q runs outside it", inside, bare, outside)
 	}
 	out, err := exec.Command("go", "list", "-deps", "-test", module+"/internal/runas").Output()
 	if err != nil {

@@ -57,6 +57,23 @@ test shard="all":
 	esac
 	uncached="$(grep -E '/(internal/archtest|release)$' <<<"$packages" || true)"
 	cached="$(grep -vE '/(internal/archtest|release)$' <<<"$packages" || true)"
+	if [[ -n "$cached" ]]; then
+		{{quote(just_executable())}} go-test {{race}} -timeout 20m $cached
+	fi
+	if [[ -n "$uncached" ]]; then
+		{{quote(just_executable())}} go-test {{race}} -count=1 -timeout 20m $uncached
+	fi
+	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
+		go test -race -timeout 20m ./internal/runas
+	fi
+
+# A package whose inputs did not change keeps its result, unless you add
+# -count=1. For example: just go-test ./internal/oidc -run '^TestVerifyChecks$'.
+# Run go test with the packages and flags you give, as just test does.
+[positional-arguments]
+go-test +args:
+	#!/usr/bin/env bash
+	set -euo pipefail
 	# The modules, while there is a network.
 	go mod download
 	# The tests write several gigabytes, and /tmp is often in memory.
@@ -70,15 +87,7 @@ test shard="all":
 	{ cat "$(go env GOENV)" 2>/dev/null || true; echo "GOTMPDIR=$TMPDIR"; } >"$goenv"
 	export GOENV="$goenv"
 	loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh
-	if [[ -n "$cached" ]]; then
-		"$loopback" go test {{race}} -timeout 20m $cached
-	fi
-	if [[ -n "$uncached" ]]; then
-		"$loopback" go test {{race}} -count=1 -timeout 20m $uncached
-	fi
-	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
-		go test -race -timeout 20m ./internal/runas
-	fi
+	"$loopback" go test "$@"
 
 # Generate Go code for both plugin protocols into internal/tfplugin5 and internal/tfplugin6.
 # The Go plugins are built at pinned versions; protoc comes from nixpkgs.
