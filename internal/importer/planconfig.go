@@ -12,11 +12,12 @@ import (
 	"github.com/mr-karan/writ/internal/value"
 )
 
-// planConfig commits omissions only after a successful plan preserves the
+// planConfig plans the code of n, unless prove has and that plan changes
+// nothing. It commits omissions only after a successful plan preserves the
 // imported values. Only structured paths or exact quoted provider paths
 // attribute a diagnostic to a field.
 func planConfig(ctx context.Context, ask Validator, n *node) ([]Problem, error) {
-	if n.pruningStopped || n.plan == nil {
+	if n.pruningStopped || n.plan == nil || n.proved {
 		return nil, nil
 	}
 	unproven := func(why string) ([]Problem, error) {

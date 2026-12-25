@@ -613,7 +613,7 @@ func TestProveKeepsAnEmptyStringWithADefault(t *testing.T) {
 		{
 			name: "no default", plan: planValue(none),
 			gone:  []string{"mode", "label", "proto", "note"},
-			plans: 3,
+			plans: 2,
 		},
 		{name: "no planner", code: []string{`mode = ""`, `label = ""`, `proto = ""`, `note = ""`}},
 		{name: "plan fails", plan: planValue(fails), code: []string{`mode = ""`, `label = ""`, `proto = ""`, `note = ""`}, notes: []string{"could not prove a no-change plan for the generated code, because the plan request failed"}},

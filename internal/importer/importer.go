@@ -73,6 +73,8 @@ type node struct {
 	pruningStopped bool
 	plan           Planner
 	emptied        []emptied
+	// proved is set when prove's plan of config changes nothing.
+	proved bool
 	// planFailed is set when planConfig's plan failed without diagnostics.
 	planFailed bool
 	addr       addr.Addr

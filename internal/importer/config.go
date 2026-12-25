@@ -197,6 +197,7 @@ func prove(ctx context.Context, n *node, writeOnly bool) (notes []Problem, resto
 		case !bytes.Equal(without.Private, with.Private):
 			why = "the provider keeps other private data with a plan without them than with them"
 		default:
+			n.proved = len(without.RequiresReplace) == 0 && value.Equal(without.Value, n.state)
 			return nil, false
 		}
 	}
