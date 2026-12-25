@@ -350,6 +350,26 @@ type TofuStack struct {
 	Vars map[string]Var
 	// Digest is the SHA-256 of Files, which a plan of the stack records.
 	Digest string
+	// dirs are the stack's directory and those of the local modules.
+	dirs []string
+}
+
+// SameFiles reports whether TofuSources would gather the same files for the
+// stack from a and b, one of which ts was gathered from. It compares their
+// trees and reads no file. That is enough because the code in dirs alone
+// decides dirs: when both trees name the same blobs there, both commits
+// call the same local modules.
+func (ts TofuStack) SameFiles(a, b *Snapshot) bool {
+	blobs := func(s *Snapshot) map[string]string {
+		out := map[string]string{}
+		for _, f := range s.Tree {
+			if under(f.Path, ts.dirs) {
+				out[f.Path] = f.Blob
+			}
+		}
+		return out
+	}
+	return maps.Equal(blobs(a), blobs(b))
 }
 
 // Var is what a stack's variable blocks say of one variable.
@@ -464,7 +484,7 @@ func TofuSources(ctx context.Context, c forge.Client, projectID string, snap *Sn
 	if err := gather(files); err != nil {
 		return TofuStack{}, err
 	}
-	ts := TofuStack{Dir: dir, Files: map[string][]byte{}, Lock: snap.Files[path.Join(dir, tofu.LockFile)]}
+	ts := TofuStack{Dir: dir, dirs: dirs, Files: map[string][]byte{}, Lock: snap.Files[path.Join(dir, tofu.LockFile)]}
 	for _, f := range files {
 		ts.Files[f.Path] = snap.Files[f.Path]
 	}

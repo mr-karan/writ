@@ -53,6 +53,12 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		}
 		changes.Present = append(changes.Present, stack)
 		after, readErr := repo.TofuSources(ctx, client, r.ProjectID, head, st.Dir, s.store, repo.DefaultLimits)
+		// Keep what was read even after an error, so a poll that runs out of
+		// time goes on from here the next time. That stores the files of a
+		// stack Writ refuses too, within the limits on what it reads.
+		if s.ctx.Err() == nil {
+			s.keepBlobs(r.Name, head)
+		}
 		if changes.Replace && readErr == nil {
 			digest, err := s.store.DefaultPlanDigest(ctx, r.Name, stack, ref)
 			if err != nil {
@@ -65,12 +71,8 @@ func (s *Server) defaultPlanChanges(ctx context.Context, r control.Repo, client 
 		}
 		if oldDirs[st.Dir] {
 			delete(oldDirs, st.Dir)
-			if readErr == nil {
-				prev, prevErr := repo.TofuSources(ctx, client, r.ProjectID, before, st.Dir, s.store, repo.DefaultLimits)
-				if prevErr == nil && prev.Digest == after.Digest {
-					continue
-				}
-				readErr = prevErr
+			if readErr == nil && after.SameFiles(before, head) {
+				continue
 			}
 		}
 		if retrySourceRead(readErr) {
