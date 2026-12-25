@@ -286,9 +286,20 @@ func (u *UI) plan(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	}
 	p.Crumbs = append(p.Crumbs, crumb{Name: p.Title})
 	if doc.Plan.Status == server.PlanPlanning {
-		p.Refresh = 3
+		p.Refresh, p.Follows = 3, true
 	}
 	f.render("plan", p)
+}
+
+// planStatus answers the script of a plan's page with what makes the page
+// out of date, as GET /v1/plans/{id}/status gives it. writ serve holds the
+// answer while the plan is being made, so the page follows it with one
+// request and not with a reload every few seconds.
+func (u *UI) planStatus(w http.ResponseWriter, r *http.Request, s *server.Session) {
+	status, body := u.api(r, s, http.MethodGet, link("/v1/plans/"+url.PathEscape(r.PathValue("id"))+"/status", "wait", "20s"), nil)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }
 
 // resolveSuperseded resolves the replacing run and plan of a superseded plan

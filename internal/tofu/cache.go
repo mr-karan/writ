@@ -2,11 +2,14 @@ package tofu
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -114,6 +117,11 @@ func literalString(e hclsyntax.Expression) (string, bool) {
 // Fill of the same version reads the cache instead of the registry, and
 // every run of that version, a plan and its apply among them, gets the same
 // hashes. A lock whose every provider has hashes is returned as it is.
+//
+// A Fill that repeats one that succeeded, while the cache holds its
+// packages as that one left them, starts no tofu and holds up no run's
+// init. That lets no other package in: the init and every later step of
+// the run still check each package they read against the lock's hashes.
 func (r *Runner) Fill(ctx context.Context, lock []byte, n *Net, env []string) ([]byte, error) {
 	providers, err := LockedProviders(lock)
 	if err != nil {
@@ -127,24 +135,19 @@ func (r *Runner) Fill(ctx context.Context, lock []byte, n *Net, env []string) ([
 	main.WriteString("  }\n}\n")
 	ctx, cancel := context.WithTimeout(ctx, r.opts.Timeout)
 	defer cancel()
+	r.cache.RLock()
+	lock, _, filled, err := r.recall(ctx, providers, lock, n, env)
+	r.cache.RUnlock()
+	if err != nil || filled {
+		return lock, err
+	}
 	r.cache.Lock()
 	defer r.cache.Unlock()
-	var unhashed []int
-	recalled := false
-	for i, p := range providers {
-		if len(p.Hashes) > 0 {
-			continue
-		}
-		if h, ok := r.hashes[p.Source+" "+p.Version]; ok {
-			providers[i].Hashes, recalled = h, true
-		} else {
-			unhashed = append(unhashed, i)
-		}
-	}
-	if recalled || len(unhashed) > 0 {
-		if lock, err = formatLock(providers); err != nil {
-			return nil, err
-		}
+	// Runs that start together often have the same lock file, and the first
+	// of them may have filled the cache while this one waited.
+	lock, unhashed, filled, err := r.recall(ctx, providers, lock, n, env)
+	if err != nil || filled {
+		return lock, err
 	}
 	sc, err := r.makeScratch([]string{"."}, []file{
 		{name: "main.tf", data: []byte(main.String()), mode: 0o600},
@@ -172,7 +175,140 @@ func (r *Runner) Fill(ctx context.Context, lock []byte, n *Net, env []string) ([
 			return nil, err
 		}
 	}
-	return lock, shareCache(r.opts.PluginCache)
+	if err := shareCache(r.opts.PluginCache); err != nil {
+		return nil, err
+	}
+	r.remember(newFillKey(lock, n, env), providers)
+	return lock, nil
+}
+
+// recall gives each of providers that lock pins with no hashes the ones
+// the Runner keeps, and returns lock with them and the index of each
+// provider that still has none. filled is whether a Fill with the lock it
+// returns would change nothing. The caller holds r.cache, whose wait heeds
+// no context, so a ctx that ended is an error when filled would be true:
+// no tofu starts then to refuse it, and an apply must not begin after its
+// start limit.
+func (r *Runner) recall(ctx context.Context, providers []Provider, lock []byte, n *Net, env []string) (_ []byte, unhashed []int, filled bool, err error) {
+	recalled := false
+	for i, p := range providers {
+		if len(p.Hashes) > 0 {
+			continue
+		}
+		if h, ok := r.hashes[p.Source+" "+p.Version]; ok {
+			providers[i].Hashes, recalled = h, true
+		} else {
+			unhashed = append(unhashed, i)
+		}
+	}
+	if recalled || len(unhashed) > 0 {
+		if lock, err = formatLock(providers); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	if len(unhashed) > 0 || !r.filled(newFillKey(lock, n, env), providers) {
+		return lock, unhashed, false, nil
+	}
+	if err := context.Cause(ctx); err != nil {
+		return nil, nil, false, err
+	}
+	return lock, nil, true, nil
+}
+
+// fillKey names what decides the outcome of a Fill, but for the Runner's
+// own binary and cache: lock is the SHA-256 of the lock file it returned,
+// and how that of everything else.
+type fillKey struct{ lock, how [sha256.Size]byte }
+
+// newFillKey is the key of a Fill of lock with n and env. The handlers of
+// n are each run's own, so only its ports are in the key: a handler
+// decides which hosts an install reaches, and never which package the
+// lock's hashes let in.
+func newFillKey(lock []byte, n *Net, env []string) fillKey {
+	var ports []int
+	if n != nil {
+		ports = n.ports()
+	}
+	how := fmt.Sprintf("%q %q %q %t %d %q", runtime.GOOS, runtime.GOARCH, Version, n != nil, ports, env)
+	return fillKey{lock: sha256.Sum256(lock), how: sha256.Sum256([]byte(how))}
+}
+
+// maxFills bounds the Fills a Runner remembers, each about 100 bytes. A
+// stack chooses its lock file, so nothing else bounds them.
+const maxFills = 4096
+
+// filled reports whether a Fill of k succeeded and the cache still holds
+// the packages of providers as it left them. An operator may clear the
+// cache while writ runs, and then the next Fill installs them again.
+func (r *Runner) filled(k fillKey, providers []Provider) bool {
+	r.fillsMu.Lock()
+	want, ok := r.fills[k]
+	r.fillsMu.Unlock()
+	if !ok {
+		return false
+	}
+	got, err := r.packages(providers)
+	return err == nil && got == want
+}
+
+// remember keeps that a Fill of k succeeded, with what the packages of
+// providers look like. It keeps nothing when it cannot read them all.
+func (r *Runner) remember(k fillKey, providers []Provider) {
+	got, err := r.packages(providers)
+	if err != nil {
+		return
+	}
+	r.fillsMu.Lock()
+	defer r.fillsMu.Unlock()
+	if r.fills == nil {
+		r.fills = map[fillKey][sha256.Size]byte{}
+	}
+	if _, ok := r.fills[k]; !ok && len(r.fills) >= maxFills {
+		for old := range r.fills {
+			delete(r.fills, old)
+			break
+		}
+	}
+	r.fills[k] = got
+}
+
+// forget drops every Fill that returned lock. A run's init that fails may
+// have found a package whose content no longer matches its hashes, which
+// filled does not read, and only a whole Fill repairs that.
+func (r *Runner) forget(lock []byte) {
+	sum := sha256.Sum256(lock)
+	r.fillsMu.Lock()
+	defer r.fillsMu.Unlock()
+	maps.DeleteFunc(r.fills, func(k fillKey, _ [sha256.Size]byte) bool { return k.lock == sum })
+}
+
+// packageDir is where tofu keeps p's package for this platform in cache.
+func packageDir(cache string, p Provider) string {
+	return filepath.Join(cache, filepath.FromSlash(p.Source), p.Version, runtime.GOOS+"_"+runtime.GOARCH)
+}
+
+// packages is a digest of the name, mode, size, and modification time of
+// every file of the packages of providers in the cache. It opens no file,
+// and a package that is not there is an error.
+func (r *Runner) packages(providers []Provider) (sum [sha256.Size]byte, err error) {
+	h := sha256.New()
+	for _, p := range providers {
+		err := filepath.WalkDir(packageDir(r.opts.PluginCache, p), func(name string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(h, "%q %v %d %d\n", name, info.Mode(), info.Size(), info.ModTime().UnixNano())
+			return nil
+		})
+		if err != nil {
+			return sum, err
+		}
+	}
+	return [sha256.Size]byte(h.Sum(nil)), nil
 }
 
 // recordHashes reads the lock file that Fill's init wrote, keeps the hashes

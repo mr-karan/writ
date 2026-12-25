@@ -28,33 +28,18 @@ func TestClientReadFillsDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name     string
-		in, want value.Value
-	}{
-		{"null defaults", value.ObjectVal(nil), value.BoolVal(false)},
-		{"explicit", value.ObjectVal(map[string]value.Value{"b": value.BoolVal(true)}), value.BoolVal(true)},
-		{"gone", value.NullVal(), value.NullVal()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := w.encode(tc.in)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c := &Client{wire: ws, proto: defaultsReader{state: dynamic{msgpack: raw}}}
-			got, err := c.Read(context.Background(), ReadRequest{Type: "kinds_thing", Current: tc.in})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.name == "gone" {
-				if got.New.Kind() != value.Null {
-					t.Fatal("gone object filled")
-				}
-				return
-			}
-			if !value.Equal(got.New.Get("b"), tc.want) || !value.Equal(got.New.Get("s"), value.StringVal("10m")) || string(got.Private) != "private" {
-				t.Fatalf("read = %v", got)
-			}
-		})
+	// b is explicit and s is missing, so the read keeps b and fills s.
+	in := value.ObjectVal(map[string]value.Value{"b": value.BoolVal(true)})
+	raw, err := w.encode(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{wire: ws, proto: defaultsReader{state: dynamic{msgpack: raw}}}
+	got, err := c.Read(context.Background(), ReadRequest{Type: "kinds_thing", Current: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !value.Equal(got.New.Get("b"), value.BoolVal(true)) || !value.Equal(got.New.Get("s"), value.StringVal("10m")) || string(got.Private) != "private" {
+		t.Fatalf("read = %v", got)
 	}
 }

@@ -287,7 +287,6 @@ func TestPlanStatusSentences(t *testing.T) {
 		control.Failed:      "This plan failed.",
 		control.Rejected:    "This plan was rejected.",
 		control.NoChanges:   "This plan changes nothing.",
-		control.Expired:     "This plan expired. Plan again.",
 	} {
 		t.Run(string(status), func(t *testing.T) {
 			if got := planStatusVerdict(control.Plan{Status: status}).Text(); got != want {

@@ -119,7 +119,8 @@ Headers from `/ui/whoami`, 2026-11-16.
 ## Limits
 
 - Active run pages stream masked resource addresses into **Log** and reload once when the run ends (every 5s without JavaScript).
-- Other active pages auto-reload: plans every 3s, drift checks every 5s, and overview, plans, stack, and merge request pages with active work every 30s.
+- The page of a plan still being created reloads once when the plan ends (every 3s without JavaScript).
+- Other active pages auto-reload: drift checks every 5s, and overview, plans, stack, and merge request pages with active work every 30s.
 - Overview and Stacks list the first 200 stacks with state (inspecting the newest 200 plans per status and 200 failed runs per environment).
 
 ## Next steps

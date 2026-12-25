@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mr-karan/writ/internal/policy"
+	_ "github.com/mr-karan/writ/internal/policy/policytest" // evaluations end at once under -race
 )
 
 // fdsArg makes the test binary a child that lists its inherited

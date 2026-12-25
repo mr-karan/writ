@@ -177,22 +177,15 @@ func TestDriftCheckMaskedValuesAndListStripping(t *testing.T) {
 	t.Parallel()
 	f := driftFixtureOn(t, controltest.SQLite, &fakeTofu{plan: driftPlan(true)})
 	f.srv.LookForDrift(time.Hour)
-	var driftRef string
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		r := f.do("GET", "/v1/drift?env=prod&stack=app", f.token(nil), nil)
-		var doc server.DriftDoc
-		if r.status == http.StatusOK && json.Unmarshal(r.body, &doc) == nil && len(doc.Stacks) == 1 && doc.Stacks[0].Check != nil && doc.Stacks[0].Check.Status == "drifted" {
-			driftRef = doc.Stacks[0].Check.Ref
-			// GET /v1/drift must strip Values so list/overview stay compact and never carry values.
-			for _, ch := range doc.Stacks[0].Check.Changes {
-				if len(ch.Values) != 0 {
-					t.Errorf("GET /v1/drift exposed values on %s: %+v", ch.Address, ch.Values)
-				}
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("drift check did not finish")
+	c := checkOf(t, f.drift(f.token(nil), "?env=prod&stack=app"), "app")
+	if c.Status != "drifted" {
+		t.Fatalf("drift check status %q, want drifted", c.Status)
+	}
+	driftRef := c.Ref
+	// GET /v1/drift must strip Values so list/overview stay compact and never carry values.
+	for _, ch := range c.Changes {
+		if len(ch.Values) != 0 {
+			t.Errorf("GET /v1/drift exposed values on %s: %+v", ch.Address, ch.Values)
 		}
 	}
 
@@ -209,28 +202,26 @@ func TestDriftCheckMaskedValuesAndListStripping(t *testing.T) {
 	if err := json.Unmarshal(r.body, &check); err != nil || check.Check == nil {
 		t.Fatalf("decode drift check: %v", err)
 	}
-	foundPlain, foundMasked := false, false
+	foundPlain, foundSecret, foundMasked := false, false, false
 	for _, ch := range check.Check.Changes {
 		for _, val := range ch.Values {
 			if val.Name == "length" && val.HasBefore && val.HasAfter {
 				foundPlain = true
 			}
 			if val.Name == "keepers" && val.SecretChanges {
-				foundMasked = true
+				foundSecret = true
 			}
 			if b, err := json.Marshal(val); err == nil && strings.Contains(string(b), mask.Sensitive) {
 				foundMasked = true
 			}
 		}
 	}
-	if !foundPlain || !foundMasked {
-		t.Errorf("drift check values: foundPlain=%v foundMasked=%v changes=%+v", foundPlain, foundMasked, check.Check.Changes)
+	if !foundPlain || !foundSecret || !foundMasked {
+		t.Errorf("drift check values: foundPlain=%v foundSecret=%v foundMasked=%v changes=%+v", foundPlain, foundSecret, foundMasked, check.Check.Changes)
 	}
 
 	// API rejects short drift IDs.
-	if len(driftRef) >= 8 {
-		if r := f.do("GET", "/v1/drift/"+driftRef[:8], f.token(nil), nil); r.status != http.StatusNotFound {
-			t.Errorf("GET /v1/drift/%s = %d, want 404", driftRef[:8], r.status)
-		}
+	if r := f.do("GET", "/v1/drift/"+driftRef[:8], f.token(nil), nil); r.status != http.StatusNotFound {
+		t.Errorf("GET /v1/drift/%s = %d, want 404", driftRef[:8], r.status)
 	}
 }

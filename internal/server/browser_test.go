@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -307,10 +308,19 @@ func TestLoginsPerSource(t *testing.T) {
 func TestLoginStartWithoutItsAuditRow(t *testing.T) {
 	t.Parallel()
 	controltest.Each(t, func(t *testing.T, e controltest.Engine) {
+		t.Parallel()
 		pf := newPeopleFixtureOn(t, e)
 		release := holdAudit(t, pf.loc)
-		for _, flow := range []string{"device", "browser"} {
-			r := pf.startFrom("198.51.100.7", flow, newBrowserLogin())
+		flows := []string{"device", "browser"}
+		held := make([]response, len(flows))
+		// Each waits auditTimeout for its row, so they wait together.
+		var wg sync.WaitGroup
+		for i, flow := range flows {
+			wg.Go(func() { held[i] = pf.startFrom("198.51.100.7", flow, newBrowserLogin()) })
+		}
+		wg.Wait()
+		for i, flow := range flows {
+			r := held[i]
 			if r.status != http.StatusServiceUnavailable || r.class() != "state-io" || r.doc["handle"] != nil {
 				t.Errorf("a %s start while the audit table is locked: %d %s", flow, r.status, r.body)
 			}

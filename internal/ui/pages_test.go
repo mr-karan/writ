@@ -195,6 +195,10 @@ func TestNoScriptWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkPage(t, b.get("/ui/"), cookieValue)
+	// The status a plan's page watches, as its script asks for it.
+	if p := b.get("/ui/plans/" + id + "/status"); p.status != 200 || !strings.Contains(p.body, `"format":"writ.plan-status/v0"`) {
+		t.Errorf("the status of plan %s: %d %s", id, p.status, p.body)
+	}
 	// The log a run's page follows, as its script asks for it.
 	if p := b.get("/ui/runs/" + run + "/log"); p.status != 200 || !strings.Contains(p.body, `"format":"writ.run-log/v0"`) || !strings.Contains(p.body, `"status":"`) {
 		t.Errorf("the log of run %s: %d %s", run, p.status, p.body)
