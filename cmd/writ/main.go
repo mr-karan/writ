@@ -213,11 +213,9 @@ func (inv *invocation) run(args []string) int {
 	}
 	inv.pos = pos
 	if g.server != "" && name != "login" && name != "logout" && name != "repo" && name != "ui" && name != "ci" {
-		f := fs.Lookup("remote")
-		if f == nil {
+		if fs.Lookup("remote") == nil {
 			return inv.stopped(&cli.UsageError{Msg: "--server goes with the commands that run on a control plane: login, logout, plan, apply, show, runs, audit, state, output, whoami, repo, ci, and ui"})
 		}
-		_ = f.Value.Set("true")
 	}
 
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))

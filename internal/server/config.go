@@ -741,9 +741,11 @@ func (d *decoder) tofu(e *hclsyntax.Block) *Tofu {
 			d.errorf(e, "tofu needs %s", name)
 			continue
 		}
-		if name == "binary" && !strings.Contains(d.str(f.value, "tofu.binary"), "/") {
-			*to = d.str(f.value, "tofu.binary")
-			continue
+		if name == "binary" {
+			if s := d.str(f.value, "tofu.binary"); !strings.Contains(s, "/") {
+				*to = s
+				continue
+			}
 		}
 		*to = d.path(f.value, "tofu."+name)
 	}
@@ -810,8 +812,8 @@ func (d *decoder) lint(cfg *Config) {
 		for _, r := range t.Match {
 			claims[r.Claim] = true
 		}
-		for p, id := range ids {
-			if claims[p] && !claims[id] {
+		for _, p := range slices.Sorted(maps.Keys(ids)) {
+			if id := ids[p]; claims[p] && !claims[id] {
 				d.warnf(span, "team %s matches %s without %s; a renamed project's path can be taken by another, so prefer the id", t.Name, p, id)
 			}
 		}
