@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- On a new default-branch commit, Writ keeps the stack files it reads from the Git host. Before, it read the files that no plan had stored yet twice at every commit, and kept none of them. A repository with more of these files than Writ could read in 2 minutes stayed at its old commit, because each poll started again. Now the next poll goes on from where the last one stopped.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed
