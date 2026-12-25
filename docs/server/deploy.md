@@ -21,7 +21,7 @@ writ serve --config /etc/writ/serve
 
 - `--check` validates config, prints team grants, checks `tofu version`, probes `provider_uids` isolation and metadata blocking, and reads notifier counts (ignoring an unreachable or unmigrated DB). It skips Git hosts and OIDC issuers; pass `--notify-test` to test [notifiers](../ci/notifications.md#check-the-setup). Without `CAP_SETUID`, it warns that isolation wasn't checked.
 - Startup runs schema migrations in one transaction, fetches every OIDC issuer's discovery doc and JWKS (failing if unreachable), and logs JSON to stdout.
-- `SIGTERM` drains in-flight requests for up to 30s and marks unfinished plans `failed`.
+- `SIGTERM` interrupts running applies and waits for them ([Stop during an apply](#stop-during-an-apply)), drains in-flight requests for up to 30s, and marks unfinished plans `failed`.
 
 ### Run in a container
 
@@ -40,6 +40,32 @@ podman run -d --name writ \
 Validate with `serve --config /etc/writ/serve --check`.
 
 **Limits.** Running `provider_uids` inside a container is untested and requires `CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`, and the host `nftables` metadata rule ([Run isolation and egress](run-isolation.md)).
+
+### Stop during an apply
+
+When `writ serve` gets `SIGTERM`, it interrupts each running apply. OpenTofu starts no more changes, finishes the ones it started, and writes the state it reached. The run ends `failed`; plan again to apply the rest.
+
+Until the applies end, `writ serve` logs the runs it waits for, serves reads and the HTTP state backend, lets people sign out and admins end sessions, returns `503` for new work, and starts no plans or drift checks of its own. It kills an OpenTofu that still runs after 2 hours. A second signal stops Writ at once. If its listener fails, `writ serve` also waits for the running applies before it exits, but serves nothing.
+
+Do not start another `writ serve` on the same database until the old one has exited: it fails the running applies, releases their locks, and refuses the state they write. If Postgres runs on the same host, set `After=postgresql.service` in Writ's unit, so that systemd stops Writ first and Postgres can still store that state.
+
+Your service manager has a stop timeout of its own. When it passes, Writ and OpenTofu are killed as after a second signal. The state then lacks what was still changing, and plans of the stack can fail with `no secret set` until someone runs [`writ state adopt`](../use/adopt-state.md). Set the timeout longer than your slowest resource takes to change:
+
+| Service manager | Set | Default |
+| --- | --- | --- |
+| systemd | `TimeoutStopSec` and `KillMode=mixed` | `90s`, `control-group` |
+| Podman, Docker | `--stop-timeout` on `run` | `10s` |
+| Nomad | `kill_timeout` in the task, and `max_kill_timeout` in the client's config, which caps it | `5s`, `30s` |
+
+```ini
+[Service]
+KillMode=mixed
+TimeoutStopSec=1h
+```
+
+`KillMode=mixed` sends `SIGTERM` to `writ serve` alone. The default sends it to OpenTofu and its providers too. A provider then ends in the middle of a change, and the state lacks what that change created.
+
+With `egress_mode = "off"`, a run reaches its HTTP state at `url`, so keep your reverse proxy routing to Writ until it exits. `/healthz` returns `200` until then.
 
 ## Local dev mode
 
@@ -118,7 +144,7 @@ Never run two `writ serve` nodes against one database.
 | `--check` refuses `tofu` without `provider_uids` | Set `provider_uids` ([Run isolation](run-isolation.md)). |
 | Two nodes share one DB | Stop the extra node; nodes fail other PIDs' runs every minute. |
 | Schema version error on startup | Confirm binary isn't older than DB; check `writ_control` perms. |
-| In-flight runs `failed` after restart | Expected; tokens revoked and HTTP locks released. Re-plan. |
+| In-flight runs `failed` after restart | Expected; tokens revoked and HTTP locks released. Re-plan. If the plan creates objects that exist or fails with `no secret set`, the apply was killed: [set a longer stop timeout](#stop-during-an-apply). |
 | Pending `writ login` fails after restart | Pending handles live in memory; re-run `writ login`. |
 
 ## Next steps

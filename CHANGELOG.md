@@ -4,6 +4,9 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Fixed
+
+- Stopping `writ serve` no longer kills a running apply, which lost the state of what the apply had created. Writ interrupts OpenTofu as it does at `limits.apply_timeout`: it starts no more changes, finishes the ones it started, and writes its state, which `writ serve` stays up to receive for up to 2 hours. Meanwhile it serves reads and returns `503` for new work. Under systemd, set `KillMode=mixed` and a `TimeoutStopSec` longer than your slowest change. Under Nomad, raise both the task's `kill_timeout` and the client's `max_kill_timeout`. See [Stop during an apply](docs/server/deploy.md#stop-during-an-apply).
 ### Changed
 
 - On a new default-branch commit, Writ keeps the stack files it reads from the Git host. Before, it read the files that no plan had stored yet twice at every commit, and kept none of them. A repository with more of these files than Writ could read in 2 minutes stayed at its old commit, because each poll started again. Now the next poll goes on from where the last one stopped.

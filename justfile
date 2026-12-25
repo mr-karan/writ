@@ -129,13 +129,15 @@ proto:
 # token and plans by commit, and a person applies.
 # TestTofuEgress runs a team's writ serve under egress_mode enforce: a module from the
 # listed host comes through writ's egress proxy, one from an unlisted
-# host is refused with a diagnostic that names it. OpenTofu, which
+# host is refused with a diagnostic that names it. TestTofuStopApply stops
+# writ serve --dev in the middle of an apply, and the next plan creates
+# only the resources the apply had not created. OpenTofu, which
 # must be 1.13.9, and Postgres come from the flake's nixpkgs. Fills
 # TF_PLUGIN_CACHE_DIR with hashicorp/random, local, and tls on first run,
 # then runs in user, network, mount, and pid namespaces with only
 # loopback. Needs unshare with subordinate uids, and ip.
 e2e:
-	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuEgress)$' ./e2e
+	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuEgress|TestTofuStopApply)$' ./e2e
 
 # The test of stacks on S3:
 # TestTofuS3 runs a team's writ serve on an OpenTofu stack whose state is
