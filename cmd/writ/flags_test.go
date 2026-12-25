@@ -36,3 +36,23 @@ func TestApplyRequiresPlanID(t *testing.T) {
 		t.Fatalf("apply --remote exited %d with %q", code, errOut.String())
 	}
 }
+
+// --server does not turn --remote=false back on: the command is refused as
+// it is without --server.
+func TestServerKeepsRemoteFalse(t *testing.T) {
+	for _, args := range [][]string{{"plan"}, {"apply", "ID"}, {"status"}, {"plans"}, {"runs"}, {"audit"}, {"output"}, {"show", "ID"}} {
+		t.Run(args[0], func(t *testing.T) {
+			refusal := func(global ...string) string {
+				var out, errOut strings.Builder
+				if code := run(append(append(global, args...), "--remote=false"), &out, &errOut); code != 2 {
+					t.Errorf("%q exited %d, want 2", global, code)
+				}
+				return errOut.String()
+			}
+			got, want := refusal("--server", "http://127.0.0.1:1"), refusal()
+			if got != want || !strings.Contains(want, "writ "+args[0]+" --remote") {
+				t.Errorf("with --server %q, without it %q", got, want)
+			}
+		})
+	}
+}
