@@ -189,8 +189,11 @@ func TestOverviewDriftPastTheList(t *testing.T) {
 		if !slices.Equal(alerts, []string{"drifted app"}) || doc.Envs[0].AlertsMore {
 			t.Errorf("alerts %v, more %v, want app's drift", alerts, doc.Envs[0].AlertsMore)
 		}
-		if rows := f.audit(controltest.AuditFilter{Stack: "app", Limit: 1}); len(rows) != 1 || !strings.Contains(rows[0].Route, "/v1/overview") {
-			t.Errorf("the newest audit row that names app: %+v, want the overview's", rows)
+		rows := f.audit(controltest.AuditFilter{})
+		if !slices.ContainsFunc(rows, func(e control.Entry) bool {
+			return strings.Contains(e.Route, "/v1/overview") && slices.Contains(e.Stacks, "app")
+		}) {
+			t.Errorf("no audit row of the overview names app: %+v", rows)
 		}
 	})
 }

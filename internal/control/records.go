@@ -1023,9 +1023,16 @@ func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
 	if err != nil {
 		return fmt.Errorf("write audit row: %w", err)
 	}
+	// Only a stack filter reads audit_stacks, and it always comes with an
+	// environment, so no query can match the stacks of a row that names
+	// none, such as the overview's. The row itself still lists them.
+	if e.Env == "" {
+		return nil
+	}
 	// One statement writes a batch of the row's stacks. The row of a
-	// request that lists stacks names each one it read, hundreds for the
-	// overview, and a statement for each was a round trip for each.
+	// request that lists stacks names each one it read, hundreds for an
+	// environment's drift, and a statement for each was a round trip for
+	// each.
 	stacks := uniq(e.Stacks)
 	for len(stacks) > 0 {
 		batch := stacks[:min(len(stacks), auditStacksBatch)]
