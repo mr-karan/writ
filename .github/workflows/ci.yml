@@ -13,31 +13,67 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: read
-    env:
-      GOFLAGS: -timeout=30m
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-      # Ubuntu 24.04 lets AppArmor refuse unprivileged user namespaces, which
-      # internal/tofu needs to start tofu in its private filesystem view.
-      - name: Allow unprivileged user namespaces
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ hashFiles('go.sum', 'flake.lock') }}-${{ github.sha }}
+          restore-keys: go-lint-${{ hashFiles('go.sum', 'flake.lock') }}-
       - name: Build
         run: nix develop --command just build
       - name: Vet the tagged tests
         run: |
           nix develop --command go vet -tags e2e,e2e_tofu,e2e_import,e2e_awsemu,tofu,uishowcase,uirecord,maskrecord ./...
           nix develop --command go vet -tags failpoint ./...
+      - name: just lint
+        run: nix develop --command just lint
+
+  test:
+    name: test (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: server
+          - shard: ui
+          - shard: tofu
+          - shard: mask,policy
+          - shard: rest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ matrix.shard }}-${{ hashFiles('go.sum', 'flake.lock') }}-${{ github.sha }}
+          restore-keys: go-${{ matrix.shard }}-${{ hashFiles('go.sum', 'flake.lock') }}-
+      # Ubuntu 24.04 lets AppArmor refuse unprivileged user namespaces, which
+      # internal/tofu needs to start tofu in its private filesystem view.
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Populate the test provider cache
         run: nix develop --command just providers
-      - name: just check, with Postgres
-        run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just check
+      - name: just test, with Postgres
+        run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just test ${{ matrix.shard }}
       - name: Control UI showcase
+        if: matrix.shard == 'ui'
         run: nix develop --command go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui

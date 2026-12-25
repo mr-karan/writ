@@ -19,9 +19,12 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, recipe, found := strings.Cut(string(b), "\ncheck:\n")
+	if !strings.Contains(string(b), "\ncheck: lint test\n") {
+		t.Error("just check does not run lint and test")
+	}
+	_, recipe, found := strings.Cut(string(b), "\ntest shard=\"all\":\n")
 	if !found {
-		t.Fatal("the justfile has no check recipe")
+		t.Fatal("the justfile has no test recipe")
 	}
 	var tests []string
 	for _, line := range strings.Split(recipe, "\n") {
@@ -35,7 +38,7 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 	const outside = "go test -race -timeout 20m ./internal/runas"
 	if len(tests) != 2 || tests[1] != outside ||
 		!strings.Contains(tests[0], "-exec {{justfile_directory()}}/internal/archtest/loopback.sh") ||
-		!strings.HasSuffix(tests[0], "$(go list ./... | grep -v '/internal/runas$')") {
+		!strings.Contains(recipe, `packages="$(go list ./... | grep -v '/internal/runas$')"`) {
 		t.Errorf("just check runs %q: every package but internal/runas goes through loopback.sh, and only %q runs outside it", tests, outside)
 	}
 	out, err := exec.Command("go", "list", "-deps", "-test", module+"/internal/runas").Output()

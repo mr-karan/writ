@@ -33,7 +33,7 @@ bin/writ version
 | `just website` | For any change to `docs/`, `README.md`, or `website/`. |
 | `just ci` | Every local gate in order. |
 
-CI runs `just providers` before `just check`. Run `just --list` or read [`justfile`](justfile) for the other gates and what each needs.
+CI runs `just providers`, then the two halves of `just check`: `just lint`, and `just test` in shards, each on a runner of its own. Run `just --list` or read [`justfile`](justfile) for the other gates and what each needs.
 
 ## Rules for code
 
