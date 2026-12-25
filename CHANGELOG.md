@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Fixed
+
+- The log on a run's page no longer stops for five seconds when an apply writes many lines a second. `GET /v1/runs/{id}/log` with `wait` gathers new lines for up to half a second before it returns, so following a run takes about two requests a second at most. Before, each line could cost a request, which passed `limits.requests_per_second`.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed

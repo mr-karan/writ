@@ -221,7 +221,7 @@ func (u *UI) tofuRun(f *fetch, id string) bool {
 
 // runLog answers the script of a run's page with the lines of the run's
 // log past ?after=, as GET /v1/runs/{id}/log gives them. writ serve
-// holds the answer while the run applies and has no such line, so the
+// holds the answer until there is such a line, and half a second more, so the
 // page shows the run as it goes with one request a batch of lines.
 func (u *UI) runLog(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	target := link("/v1/runs/"+url.PathEscape(r.PathValue("run"))+"/log", "after", r.URL.Query().Get("after"), "wait", "20s")

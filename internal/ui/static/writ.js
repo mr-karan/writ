@@ -111,8 +111,9 @@ document.addEventListener("keydown", (e) => {
 
 // A run that applies shows its log as it grows: each request long-polls
 // for the lines past those shown, and the log stays at its end unless the
-// reader scrolled up. When the run ends or a request fails, the page
-// reloads; without the script it reloads itself.
+// reader scrolled up. A 429 counts the person's requests in every tab, so
+// the script asks again a second later. When the run ends or a request
+// fails otherwise, the page reloads; without the script it reloads itself.
 const log = document.querySelector("pre[data-follow]");
 if (log) {
   let next = Number(log.dataset.next) || 0;
@@ -120,6 +121,10 @@ if (log) {
   const follow = async () => {
     try {
       const r = await fetch(log.dataset.follow + "?after=" + next);
+      if (r.status === 429) {
+        setTimeout(follow, 1000);
+        return;
+      }
       const doc = await r.json();
       if (!r.ok || doc.status !== "applying") {
         location.reload();
