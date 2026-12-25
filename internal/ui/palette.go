@@ -138,6 +138,7 @@ func (u *UI) palette(w http.ResponseWriter, r *http.Request, s *server.Session) 
 		return cmp.Compare(a.Label, b.Label)
 	})
 
+	body, _ := json.Marshal(doc)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(doc)
+	send(w, r, http.StatusOK, body)
 }

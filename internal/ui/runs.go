@@ -227,6 +227,5 @@ func (u *UI) runLog(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	target := link("/v1/runs/"+url.PathEscape(r.PathValue("run"))+"/log", "after", r.URL.Query().Get("after"), "wait", "20s")
 	status, body := u.api(r, s, http.MethodGet, target, nil)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
+	send(w, r, status, body)
 }

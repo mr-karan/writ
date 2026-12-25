@@ -311,8 +311,7 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, name str
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(b.Bytes())
+	send(w, r, status, b.Bytes())
 }
 
 // errorData is the page of a refused or failed request.
@@ -405,8 +404,7 @@ func (f *fetch) main(target string, into any) bool {
 	status, body := f.call(target)
 	if f.r.URL.Query().Get("as") == "json" {
 		f.w.Header().Set("Content-Type", "application/json")
-		f.w.WriteHeader(status)
-		_, _ = f.w.Write(body)
+		send(f.w, f.r, status, body)
 		return false
 	}
 	if status != http.StatusOK {
