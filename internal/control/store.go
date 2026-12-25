@@ -135,6 +135,12 @@ func (s *Store) Close() { s.db.Close() }
 // Statements returns the number of SQL statements sent through this store.
 func (s *Store) Statements() int64 { return s.db.Statements() }
 
+// Changes counts the writes of this store, but for audit rows, a session's
+// last use, and when a state on S3 was last looked at. While it stays the
+// same, the store's other rows are the same: one writ serve runs on a
+// control database.
+func (s *Store) Changes() int64 { return s.db.Changes() }
+
 // Ping checks the database answers.
 func (s *Store) Ping(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

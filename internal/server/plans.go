@@ -303,13 +303,15 @@ func (s *Server) remotePlan(p control.Plan, viewer string, diags []Diagnostic) R
 func (s *Server) planInfo(p control.Plan, viewer string) *PlanInfo {
 	var author Principal
 	_ = json.Unmarshal(p.Author.Detail, &author)
+	people := s.planPeople(p)
 	info := &PlanInfo{
-		Ref: p.Ref, ID: p.ID, Status: string(p.Status), Env: p.Env,
+		people: people,
+		Ref:    p.Ref, ID: p.ID, Status: string(p.Status), Env: p.Env,
 		Stacks: []PlanStack{{Stack: p.Stack, Changes: p.Changes, SourceDigest: p.SourceDigest}},
 		Author: author, StartedBy: control.StartedByOf(author.Kind),
 		RequestedAt: stamp(p.RequestedAt), MadeAt: stamp(p.MadeAt), ExpiresAt: stamp(p.ExpiresAt),
 		Risks: orEmpty(p.Risks), TeamsThatMayApply: []string{}, Origin: p.Origin, SupersededBy: p.SupersededBy, SupersededWhy: p.SupersededWhy,
-		NoRefresh: p.NoRefresh, PreviewProviderEnv: p.PreviewEnv, Yours: s.planIsYours(p, viewer),
+		NoRefresh: p.NoRefresh, PreviewProviderEnv: p.PreviewEnv, Yours: isYours(people, viewer),
 	}
 	if p.Merge.Number > 0 {
 		info.Merge = &PlanMergeInfo{

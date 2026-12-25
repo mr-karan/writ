@@ -162,24 +162,50 @@ type RepoPoll struct {
 	ErrorAt string `json:"error_at"`
 }
 
-// overview is GET /v1/overview. It keeps each stack, plan, and run by the
-// rule of the route that lists it: read on its stack@env. Every read below
-// drops what the caller may not read before it counts or cuts, so nothing
-// the caller may not read changes the answer.
+// overview is GET /v1/overview.
 func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	req := reqOf(r)
-	p := req.principal
-	ctx := r.Context()
-	envs, err := s.environments(ctx)
+	kept, err := s.overviewOf(r.Context(), req.principal.teams)
 	if err != nil {
 		s.dbFailed(w, r, FormatOverview, err)
 		return
+	}
+	doc := kept.seenBy(req.principal.info.Person)
+	req.entry.Op, req.entry.Decision = string(authz.Read), control.Allowed
+	for _, st := range doc.Stacks {
+		req.entry.Stacks = append(req.entry.Stacks, st.Stack)
+	}
+	for _, a := range doc.Alerts {
+		if a.Stack != "" {
+			req.entry.Stacks = append(req.entry.Stacks, a.Stack)
+		}
+	}
+	for _, pl := range doc.Pending {
+		for _, st := range pl.Stacks {
+			req.entry.Stacks = append(req.entry.Stacks, st.Stack)
+		}
+	}
+	slices.Sort(req.entry.Stacks)
+	req.entry.Stacks = slices.Compact(req.entry.Stacks)
+	s.reply(w, http.StatusOK, doc)
+}
+
+// readOverview reads the overview of teams, with no plan marked as the
+// caller's own. It keeps each stack, plan, and run by the rule of the
+// route that lists it: read on its stack@env. Every read below drops what
+// teams may not read before it counts or cuts, so nothing they may not
+// read changes the answer. until is when the first plan in it expires,
+// zero for none.
+func (s *Server) readOverview(ctx context.Context, teams []string) (_ *OverviewDoc, until time.Time, _ error) {
+	envs, err := s.environments(ctx)
+	if err != nil {
+		return nil, until, err
 	}
 	doc := OverviewDoc{Format: FormatOverview, OK: true, Envs: []OverviewEnv{}, Stacks: []OverviewStack{},
 		Applying: []LivePlan{}, Planning: []LivePlan{}, Pending: []PlanInfo{}, Alerts: []Alert{}, Diags: []Diagnostic{}}
 	byEnv := map[string]*OverviewEnv{}
 	for _, name := range envs {
-		if s.cfg.Policy.InEnv(p.teams, authz.Read, name) {
+		if s.cfg.Policy.InEnv(teams, authz.Read, name) {
 			doc.Envs = append(doc.Envs, OverviewEnv{Name: name})
 		}
 	}
@@ -188,7 +214,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	reads := func(env, stack string) bool {
 		_, served := s.envOf(env)
-		return byEnv[env] != nil && served && s.cfg.Policy.Decide(p.teams, authz.Read, []string{stack}, env, nil).Allowed
+		return byEnv[env] != nil && served && s.cfg.Policy.Decide(teams, authz.Read, []string{stack}, env, nil).Allowed
 	}
 	readsRun := func(run control.Run) bool { return reads(run.Env, run.Stack) }
 
@@ -196,13 +222,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	// environment's alerts.
 	drift, err := s.store.DriftOverview(ctx, overviewLimit, reads)
 	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
+		return nil, until, err
 	}
 	retired, err := s.store.DriftRetirements(ctx)
 	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
+		return nil, until, err
 	}
 	type key struct{ env, stack string }
 	hasState := map[key]bool{}
@@ -290,8 +314,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			got, next, err := s.store.Plans(ctx, control.PlanFilter{Env: e.Name, Status: status, Limit: overviewLimit,
 				Keep: reads, HideStale: status == PlanReady}, now)
 			if err != nil {
-				s.dbFailed(w, r, FormatOverview, err)
-				return
+				return nil, until, err
 			}
 			for _, pl := range got {
 				if j, ok := seen[pl.Ref]; ok {
@@ -315,17 +338,22 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	}
 	runs, err := s.store.PlanRuns(ctx, ids)
 	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
+		return nil, until, err
 	}
 	newer, err := s.newerPlans(ctx, plans)
 	if err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
+		return nil, until, err
+	}
+	expires := func(info *PlanInfo) {
+		at, err := time.Parse(time.RFC3339, info.ExpiresAt)
+		if err == nil && info.Status == PlanReady && (until.IsZero() || at.Before(until)) {
+			until = at
+		}
 	}
 	live := map[string][]PlanInfo{}
 	for _, pl := range plans {
-		info := s.planInfo(pl, p.info.Person)
+		info := s.planInfo(pl, "")
+		expires(info)
 		info.NewerPlan = newer[pl.Ref]
 		// A plan a newer plan replaced can no longer apply: it is neither
 		// work waiting nor a plan that expires soon.
@@ -348,9 +376,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if doc.Pending, err = s.pendingApplies(ctx, "", "", p.info.Person, reads); err != nil {
-		s.dbFailed(w, r, FormatOverview, err)
-		return
+	if doc.Pending, err = s.pendingApplies(ctx, "", "", "", reads); err != nil {
+		return nil, until, err
+	}
+	for i := range doc.Pending {
+		expires(&doc.Pending[i])
 	}
 
 	since := now.Add(-failedWindow)
@@ -359,8 +389,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		e := &doc.Envs[i]
 		got, total, err := s.store.FailedRuns(ctx, e.Name, since, overviewLimit, readsRun)
 		if err != nil {
-			s.dbFailed(w, r, FormatOverview, err)
-			return
+			return nil, until, err
 		}
 		e.Failed = total
 		e.AlertsMore = e.AlertsMore || total > len(got)
@@ -388,11 +417,10 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			Message: "the " + pl.Status + " plan of " + pl.Author.Display + " expires"})
 	}
 
-	if s.mayAny(p, authz.Read) {
+	if s.mayAny(teams, authz.Read) {
 		repos, err := s.store.Repos(ctx)
 		if err != nil {
-			s.dbFailed(w, r, FormatOverview, err)
-			return
+			return nil, until, err
 		}
 		doc.Repos = &RepoPolls{Count: len(repos), Failed: []RepoPoll{}}
 		for _, rp := range repos {
@@ -403,24 +431,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-
-	req.entry.Op, req.entry.Decision = string(authz.Read), control.Allowed
-	for _, st := range doc.Stacks {
-		req.entry.Stacks = append(req.entry.Stacks, st.Stack)
-	}
-	for _, a := range doc.Alerts {
-		if a.Stack != "" {
-			req.entry.Stacks = append(req.entry.Stacks, a.Stack)
-		}
-	}
-	for _, pl := range doc.Pending {
-		for _, st := range pl.Stacks {
-			req.entry.Stacks = append(req.entry.Stacks, st.Stack)
-		}
-	}
-	slices.Sort(req.entry.Stacks)
-	req.entry.Stacks = slices.Compact(req.entry.Stacks)
-	s.reply(w, http.StatusOK, doc)
+	return &doc, until, nil
 }
 
 // BrowserDriftRetirements lets the command palette leave retired stacks

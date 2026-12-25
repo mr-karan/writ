@@ -245,6 +245,9 @@ type PlanInfo struct {
 	// Yours is true when the caller started the plan, opened its merge
 	// request, or merged it.
 	Yours bool `json:"yours,omitempty"`
+
+	// people are the ids Yours looks for the caller in.
+	people []string
 }
 
 // PlanMergeInfo is the merge request a default-branch plan stands for:

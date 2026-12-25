@@ -11,7 +11,7 @@ import (
 )
 
 // planOwnerOf translates viewer's stable person ID into a SQL filter
-// matching the exact rule of planIsYours: plans viewer started, or whose
+// matching the exact rule of isYours: plans viewer started, or whose
 // merge request viewer opened or merged on a forge sharing viewer's
 // configured issuer identity.
 func (s *Server) planOwnerOf(viewer string) *control.PlanOwner {

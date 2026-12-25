@@ -173,18 +173,16 @@ func (s *Server) mergePeople(m control.PlanMerge) []string {
 	return s.forgePeople(m.ForgeURL, m.UserID)
 }
 
-// planIsYours reports whether viewer started plan p, opened its merge
-// request, or merged it. It compares stable person ids, never display
-// names.
-func (s *Server) planIsYours(p control.Plan, viewer string) bool {
-	if viewer == "" {
-		return false
-	}
-	if p.Author.Person == viewer {
-		return true
-	}
-	return slices.Contains(s.forgePeople(p.Merge.ForgeURL, p.Merge.AuthorUserID), viewer) ||
-		slices.Contains(s.forgePeople(p.Merge.ForgeURL, p.Merge.UserID), viewer)
+// planPeople are the stable ids of the people who started plan p, opened
+// its merge request, or merged it.
+func (s *Server) planPeople(p control.Plan) []string {
+	return slices.Concat([]string{p.Author.Person}, s.forgePeople(p.Merge.ForgeURL, p.Merge.AuthorUserID), s.mergePeople(p.Merge))
+}
+
+// isYours reports whether viewer is one of a plan's people. It compares
+// stable person ids, never display names.
+func isYours(people []string, viewer string) bool {
+	return viewer != "" && slices.Contains(people, viewer)
 }
 
 func (s *Server) wakeDefaultPlans() {

@@ -101,6 +101,8 @@ type Server struct {
 	dev devIdentity
 	// reads bounds and caches the masked states that state reads show.
 	reads *stateReads
+	// overviews keeps the overview of each set of teams.
+	overviews overviews
 
 	// limiter counts each principal's requests, and clients each client
 	// address's; shed counts what clients refused.

@@ -429,8 +429,8 @@ func (s *Server) repoDoc(r control.Repo, c control.Commit) RepoDoc {
 
 // mayAny reports whether the principal holds op on any stack@env, which
 // is what reading the repositories takes: they hold code, not state.
-func (s *Server) mayAny(p *principal, op authz.Op) bool {
-	for _, row := range s.cfg.Policy.Table(p.teams) {
+func (s *Server) mayAny(teams []string, op authz.Op) bool {
+	for _, row := range s.cfg.Policy.Table(teams) {
 		if slices.Contains(row.Can, op) {
 			return true
 		}
@@ -487,7 +487,7 @@ func (s *Server) createRepo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listRepos(w http.ResponseWriter, r *http.Request) {
 	req := reqOf(r)
 	req.entry.Op = string(authz.Read)
-	if !s.mayAny(req.principal, authz.Read) {
+	if !s.mayAny(req.principal.teams, authz.Read) {
 		s.refuse(w, r, FormatRepos, diag.Denied, http.StatusForbidden, "%s may not read anything, so may not list the repositories", req.principal.info.Display)
 		return
 	}
@@ -519,7 +519,7 @@ func (s *Server) getRepo(w http.ResponseWriter, r *http.Request) {
 		s.refuse(w, r, FormatRepo, diag.Usage, http.StatusNotFound, "%q is not a repository name", trunc(name))
 		return
 	}
-	if !s.mayAny(req.principal, authz.Read) {
+	if !s.mayAny(req.principal.teams, authz.Read) {
 		s.refuse(w, r, FormatRepo, diag.Denied, http.StatusForbidden, "%s may not read anything, so may not read a repository", req.principal.info.Display)
 		return
 	}

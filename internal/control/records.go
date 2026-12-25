@@ -996,7 +996,10 @@ type Entry struct {
 
 // Audit writes audit rows, all of them or none.
 func (s *Store) Audit(ctx context.Context, es ...Entry) error {
-	return s.db.Write(ctx, func(tx *sqldb.Tx) error { return insertAudits(ctx, tx, es) })
+	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		tx.Quiet()
+		return insertAudits(ctx, tx, es)
+	})
 }
 
 func insertAudits(ctx context.Context, tx *sqldb.Tx, es []Entry) error {

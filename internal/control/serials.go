@@ -328,6 +328,7 @@ func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 // first.
 func (s *Store) CheckedS3(ctx context.Context, env, stack string, at time.Time) error {
 	return s.db.Write(ctx, func(tx *sqldb.Tx) error {
+		tx.Quiet()
 		_, err := tx.ExecContext(ctx, "UPDATE state_s3_stacks SET checked_at = ? WHERE env = ? AND stack = ?", at.UnixMilli(), env, stack)
 		return err
 	})

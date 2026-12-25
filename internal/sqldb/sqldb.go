@@ -68,10 +68,19 @@ type DB struct {
 	// what names the database in errors, such as "postgres state".
 	what       string
 	statements atomic.Int64
+	changes    atomic.Int64
 }
 
 // Statements returns the number of SQL statements sent through this pool.
 func (d *DB) Statements() int64 { return d.statements.Load() }
+
+// Changes counts what this pool wrote: each commit of a transaction that
+// was not Quiet, and each ExecContext outside one. It grows once the write
+// is durable and before the writer returns, so an answer read after a call
+// to Changes holds every write that the call counted. It misses a
+// QueryContext or QueryRowContext outside a transaction whose statement
+// writes, and what another pool writes.
+func (d *DB) Changes() int64 { return d.changes.Load() }
 
 // OpenSQLite opens the SQLite file at path. Every connection gets the same
 // pragmas, foreign keys are on, and every write transaction is BEGIN
@@ -301,6 +310,7 @@ func Rebind(query string, pg bool) string {
 func (d *DB) ExecContext(ctx context.Context, q string, args ...any) (Result, error) {
 	d.statements.Add(1)
 	r, err := d.db.ExecContext(ctx, Rebind(q, d.pg), args...)
+	d.changes.Add(1)
 	return r, d.Error(err)
 }
 
@@ -364,10 +374,15 @@ func (r Row) Scan(dest ...any) error { return r.db.Error(r.row.Scan(dest...)) }
 // with, so a caller that hands the transaction to others keeps one deadline
 // for all of them.
 type Tx struct {
-	tx  *sql.Tx
-	ctx context.Context
-	db  *DB
+	tx    *sql.Tx
+	ctx   context.Context
+	db    *DB
+	quiet bool
 }
+
+// Quiet leaves the transaction out of Changes. It is for rows that no
+// answer kept until the next change holds, such as the audit log.
+func (t *Tx) Quiet() { t.quiet = true }
 
 // BeginTx starts a transaction. On SQLite a pool opened Durable or Scratch
 // begins it IMMEDIATE, which takes the write lock at once.
@@ -401,8 +416,15 @@ func (t *Tx) QueryRowContext(_ context.Context, q string, args ...any) Row {
 	return Row{row: t.tx.QueryRowContext(t.ctx, Rebind(q, t.db.pg), args...), db: t.db}
 }
 
-// Commit commits the transaction.
-func (t *Tx) Commit() error { return t.db.Error(t.tx.Commit()) }
+// Commit commits the transaction. One whose commit failed counts as a
+// change too, since it may be durable.
+func (t *Tx) Commit() error {
+	err := t.tx.Commit()
+	if !t.quiet {
+		t.db.changes.Add(1)
+	}
+	return t.db.Error(err)
+}
 
 // Rollback ends the transaction without its changes. It is safe after
 // Commit.

@@ -2,6 +2,12 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- The sidebar's counts no longer cost every page of the control UI a full read of the overview. Writ uses the last overview of the same teams again until it writes to the control database, a plan in it expires, or a minute passes.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed
