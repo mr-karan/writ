@@ -180,7 +180,7 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 	}
 	fmt.Fprintf(w, "listen: %s\n", cfg.Listen)
 	if cfg.DriftEvery > 0 {
-		fmt.Fprintf(w, "drift: each stack@env is checked every %s\n", strings.TrimSuffix(strings.TrimSuffix(cfg.DriftEvery.String(), "0s"), "0m"))
+		fmt.Fprintf(w, "drift: each stack@env is checked every %s\n", durationWords(cfg.DriftEvery))
 	} else {
 		fmt.Fprintln(w, "drift: off")
 	}
@@ -209,7 +209,7 @@ func printServeCheck(w io.Writer, file string, cfg *server.Config) error {
 		if sts == "" {
 			sts = "the regional endpoint"
 		}
-		fmt.Fprintf(w, "aws: sts in %s at %s, sessions of %s\n", a.Region, sts, strings.TrimSuffix(strings.TrimSuffix(a.Session.String(), "0s"), "0m"))
+		fmt.Fprintf(w, "aws: sts in %s at %s, sessions of %s\n", a.Region, sts, durationWords(a.Session))
 		if a.SessionTags {
 			fmt.Fprintln(w, "aws: session tags writ:stack, writ:env, writ:run-kind, and writ:plan on each session; each role's trust policy must allow sts:TagSession, which writ serve cannot check")
 		}
@@ -367,6 +367,20 @@ func sizeWords(n int64) string {
 		return fmt.Sprintf("%dMiB", n>>20)
 	}
 	return fmt.Sprintf("%dKiB", n>>10)
+}
+
+// durationWords writes a duration as the config does, 30m and 6h, not
+// 30m0s and 6h0m0s.
+func durationWords(d time.Duration) string {
+	s := d.String()
+	// The unit before is part of each suffix, so 30m0s keeps the 0 of 30.
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // checkNotify prints writ serve --check's notify part: each notifier,
