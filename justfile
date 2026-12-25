@@ -22,7 +22,7 @@ lint:
 
 # Run the unit tests: every package, or one shard of them. CI runs each
 # shard on a runner of its own: a shard is the name of a package under
-# internal, or several joined by commas, and "rest" is every package that
+# internal, or several joined by +, and "rest" is every package that
 # ci.yml names in no other shard, so a new package always runs. Every test
 # binary runs through internal/archtest/loopback.sh, where no network
 # exists but loopback, so a test that reaches a real host fails.
@@ -32,12 +32,12 @@ lint:
 test shard="all":
 	#!/usr/bin/env bash
 	set -euo pipefail
-	named="$(sed -n 's/^ *- shard: //p' .github/workflows/ci.yml | grep -vx rest | tr '\n,' '||')"
+	named="$(sed -n 's/^ *- shard: //p' .github/workflows/ci.yml | grep -vx rest | tr '\n+' '||')"
 	packages="$(go list ./... | grep -v '/internal/runas$')"
 	case {{quote(shard)}} in
 	all) ;;
 	rest) packages="$(grep -vE "/internal/(${named%|})\$" <<<"$packages")" ;;
-	*) packages="$(grep -E "/internal/($(tr , '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
+	*) packages="$(grep -E "/internal/($(tr + '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
 	esac
 	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $packages
 	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
