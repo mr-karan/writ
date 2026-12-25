@@ -118,8 +118,8 @@ func (a *slowApply) waitInterrupted() {
 
 // When writ serve stops during an apply, OpenTofu is interrupted, and the
 // state backend answers on the listener until the apply has written the
-// state it reached. Meanwhile reads answer, and new work is refused with
-// an audit row, in the format of its route.
+// state it reached. Meanwhile reads answer, sessions can end, and new work
+// is refused with an audit row, in the format of its route.
 func TestServeStopKeepsAppliedState(t *testing.T) {
 	t.Parallel()
 	f := tofuApplyFixture(t, &fakeTofu{})
@@ -128,9 +128,10 @@ func TestServeStopKeepsAppliedState(t *testing.T) {
 	form := func(http.ResponseWriter, *http.Request) {
 		t.Error("the control UI took a form while writ serve stops")
 	}
+	signOut := func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "{}") }
 	// As the control UI's table does, it has the subtree, whose answer to
 	// a failure is every page's.
-	f.srv.MountUI([]server.UIRoute{{Pattern: "POST /ui/plans/{id}/apply", Handler: form}, {Pattern: "/ui/", Handler: form}}, func(w http.ResponseWriter, _ *http.Request, status int, d server.Diagnostic) {
+	f.srv.MountUI([]server.UIRoute{{Pattern: "POST /ui/plans/{id}/apply", Handler: form}, {Pattern: "POST /ui/logout", Handler: signOut}, {Pattern: "/ui/", Handler: form}}, func(w http.ResponseWriter, _ *http.Request, status int, d server.Diagnostic) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, page+d.Message)
@@ -151,7 +152,7 @@ func TestServeStopKeepsAppliedState(t *testing.T) {
 	}
 	for _, tc := range []struct{ method, path, route, body string }{
 		{"POST", "/v1/runs", "/v1/runs", `{"format":"` + server.FormatRemoteRun + `","ok":false,`},
-		{"DELETE", "/v1/sessions/one", "/v1/sessions/{id}", `{"format":"` + server.FormatSessions + `","ok":false,`},
+		{"POST", "/v1/plans", "/v1/plans", `{"format":"` + server.FormatRemotePlan + `","ok":false,`},
 		{"POST", "/ui/plans/" + id + "/apply", "/ui/plans/{id}/apply", page},
 	} {
 		// Not with f.do, which takes only JSON.
@@ -175,6 +176,21 @@ func TestServeStopKeepsAppliedState(t *testing.T) {
 		if len(rows) != 1 || rows[0].Route != tc.route || rows[0].Status != http.StatusServiceUnavailable || rows[0].Decision != control.Refused || !strings.Contains(rows[0].Reason, "stopping") {
 			t.Errorf("the audit rows of %s %s: %+v", tc.method, tc.path, rows)
 		}
+	}
+	own, leaked := f.reviewer(), f.reviewer()
+	for _, tc := range []struct{ path, token, ends string }{
+		{"/v1/auth/session", own, own},
+		{"/v1/sessions/" + strings.TrimPrefix(leaked, server.SessionPrefix), admin(f), leaked},
+	} {
+		if r := f.do("DELETE", tc.path, tc.token, nil); r.status != http.StatusOK {
+			t.Errorf("DELETE %s while the apply ends: %d %s", tc.path, r.status, r.body)
+		}
+		if r := f.do("GET", "/v1/whoami", tc.ends, nil); r.status != http.StatusUnauthorized {
+			t.Errorf("the session that DELETE %s ended still answers: %d", tc.path, r.status)
+		}
+	}
+	if r := f.do("POST", "/ui/logout", "", nil); r.status != http.StatusOK {
+		t.Errorf("POST /ui/logout while the apply ends: %d %s", r.status, r.body)
 	}
 	apply.finish()
 	if err := s.wait(); err != nil {

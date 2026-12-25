@@ -197,10 +197,13 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 	cmd.Env = c.env
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.Cancel = func() error {
-		if c.stop > 0 && !overLimit(context.Cause(ctx)) {
+		switch {
+		case c.stop <= 0 || overLimit(context.Cause(ctx)):
+			return killGroup(cmd.Process.Pid)
+		case c.unconfined:
 			return cmd.Process.Signal(os.Interrupt)
 		}
-		return killGroup(cmd.Process.Pid)
+		return interruptConfined(cmd)
 	}
 	cmd.WaitDelay = max(time.Second, c.stop)
 	var stopNet func()

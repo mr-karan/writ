@@ -2,7 +2,10 @@
 
 package tofu
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+)
 
 // startConfined starts cmd as it is: only Linux gives tofu a private view
 // of the filesystem. writ serve --dev runs tofu so elsewhere, and a team's
@@ -11,6 +14,10 @@ import "os/exec"
 func startConfined(cmd *exec.Cmd, c command) (func(), error) {
 	return startUnconfined(cmd, c)
 }
+
+// interruptConfined sends SIGINT to tofu, which no pid namespace keeps from
+// ending at once when it has no handler yet.
+func interruptConfined(cmd *exec.Cmd) error { return cmd.Process.Signal(os.Interrupt) }
 
 // sealPlan writes plan into the stack's directory and returns its path.
 // Only Linux seals it: a team's writ serve, whose runs have uids of their

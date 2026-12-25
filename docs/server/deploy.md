@@ -45,7 +45,9 @@ Validate with `serve --config /etc/writ/serve --check`.
 
 When `writ serve` gets `SIGTERM`, it interrupts each running apply. OpenTofu starts no more changes, finishes the ones it started, and writes the state it reached. The run ends `failed`; plan again to apply the rest.
 
-Until the applies end, `writ serve` logs the runs it waits for, serves reads and the HTTP state backend, returns `503` for new work, and starts no plans or drift checks of its own. It kills an OpenTofu that still runs after 2 hours. A second signal stops Writ at once.
+Until the applies end, `writ serve` logs the runs it waits for, serves reads and the HTTP state backend, lets people sign out and admins end sessions, returns `503` for new work, and starts no plans or drift checks of its own. It kills an OpenTofu that still runs after 2 hours. A second signal stops Writ at once. If its listener fails, `writ serve` also waits for the running applies before it exits, but serves nothing.
+
+Do not start another `writ serve` on the same database until the old one has exited: it fails the running applies, releases their locks, and refuses the state they write. If Postgres runs on the same host, set `After=postgresql.service` in Writ's unit, so that systemd stops Writ first and Postgres can still store that state.
 
 Your service manager has a stop timeout of its own. When it passes, Writ and OpenTofu are killed as after a second signal. The state then lacks what was still changing, and plans of the stack can fail with `no secret set` until someone runs [`writ state adopt`](../use/adopt-state.md). Set the timeout longer than your slowest resource takes to change:
 

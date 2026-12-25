@@ -186,6 +186,32 @@ func fakeTofuMain(behaviour string, args []string) int {
 			case <-time.After(time.Hour):
 			}
 		}
+	case "quick-apply", "late-apply":
+		// apply reports its change after a second, unless a SIGINT ends it.
+		// The first SIGINTs to late-apply are lost, as the kernel drops them
+		// before tofu has a handler; it writes a line when it has started.
+		if cmd == "apply" {
+			if behaviour == "late-apply" {
+				signal.Ignore(os.Interrupt)
+				fmt.Println("started")
+				time.Sleep(200 * time.Millisecond)
+			}
+			stop := make(chan os.Signal, 1)
+			signal.Notify(stop, os.Interrupt)
+			select {
+			case <-stop:
+				return 1
+			case <-time.After(time.Second):
+				fmt.Println(applyEvent)
+			}
+		}
+	case "deaf-apply":
+		// apply reports a change and never catches SIGINT.
+		if cmd == "apply" {
+			signal.Ignore(os.Interrupt)
+			fmt.Println(applyEvent)
+			time.Sleep(time.Hour)
+		}
 	case "deaf-init":
 		// No SIGINT ends init.
 		if cmd == "init" {
@@ -782,9 +808,40 @@ func TestApplyCancelInterrupts(t *testing.T) {
 	}
 }
 
+// onPlan is an apply's follower that calls itself just before apply starts.
+type onPlan func()
+
+func (f onPlan) Plan([]byte) { f() }
+
+func (onPlan) Write(b []byte) (int, error) { return len(b), nil }
+
+// A cancel in the first milliseconds of the apply step, before tofu catches
+// SIGINT, stops the apply too. The kernel drops a SIGINT sent then.
+func TestApplyCancelBeforeTofuCatchesIt(t *testing.T) {
+	apply := func(fake string, follow func(cancel func()) Progress) {
+		t.Helper()
+		r := fakeRunner(t, fakeTofu(t, fake), time.Hour, 1<<20)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		s := fakeStack()
+		s.Progress = follow(cancel)
+		res, err := r.Apply(ctx, s, []byte("saved plan"))
+		if err == nil || bytes.Contains(res.Log, []byte(applyEvent)) {
+			t.Errorf("the cancelled %s ran to its end: %v", fake, err)
+		}
+	}
+	apply("late-apply", func(cancel func()) Progress { return onEvent(cancel) })
+	// These fall in the start of the view's helper and of tofu.
+	for _, after := range []time.Duration{100 * time.Microsecond, time.Millisecond, 5 * time.Millisecond} {
+		apply("quick-apply", func(cancel func()) Progress {
+			return onPlan(func() { time.AfterFunc(after, cancel) })
+		})
+	}
+}
+
 // Only a cancel or a timeout of the apply step interrupts it. One that
 // passes a limit of writ's own, and an init when the context ends, are
-// killed at once.
+// killed at once, and one that does not catch SIGINT soon after.
 func TestApplyKillsWhatItMayNotInterrupt(t *testing.T) {
 	is := func(want error) func(error) bool { return func(err error) bool { return errors.Is(err, want) } }
 	for _, tc := range []struct {
@@ -798,6 +855,7 @@ func TestApplyKillsWhatItMayNotInterrupt(t *testing.T) {
 			se, ok := errors.AsType[*StepError](err)
 			return ok && se.Step == "apply" && strings.Contains(se.Limit, "limits.run_scratch")
 		}},
+		{"deaf-apply", time.Hour, is(context.Canceled)},
 		{"deaf-init", 2 * time.Second, is(context.DeadlineExceeded)},
 	} {
 		t.Run(tc.fake, func(t *testing.T) {
@@ -805,9 +863,12 @@ func TestApplyKillsWhatItMayNotInterrupt(t *testing.T) {
 				Timeout: time.Hour, ApplyTimeout: time.Hour, MaxOutput: 256, Limits: Limits{Scratch: 16 << 20}})
 			ctx, cancel := context.WithTimeout(context.Background(), tc.after)
 			defer cancel()
+			s := fakeStack()
+			// Only deaf-apply reports an event.
+			s.Progress = onEvent(cancel)
 			ended := make(chan error, 1)
 			go func() {
-				_, err := r.Apply(ctx, fakeStack(), []byte("saved plan"))
+				_, err := r.Apply(ctx, s, []byte("saved plan"))
 				ended <- err
 			}()
 			select {

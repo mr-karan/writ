@@ -230,17 +230,23 @@ func (s *Server) stopApplies() {
 // whileStopping refuses new work while writ serve waits for its applies to
 // end. It still serves the state backend, which those applies write to, and
 // reads, so a client can follow them and a proxy's health check keeps the
-// state backend reachable. It runs behind the audit row, and answers in the
-// format of the route the request asked for.
+// state backend reachable. It still ends sessions too, as a leaked one can
+// read until writ serve is gone. It runs behind the audit row, and answers
+// in the format of the route the request asked for.
 func (s *Server) whileStopping(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.stopping.Load() || r.Method == http.MethodGet || r.Method == http.MethodHead || strings.HasPrefix(r.URL.Path, "/v1/tfstate/") {
 			next.ServeHTTP(w, r)
 			return
 		}
+		_, pattern := s.api.Handler(r)
+		switch pattern {
+		case "/v1/auth/session", "/v1/sessions/{id}", "POST /ui/logout":
+			next.ServeHTTP(w, r)
+			return
+		}
 		const msg = "writ serve is stopping and takes no new work: try again once it is back"
 		req := reqOf(r)
-		_, pattern := s.api.Handler(r)
 		req.route = routeOf(pattern)
 		req.entry.Route, req.entry.Decision, req.entry.Reason = req.route, control.Refused, msg
 		s.fail(req.rec, r, req, http.StatusServiceUnavailable, diag.Usage, msg)
