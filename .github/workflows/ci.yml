@@ -81,8 +81,15 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Populate the test provider cache
         run: nix develop --command just providers
+      # A package whose code, files, and environment did not change since the
+      # cache was saved keeps its result. TMPDIR is part of the environment,
+      # and nix develop makes a new one each time. A release runs every test.
       - name: just test, with Postgres
-        run: nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command just test ${{ matrix.shard }}
+        env:
+          GOFLAGS: ${{ github.ref_type == 'tag' && '-count=1' || '' }}
+        run: |
+          .github/content-mtimes.sh
+          nix shell --inputs-from . nixpkgs#postgresql_18 --command nix develop --command env TMPDIR=/tmp just test ${{ matrix.shard }}
       - name: Control UI showcase
         if: matrix.shard == 'rest'
         run: nix develop --command go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
