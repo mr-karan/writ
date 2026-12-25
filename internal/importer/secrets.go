@@ -2,6 +2,8 @@ package importer
 
 import (
 	"encoding/base64"
+	"encoding/binary"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -118,6 +120,9 @@ type secretSet struct {
 	// keyIndex finds a key text inside the key text of a private key. It
 	// is nil until ready or a lookup builds it, and after keep adds a key.
 	keyIndex *textIndex
+	// keyRuns are the runs of private numbers of the keys, in order. It is
+	// nil until certLeaks builds it, and after keep adds a key.
+	keyRuns []keyRun
 	// certs are the PEM certificates that the values of the run and of
 	// state hold, each once.
 	certs    []*certificate
@@ -185,7 +190,7 @@ func (s *secretSet) keepKeys(text string) {
 			pk = &privateKey{label: b.label, body: b.body}
 			s.keys[b.body] = pk
 			s.keyBodies = append(s.keyBodies, b.body)
-			s.keyIndex = nil
+			s.keyIndex, s.keyRuns = nil, nil
 		}
 		pk.secrets = append(pk.secrets, text)
 		s.keysOf[text] = append(s.keysOf[text], pk)
@@ -235,6 +240,19 @@ func (s *secretSet) privateKeyIndex() *textIndex {
 		s.keyIndex = newTextIndex(s.keyBodies)
 	}
 	return s.keyIndex
+}
+
+// secretRuns returns the runs of private numbers of the keys, and builds
+// them first when they are nil.
+func (s *secretSet) secretRuns() []keyRun {
+	if s.keyRuns == nil {
+		s.keyRuns = []keyRun{}
+		for i, body := range s.keyBodies {
+			s.keyRuns = s.keys[body].secretRuns(s.keyRuns, i)
+		}
+		slices.SortFunc(s.keyRuns, compareRuns)
+	}
+	return s.keyRuns
 }
 
 // redactor removes every secret the set holds from free text that leaves
@@ -556,7 +574,7 @@ func (s *secretSet) leaks(x string, self *node) bool {
 
 // certLeaks reports whether x holds a PEM certificate whose DER holds
 // bytes of a private number of a private key that an owner other than
-// self keeps; see privateKey.holdsSecret. It compares bytes, so it finds
+// self keeps; see privateKey.secretRuns. It compares bytes, so it finds
 // them at any offset in the certificate, also where the key text of the
 // certificate and of the key differ. A nil self is no owner.
 func (s *secretSet) certLeaks(x string, self *node) bool {
@@ -568,15 +586,14 @@ func (s *secretSet) certLeaks(x string, self *node) bool {
 		if err != nil {
 			continue
 		}
-		for _, body := range s.keyBodies {
-			k := s.keys[body]
-			k.derive(s.certs)
-			if !k.holdsSecret(der) {
-				continue
-			}
-			for _, sec := range k.secrets {
-				if _, t := s.ownedBy(sec, self); t {
-					return true
+		for at := 0; at+secretRunBytes <= len(der); at++ {
+			run := binary.BigEndian.Uint64(der[at:])
+			i, _ := slices.BinarySearchFunc(s.secretRuns(), keyRun{run: run}, compareRuns)
+			for ; i < len(s.keyRuns) && s.keyRuns[i].run == run; i++ {
+				for _, sec := range s.keys[s.keyBodies[s.keyRuns[i].key]].secrets {
+					if _, t := s.ownedBy(sec, self); t {
+						return true
+					}
 				}
 			}
 		}

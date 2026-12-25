@@ -64,6 +64,14 @@ func TestOpenTofuStackReadsThroughTheLock(t *testing.T) {
 		t.Error("Type accepted a type the provider lacks")
 	}
 	const id = "6f1c2e3a-1b2c-4d5e-8f90-123456789abc"
+	password, err := st.Type("random_password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := []importer.Selection{{Type: typ}, {Type: password}}
+	if err := st.Prepare(both); err != nil || both[0].Secret || !both[1].Secret {
+		t.Errorf("Prepare: %v; a random_uuid can hold a secret: %v, a random_password: %v; want false and true", err, both[0].Secret, both[1].Secret)
+	}
 	sels := []importer.Selection{{Type: typ, IDs: []string{id}}}
 	if err := st.Prepare(sels); err != nil {
 		t.Fatal(err)

@@ -78,6 +78,7 @@ In `hashicorp/aws` 6.70.0, 259 types implement `ListResource`; 179 have one requ
 ## How `writ import bulk` generates code
 
 - Runs exact `.terraform.lock.hcl` versions (checking `zh:` hashes, caching missing binaries) using OpenTofu type names and `NAME.ALIAS` configs.
+- Makes at most 10 provider calls at once, to read objects and then to validate and plan their code.
 - Groups identical shapes into `for_each` blocks (differing nested blocks stay separate), adds `lifecycle { ignore_changes = [...] }` for runtime-owned fields, and uses heredocs for multiline strings (like Nomad jobspecs).
 - Turns secrets into `sensitive = true` variables (`TF_VAR_*`), marking sensitive import IDs (`random_password`) and non-NFC IDs/strings `not imported`.
 - Requires `--out` to be a new `.tf` file (not `override.tf`/`*_override.tf`) with no existing `--out`, `.imports.json`, `.tofu`, `.tf.json`, or `.tofu.json` sibling.

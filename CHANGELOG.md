@@ -2,6 +2,16 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Changed
+
+- `writ import bulk` takes less time, with the same output. It reads the objects of short entries of a selection file together, checks the generated code of 10 objects at once rather than one, and plans most objects once less. It still makes at most 10 provider calls at once. It no longer compares every certificate with every private key of the import.
+
+### Fixed
+
+- `writ import bulk` fails when a provider exits, or you interrupt it, during the plan of the last object. Before, it wrote the code with a note that the provider couldn't prove a no-change plan.
+
 ## 0.2.8 - 2026-12-18
 
 ### Changed

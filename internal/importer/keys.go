@@ -2,6 +2,7 @@ package importer
 
 import (
 	"bytes"
+	"cmp"
 	"crypto"
 	"crypto/ecdh"
 	"crypto/ecdsa"
@@ -59,9 +60,6 @@ type privateKey struct {
 	// parsedKey.
 	pub    crypto.PublicKey
 	secret [][2]int
-	// secretRuns are the runs of secretRunBytes bytes of der that hold a
-	// byte of a range of secret, built on first use.
-	secretRuns map[string]bool
 	// publicDER are the DER and wire forms of the key's public key, and
 	// public are its encodings as text, empty when the key does not parse;
 	// see publicForms.
@@ -74,22 +72,28 @@ type privateKey struct {
 	certTexts []string
 }
 
-// derive parses the key the first time, and compares it with each
-// certificate in certs that it was not compared with.
-func (k *privateKey) derive(certs []*certificate) {
-	if !k.parsed {
-		k.parsed = true
-		if der, err := base64.StdEncoding.DecodeString(k.body); err == nil {
-			k.der = der
-			if pk, ok := parsePrivateKey(k.label, der); ok {
-				k.pub, k.secret = pk.pub, pk.secret
-				k.public, k.publicDER = publicForms(pk.pub)
-				if h, ok := pkcs8Header(der, pk.pub); ok {
-					k.publicDER = append(k.publicDER, h)
-				}
+// parse sets what the key derives, the first time.
+func (k *privateKey) parse() {
+	if k.parsed {
+		return
+	}
+	k.parsed = true
+	if der, err := base64.StdEncoding.DecodeString(k.body); err == nil {
+		k.der = der
+		if pk, ok := parsePrivateKey(k.label, der); ok {
+			k.pub, k.secret = pk.pub, pk.secret
+			k.public, k.publicDER = publicForms(pk.pub)
+			if h, ok := pkcs8Header(der, pk.pub); ok {
+				k.publicDER = append(k.publicDER, h)
 			}
 		}
 	}
+}
+
+// derive parses the key the first time, and compares it with each
+// certificate in certs that it was not compared with.
+func (k *privateKey) derive(certs []*certificate) {
+	k.parse()
 	if len(k.publicDER) == 0 {
 		k.certsSeen = len(certs)
 		return
@@ -186,24 +190,28 @@ func (k *privateKey) secretAt(from, to int) bool {
 // number matches other bytes by coincidence about once in 2^64.
 const secretRunBytes = 8
 
-// holdsSecret reports whether b holds a run of secretRunBytes bytes of the
-// key that holds a byte of a private number of the key. It reports false
+// keyRun is a run of secretRunBytes bytes of a private key that holds a
+// byte of a private number of the key, and the place of the key in
+// secretSet.keyBodies.
+type keyRun struct {
+	run uint64
+	key int32
+}
+
+func compareRuns(a, b keyRun) int {
+	return cmp.Or(cmp.Compare(a.run, b.run), cmp.Compare(a.key, b.key))
+}
+
+// secretRuns appends each keyRun of k, the key at place i. It appends none
 // when the parser did not find the private numbers.
-func (k *privateKey) holdsSecret(b []byte) bool {
-	if k.secretRuns == nil {
-		k.secretRuns = map[string]bool{}
-		for _, r := range k.secret {
-			for i := max(0, r[0]-secretRunBytes+1); i < r[1] && i+secretRunBytes <= len(k.der); i++ {
-				k.secretRuns[string(k.der[i:i+secretRunBytes])] = true
-			}
+func (k *privateKey) secretRuns(runs []keyRun, i int) []keyRun {
+	k.parse()
+	for _, r := range k.secret {
+		for at := max(0, r[0]-secretRunBytes+1); at < r[1] && at+secretRunBytes <= len(k.der); at++ {
+			runs = append(runs, keyRun{run: binary.BigEndian.Uint64(k.der[at:]), key: int32(i)})
 		}
 	}
-	for i := 0; i+secretRunBytes <= len(b); i++ {
-		if k.secretRuns[string(b[i:i+secretRunBytes])] {
-			return true
-		}
-	}
-	return false
+	return runs
 }
 
 // pkcs8Header returns the PKCS #8 version and algorithm identifier that

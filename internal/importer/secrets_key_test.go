@@ -17,6 +17,7 @@ import (
 	"math/big"
 	mrand "math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -316,5 +317,42 @@ func TestOpenSSHPublicKeyAfterSeed(t *testing.T) {
 	}
 	if refusedParts != 0 {
 		t.Errorf("%d parts of 16 characters of the public keys of 40 Ed25519 keys are refused, want 0", refusedParts)
+	}
+}
+
+// TestCertLeaksFindsEachKey puts 8 bytes of a private number of each of
+// many keys in a certificate. The certificate leaks that key, to every
+// object but the one that keeps it, also when the run learns of the key
+// after an earlier check.
+func TestCertLeaksFindsEachKey(t *testing.T) {
+	s := newSecretSet()
+	var owners []*node
+	cert := func(der ...[]byte) string {
+		return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: slices.Concat(der...)}))
+	}
+	for i := range 20 {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		der, err := x509.MarshalPKCS8PrivateKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owners = append(owners, &node{})
+		s.keep(owners[i], string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), true)
+		if s.certLeaks(cert(make([]byte, 40)), nil) {
+			t.Fatal("a certificate with no byte of a key leaks one")
+		}
+		for j, body := range s.keyBodies {
+			pk := s.keys[body]
+			pk.parse()
+			at := pk.secret[0][0]
+			x := cert(make([]byte, j), pk.der[at:at+secretRunBytes], make([]byte, 3))
+			if !s.certLeaks(x, nil) || !s.certLeaks(x, &node{}) || s.certLeaks(x, owners[j]) {
+				t.Fatalf("%d keys: the certificate with bytes of key %d: leaks %v, to another object %v, to its owner %v; want true, true, false",
+					i+1, j, s.certLeaks(x, nil), s.certLeaks(x, &node{}), s.certLeaks(x, owners[j]))
+			}
+		}
 	}
 }
