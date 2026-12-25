@@ -11,7 +11,7 @@ import (
 var cloudSDKs = []string{"github.com/aws/", "cloud.google.com/", "github.com/Azure/", "google.golang.org/api/"}
 
 // TestOnlyRunasRunsOutsideLoopback holds just check to its promise: every
-// test binary runs through loopback.sh but that of internal/runas, whose
+// test binary runs in loopback.sh but that of internal/runas, whose
 // tests map subordinate uids, and that package and what it imports can
 // build no request to a cloud API.
 func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
@@ -26,20 +26,24 @@ func TestOnlyRunasRunsOutsideLoopback(t *testing.T) {
 	if !found {
 		t.Fatal("the justfile has no test recipe")
 	}
-	var tests []string
+	const outside = "go test -race -timeout 20m ./internal/runas"
+	var inside, bare []string
 	for _, line := range strings.Split(recipe, "\n") {
 		if !strings.HasPrefix(line, "\t") {
 			break
 		}
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, "go test ") {
-			tests = append(tests, line)
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, `"$loopback" go test `):
+			inside = append(inside, line)
+		case strings.Contains(line, "go test ") && !strings.HasPrefix(line, "#"):
+			bare = append(bare, line)
 		}
 	}
-	const outside = "go test -race -timeout 20m ./internal/runas"
-	if len(tests) != 2 || tests[1] != outside ||
-		!strings.Contains(tests[0], "-exec {{justfile_directory()}}/internal/archtest/loopback.sh") ||
+	if len(inside) == 0 || len(bare) != 1 || bare[0] != outside ||
+		!strings.Contains(recipe, "loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh\n") ||
 		!strings.Contains(recipe, `packages="$(go list ./... | grep -v '/internal/runas$')"`) {
-		t.Errorf("just check runs %q: every package but internal/runas goes through loopback.sh, and only %q runs outside it", tests, outside)
+		t.Errorf("just test runs %q in loopback.sh and %q outside it: every package but internal/runas goes through loopback.sh, and only %q runs outside it", inside, bare, outside)
 	}
 	out, err := exec.Command("go", "list", "-deps", "-test", module+"/internal/runas").Output()
 	if err != nil {
