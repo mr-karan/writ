@@ -534,6 +534,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/whoami", true, map[string]http.HandlerFunc{"GET": s.whoami}},
 		{"/v1/plans", true, map[string]http.HandlerFunc{"GET": s.listPlans, "POST": s.createPlan}},
 		{"/v1/plans/{id}", true, map[string]http.HandlerFunc{"GET": s.getPlan}},
+		{"/v1/plans/{id}/status", true, map[string]http.HandlerFunc{"GET": s.getPlanStatus}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
 		{"/v1/runs/{id}/log", true, map[string]http.HandlerFunc{"GET": s.getRunLog}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
@@ -845,6 +846,8 @@ func formatOf(route, method string) string {
 		return FormatOverview
 	case route == "/v1/audit":
 		return FormatAudit
+	case route == "/v1/plans/{id}/status":
+		return FormatPlanStatus
 	case strings.HasPrefix(route, "/v1/plans"):
 		return FormatRemotePlan
 	case route == "/v1/state/adopt":

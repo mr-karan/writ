@@ -7,6 +7,14 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 ### Changed
 
 - On a new default-branch commit, Writ keeps the stack files it reads from the Git host. Before, it read the files that no plan had stored yet twice at every commit, and kept none of them. A repository with more of these files than Writ could read in 2 minutes stayed at its old commit, because each poll started again. Now the next poll goes on from where the last one stopped.
+### Added
+
+- `GET /v1/plans/{id}/status` returns only a plan's `status` and `newer_plan`, as `writ.plan-status/v0`. It takes `wait`, as `GET /v1/plans/{id}` does, and never calls the Git host or evaluates a policy.
+
+### Changed
+
+- The page of a plan still being created reloads once, when the plan ends. Before, it reloaded every 3 seconds. Without JavaScript, it still does.
+- An open page of a ready plan checks for changes with `GET /v1/plans/{id}/status`. Before, each check every 15 seconds read the whole plan, called the Git host for the default branch's newest commit, and evaluated the apply-time policy.
 
 ## 0.2.8 - 2026-12-18
 

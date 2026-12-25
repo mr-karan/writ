@@ -630,8 +630,18 @@ func (s *Store) Plan(ctx context.Context, key string, now time.Time) (Plan, erro
 	return readPlan(ctx, s.db, key, now)
 }
 
+// PlanSummary is Plan without the document and the text, for a read that
+// shows neither.
+func (s *Store) PlanSummary(ctx context.Context, key string, now time.Time) (Plan, error) {
+	return readPlanColumns(ctx, s.db, planListColumns, key, now)
+}
+
 func readPlan(ctx context.Context, q rowQuerier, key string, now time.Time) (Plan, error) {
-	p, err := scanPlan(q.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
+	return readPlanColumns(ctx, q, planColumns, key, now)
+}
+
+func readPlanColumns(ctx context.Context, q rowQuerier, columns, key string, now time.Time) (Plan, error) {
+	p, err := scanPlan(q.QueryRowContext(ctx, "SELECT "+columns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
 		now.UnixMilli(), key, key, key))
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return Plan{}, ErrNotFound

@@ -210,14 +210,11 @@ if (watched) {
       return;
     }
     try {
-      const r = await fetch(location.pathname + "?as=json");
+      const r = await fetch(location.pathname + "/status");
       if (!r.ok) {
         return;
       }
-      const p = (await r.json()).plan;
-      if (!p) {
-        return;
-      }
+      const p = await r.json();
       const now = p.status + " | " + (p.newer_plan ?? "");
       const reason = document.querySelector("#override-reason");
       if (now !== watched.dataset.watch && !(reason && reason.value.trim())) {
@@ -233,6 +230,27 @@ if (watched) {
   document.addEventListener("visibilitychange", poll);
   addEventListener("focus", poll);
   addEventListener("pageshow", (e) => { if (e.persisted) poll(); });
+}
+
+// A page of a plan still being made reloads once the plan ends. The
+// request is held until then, or for 20 seconds. A server that restarted
+// holds none, so ask again no sooner than every 3 seconds.
+if (document.querySelector("[data-planning]")) {
+  const follow = async () => {
+    const asked = performance.now();
+    try {
+      const r = await fetch(location.pathname + "/status");
+      if (!r.ok) throw new Error(r.status);
+      if ((await r.json()).status !== "planning") {
+        location.reload();
+        return;
+      }
+      setTimeout(follow, Math.max(0, asked + 3000 - performance.now()));
+    } catch {
+      setTimeout(() => location.reload(), 5000);
+    }
+  };
+  follow();
 }
 
 // Command palette (Ctrl K / Cmd K or /).
