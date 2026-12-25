@@ -35,12 +35,16 @@ lint:
 # Run the unit tests: every package, or one shard of them. CI runs each
 # shard on a runner of its own: a shard is the name of a package under
 # internal, or several joined by +, and "rest" is every package that
-# ci.yml names in no other shard, so a new package always runs. Every test
-# binary runs through internal/archtest/loopback.sh, where no network
-# exists but loopback, so a test that reaches a real host fails.
-# internal/runas, in "rest", runs outside it: its tests map subordinate
-# uids, which a user namespace of one uid cannot, and it imports no cloud
-# SDK. Needs unshare, ip and pivot_root.
+# ci.yml names in no other shard, so a new package always runs. go test
+# itself runs in internal/archtest/loopback.sh, where no network exists but
+# loopback, so a test that reaches a real host fails. go test -exec would
+# do the same and keep no result: Go caches none of a test it runs through
+# another program. So a package whose inputs did not change is not run
+# again. internal/archtest and release run each time, because they read
+# the repository through go list and sh, where Go sees no input.
+# internal/runas, in "rest", runs outside loopback.sh: its tests map
+# subordinate uids, which a user namespace of one uid cannot, and it
+# imports no cloud SDK. Needs unshare, ip and pivot_root.
 test shard="all":
 	#!/usr/bin/env bash
 	set -euo pipefail
@@ -51,7 +55,27 @@ test shard="all":
 	rest) packages="$(grep -vE "/internal/(${named%|})\$" <<<"$packages")" ;;
 	*) packages="$(grep -E "/internal/($(tr + '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
 	esac
-	go test {{race}} -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $packages
+	uncached="$(grep -E '/(internal/archtest|release)$' <<<"$packages" || true)"
+	cached="$(grep -vE '/(internal/archtest|release)$' <<<"$packages" || true)"
+	# The modules, while there is a network.
+	go mod download
+	# The tests write several gigabytes, and /tmp is often in memory.
+	export TMPDIR="${TMPDIR:-/var/tmp}"
+	# go test builds in GOTMPDIR: internal/tofu has systemd start its test
+	# binary, outside loopback.sh, where loopback.sh's TMPDIR does not exist.
+	# It is set in Go's env file and not in the environment, where t.TempDir
+	# would follow it.
+	goenv="$(mktemp)"
+	trap 'rm -f "$goenv"' EXIT
+	{ cat "$(go env GOENV)" 2>/dev/null || true; echo "GOTMPDIR=$TMPDIR"; } >"$goenv"
+	export GOENV="$goenv"
+	loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh
+	if [[ -n "$cached" ]]; then
+		"$loopback" go test {{race}} -timeout 20m $cached
+	fi
+	if [[ -n "$uncached" ]]; then
+		"$loopback" go test {{race}} -count=1 -timeout 20m $uncached
+	fi
 	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
 		go test -race -timeout 20m ./internal/runas
 	fi
