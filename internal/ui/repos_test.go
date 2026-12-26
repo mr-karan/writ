@@ -215,6 +215,24 @@ func TestDevPlansBeforeStatePreparation(t *testing.T) {
 // reader reads.
 func tagless(body string) string { return regexp.MustCompile(`<[^>]*>`).ReplaceAllString(body, "") }
 
+// TestRepositoryNameEscaped checks that text after a repository's name is
+// part of the name, not a query or a path of the page's request.
+func TestRepositoryNameEscaped(t *testing.T) {
+	t.Parallel()
+	b := newFixture(t).browser()
+	b.signIn("/ui/")
+	for path, want := range map[string]int{
+		"/ui/repos/infra":              http.StatusOK,
+		"/ui/repos/infra%3Fguess":      http.StatusNotFound,
+		"/ui/repos/infra%23guess":      http.StatusNotFound,
+		"/ui/repos/guess%2F..%2Finfra": http.StatusNotFound,
+	} {
+		if p := b.get(path); p.status != want {
+			t.Errorf("%s: %d, want %d", path, p.status, want)
+		}
+	}
+}
+
 func TestRepositoryStackCount(t *testing.T) {
 	t.Parallel()
 	f := newFixtureOn(t, controltest.SQLite, "")

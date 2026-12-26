@@ -422,6 +422,20 @@ tofu {
 	}
 }
 
+func TestParseConfigTofuBinaryEmpty(t *testing.T) {
+	t.Parallel()
+	_, diags := ParseConfig("/etc/writ/serve", []byte(minimal+`provider_uids = "61000-61063"
+tofu {
+  binary       = ""
+  plugin_cache = "/var/lib/writ-tofu/plugins"
+  scratch_dir  = "/var/lib/writ-tofu/runs"
+}
+`))
+	if n := strings.Count(diagText(diags), "tofu.binary must not be empty"); n != 1 {
+		t.Fatalf("the error is printed %d times, want 1:\n%s", n, diagText(diags))
+	}
+}
+
 // HCL's other spellings read the same: comments of each kind, a quoted
 // key, and a key set with a colon.
 func TestParseConfigHCLForms(t *testing.T) {
