@@ -25,7 +25,8 @@ type AuditFilter struct {
 	Plan string
 	Run  string
 	// Env matches the rows of one environment, and Stack, with it, the
-	// rows that name the stack there.
+	// rows that name the stack there. Stack needs Env: a row of no
+	// environment has no rows in audit_stacks, so Stack alone misses it.
 	Env, Stack string
 	Person     string
 	Op         string

@@ -84,7 +84,7 @@ Apply: 4 added, 0 changed, 0 destroyed.
 State version 1 of app@prod.
 ```
 
-Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, Writ sends `SIGINT` so running operations finish without starting new ones, fails the run, and kills OpenTofu 2 hours later if still running.
+Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, or when `writ serve` [stops](../server/deploy.md#stop-during-an-apply), Writ sends `SIGINT` so running operations finish without starting new ones, fails the run, and kills OpenTofu 2 hours later if still running.
 
 ## After an apply
 
@@ -95,6 +95,8 @@ Local GitLab stand-in, 2026-11-16. Past `limits.apply_timeout`, Writ sends `SIGI
 ## The state index
 
 Served at `GET /v1/index` and `/ui/stack` (Resources tab), storing only `address`, `type`, `provider`, and allow-listed identifiers (`id`, `arn`, `identifier`, `region`, plus `namespace` and `modify_index` for `nomad_job`), with sensitive values empty. It refreshes offline after applies and every 5 minutes (up to 50 lagging stacks per sweep), skipping unadopted state.
+
+Refreshing an S3 stack runs OpenTofu to read its state. While the state stays the same and holds resources, Writ doubles the wait between reads, from 5 up to 30 minutes, so it can take 30 minutes to notice a write made outside Writ. A plan or drift check that runs sooner notices it then. A new serial, an apply, or an [adoption](../use/adopt-state.md) sets the wait back to 5 minutes.
 
 ## What a run records
 

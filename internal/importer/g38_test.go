@@ -55,32 +55,6 @@ func TestInlineOwnerMustMatchObjectAndProvider(t *testing.T) {
 	}
 }
 
-func TestImportValidationIsBounded(t *testing.T) {
-	var attrs []schema.Attribute
-	state := map[string]value.Value{}
-	for i := range 130 {
-		name := fmt.Sprintf("optional_%d", i)
-		attrs = append(attrs, schema.Attribute{Name: name, Type: types.TInt, Optional: true})
-		state[name] = value.IntVal(0)
-	}
-	n := &node{schema: &schema.Resource{Wire: "test_object", Block: schema.Block{Attributes: attrs}}, state: value.ObjectVal(state)}
-	configure(n)
-	calls := 0
-	ask := func(_ context.Context, _ string, c value.Value) ([]provider.Diag, error) {
-		calls++
-		for _, a := range attrs {
-			if !isNull(c.Get(a.Name)) {
-				return []provider.Diag{{Error: true, Path: value.Path{}.Attr(a.Name), Summary: "invalid zero"}}, nil
-			}
-		}
-		return nil, nil
-	}
-	notes, err := validate(context.Background(), ask, n, nil)
-	if err != nil || calls != 128 || len(notes) == 0 || !strings.Contains(notes[len(notes)-1].Reason, "128 provider calls") {
-		t.Fatalf("calls=%d err=%v, want bounded refusal", calls, err)
-	}
-}
-
 func TestInlinePolicyOwnerMustMatchPolicyName(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -269,7 +243,9 @@ func TestValidationBoundRestoresUnprovedStrings(t *testing.T) {
 	n.state = value.ObjectVal(fields)
 	n.config = setPath(n.state, value.Path{}.Attr("empty"), value.NullVal())
 	n.emptied = []emptied{{path: value.Path{}.Attr("empty")}}
+	calls := 0
 	ask := func(_ context.Context, _ string, c value.Value) ([]provider.Diag, error) {
+		calls++
 		for _, k := range c.Keys() {
 			if k != "empty" && !isNull(c.Get(k)) {
 				return []provider.Diag{{Error: true, Path: value.Path{}.Attr(k), Summary: "invalid zero"}}, nil
@@ -278,7 +254,7 @@ func TestValidationBoundRestoresUnprovedStrings(t *testing.T) {
 		return nil, nil
 	}
 	notes, err := validate(context.Background(), ask, n, nil)
-	if err != nil || !n.pruningStopped || !value.Equal(n.config.Get("empty"), n.state.Get("empty")) || !strings.Contains(notes[len(notes)-1].Reason, "restores every unproved empty string") {
-		t.Fatalf("config=%v notes=%v err=%v", n.config, notes, err)
+	if err != nil || calls != 128 || !n.pruningStopped || !value.Equal(n.config.Get("empty"), n.state.Get("empty")) || !strings.Contains(notes[len(notes)-1].Reason, "restores every unproved empty string") {
+		t.Fatalf("calls=%d config=%v notes=%v err=%v", calls, n.config, notes, err)
 	}
 }

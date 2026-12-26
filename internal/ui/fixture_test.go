@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,7 +36,15 @@ import (
 	"github.com/mr-karan/writ/internal/ui"
 )
 
-func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+func TestMain(m *testing.M) {
+	// Most tests wait: a page for Postgres, a device sign-in for the second
+	// its issuer asks for between polls. So a small machine runs more tests
+	// at once than it has CPUs. go test -parallel still wins.
+	if runtime.GOMAXPROCS(0) < 8 {
+		_ = flag.Set("test.parallel", "8")
+	}
+	os.Exit(pgtest.Main(m))
+}
 
 // Secrets the fixture plans with. None may reach a page.
 const (

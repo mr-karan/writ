@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,6 +68,36 @@ func (l *runLog) after(n int) ([]TofuApplyEvent, int, <-chan struct{}) {
 	return slices.Clone(l.events[min(n, len(l.events)):]), len(l.events), l.more
 }
 
+// logPause is how long a read that waits gathers lines before it answers.
+// An apply of many quick resources writes a line every few milliseconds,
+// and a reader that got each one alone would ask again for each: every
+// request leaves audit rows, and limits.requests_per_second refuses them.
+const logPause = 500 * time.Millisecond
+
+// hold is after for a read that may wait: it returns once the log has
+// events past the first n and logPause passed for more to join them, or
+// sooner when the run is done, wait passed, or ctx ended. With no wait it
+// returns at once.
+func (l *runLog) hold(ctx context.Context, done <-chan struct{}, n int, wait time.Duration) ([]TofuApplyEvent, int) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	events, _, more := l.after(n)
+	if len(events) == 0 {
+		select {
+		case <-more:
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	select {
+	case <-time.After(logPause):
+	case <-done:
+	case <-ctx.Done():
+	}
+	events, total, _ := l.after(n)
+	return events, total
+}
+
 // applyFollow follows an apply for its run's log. It is the run's mask
 // at work while OpenTofu runs: it learns the plan's secrets from the
 // saved plan before it reads an event, as applyTofu did once the apply
@@ -121,8 +152,8 @@ func logLine(ev TofuApplyEvent) string {
 
 // getRunLog is GET /v1/runs/{id}/log?after=N&wait=DURATION: the lines of
 // a run's log past the first N. With wait, a read of a run that applies
-// and has no line past N holds until one arrives, the run ends, or the
-// wait passes, so a reader follows the run without asking in a loop.
+// holds until it has lines past N, the run ends, or the wait passes, so a
+// reader follows the run without asking in a loop.
 func (s *Server) getRunLog(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !runIDRE.MatchString(id) {
@@ -167,18 +198,7 @@ func (s *Server) getRunLog(w http.ResponseWriter, r *http.Request) {
 	live, done := s.runLogs[id], s.runDone[id]
 	s.mu.Unlock()
 	if run.Status == control.RunApplying && live != nil {
-		var more <-chan struct{}
-		if events, total, more = live.after(after); len(events) == 0 && wait > 0 {
-			t := time.NewTimer(wait)
-			select {
-			case <-more:
-			case <-done:
-			case <-t.C:
-			case <-r.Context().Done():
-			}
-			t.Stop()
-			events, total, _ = live.after(after)
-		}
+		events, total = live.hold(r.Context(), done, after, wait)
 		// The run may have ended while the read waited, and then its
 		// document holds the whole log.
 		if run, err = s.store.GetRun(r.Context(), id); err != nil {

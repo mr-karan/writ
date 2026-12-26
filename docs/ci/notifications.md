@@ -122,7 +122,7 @@ func verify(secret []byte, r *http.Request, body []byte) bool {
 | `plan-failed` | Default-branch plan ends `failed` or `refused` (check CI for branch failures). |
 | `apply-failed` | Apply ends `failed`. |
 | `applied` | Apply adds, changes, destroys, imports, or forgets at least one resource. |
-| `outside-write` | Reads an S3 state serial Writ didn't write (once per serial; ignores untracked MR stacks). |
+| `outside-write` | Reads an S3 state serial Writ didn't write (once per serial, up to [30 minutes](../concepts/how-writ-works.md#the-state-index) after the write; ignores untracked MR stacks). |
 | `ready-to-apply` | Saves a default-branch plan with changes (once per stack, env, commit, and source digest). |
 
 Filter with `envs` (names or `"*"`) and `stacks` ([stack patterns](../server/config.md#stack-patterns)); omit either to match all. Subscribing to `drift` without a `drift` block warns on `--check`.

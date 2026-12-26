@@ -134,6 +134,12 @@ type wordCheck struct {
 	// those that parse, once an element of servedText needs them.
 	served [][]byte
 	docs   []any
+	// objects are the objects of docs at any depth, and holding those that
+	// hold a string at a path of fields, by the path and the string. A page
+	// picks a record for each of its rows, so a walk of the documents for
+	// each would cost the square of the rows.
+	objects []map[string]any
+	holding map[string]map[string][]map[string]any
 }
 
 func (c *wordCheck) errorf(format string, args ...any) {
@@ -326,7 +332,7 @@ func parseRecord(q string) (url.Values, bool) {
 // page's handler read. A format nested inside a document names a record,
 // not a document, so it is not a type.
 func (c *wordCheck) docFormat(v string) bool {
-	c.records(url.Values{})
+	c.read()
 	for _, doc := range c.docs {
 		if m, ok := doc.(map[string]any); ok && m["format"] == v {
 			return true
@@ -335,20 +341,12 @@ func (c *wordCheck) docFormat(v string) bool {
 	return false
 }
 
-// records are the objects of the documents the page's handler read whose
-// value at each key of where, a path of fields joined by dots, is the
-// string where holds.
-func (c *wordCheck) records(where url.Values) []map[string]any {
-	if c.docs == nil {
-		c.docs = []any{}
-		for _, body := range c.served {
-			var doc any
-			if json.Unmarshal(body, &doc) == nil {
-				c.docs = append(c.docs, doc)
-			}
-		}
+// read parses served, once.
+func (c *wordCheck) read() {
+	if c.docs != nil {
+		return
 	}
-	var out []map[string]any
+	c.docs, c.holding = []any{}, map[string]map[string][]map[string]any{}
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
@@ -357,16 +355,33 @@ func (c *wordCheck) records(where url.Values) []map[string]any {
 				walk(x)
 			}
 		case map[string]any:
-			if picked(v, where) {
-				out = append(out, v)
-			}
+			c.objects = append(c.objects, v)
 			for _, x := range v {
 				walk(x)
 			}
 		}
 	}
-	for _, doc := range c.docs {
-		walk(doc)
+	for _, body := range c.served {
+		var doc any
+		if json.Unmarshal(body, &doc) == nil {
+			c.docs = append(c.docs, doc)
+			walk(doc)
+		}
+	}
+}
+
+// records are the objects of the documents the page's handler read whose
+// value at each key of where, a path of fields joined by dots, is the
+// string where holds. where has a key, as parseRecord makes it.
+func (c *wordCheck) records(where url.Values) []map[string]any {
+	c.read()
+	keys := slices.Sorted(maps.Keys(where))
+	out := slices.Clone(c.holders(keys[0])[where.Get(keys[0])])
+	for _, k := range keys[1:] {
+		out = slices.DeleteFunc(out, func(obj map[string]any) bool { v, ok := stringAt(obj, k); return !ok || v != where.Get(k) })
+	}
+	if len(out) < 2 {
+		return out
 	}
 	// Copies of one record, equal in every field, such as a plan that
 	// both the plan list and the overview hold, count as one.
@@ -379,23 +394,35 @@ func (c *wordCheck) records(where url.Values) []map[string]any {
 	})
 }
 
+// holders are the objects with a string at path, by the string.
+func (c *wordCheck) holders(path string) map[string][]map[string]any {
+	by, ok := c.holding[path]
+	if !ok {
+		by = map[string][]map[string]any{}
+		for _, obj := range c.objects {
+			if s, ok := stringAt(obj, path); ok {
+				by[s] = append(by[s], obj)
+			}
+		}
+		c.holding[path] = by
+	}
+	return by
+}
+
 func hasAttr(n *html.Node, key string) bool {
 	_, ok := attr(n, key)
 	return ok
 }
 
-func picked(obj map[string]any, where url.Values) bool {
-	for k := range where {
-		var v any = obj
-		for _, step := range strings.Split(k, ".") {
-			m, _ := v.(map[string]any)
-			v = m[step]
-		}
-		if s, ok := v.(string); !ok || s != where.Get(k) {
-			return false
-		}
+// stringAt is the string at path, fields joined by dots, in obj.
+func stringAt(obj map[string]any, path string) (string, bool) {
+	var v any = obj
+	for step := range strings.SplitSeq(path, ".") {
+		m, _ := v.(map[string]any)
+		v = m[step]
 	}
-	return true
+	s, ok := v.(string)
+	return s, ok
 }
 
 // fieldValues are the strings at path in rec. A step of path that ends

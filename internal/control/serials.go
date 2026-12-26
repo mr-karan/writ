@@ -287,27 +287,44 @@ func (s *Store) SecretSets(ctx context.Context, env, stack string, each func(Sea
 }
 
 // S3Stack is a stack@env on S3 that an apply of writ serve wrote, with
-// the newest such apply.
+// the newest such apply. It is comparable: while it stays the same, writ
+// serve has read no other state of the stack@env, applied nothing to it
+// and adopted nothing.
 type S3Stack struct {
 	Env, Stack string
 	RunID      string
+	// Lineage and Serial are the newest read of the state, whichever run
+	// read it, and HasSet is whether a secret set is sealed with it.
+	Lineage string
+	Serial  int64
+	HasSet  bool
+	// ApplyEnded is when the newest apply ended, in Unix milliseconds, 0
+	// for none. An apply whose state writ serve could not read leaves the
+	// fields above as they were, and its serial still to be read.
+	ApplyEnded int64
+	// Empty is whether the index of the state holds no resource.
+	Empty bool
 }
 
-// S3Stacks returns up to limit stack@envs on S3 whose state an apply of
+// S3Stacks returns the stack@envs on S3 whose state an apply of
 // writ serve wrote, each with the newest such apply, leaving out those
 // with an apply running, whose own read of the state follows it, and
 // those retired or whose state moved to the http backend. Those
 // never checked come first, then those CheckedS3 recorded longest ago.
-func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
+func (s *Store) S3Stacks(ctx context.Context) ([]S3Stack, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.env, c.stack,
-			(SELECT v.run_id FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '' ORDER BY v.seen_at DESC, v.read_seq DESC LIMIT 1)
-		FROM state_s3_stacks c
+			(SELECT v.run_id FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '' ORDER BY v.seen_at DESC, v.read_seq DESC LIMIT 1),
+			COALESCE(n.lineage, ''), COALESCE(n.serial, 0), n.index_secrets IS NOT NULL,
+			COALESCE((SELECT max(r.ended_at) FROM runs r WHERE r.env = c.env AND r.stack = c.stack), 0),
+			EXISTS (SELECT 1 FROM state_index_stacks i WHERE i.env = c.env AND i.stack = c.stack AND i.indexed_at > 0)
+				AND NOT EXISTS (SELECT 1 FROM state_index i WHERE i.env = c.env AND i.stack = c.stack)
+		FROM state_s3_stacks c LEFT JOIN state_serials n ON n.env = c.env AND n.stack = c.stack AND n.read_seq = c.read_seq
 		WHERE EXISTS (SELECT 1 FROM state_serials v WHERE v.env = c.env AND v.stack = c.stack AND v.run_id <> '')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.env = c.env AND r.stack = c.stack AND r.ended_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM state_migrations m WHERE m.env = c.env AND m.stack = c.stack)
 		AND NOT EXISTS (SELECT 1 FROM state_moves m WHERE m.env = c.env AND m.stack = c.stack)
 		AND NOT EXISTS (SELECT 1 FROM stack_turns t WHERE t.env = c.env AND t.stack = c.stack AND t.drift_retired_at > 0)
-		ORDER BY c.checked_at, c.env, c.stack LIMIT ?`, limit)
+		ORDER BY c.checked_at, c.env, c.stack`)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +332,7 @@ func (s *Store) S3Stacks(ctx context.Context, limit int) ([]S3Stack, error) {
 	var out []S3Stack
 	for rows.Next() {
 		var st S3Stack
-		if err := rows.Scan(&st.Env, &st.Stack, &st.RunID); err != nil {
+		if err := rows.Scan(&st.Env, &st.Stack, &st.RunID, &st.Lineage, &st.Serial, &st.HasSet, &st.ApplyEnded, &st.Empty); err != nil {
 			return nil, err
 		}
 		out = append(out, st)

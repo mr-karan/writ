@@ -17,6 +17,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,7 +87,8 @@ type Options struct {
 }
 
 // Runner starts tofu. It holds no state between runs but the open
-// scratch root, which Close releases, and the hashes Fill recorded.
+// scratch root, which Close releases, the hashes Fill recorded, and which
+// Fills succeeded.
 type Runner struct {
 	opts         Options
 	unconfined   bool
@@ -106,6 +108,12 @@ type Runner struct {
 	// lock pinned with none, by source and version. Fill holds cache to
 	// read or write them.
 	hashes map[string][]string
+	// fills are the Fills that succeeded, each with the digest of its
+	// packages, so that a Fill with nothing to do starts no tofu. fillsMu
+	// guards them, since a run's init that fails drops some while it only
+	// reads cache.
+	fillsMu sync.Mutex
+	fills   map[fillKey][sha256.Size]byte
 }
 
 // New checks opts, that the scratch root is safe from other users, that
@@ -456,9 +464,10 @@ type Serial struct {
 }
 
 // ApplyStop is how long an apply has to stop once Options.ApplyTimeout
-// passes. tofu, sent SIGINT, starts no more changes, waits for the ones
-// running, and writes the state they left; a kill would lose that state
-// and leave the objects in doubt. It is killed after ApplyStop.
+// passes, or its context ends, as when writ serve stops. tofu, sent
+// SIGINT, starts no more changes, waits for the ones running, and writes
+// the state they left; a kill would lose that state and leave the objects
+// in doubt. It is killed after ApplyStop.
 const ApplyStop = 2 * time.Hour
 
 // Apply runs init, show -json of plan, a Plan's File, and then applies
@@ -466,8 +475,8 @@ const ApplyStop = 2 * time.Hour
 // left, in a scratch directory that is removed when Apply returns. Both
 // show and apply read plan as a sealed file (sealPlan), so a provider that
 // show starts cannot change what apply applies. s must hold the files the
-// plan was made from. Init and both shows get no
-// credentials. At Options.ApplyTimeout, init and the shows are killed,
+// plan was made from. Init and both shows get no credentials. At
+// Options.ApplyTimeout, or when ctx ends, init and the shows are killed,
 // and apply is interrupted and has ApplyStop to end. On an error from
 // apply, it returns what apply wrote too. For a stack with StateCreds,
 // the backend's init gets the credentials, and after apply ends, however
@@ -686,8 +695,12 @@ func (r *Runner) init(ctx context.Context, sc *scratch, flags ...string) error {
 	if se, ok := errors.AsType[*StepError](err); ok && r.git == nil && needsGit(se.Stderr) {
 		se.Reason = "a module source needs git, which a run has only when writ serve's tofu block sets git"
 	}
-	if err != nil || !backend {
+	if err != nil {
+		r.forget(sc.lock)
 		return err
+	}
+	if !backend {
+		return nil
 	}
 	_, err = r.step(ctx, sc, true, "init", append(append(args, flags...), "-get=false")...)
 	return err

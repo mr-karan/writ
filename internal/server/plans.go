@@ -18,7 +18,7 @@ import (
 	"github.com/mr-karan/writ/internal/forge"
 )
 
-// MaxWait bounds ?wait= on GET /v1/plans/{id}.
+// MaxWait bounds ?wait= on GET /v1/plans/{id} and its status.
 const MaxWait = 120 * time.Second
 
 var (
@@ -345,35 +345,74 @@ func orEmptyInts(xs []int) []int {
 // getPlan is GET /v1/plans/{id}, by id or by ref. With ?wait=DURATION it
 // holds a planning plan until it ends or the wait passes.
 func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.askedPlan(w, r, FormatRemotePlan, s.store.Plan)
+	if !ok {
+		return
+	}
+	doc, err := s.planDoc(r.Context(), p, reqOf(r).principal)
+	if err != nil {
+		s.dbFailed(w, r, FormatRemotePlan, err)
+		return
+	}
+	s.reply(w, http.StatusOK, doc)
+}
+
+// getPlanStatus is GET /v1/plans/{id}/status: the two fields of getPlan's
+// document that change under an open page. It takes the same keys, grant,
+// and ?wait=, and names the same newer plan, from the control database
+// alone: a page asks for it every few seconds, which must not cost a call
+// to the Git host or a policy evaluation.
+func (s *Server) getPlanStatus(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.askedPlan(w, r, FormatPlanStatus, s.store.PlanSummary)
+	if !ok {
+		return
+	}
+	doc := PlanStatus{Format: FormatPlanStatus, OK: true, Status: string(p.Status), Diagnostics: []Diagnostic{}}
+	if p.Status.Live() {
+		check, err := s.storedApplyGate(r.Context(), p, reqOf(r).principal, applyOptions{planDetails: true})
+		if err != nil {
+			s.dbFailed(w, r, FormatPlanStatus, err)
+			return
+		}
+		doc.NewerPlan = check.newer
+	}
+	s.reply(w, http.StatusOK, doc)
+}
+
+// askedPlan is the plan a request names, by id or by ref, as read returns
+// it. With ?wait=DURATION it holds a planning plan until it ends or the
+// wait passes. It answers a refusal in format and reports false when the
+// caller gets no plan.
+func (s *Server) askedPlan(w http.ResponseWriter, r *http.Request, format string, read func(context.Context, string, time.Time) (control.Plan, error)) (control.Plan, bool) {
 	key := r.PathValue("id")
 	if !planIDRE.MatchString(key) && !planRefRE.MatchString(key) {
-		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusNotFound, "%q is neither a plan id nor a plan ref", trunc(key))
-		return
+		s.refuse(w, r, format, diag.Usage, http.StatusNotFound, "%q is neither a plan id nor a plan ref", trunc(key))
+		return control.Plan{}, false
 	}
 	var wait time.Duration
 	if v := r.URL.Query().Get("wait"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < 0 {
-			s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusBadRequest, "wait must be a duration such as 60s")
-			return
+			s.refuse(w, r, format, diag.Usage, http.StatusBadRequest, "wait must be a duration such as 60s")
+			return control.Plan{}, false
 		}
 		wait = min(d, MaxWait)
 	}
-	p, err := s.store.Plan(r.Context(), key, s.now())
+	p, err := read(r.Context(), key, s.now())
 	if errors.Is(err, control.ErrNotFound) {
-		s.refuse(w, r, FormatRemotePlan, diag.Usage, http.StatusNotFound, "no plan %s", key)
-		return
+		s.refuse(w, r, format, diag.Usage, http.StatusNotFound, "no plan %s", key)
+		return control.Plan{}, false
 	}
 	if err != nil {
-		s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
-		return
+		s.dbFailed(w, r, format, err)
+		return control.Plan{}, false
 	}
 	reqOf(r).entry.Plan = p.Ref
 	if p.ID != "" {
 		reqOf(r).entry.Plan = p.ID
 	}
-	if !s.decide(w, r, FormatRemotePlan, authz.Read, p.Stack, p.Env) {
-		return
+	if !s.decide(w, r, format, authz.Read, p.Stack, p.Env) {
+		return control.Plan{}, false
 	}
 	if p.Status == control.Planning && wait > 0 {
 		s.mu.Lock()
@@ -388,17 +427,17 @@ func (s *Server) getPlan(w http.ResponseWriter, r *http.Request) {
 			}
 			t.Stop()
 		}
-		if p, err = s.store.Plan(r.Context(), key, s.now()); err != nil {
-			s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
-			return
+		// A caller that left while it waited needs no newer answer, and a
+		// read under its ended context would look like a failed database.
+		if r.Context().Err() != nil {
+			return p, true
+		}
+		if p, err = read(r.Context(), key, s.now()); err != nil {
+			s.dbFailed(w, r, format, err)
+			return control.Plan{}, false
 		}
 	}
-	doc, err := s.planDoc(r.Context(), p, reqOf(r).principal)
-	if err != nil {
-		s.refuse(w, r, FormatRemotePlan, diag.StateIO, http.StatusServiceUnavailable, "the control database failed; the request id is %s", reqOf(r).id)
-		return
-	}
-	s.reply(w, http.StatusOK, doc)
+	return p, true
 }
 
 // planDoc is GET /v1/plans/{id}'s document: the plan, its

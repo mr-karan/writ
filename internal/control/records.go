@@ -630,8 +630,18 @@ func (s *Store) Plan(ctx context.Context, key string, now time.Time) (Plan, erro
 	return readPlan(ctx, s.db, key, now)
 }
 
+// PlanSummary is Plan without the document and the text, for a read that
+// shows neither.
+func (s *Store) PlanSummary(ctx context.Context, key string, now time.Time) (Plan, error) {
+	return readPlanColumns(ctx, s.db, planListColumns, key, now)
+}
+
 func readPlan(ctx context.Context, q rowQuerier, key string, now time.Time) (Plan, error) {
-	p, err := scanPlan(q.QueryRowContext(ctx, "SELECT "+planColumns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
+	return readPlanColumns(ctx, q, planColumns, key, now)
+}
+
+func readPlanColumns(ctx context.Context, q rowQuerier, columns, key string, now time.Time) (Plan, error) {
+	p, err := scanPlan(q.QueryRowContext(ctx, "SELECT "+columns+" FROM plans WHERE id = ? OR ref = ? AND "+requestPlan+" IS NULL OR "+plansOfRequests("ref = ?"),
 		now.UnixMilli(), key, key, key))
 	if errors.Is(err, sqldb.ErrNoRows) {
 		return Plan{}, ErrNotFound
@@ -1023,9 +1033,16 @@ func insertAudit(ctx context.Context, tx *sqldb.Tx, e Entry) error {
 	if err != nil {
 		return fmt.Errorf("write audit row: %w", err)
 	}
+	// Only a stack filter reads audit_stacks, and it always comes with an
+	// environment, so no query can match the stacks of a row that names
+	// none, such as the overview's. The row itself still lists them.
+	if e.Env == "" {
+		return nil
+	}
 	// One statement writes a batch of the row's stacks. The row of a
-	// request that lists stacks names each one it read, hundreds for the
-	// overview, and a statement for each was a round trip for each.
+	// request that lists stacks names each one it read, hundreds for an
+	// environment's drift, and a statement for each was a round trip for
+	// each.
 	stacks := uniq(e.Stacks)
 	for len(stacks) > 0 {
 		batch := stacks[:min(len(stacks), auditStacksBatch)]

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -337,5 +338,191 @@ func TestPollAdvancesPastUnreadableStacks(t *testing.T) {
 		if err != nil || (digest == "") != (stack == "read-after") {
 			t.Fatalf("%s target digest = %q, %v", stack, digest, err)
 		}
+	}
+}
+
+// commitsGit serves each commit's files and counts the blobs it is asked for.
+type commitsGit struct {
+	defaultPlanGit
+	commits map[string][]forge.File
+	reads   int
+	// cancel ends the poll's context at the read numbered stopAt.
+	cancel context.CancelFunc
+	stopAt int
+}
+
+func (g *commitsGit) commit(sha string, files map[string]string) {
+	g.commits[sha] = []forge.File{}
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		id := forge.BlobID([]byte(files[path]))
+		g.commits[sha] = append(g.commits[sha], forge.File{Path: path, Blob: id})
+		g.blobs[id] = []byte(files[path])
+	}
+}
+
+func (g *commitsGit) Tree(_ context.Context, _, sha, _ string) ([]forge.File, error) {
+	if tree, ok := g.commits[sha]; ok {
+		return tree, nil
+	}
+	return nil, forge.ErrNotFound
+}
+
+func (g *commitsGit) Blob(ctx context.Context, project, id string, max int64) ([]byte, error) {
+	if g.reads++; g.reads == g.stopAt {
+		g.cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return g.defaultPlanGit.Blob(ctx, project, id, max)
+}
+
+// changedStacks compares commit sha with r.Head as the poll does.
+func changedStacks(ctx context.Context, t *testing.T, s *Server, r control.Repo, git *commitsGit, sha string) ([]string, error) {
+	t.Helper()
+	head, commit, err := s.readCommit(ctx, r, git, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, err := s.defaultPlanChanges(ctx, r, git, head, commit, new(pollSourceFailures))
+	if err != nil {
+		return nil, err
+	}
+	stacks := []string{}
+	for _, c := range changes.Changed {
+		stacks = append(stacks, c.Stack)
+	}
+	slices.Sort(stacks)
+	return stacks, nil
+}
+
+func newCommitsGit(t *testing.T, old map[string]string) (*Server, control.Repo, *commitsGit) {
+	t.Helper()
+	store, _ := controltest.Open(t, controltest.Default())
+	s := &Server{ctx: t.Context(), store: store, now: time.Now, log: slog.New(slog.DiscardHandler)}
+	r := control.Repo{Name: "infra", Kind: control.GitLab, ProjectID: "42", DefaultBranch: "main",
+		Head: "old", Origin: control.FromAPI, AddedAt: time.Now()}
+	git := &commitsGit{defaultPlanGit: defaultPlanGit{blobs: map[string][]byte{}}, commits: map[string][]forge.File{}}
+	git.commit(r.Head, old)
+	entry := control.Entry{Kind: "test", Decision: control.Allowed, At: r.AddedAt}
+	if err := store.AddRepo(t.Context(), r, control.Commit{Repo: r.Name, SHA: "initial", ReadAt: r.AddedAt}, entry, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.readCommit(t.Context(), r, git, r.Head); err != nil {
+		t.Fatal(err)
+	}
+	return s, r, git
+}
+
+// TestDefaultPlanChangesFollowSources changes one thing in a repository of
+// four stacks: app calls modules/cert, which calls modules/cert/key; web has
+// a module of its own; root calls a module at the repository's root, so it
+// takes every file; and json can't be read, so every head plans it.
+func TestDefaultPlanChangesFollowSources(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{
+		"README.md":                     "read me\n",
+		"app/main.tf":                   "module \"cert\" {\n  source = \"../modules/cert\"\n}\n",
+		"app/.terraform.lock.hcl":       "# app\n",
+		"app/prod.tfvars":               "name = \"app\"\n",
+		"app/files/motd.tftpl":          "hello\n",
+		"modules/cert/main.tf":          "module \"key\" {\n  source = \"./key\"\n}\n",
+		"modules/cert/data/ca.pem":      "ca\n",
+		"modules/cert/key/main.tf":      "# key\n",
+		"modules/copy/main.tf":          "module \"key\" {\n  source = \"./key\"\n}\n",
+		"modules/copy/key/main.tf":      "# key\n",
+		"modules/unused/main.tf":        "# unused\n",
+		"web/main.tofu":                 "module \"own\" {\n  source = \"./own\"\n}\n",
+		"web/.terraform.lock.hcl":       "# web\n",
+		"web/own/main.tf":               "# own\n",
+		"json/main.tf":                  "# json\n",
+		"json/extra.tf.json":            "{}\n",
+		"json/.terraform.lock.hcl":      "# json\n",
+		"root/deep/main.tf":             "module \"all\" {\n  source = \"../..\"\n}\n",
+		"root/deep/.terraform.lock.hcl": "# root\n",
+	}
+	for _, tc := range []struct {
+		name string
+		// set gives files new text, and remove deletes one.
+		set    map[string]string
+		remove string
+		want   []string
+	}{
+		{name: "nothing", want: []string{"json"}},
+		{name: "a file no stack but root takes", set: map[string]string{"README.md": "new\n"}, want: []string{"json", "root/deep"}},
+		{name: "a module no stack but root calls", set: map[string]string{"modules/unused/main.tf": "# new\n"}, want: []string{"json", "root/deep"}},
+		{name: "code", set: map[string]string{"web/main.tofu": "# new\n"}, want: []string{"json", "root/deep", "web"}},
+		{name: "a lock file", set: map[string]string{"app/.terraform.lock.hcl": "# new\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a variable file", set: map[string]string{"app/prod.tfvars": "name = \"new\"\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a template", set: map[string]string{"app/files/motd.tftpl": "new\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a module outside the stack", set: map[string]string{"modules/cert/main.tf": "module \"key\" {\n  source = \"./key\" # new\n}\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a module a module calls", set: map[string]string{"modules/cert/key/main.tf": "# new\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a file added below a module", set: map[string]string{"modules/cert/data/new.pem": "new\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a file removed below a module", remove: "modules/cert/data/ca.pem", want: []string{"app", "json", "root/deep"}},
+		{name: "a call of another module", set: map[string]string{"app/main.tf": "module \"cert\" {\n  source = \"../modules/copy\"\n}\n"}, want: []string{"app", "json", "root/deep"}},
+		{name: "a new stack", set: map[string]string{"new/main.tf": "# new\n", "new/.terraform.lock.hcl": "# new\n"}, want: []string{"json", "new", "root/deep"}},
+		{name: "a stack made readable", remove: "json/extra.tf.json", want: []string{"json", "root/deep"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, r, git := newCommitsGit(t, files)
+			next := maps.Clone(files)
+			maps.Copy(next, tc.set)
+			delete(next, tc.remove)
+			git.commit("new", next)
+			if got, err := changedStacks(t.Context(), t, s, r, git, "new"); err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("changed stacks %v, %v, want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestDefaultPlanChangesKeepFiles stops the comparison of 30 stacks every
+// ten reads, as the poll's time limit does, and starts it again until it
+// completes. It must read each file from the Git host only once, and read
+// only new files for the commits after that.
+func TestDefaultPlanChangesKeepFiles(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"README.md": "read me\n", "modules/net/main.tf": "# net\n"}
+	for i := range 30 {
+		dir := fmt.Sprintf("s%02d", i)
+		files[dir+"/main.tf"] = "module \"net\" {\n  source = \"../modules/net\"\n}\n# " + dir + "\n"
+		files[dir+"/prod.tfvars"] = "name = \"" + dir + "\"\n"
+		files[dir+"/.terraform.lock.hcl"] = "# lock\n"
+	}
+	s, r, git := newCommitsGit(t, files)
+	files["README.md"] = "new\n"
+	git.commit("readme", files)
+
+	git.reads = 0
+	stops := 0
+	for {
+		ctx, cancel := context.WithCancel(t.Context())
+		git.cancel, git.stopAt = cancel, git.reads+10
+		got, err := changedStacks(ctx, t, s, r, git, "readme")
+		cancel()
+		if err == nil {
+			if len(got) != 0 {
+				t.Fatalf("changed stacks after a README change: %v", got)
+			}
+			break
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if stops++; stops > 10 {
+			t.Fatalf("no end after %d stops and %d reads", stops, git.reads)
+		}
+	}
+	// 30 main.tf, 30 prod.tfvars, and the module, and one lost read a stop.
+	if want := 61 + stops; stops == 0 || git.reads != want {
+		t.Fatalf("%d reads in %d stops, want %d", git.reads, stops, want)
+	}
+
+	git.stopAt, git.reads, r.Head = 0, 0, "readme"
+	files["s07/main.tf"] = "# new\n"
+	git.commit("one", files)
+	if got, err := changedStacks(t.Context(), t, s, r, git, "one"); err != nil || !slices.Equal(got, []string{"s07"}) || git.reads != 1 {
+		t.Fatalf("one changed file: stacks %v, %v, %d reads, want s07 and 1 read", got, err, git.reads)
 	}
 }

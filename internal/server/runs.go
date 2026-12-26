@@ -263,9 +263,9 @@ func (s *Server) work(run control.Run, plan control.Plan, env Env, p *principal)
 }
 
 // runApply applies one run's saved plan and records how it ended. It is
-// the goroutine createRun starts; Close waits for it. Cancelling the
-// server's context, or limits.apply_timeout, interrupts OpenTofu, which
-// starts no more changes and writes the state it reached.
+// the goroutine createRun starts; Close waits for it. The end of
+// s.applyCtx, or limits.apply_timeout, interrupts OpenTofu, which starts
+// no more changes and writes the state it reached.
 func (s *Server) runApply(run control.Run, plan control.Plan, env Env, p *principal, done chan struct{}) {
 	defer func() {
 		s.releaseApply()
@@ -277,7 +277,7 @@ func (s *Server) runApply(run control.Run, plan control.Plan, env Env, p *princi
 		close(done)
 	}()
 	res := control.RunResult{Status: control.RunFailed}
-	applyCtx, cancelApply := s.withLimit(s.ctx, "the apply", "limits.apply_timeout", s.cfg.Limits.ApplyTimeout)
+	applyCtx, cancelApply := s.withLimit(s.applyCtx, "the apply", "limits.apply_timeout", s.cfg.Limits.ApplyTimeout)
 	defer cancelApply()
 	out, err := s.apply(applyCtx, run, plan, env, p)
 	if err != nil {
@@ -333,6 +333,8 @@ func (s *Server) apply(ctx context.Context, run control.Run, plan control.Plan, 
 	out, err := s.startApply(startCtx, ctx, run, plan, env, p)
 	if te := timedOut(startCtx); te != nil && err != nil && !errors.Is(err, te) {
 		err = &classedError{diag.Usage, fmt.Errorf("%w: %w", te, err)}
+	} else if err != nil && errors.Is(context.Cause(ctx), errStopped) && !errors.Is(err, errStopped) {
+		err = &classedError{diag.Usage, fmt.Errorf("%w: %w", errStopped, err)}
 	}
 	return out, err
 }

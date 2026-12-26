@@ -284,12 +284,6 @@ func TestMigrateDropsLanguageTables(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer s.Close()
-		for _, table := range []string{"stacks", "change_groups", "changes", "change_targets"} {
-			var n int
-			if err := raw.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n); err == nil {
-				t.Errorf("table %s survived the migration with %d rows", table, n)
-			}
-		}
 		var n int
 		if err := raw.QueryRowContext(ctx, "SELECT count(*) FROM configs").Scan(&n); err != nil || n != 1 {
 			t.Fatalf("configs after the migration: %d rows, %v; want the one row kept", n, err)

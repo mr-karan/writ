@@ -145,7 +145,9 @@ type command struct {
 	net *Net
 	max int
 	// stop, when set, is how long the process has to end after SIGINT
-	// when its context's deadline passes, before it is killed.
+	// when its context ends, before it is killed. One of writ's own
+	// limits that it passes before then kills it at once all the same.
+	// After the SIGINT none does: a kill would lose the state it writes.
 	stop time.Duration
 	// plan, when set, is the sealed saved plan that the process reads at
 	// the path sealPlan returned.
@@ -178,10 +180,10 @@ type view struct {
 // run starts c in a process group of its own, which tofu's providers join,
 // and keeps up to c.max bytes of its stdout and of its stderr. A cancel, a
 // timeout, or output over the limit kills the group at once, except that
-// with c.stop a timeout sends SIGINT and kills only after c.stop, and the
-// group is killed when c exits, so no provider outlives it. With
-// c.cgroup, the whole cgroup is killed then too, which catches every
-// process of the step wherever it went. When c runs as a user, every
+// with c.stop a cancel or a timeout sends SIGINT and kills only after
+// c.stop, and the group is killed when c exits, so no provider outlives
+// it. With c.cgroup, the whole cgroup is killed then too, which catches
+// every process of the step wherever it went. When c runs as a user, every
 // process of that user is then killed too, which catches a process that
 // left the group with setsid. Its error is the context's cause when there
 // is one, even if c exited 0.
@@ -195,10 +197,13 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 	cmd.Env = c.env
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.Cancel = func() error {
-		if c.stop > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		switch {
+		case c.stop <= 0 || overLimit(context.Cause(ctx)):
+			return killGroup(cmd.Process.Pid)
+		case c.unconfined:
 			return cmd.Process.Signal(os.Interrupt)
 		}
-		return killGroup(cmd.Process.Pid)
+		return interruptConfined(cmd)
 	}
 	cmd.WaitDelay = max(time.Second, c.stop)
 	var stopNet func()
@@ -240,6 +245,13 @@ func (c command) run(ctx context.Context) (stdout, stderr []byte, err error) {
 		err = cause
 	}
 	return out.buf, errOut.buf, err
+}
+
+// overLimit reports whether cause is one of writ's own limits, of a step's
+// output or its scratch space, and not the end of the caller's context.
+func overLimit(cause error) bool {
+	_, scratch := errors.AsType[*errScratch](cause)
+	return scratch || errors.Is(cause, ErrOutputLimit)
 }
 
 func killGroup(pid int) error { return syscall.Kill(-pid, syscall.SIGKILL) }
@@ -298,6 +310,8 @@ type scratch struct {
 	stateCreds bool
 	user       *User
 	net        *Net
+	// lock is the lock file that Fill returned for the run, if any.
+	lock []byte
 	// fill marks Fill's run, the one that may write the plugin cache.
 	fill bool
 	stop time.Duration
@@ -422,7 +436,7 @@ func (r *Runner) newScratch(s Stack) (*scratch, error) {
 	if err != nil {
 		return nil, err
 	}
-	sc.creds, sc.stateCreds, sc.net = s.Creds, s.StateCreds, s.Net
+	sc.creds, sc.stateCreds, sc.net, sc.lock = s.Creds, s.StateCreds, s.Net, s.Lock
 	return sc, nil
 }
 

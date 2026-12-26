@@ -147,6 +147,16 @@ type Server struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	// lookCtx is the part of ctx that the loops which look for work of
+	// their own run under. stopLooking ends it when writ serve stops, so
+	// they start nothing that the stop would then kill.
+	lookCtx     context.Context
+	stopLooking context.CancelFunc
+	// applies run under applyCtx, which interruptApplies ends first when
+	// writ serve stops. stopping is set from then on.
+	applyCtx         context.Context
+	interruptApplies context.CancelCauseFunc
+	stopping         atomic.Bool
 
 	mu sync.Mutex
 	// running counts each principal's running plans; total counts all.
@@ -274,26 +284,30 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		return nil, err
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	s.lookCtx, s.stopLooking = context.WithCancel(s.ctx)
+	s.applyCtx, s.interruptApplies = context.WithCancelCause(context.Background())
 	s.api = s.routes()
-	s.audited = s.audit(s.api)
+	s.audited = s.audit(s.whileStopping(s.api))
 	s.mount("/v1/tfstate/", http.HandlerFunc(s.serveState), func(w http.ResponseWriter, r *http.Request, status int, d Diagnostic) {
 		http.Error(w, d.Message, status)
 	}, false)
 	s.initEgress()
-	s.wg.Go(func() { s.poll(s.ctx) })
+	s.wg.Go(func() { s.poll(s.lookCtx) })
 	s.wg.Go(func() { s.sweepRuns(s.ctx) })
 	if s.exec != nil {
-		s.wg.Go(func() { s.refreshIndexes(s.ctx) })
-		s.wg.Go(func() { s.planDefaultBranches(s.ctx) })
+		s.wg.Go(func() { s.refreshIndexes(s.lookCtx) })
+		s.wg.Go(func() { s.planDefaultBranches(s.lookCtx) })
 	}
 	if s.exec != nil && s.cfg.DriftEvery > 0 {
-		s.wg.Go(func() { s.checkDrift(s.ctx) })
+		s.wg.Go(func() { s.checkDrift(s.lookCtx) })
 	}
 	return s, nil
 }
 
-// Close stops every running plan and waits for each to record its end.
+// Close stops every running plan, interrupts every running apply, and
+// waits for each to record its end.
 func (s *Server) Close() {
+	s.interruptApplies(errStopped)
 	s.cancel()
 	s.wg.Wait()
 	s.notifier.Close()
@@ -534,6 +548,7 @@ func (s *Server) routeTable() []apiRoute {
 		{"/v1/whoami", true, map[string]http.HandlerFunc{"GET": s.whoami}},
 		{"/v1/plans", true, map[string]http.HandlerFunc{"GET": s.listPlans, "POST": s.createPlan}},
 		{"/v1/plans/{id}", true, map[string]http.HandlerFunc{"GET": s.getPlan}},
+		{"/v1/plans/{id}/status", true, map[string]http.HandlerFunc{"GET": s.getPlanStatus}},
 		{"/v1/runs/{id}", true, map[string]http.HandlerFunc{"GET": s.getRun}},
 		{"/v1/runs/{id}/log", true, map[string]http.HandlerFunc{"GET": s.getRunLog}},
 		{"/v1/applies", true, map[string]http.HandlerFunc{"GET": s.listRuns}},
@@ -845,6 +860,8 @@ func formatOf(route, method string) string {
 		return FormatOverview
 	case route == "/v1/audit":
 		return FormatAudit
+	case route == "/v1/plans/{id}/status":
+		return FormatPlanStatus
 	case strings.HasPrefix(route, "/v1/plans"):
 		return FormatRemotePlan
 	case route == "/v1/state/adopt":

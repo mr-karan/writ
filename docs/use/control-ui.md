@@ -102,7 +102,7 @@ Opening `/ui/plans/{short}`, `/ui/runs/{short}`, or `/ui/drift/{short}` with at 
 - Session cookie flags are in [Sign-in and access](../server/sign-in-and-access.md#control-ui-sign-in); forms enforce `Sec-Fetch-Site` and `Origin` checks.
 - If a page can't commit its audit row, it returns `503` without setting cookies or redirecting (a failed sign-out keeps the session).
 - Pages work without JavaScript (JS adds timezone tooltips, relative times, menu drawer, command palette, and copy buttons), load no external assets, and support light, dark, and system themes.
-- Pages and JSON documents are compressed with gzip. A link from another site stays uncompressed when it has a query or names no page, because there the size of a compressed answer could tell a watcher of the network what the page holds. A browser that sends no `Sec-Fetch-Site` header gets the same treatment for every request. A reverse proxy in front of Writ shouldn't compress `/ui/` itself.
+- The overview, the stacks list, and the settings are compressed with gzip. Every other page and document stays uncompressed, and so do these when a filter other than the environment is set: a compressed answer's size could help someone who watches the network guess what the page holds. For the same reason, a reverse proxy in front of Writ shouldn't compress `/ui/`.
 - Every `/ui/` response sends a strict Content Security Policy (no inline scripts, inline styles, or third-party origins):
 
 ```
@@ -120,7 +120,8 @@ Headers from `/ui/whoami`, 2026-11-16.
 ## Limits
 
 - Active run pages stream masked resource addresses into **Log** and reload once when the run ends (every 5s without JavaScript).
-- Other active pages auto-reload: plans every 3s, drift checks every 5s, and overview, plans, stack, and merge request pages with active work every 30s.
+- The page of a plan still being created reloads once when the plan ends (every 3s without JavaScript).
+- Other active pages auto-reload: drift checks every 5s, and overview, plans, stack, and merge request pages with active work every 30s.
 - Overview and Stacks list the first 200 stacks with state (inspecting the newest 200 plans per status and 200 failed runs per environment).
 
 ## Next steps

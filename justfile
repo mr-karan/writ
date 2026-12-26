@@ -1,5 +1,17 @@
 staticcheck := "honnef.co/go/tools/cmd/staticcheck@v0.8.2"
 
+# The race detector also turns on checkptr, which checks each conversion of
+# an unsafe.Pointer. modernc.org/sqlite is C translated to Go and converts one
+# at nearly every memory access, so checkptr took more than a third of the
+# time of the control UI's property tests. It stays on for every other
+# package. The race detector stays on for modernc.org too: with that package
+# left out it reports races that are none.
+race := "-race -gcflags=modernc.org/...=-d=checkptr=0"
+
+# Without -trimpath, Go compiles each package again in each new checkout,
+# because the directory is part of what it builds.
+export GOFLAGS := trim(env("GOFLAGS", "") + " -trimpath")
+
 # Build the writ binary into ./bin.
 build:
 	CGO_ENABLED=0 go build -ldflags "-X main.version=$(git describe --always --dirty)" -o bin/writ ./cmd/writ
@@ -8,20 +20,74 @@ build:
 providers:
 	WRIT_TEST_FILL_PROVIDERS=1 go test -count=1 -run '^TestPopulateProviderCache$' ./internal/provider
 
-# Format, vet, lint, and run the unit tests. Fail, without running Nix,
-# when go.mod, go.sum, or flake.lock changed since vendorHash in
-# deploy/nix/package.nix was last computed. Every test binary runs through
-# internal/archtest/loopback.sh, where no network exists but loopback, so a
-# test that reaches a real host fails. internal/runas runs outside it: its
-# tests map subordinate uids, which a user namespace of one uid cannot, and
-# it imports no cloud SDK. Needs unshare, ip and pivot_root.
-check:
+# Format, vet, lint, and run the unit tests.
+check: lint test
+
+# Check the format, vet, and lint. Fail, without running Nix, when go.mod,
+# go.sum, or flake.lock changed since vendorHash in deploy/nix/package.nix
+# was last computed.
+lint:
 	deploy/nix/vendor-hash.sh stamp
 	test -z "$(gofmt -l $(git ls-files '*.go'))" || (gofmt -l $(git ls-files '*.go'); exit 1)
 	go vet ./...
 	go run {{staticcheck}} ./...
-	go test -race -timeout 20m -exec {{justfile_directory()}}/internal/archtest/loopback.sh $(go list ./... | grep -v '/internal/runas$')
-	go test -race -timeout 20m ./internal/runas
+
+# Run the unit tests: every package, or one shard of them. CI runs each
+# shard on a runner of its own: a shard is the name of a package under
+# internal, or several joined by +, and "rest" is every package that
+# ci.yml names in no other shard, so a new package always runs. go test
+# itself runs in internal/archtest/loopback.sh, where no network exists but
+# loopback, so a test that reaches a real host fails. go test -exec would
+# do the same and keep no result: Go caches none of a test it runs through
+# another program. So a package whose inputs did not change is not run
+# again. internal/archtest and release run each time, because they read
+# the repository through go list and sh, where Go sees no input.
+# internal/runas, in "rest", runs outside loopback.sh: its tests map
+# subordinate uids, which a user namespace of one uid cannot, and it
+# imports no cloud SDK. Needs unshare, ip and pivot_root.
+test shard="all":
+	#!/usr/bin/env bash
+	set -euo pipefail
+	named="$(sed -n 's/^ *- shard: //p' .github/workflows/ci.yml | grep -vx rest | tr '\n+' '||')"
+	packages="$(go list ./... | grep -v '/internal/runas$')"
+	case {{quote(shard)}} in
+	all) ;;
+	rest) packages="$(grep -vE "/internal/(${named%|})\$" <<<"$packages")" ;;
+	*) packages="$(grep -E "/internal/($(tr + '|' <<<{{quote(shard)}}))\$" <<<"$packages")" ;;
+	esac
+	uncached="$(grep -E '/(internal/archtest|release)$' <<<"$packages" || true)"
+	cached="$(grep -vE '/(internal/archtest|release)$' <<<"$packages" || true)"
+	if [[ -n "$cached" ]]; then
+		{{quote(just_executable())}} go-test {{race}} -timeout 20m $cached
+	fi
+	if [[ -n "$uncached" ]]; then
+		{{quote(just_executable())}} go-test {{race}} -count=1 -timeout 20m $uncached
+	fi
+	if [[ {{quote(shard)}} == all || {{quote(shard)}} == rest ]]; then
+		go test -race -timeout 20m ./internal/runas
+	fi
+
+# A package whose inputs did not change keeps its result, unless you add
+# -count=1. For example: just go-test ./internal/oidc -run '^TestVerifyChecks$'.
+# Run go test with the packages and flags you give, as just test does.
+[positional-arguments]
+go-test +args:
+	#!/usr/bin/env bash
+	set -euo pipefail
+	# The modules, while there is a network.
+	go mod download
+	# The tests write several gigabytes, and /tmp is often in memory.
+	export TMPDIR="${TMPDIR:-/var/tmp}"
+	# go test builds in GOTMPDIR: internal/tofu has systemd start its test
+	# binary, outside loopback.sh, where loopback.sh's TMPDIR does not exist.
+	# It is set in Go's env file and not in the environment, where t.TempDir
+	# would follow it.
+	goenv="$(mktemp)"
+	trap 'rm -f "$goenv"' EXIT
+	{ cat "$(go env GOENV)" 2>/dev/null || true; echo "GOTMPDIR=$TMPDIR"; } >"$goenv"
+	export GOENV="$goenv"
+	loopback={{quote(justfile_directory())}}/internal/archtest/loopback.sh
+	"$loopback" go test "$@"
 
 # Generate Go code for both plugin protocols into internal/tfplugin5 and internal/tfplugin6.
 # The Go plugins are built at pinned versions; protoc comes from nixpkgs.
@@ -63,13 +129,15 @@ proto:
 # token and plans by commit, and a person applies.
 # TestTofuEgress runs a team's writ serve under egress_mode enforce: a module from the
 # listed host comes through writ's egress proxy, one from an unlisted
-# host is refused with a diagnostic that names it. OpenTofu, which
+# host is refused with a diagnostic that names it. TestTofuStopApply stops
+# writ serve --dev in the middle of an apply, and the next plan creates
+# only the resources the apply had not created. OpenTofu, which
 # must be 1.13.9, and Postgres come from the flake's nixpkgs. Fills
 # TF_PLUGIN_CACHE_DIR with hashicorp/random, local, and tls on first run,
 # then runs in user, network, mount, and pid namespaces with only
 # loopback. Needs unshare with subordinate uids, and ip.
 e2e:
-	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuEgress)$' ./e2e
+	nix shell --inputs-from . nixpkgs#opentofu nixpkgs#postgresql_18 -c go test -tags e2e,e2e_tofu -count=1 -v -timeout 20m -run '^(TestTofuPlanByCommit|TestTofuApplySavedPlan|TestTofuGitHub|TestTofuEgress|TestTofuStopApply)$' ./e2e
 
 # The test of stacks on S3:
 # TestTofuS3 runs a team's writ serve on an OpenTofu stack whose state is
@@ -227,8 +295,8 @@ fuzz-oidc time="2m":
 # without cgo, as writ ships, so no -race there. just e2e runs writ
 # serve end to end.
 test-serve:
-	nix shell nixpkgs#postgresql_18 -c go test -race -count=1 -timeout 20m ./internal/control/... ./internal/tfstate/... ./internal/server/... ./internal/ui/... ./internal/awsrole/...
-	go test -race -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
+	nix shell nixpkgs#postgresql_18 -c go test {{race}} -count=1 -timeout 20m ./internal/control/... ./internal/tfstate/... ./internal/server/... ./internal/ui/... ./internal/awsrole/...
+	go test {{race}} -count=1 -tags uishowcase -run '^TestShowcaseServes$' ./internal/ui
 	CGO_ENABLED=0 nix shell nixpkgs#nftables -c go test -count=1 -run 'TestProviderIsolation|TestAWSProviderRefreshesCredentials|TestPlanAsRunUserWithoutRoot|TestRunLimits|TestRunLimitsUnderTheShippedUnit|TestSeccompFilter' ./internal/provider ./internal/tofu
 	CGO_ENABLED=0 nix shell nixpkgs#nftables -c go test -count=1 -run '^TestRunEgressIsolation$' ./internal/tofu
 

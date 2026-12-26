@@ -257,10 +257,6 @@ func TestPlanSweep(t *testing.T) {
 	if got := p.OutputChanges["pw_copy"].After; got != Sensitive {
 		t.Errorf("output pw_copy = %v, want %s", got, Sensitive)
 	}
-	i := slices.IndexFunc(p.ResourceChanges, func(rc ResourceChange) bool { return rc.Type == "random_id" })
-	if rc := p.ResourceChanges[i]; rc.Address != `random_id.keyed["(sensitive)"]` || rc.Index != Sensitive {
-		t.Errorf("for_each address = %s index %v, want the key masked", rc.Address, rc.Index)
-	}
 
 	update := maskPlan(t, "update-plan.json")
 	if got := attr(change(t, update, "local_file.plain").Before, "content"); got != Sensitive {

@@ -295,6 +295,47 @@ func startConfined(cmd *exec.Cmd, c command) (stop func(), err error) {
 	return nil, fmt.Errorf("tofu: make the run's own network: %w", netErr)
 }
 
+// interruptWait bounds how long interruptConfined waits for tofu to catch
+// SIGINT, which takes milliseconds from its start.
+const interruptWait = 2 * time.Second
+
+// interruptConfined sends SIGINT to tofu, which startConfined started, once
+// tofu catches it. tofu is the first process of its pid namespace, and the
+// kernel drops a signal to that process while it has no handler for it.
+// Nothing sends the SIGINT again, so tofu would then apply the whole plan.
+// tofu has applied nothing before it catches SIGINT, so one that does not
+// within interruptWait is killed.
+func interruptConfined(cmd *exec.Cmd) error {
+	pid := cmd.Process.Pid
+	for end := time.Now().Add(interruptWait); !catchesInterrupt(pid); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return killGroup(pid)
+		}
+	}
+	return cmd.Process.Signal(os.Interrupt)
+}
+
+// catchesInterrupt reports whether pid is tofu, and no longer the helper,
+// with a handler for SIGINT. It is true too when /proc does not say, as
+// when the process has ended: a SIGINT then does no harm.
+func catchesInterrupt(pid int) bool {
+	// The helper has a handler too, which its exec of tofu removes, so the
+	// command line is read before the handlers. It is empty during the exec.
+	line, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil {
+		return true
+	}
+	if len(line) == 0 || strings.HasPrefix(string(line), viewHelper+"\x00") {
+		return false
+	}
+	st, err := runas.ProcStatus(pid)
+	if err != nil {
+		return true
+	}
+	caught, err := strconv.ParseUint(st["SigCgt"], 16, 64)
+	return err != nil || caught&(1<<(syscall.SIGINT-1)) != 0
+}
+
 // startHelper starts cmd, the helper, with the read end of the go pipe,
 // goR, among its descriptors, moves it into cg when cg is set, and then
 // writes the byte on goW that lets it go on. It closes both ends. A move

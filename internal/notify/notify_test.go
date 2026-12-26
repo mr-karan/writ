@@ -562,28 +562,25 @@ func TestTLSFailuresArePermanent(t *testing.T) {
 	tlsSrv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	tlsSrv.StartTLS()
 	defer tlsSrv.Close()
-	for _, c := range []struct{ url, want string }{
-		{tlsSrv.URL, "tls: certificate signed by an unknown authority"},
-	} {
-		results := make(chan notify.Result, 4)
-		d := notify.New(notify.Options{
-			Targets: []notify.Target{{Name: "t", Kind: notify.KindWebhook, URL: c.url, Events: []notify.EventKind{notify.EventApplied}}},
-			Backoff: []time.Duration{time.Millisecond, time.Millisecond},
-			OnResult: func(r notify.Result) {
-				results <- r
-			},
-		})
-		d.Emit(notify.Event{ID: "E1", Event: notify.EventApplied, Stack: "app", Env: "prod", Status: "applied", Summary: "s"})
-		select {
-		case r := <-results:
-			if r.OK || r.Attempts != 1 || r.Err != c.want {
-				t.Errorf("%s: %+v, want one attempt and %q", c.url, r, c.want)
-			}
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s: no result", c.url)
+	const want = "tls: certificate signed by an unknown authority"
+	results := make(chan notify.Result, 4)
+	d := notify.New(notify.Options{
+		Targets: []notify.Target{{Name: "t", Kind: notify.KindWebhook, URL: tlsSrv.URL, Events: []notify.EventKind{notify.EventApplied}}},
+		Backoff: []time.Duration{time.Millisecond, time.Millisecond},
+		OnResult: func(r notify.Result) {
+			results <- r
+		},
+	})
+	d.Emit(notify.Event{ID: "E1", Event: notify.EventApplied, Stack: "app", Env: "prod", Status: "applied", Summary: "s"})
+	select {
+	case r := <-results:
+		if r.OK || r.Attempts != 1 || r.Err != want {
+			t.Errorf("%s: %+v, want one attempt and %q", tlsSrv.URL, r, want)
 		}
-		d.Close()
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s: no result", tlsSrv.URL)
 	}
+	d.Close()
 }
 
 // A 429's Retry-After holds the next attempt back for as long as it asks,

@@ -65,11 +65,37 @@ func Default() Engine {
 // the store and its location.
 func Open(t testing.TB, e Engine) (*control.Store, string) {
 	t.Helper()
-	loc := e.New(t)
-	if !sqldb.IsPostgres(loc) {
-		return OpenSQLiteAt(t, loc), loc
+	if e.Name == Postgres.Name {
+		loc := pgtest.Copy(t, template.of(t))
+		return open(t, loc), loc
 	}
-	return open(t, loc), loc
+	loc := e.New(t)
+	return OpenSQLiteAt(t, loc), loc
+}
+
+// template is the Postgres database of a new store, which Open copies for
+// each test: a copy costs Postgres less than every migration does.
+var template pgTemplate
+
+type pgTemplate struct {
+	mu  sync.Mutex
+	loc string
+}
+
+func (p *pgTemplate) of(t testing.TB) string {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.loc == "" {
+		loc := Postgres.New(t)
+		s, err := control.Open(context.Background(), control.Options{Location: loc, ConnectTimeout: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Close()
+		p.loc = loc
+	}
+	return p.loc
 }
 
 // OpenSQLiteAt opens a new store at the file loc, which must not exist,

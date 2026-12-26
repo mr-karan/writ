@@ -51,7 +51,7 @@ See [API](../server/api.md) for HTTP error details.
 
 ## `usage`
 
-Bad CLI flags or preconditions (missing `--remote`, no control plane), unknown plan/route, `limit` outside `1` to `200`, unserved env, pinned `repos` config, rate limit (`429`), `limits.applies` cap, or `limits.apply_timeout` (OpenTofu stops starting new changes and saves reached state). Fix flags (`writ help`), plan again after an apply timeout, or retry after `429`.
+Bad CLI flags or preconditions (missing `--remote`, no control plane), unknown plan/route, `limit` outside `1` to `200`, unserved env, pinned `repos` config, rate limit (`429`), `limits.applies` cap, `limits.apply_timeout`, or a `writ serve` that stopped during an apply (in both, OpenTofu stops starting new changes and saves reached state). Fix flags (`writ help`), plan again after an interrupted apply, or retry after `429`.
 
 ## `auth`
 

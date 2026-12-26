@@ -26,6 +26,7 @@ var pageEstates = append(slices.Clone(overviewEstates), estate{
 		{env: "prod", stack: "web-old", n: 1, status: "ready", by: "platform"},
 		{env: "prod", stack: "web-new", n: 200, status: "ready", by: "web"},
 	},
+	reader: "platform",
 }, estate{
 	// Plans of each source, oldest first. web-app's default branch was
 	// applied, then planned again, so it needs an apply, and
@@ -57,14 +58,14 @@ const (
 // TestPagesProperty renders the approvals, plans, and runs of each
 // environment, the three views of some stacks, the repositories, Getting
 // started, access, who you are, and settings, for readers of different
-// grants over estates of more than 200 plans, on SQLite and Postgres. It
-// holds every number of template n in each page's main part to a
-// brute-force count of the rows the reader may read, each listing to its
-// number, and each sentence of nones to the rows it rests on, and runs
-// checkWords on every page. The repositories, access, who you are, and
-// settings read nothing of an estate, so they are checked for each reader
-// of the first estate only. TestPagesPropertyCrowdsStaging and
-// TestPagesPropertyCrowdsEveryList run the crowded estates.
+// grants over estates of more than 200 plans, on SQLite and Postgres, for
+// the readers of readersOn. It holds every number of template n in each
+// page's main part to a brute-force count of the rows the reader may read,
+// each listing to its number, and each sentence of nones to the rows it
+// rests on, and runs checkWords on every page. The repositories, access,
+// who you are, and settings read nothing of an estate, so they are checked
+// for each reader of the first estate only. TestPagesPropertyCrowdsStaging
+// and TestPagesPropertyCrowdsEveryList run the crowded estates.
 func TestPagesProperty(t *testing.T) {
 	t.Parallel()
 	pagesProperty(t, estatesWhere(pageEstates, func(name string) bool { return !slices.Contains(crowded, name) }), true)
@@ -177,7 +178,7 @@ func pagesProperty(t *testing.T, estates []estate, config bool) {
 				f := newFixtureOn(t, e, overviewGrants)
 				raw := controltest.Raw(t, f.loc)
 				seedEstate(t, f, raw, est)
-				for _, rd := range overviewReaders {
+				for _, rd := range readersOn(e, est) {
 					t.Run(rd.name, func(t *testing.T) {
 						b := signInAs(f, rd)
 						pc := &pageCheck{t: t, b: b, rd: rd, w: countTruth(t, raw, f.clock.Now(), rd), rows: readRows(t, raw, f.clock.Now(), rd)}

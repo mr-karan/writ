@@ -135,6 +135,7 @@ func (u *UI) routes() []route {
 		{"GET /ui/runs/{run}/log", u.authed(u.runLog)},
 		{"GET /ui/plans", u.authed(u.plans)},
 		{"GET /ui/plans/{id}", u.authed(u.plan)},
+		{"GET /ui/plans/{id}/status", u.authed(u.planStatus)},
 		{"POST /ui/plans/{id}/apply", u.authed(u.apply)},
 		{"GET /ui/drift/{id}", u.authed(u.driftCheck)},
 		{"GET /ui/access", u.authed(u.access)},
@@ -311,7 +312,7 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, name str
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	send(w, r, status, b.Bytes())
+	sendPage(w, r, status, b.Bytes())
 }
 
 // errorData is the page of a refused or failed request.
@@ -404,7 +405,8 @@ func (f *fetch) main(target string, into any) bool {
 	status, body := f.call(target)
 	if f.r.URL.Query().Get("as") == "json" {
 		f.w.Header().Set("Content-Type", "application/json")
-		send(f.w, f.r, status, body)
+		f.w.WriteHeader(status)
+		_, _ = f.w.Write(body)
 		return false
 	}
 	if status != http.StatusOK {
