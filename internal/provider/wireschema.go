@@ -102,16 +102,12 @@ func buildSchema(src schema.Source, version string, cs *cachedSchema) (*schema.P
 	return p, w, nil
 }
 
-// loadAll reads every resource type and data source and returns the first
-// error.
+// loadAll reads every resource type and returns the first error. It reads
+// no data source: Writ uses none, so one of a type Writ cannot represent
+// must not stop an import.
 func loadAll(p *schema.Provider) error {
 	for _, name := range p.TypeNames() {
 		if _, ok := p.Resource(name); !ok {
-			return p.Err()
-		}
-	}
-	for _, name := range p.DataSourceNames() {
-		if _, ok := p.DataSource(name); !ok {
 			return p.Err()
 		}
 	}

@@ -742,8 +742,9 @@ func (d *decoder) tofu(e *hclsyntax.Block) *Tofu {
 			continue
 		}
 		if name == "binary" {
-			if s := d.str(f.value, "tofu.binary"); !strings.Contains(s, "/") {
-				*to = s
+			// A bare name is looked up on PATH.
+			if s, ok := literalString(f.value); !ok || s != "" && !strings.Contains(s, "/") {
+				*to = d.str(f.value, "tofu.binary")
 				continue
 			}
 		}
