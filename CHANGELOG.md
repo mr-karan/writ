@@ -2,6 +2,16 @@
 
 Writ's notable changes, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Until 1.0, a minor version may change behavior.
 
+## Unreleased
+
+### Upgrade notes
+
+- If your server sets `HTTPS_PROXY` and a forge or an issuer sets `ca_file`, Writ now calls that host through the proxy. If the proxy can't reach it, add the host to `NO_PROXY` before you upgrade.
+
+### Fixed
+
+- `writ serve` uses `HTTPS_PROXY` for a forge or an issuer that sets `ca_file`, as it does without `ca_file`. Before, it called the host directly, which fails on a network that only allows the proxy.
+
 ## 0.2.9 - 2026-12-25
 
 ### Upgrade notes
