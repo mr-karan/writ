@@ -4,21 +4,20 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
-### Changed
-
-- The control UI compresses the overview, the stacks list, and the settings with gzip, so they open sooner on a slow link. With 130 stacks, the overview and the stacks list are about 11 times smaller. Every other page stays uncompressed: a compressed page's size could help someone who watches the network guess what it holds. See [Security headers and browser behavior](docs/use/control-ui.md#security-headers-and-browser-behavior).
-### Fixed
-
-- `writ import` no longer fails with `type dynamic is not supported in version 0` on a provider that has a data source with an attribute of any type. Writ reads no data source. A resource type with such an attribute still stops it.
-- `writ serve --check` refuses an empty `tofu.binary` as an error in the config, with its line. Before, the check of OpenTofu failed later, without the setting's name.
-- A repository's page in the control UI returns `404` for a name with `?` or `#` after it. Before, it showed the repository under the wrong name.
 ### Upgrade notes
 
 - If your server sets `HTTPS_PROXY` and a forge or an issuer sets `ca_file`, Writ now calls that host through the proxy. If the proxy can't reach it, add the host to `NO_PROXY` before you upgrade.
 
+### Changed
+
+- The control UI compresses the overview, the stacks list, and the settings with gzip, so they open sooner on a slow link. With 130 stacks, the overview and the stacks list are about 11 times smaller. Every other page stays uncompressed: a compressed page's size could help someone who watches the network guess what it holds. See [Security headers and browser behavior](docs/use/control-ui.md#security-headers-and-browser-behavior).
+
 ### Fixed
 
 - `writ serve` uses `HTTPS_PROXY` for a forge or an issuer that sets `ca_file`, as it does without `ca_file`. Before, it called the host directly, which fails on a network that only allows the proxy.
+- `writ import` no longer fails with `type dynamic is not supported in version 0` on a provider that has a data source with an attribute of any type. Writ reads no data source. A resource type with such an attribute still stops it.
+- `writ serve --check` refuses an empty `tofu.binary` as an error in the config, with its line. Before, the check of OpenTofu failed later, without the setting's name.
+- A repository's page in the control UI returns `404` for a name with `?` or `#` after it. Before, it showed the repository under the wrong name.
 
 ## 0.2.9 - 2026-12-25
 
