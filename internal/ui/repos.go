@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -102,7 +103,7 @@ func (u *UI) repo(w http.ResponseWriter, r *http.Request, s *server.Session) {
 	f := u.fetcher(w, r, s)
 	name := r.PathValue("name")
 	var doc server.RepoDoc
-	if !f.main("/v1/repos/"+name, &doc) {
+	if !f.main("/v1/repos/"+url.PathEscape(name), &doc) {
 		return
 	}
 	for _, st := range doc.Stacks {

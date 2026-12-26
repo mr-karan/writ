@@ -151,6 +151,16 @@ func TestSchemasCacheDataSources(t *testing.T) {
 	}
 }
 
+// A data source of a type Writ cannot represent does not stop an import,
+// since Writ reads no data source.
+func TestDataSourceOfAnyTypeLoads(t *testing.T) {
+	cs := *awsFixture(t)
+	cs.DataSources = map[string]rawResource{"aws_any": {Block: rawBlock{Attributes: []rawAttribute{{Name: "object", Type: []byte(`"dynamic"`), Computed: true}}}}}
+	if _, _, err := buildSchema(awsSrc, "6.70.0", &cs); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSchemasKeepWriteOnlyAndDeprecated(t *testing.T) {
 	dirs, lock, reqs := cacheAWS(t)
 	schemas, err := Schemas(dirs, lock, reqs)
