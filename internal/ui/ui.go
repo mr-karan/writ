@@ -312,8 +312,7 @@ func (u *UI) render(w http.ResponseWriter, r *http.Request, status int, name str
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(b.Bytes())
+	sendPage(w, r, status, b.Bytes())
 }
 
 // errorData is the page of a refused or failed request.

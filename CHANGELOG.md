@@ -4,6 +4,9 @@ Writ's notable changes, newest first. The format follows [Keep a Changelog](http
 
 ## Unreleased
 
+### Changed
+
+- The control UI compresses the overview, the stacks list, and the settings with gzip, so they open sooner on a slow link. With 130 stacks, the overview and the stacks list are about 11 times smaller. Every other page stays uncompressed: a compressed page's size could help someone who watches the network guess what it holds. See [Security headers and browser behavior](docs/use/control-ui.md#security-headers-and-browser-behavior).
 ### Fixed
 
 - `writ import` no longer fails with `type dynamic is not supported in version 0` on a provider that has a data source with an attribute of any type. Writ reads no data source. A resource type with such an attribute still stops it.

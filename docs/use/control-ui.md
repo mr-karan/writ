@@ -102,6 +102,7 @@ Opening `/ui/plans/{short}`, `/ui/runs/{short}`, or `/ui/drift/{short}` with at 
 - Session cookie flags are in [Sign-in and access](../server/sign-in-and-access.md#control-ui-sign-in); forms enforce `Sec-Fetch-Site` and `Origin` checks.
 - If a page can't commit its audit row, it returns `503` without setting cookies or redirecting (a failed sign-out keeps the session).
 - Pages work without JavaScript (JS adds timezone tooltips, relative times, menu drawer, command palette, and copy buttons), load no external assets, and support light, dark, and system themes.
+- The overview, the stacks list, and the settings are compressed with gzip. Every other page and document stays uncompressed, and so do these when a filter other than the environment is set: a compressed answer's size could help someone who watches the network guess what the page holds. For the same reason, a reverse proxy in front of Writ shouldn't compress `/ui/`.
 - Every `/ui/` response sends a strict Content Security Policy (no inline scripts, inline styles, or third-party origins):
 
 ```
